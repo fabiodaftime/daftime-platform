@@ -4,7 +4,7 @@
 // Body: { client_id: uuid, transcript: string, period?: "YYYY-MM-01" }
 
 import { corsHeaders, json } from "../_shared/cors.ts";
-import { requireStaff } from "../_shared/guard.ts";
+import { forbidClient, requireStaff } from "../_shared/guard.ts";
 import { callAnthropic, MODELS, type AnthropicMessage } from "../_shared/anthropic.ts";
 
 const SYSTEM = `Tu lis la transcription d'un appel entre un cabinet de conseil et son client, à propos du dashboard financier mensuel du client.
@@ -29,6 +29,7 @@ Deno.serve(async (req) => {
     const transcript: string = (body.transcript ?? "").toString();
     const period: string | undefined = body.period;
     if (!client_id || !transcript.trim()) return json({ error: "client_id et transcript requis" }, 400);
+    const forbidden = await forbidClient(guard, client_id); if (forbidden) return forbidden;
 
     const { data: client } = await admin.from("clients").select("dashboard_guidance").eq("id", client_id).maybeSingle();
     if (!client) return json({ error: "client introuvable" }, 404);

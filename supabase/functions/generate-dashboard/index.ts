@@ -6,7 +6,7 @@
 // Body: { client_id, period: "YYYY-MM-01", standardized_data_id? }
 
 import { corsHeaders, json } from "../_shared/cors.ts";
-import { requireStaff } from "../_shared/guard.ts";
+import { forbidClient, requireStaff } from "../_shared/guard.ts";
 import { callAnthropic, extractJson, MODELS } from "../_shared/anthropic.ts";
 import { insertVersion } from "../_shared/versioning.ts";
 import { renderDashboardWithFx, type DashPlan, type Metric, type Widget } from "../_shared/dashboardRender.ts";
@@ -369,6 +369,7 @@ Deno.serve(async (req) => {
     const client_id: string | undefined = body.client_id;
     const period: string | undefined = body.period;
     if (!client_id || !period) return json({ error: "client_id et period (YYYY-MM-01) requis" }, 400);
+    const forbidden = await forbidClient(guard, client_id); if (forbidden) return forbidden;
 
     const { data: sd } = body.standardized_data_id
       ? await admin.from("standardized_data").select("*").eq("id", body.standardized_data_id).maybeSingle()

@@ -5,7 +5,7 @@
 //   - soit file_id (lit le fichier dans le bucket client-files), soit text brut.
 
 import { corsHeaders, json } from "../_shared/cors.ts";
-import { requireStaff } from "../_shared/guard.ts";
+import { forbidClient, requireStaff } from "../_shared/guard.ts";
 import { callAnthropic, extractJson, MODELS } from "../_shared/anthropic.ts";
 import { insertVersion } from "../_shared/versioning.ts";
 
@@ -31,6 +31,7 @@ Deno.serve(async (req) => {
     let sourceText: string = body.text ?? "";
 
     if (!client_id) return json({ error: "client_id requis" }, 400);
+    const forbidden = await forbidClient(guard, client_id); if (forbidden) return forbidden;
 
     if (!sourceText && file_id) {
       const { data: file } = await admin.from("files").select("*").eq("id", file_id).maybeSingle();

@@ -5,7 +5,7 @@
 // Body: { client_id, image_base64?, image_media_type?, pdf_base64?, url? }
 
 import { corsHeaders, json } from "../_shared/cors.ts";
-import { requireStaff } from "../_shared/guard.ts";
+import { forbidClient, requireStaff } from "../_shared/guard.ts";
 import { callAnthropic, extractJson, MODELS } from "../_shared/anthropic.ts";
 
 // Anti-SSRF : on ne récupère que des URLs http(s) vers des hôtes PUBLICS (pas localhost / IP privées / metadata).
@@ -44,6 +44,7 @@ Deno.serve(async (req) => {
     const body = await req.json().catch(() => ({}));
     const { client_id, image_base64, image_media_type, pdf_base64, url } = body;
     if (!client_id) return json({ error: "client_id requis" }, 400);
+    const forbidden = await forbidClient(guard, client_id); if (forbidden) return forbidden;
 
     const content: unknown[] = [];
     let gfHint: string | null = null, ogHint: string | null = null;

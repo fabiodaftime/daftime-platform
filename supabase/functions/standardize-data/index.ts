@@ -12,7 +12,7 @@
 //   (ex. exports janv.→août déposés sur août, standardisation de juillet).
 
 import { corsHeaders, json } from "../_shared/cors.ts";
-import { requireStaff } from "../_shared/guard.ts";
+import { forbidClient, requireStaff } from "../_shared/guard.ts";
 import { callAnthropic, callAnthropicTool, extractJson, MODELS, type AnthropicMessage } from "../_shared/anthropic.ts";
 import { insertVersion, poorerStandardized } from "../_shared/versioning.ts";
 import { MISSING_CONTENT, readClientFiles, readOneFile, filesToContentBlocks, type FileItem } from "../_shared/readFiles.ts";
@@ -163,6 +163,7 @@ Deno.serve(async (req) => {
     const period: string | undefined = body.period;
     const filesPeriod: string = body.files_period ?? period;
     if (!client_id || !period) return json({ error: "client_id et period (YYYY-MM-01) requis" }, 400);
+    const forbidden = await forbidClient(guard, client_id); if (forbidden) return forbidden;
 
     const { data: client } = await admin
       .from("clients")

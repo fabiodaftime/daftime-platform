@@ -4,6 +4,7 @@
 
 import type { SupabaseClient, User } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { serviceClient, userClient } from "./supabaseClients.ts";
+import { json } from "./cors.ts";
 
 const STAFF_ROLES = ["admin", "manager", "collaborateur", "super_admin"];
 
@@ -28,4 +29,20 @@ export async function requireStaff(req: Request): Promise<GuardResult> {
   if (!isStaff) return { ok: false, error: "Staff role required", status: 403 };
 
   return { ok: true, user: userData.user, admin };
+}
+
+// ---- Périmètre par dossier (phase 45) -----------------------------------------------------------
+// admin / manager / super_admin : tous les dossiers. collaborateur : seulement les clients rattachés à un
+// conseiller dont le compte est le sien (advisors.user_id). La décision vient de la fonction SQL
+// `staff_can_access`, la même que les politiques RLS : un seul endroit à faire évoluer.
+export async function canAccessClient(admin: SupabaseClient, userId: string, clientId: string): Promise<boolean> {
+  const { data, error } = await admin.rpc("staff_can_access", { _user_id: userId, _client_id: clientId });
+  if (error) { console.error("staff_can_access :", error.message); return false; }
+  return data === true;
+}
+
+/** 403 prêt à renvoyer si l'utilisateur n'a pas ce dossier dans son périmètre, sinon null. */
+export async function forbidClient(guard: { admin: SupabaseClient; user: User }, clientId: string | null | undefined): Promise<Response | null> {
+  if (!clientId) return json({ error: "client_id requis" }, 400);
+  return (await canAccessClient(guard.admin, guard.user.id, clientId)) ? null : json({ error: "Accès refusé à ce dossier" }, 403);
 }

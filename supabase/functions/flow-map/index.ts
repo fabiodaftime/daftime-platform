@@ -6,7 +6,7 @@
 // Body: { client_id }
 
 import { corsHeaders, json } from "../_shared/cors.ts";
-import { requireStaff } from "../_shared/guard.ts";
+import { forbidClient, requireStaff } from "../_shared/guard.ts";
 import { callAnthropicTool, MODELS } from "../_shared/anthropic.ts";
 import { classifyDebit } from "../_shared/parsers.ts";
 import { bankDigest, FLOW_TOOL, sanitizeFlowMap, type DigestTx } from "../_shared/flowMap.ts";
@@ -34,6 +34,7 @@ Deno.serve(async (req) => {
     const body = await req.json().catch(() => ({}));
     const client_id: string | undefined = body.client_id;
     if (!client_id) return json({ error: "client_id requis" }, 400);
+    const forbidden = await forbidClient(guard, client_id); if (forbidden) return forbidden;
 
     const { data: client } = await admin.from("clients").select("name, currency, dashboard_guidance").eq("id", client_id).maybeSingle();
     if (!client) return json({ error: "Dossier introuvable" }, 404);

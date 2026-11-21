@@ -6,7 +6,7 @@
 // Body: { client_id, ops: [{ op: "accept"|"set"|"reject"|"delete"|"share", match, category?, label? }] }
 
 import { corsHeaders, json } from "../_shared/cors.ts";
-import { requireStaff } from "../_shared/guard.ts";
+import { forbidClient, requireStaff } from "../_shared/guard.ts";
 import { insertVersion } from "../_shared/versioning.ts";
 import { applyRuleOps, CP_CATEGORIES, normMatch, type RuleOp, type RuleState } from "../_shared/counterparties.ts";
 
@@ -21,6 +21,7 @@ Deno.serve(async (req) => {
     const client_id: string | undefined = body.client_id;
     const ops: (RuleOp | { op: "share"; match: string; category: string; label?: string })[] = Array.isArray(body.ops) ? body.ops.slice(0, 100) : [];
     if (!client_id || !ops.length) return json({ error: "client_id et ops requis" }, 400);
+    const forbidden = await forbidClient(guard, client_id); if (forbidden) return forbidden;
 
     const { data: ctx } = await admin.from("contexts").select("data").eq("client_id", client_id).eq("is_current", true).maybeSingle();
     const data = { ...((ctx?.data as Record<string, unknown>) ?? {}) } as Record<string, unknown> & RuleState;

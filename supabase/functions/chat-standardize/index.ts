@@ -13,7 +13,7 @@
 // Body: { client_id, period, message, history?: {role, content}[] }
 
 import { corsHeaders, json } from "../_shared/cors.ts";
-import { requireStaff } from "../_shared/guard.ts";
+import { forbidClient, requireStaff } from "../_shared/guard.ts";
 import { callAnthropicTool, MODELS, type AnthropicMessage } from "../_shared/anthropic.ts";
 import { insertVersion } from "../_shared/versioning.ts";
 import { readClientFiles, filesToContentBlocks } from "../_shared/readFiles.ts";
@@ -52,6 +52,7 @@ Deno.serve(async (req) => {
     const message: string | undefined = body.message;
     const history: AnthropicMessage[] = Array.isArray(body.history) ? body.history : [];
     if (!client_id || !period || !message) return json({ error: "client_id, period et message requis" }, 400);
+    const forbidden = await forbidClient(guard, client_id); if (forbidden) return forbidden;
 
     const { data: client } = await admin
       .from("clients").select("id, cost_params, activity_types:activity_type_id(slug, config)").eq("id", client_id).maybeSingle();

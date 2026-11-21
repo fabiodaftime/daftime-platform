@@ -6,7 +6,7 @@
 // Body: { client_id, from?: "YYYY-MM-01" }  (défaut : 13 mois)
 
 import { corsHeaders, json } from "../_shared/cors.ts";
-import { requireStaff } from "../_shared/guard.ts";
+import { forbidClient, requireStaff } from "../_shared/guard.ts";
 import { counterparty } from "../_shared/parsers.ts";
 
 const NANGO_API_URL = Deno.env.get("NANGO_API_URL") ?? "https://api.nango.dev";
@@ -25,6 +25,7 @@ Deno.serve(async (req) => {
     const body = await req.json().catch(() => ({}));
     const client_id: string | undefined = body.client_id;
     if (!client_id) return json({ error: "client_id requis" }, 400);
+    const forbidden = await forbidClient(guard, client_id); if (forbidden) return forbidden;
     const now = new Date();
     const from: string = body.from ?? new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 13, 1)).toISOString().slice(0, 10);
 

@@ -9,7 +9,7 @@
 // Body: { action, client_id, email?, user_id?, origin }
 
 import { corsHeaders, json } from "../_shared/cors.ts";
-import { requireStaff } from "../_shared/guard.ts";
+import { forbidClient, requireStaff } from "../_shared/guard.ts";
 
 const ORIGINS = ["https://daftime-advisory-platform.com", "https://www.daftime-advisory-platform.com", "https://daftime-platform.vercel.app"];
 const INVITE_DAYS = 7;
@@ -24,6 +24,7 @@ Deno.serve(async (req) => {
     const body = await req.json().catch(() => ({}));
     const { action, client_id } = body as { action?: string; client_id?: string };
     if (!client_id) return json({ error: "client_id requis" }, 400);
+    const forbidden = await forbidClient(guard, client_id); if (forbidden) return forbidden;
 
     if (action === "list") {
       const { data: roles } = await admin.from("user_roles").select("id, user_id, created_at").eq("client_id", client_id).eq("role", "client");

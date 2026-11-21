@@ -1,4 +1,5 @@
-// Gestion des conseillers (advisors) : créer / éditer / supprimer, et voir le nombre de clients assignés.
+// Gestion des conseillers (advisors) : créer / éditer / supprimer, voir le nombre de clients assignés,
+// et relier chaque conseiller à son compte : c'est ce lien qui donne à un collaborateur l'accès à ses dossiers.
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { supabase } from '@/integrations/supabase/client';
@@ -8,21 +9,32 @@ import { Label } from '@/components/ui/label';
 import { Plus, Trash2, Save, Headset } from 'lucide-react';
 import { AppShell } from '@/components/layout/AppShell';
 
-interface Advisor { id?: string; name: string; email: string; whatsapp: string; photo_url: string; booking_url: string; _draft?: boolean }
+interface Advisor { id?: string; name: string; email: string; whatsapp: string; photo_url: string; booking_url: string; user_id: string; _draft?: boolean }
+interface StaffAccount { id: string; email: string | null; full_name: string | null; roles: string[] }
+const STAFF_ROLES = ['admin', 'manager', 'collaborateur', 'super_admin'];
+const EMPTY: Omit<Advisor, 'id'> = { name: '', email: '', whatsapp: '', photo_url: '', booking_url: '', user_id: '' };
 
 export default function AdminAdvisors() {
   const navigate = useNavigate();
   const [advisors, setAdvisors] = useState<Advisor[]>([]);
   const [counts, setCounts] = useState<Record<string, number>>({});
+  const [accounts, setAccounts] = useState<StaffAccount[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    const [{ data: ad }, { data: cl }] = await Promise.all([
+    const [{ data: ad }, { data: cl }, { data: roles }, { data: profiles }] = await Promise.all([
       supabase.from('advisors' as any).select('*').order('name'),
       supabase.from('clients' as any).select('advisor_id'),
+      supabase.from('user_roles').select('user_id, role'),
+      supabase.from('profiles').select('id, email, full_name'),
     ]);
-    setAdvisors(((ad as any[]) ?? []).map((a) => ({ name: '', email: '', whatsapp: '', photo_url: '', booking_url: '', ...a })));
+    setAdvisors(((ad as any[]) ?? []).map((a) => ({ ...EMPTY, ...a, user_id: a.user_id ?? '' })));
+    // Comptes staff (un rôle admin / manager / collaborateur / super_admin) : candidats au lien conseiller ↔ compte.
+    const byUser: Record<string, string[]> = {};
+    for (const r of (roles ?? [])) if (STAFF_ROLES.includes(r.role)) (byUser[r.user_id] ??= []).push(r.role);
+    setAccounts((profiles ?? []).filter((p) => byUser[p.id]).map((p) => ({ id: p.id, email: p.email, full_name: p.full_name, roles: byUser[p.id] }))
+      .sort((a, b) => (a.full_name || a.email || '').localeCompare(b.full_name || b.email || '')));
     const c: Record<string, number> = {};
     for (const r of ((cl as any[]) ?? [])) if (r.advisor_id) c[r.advisor_id] = (c[r.advisor_id] ?? 0) + 1;
     setCounts(c);
@@ -33,7 +45,7 @@ export default function AdminAdvisors() {
     setAdvisors((a) => a.map((x, idx) => (idx === i ? { ...x, [k]: v } : x)));
 
   const addDraft = () =>
-    setAdvisors((a) => [...a, { name: '', email: '', whatsapp: '', photo_url: '', booking_url: '', _draft: true }]);
+    setAdvisors((a) => [...a, { ...EMPTY, _draft: true }]);
 
   const uploadPhoto = async (i: number, file: File) => {
     setBusy(`p${i}`); setError(null);
@@ -50,7 +62,7 @@ export default function AdminAdvisors() {
     const a = advisors[i];
     if (!a.name.trim()) { setError('Le nom est requis.'); return; }
     setBusy(`s${i}`); setError(null);
-    const row = { name: a.name.trim(), email: a.email || null, whatsapp: a.whatsapp || null, photo_url: a.photo_url || null, booking_url: a.booking_url || null };
+    const row = { name: a.name.trim(), email: a.email || null, whatsapp: a.whatsapp || null, photo_url: a.photo_url || null, booking_url: a.booking_url || null, user_id: a.user_id || null };
     (async () => {
       const res = a.id
         ? await supabase.from('advisors' as any).update(row).eq('id', a.id)
@@ -101,6 +113,15 @@ export default function AdminAdvisors() {
               <div className="space-y-1.5"><Label>WhatsApp</Label><Input value={a.whatsapp} onChange={(e) => setField(i, 'whatsapp', e.target.value)} placeholder="+9715…" /></div>
               <div className="space-y-1.5"><Label>Lien RDV (Cal.com)</Label><Input value={a.booking_url} onChange={(e) => setField(i, 'booking_url', e.target.value)} placeholder="https://cal.com/…" /></div>
               <div className="space-y-1.5 sm:col-span-2"><Label>Photo (URL)</Label><Input value={a.photo_url} onChange={(e) => setField(i, 'photo_url', e.target.value)} placeholder="https://…" /></div>
+              <div className="space-y-1.5 sm:col-span-2">
+                <Label>Compte de l'équipe</Label>
+                <select value={a.user_id} onChange={(e) => setField(i, 'user_id', e.target.value)}
+                  className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm">
+                  <option value="">— Aucun compte relié —</option>
+                  {accounts.map((u) => <option key={u.id} value={u.id}>{u.full_name || u.email || u.id}{u.email && u.full_name ? ` · ${u.email}` : ''} ({u.roles.join(', ')})</option>)}
+                </select>
+                <p className="text-xs text-muted-foreground">Un collaborateur n'accède qu'aux clients rattachés à son conseiller. Admin, manager et super admin voient tous les dossiers.</p>
+              </div>
             </div>
             <div className="flex items-center gap-3 mt-4">
               <Button size="sm" onClick={() => save(i)} disabled={busy === `s${i}`}><Save className="w-4 h-4 mr-1.5" /> {busy === `s${i}` ? '…' : 'Enregistrer'}</Button>

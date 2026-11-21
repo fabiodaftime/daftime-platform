@@ -7,7 +7,7 @@
 // Secrets requis : NANGO_SECRET_KEY. Env optionnel : NANGO_API_URL (defaut api.nango.dev).
 
 import { corsHeaders, json } from "../_shared/cors.ts";
-import { requireStaff } from "../_shared/guard.ts";
+import { forbidClient, requireStaff } from "../_shared/guard.ts";
 
 const NANGO_API_URL = Deno.env.get("NANGO_API_URL") ?? "https://api.nango.dev";
 const NANGO_SECRET_KEY = Deno.env.get("NANGO_SECRET_KEY") ?? "";
@@ -38,6 +38,7 @@ Deno.serve(async (req) => {
   try { body = await req.json(); } catch { return json({ error: "JSON invalide" }, 400); }
   const { client_id, provider } = body;
   if (!client_id || !provider) return json({ error: "client_id et provider requis" }, 400);
+  const forbidden = await forbidClient(guard, client_id); if (forbidden) return forbidden;
 
   const integrationId = NANGO_INTEGRATION[provider];
   if (!integrationId) return json({ error: `provider inconnu: ${provider}` }, 400);

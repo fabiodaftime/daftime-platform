@@ -4,7 +4,7 @@
 // Body: { dashboard_id: uuid, message: string, history?: {role,content}[] }
 
 import { corsHeaders, json } from "../_shared/cors.ts";
-import { requireStaff } from "../_shared/guard.ts";
+import { forbidClient, requireStaff } from "../_shared/guard.ts";
 import { callAnthropic, extractJson, MODELS, type AnthropicMessage } from "../_shared/anthropic.ts";
 import { insertVersion } from "../_shared/versioning.ts";
 import { renderDashboardWithFx, type Metric } from "../_shared/dashboardRender.ts";
@@ -47,6 +47,7 @@ Deno.serve(async (req) => {
 
     const { data: dash } = await admin.from("dashboards").select("*").eq("id", dashboard_id).maybeSingle();
     if (!dash) return json({ error: "dashboard introuvable" }, 404);
+    const forbidden = await forbidClient(guard, (dash as any).client_id); if (forbidden) return forbidden;
     const dataJson = ((dash as any).data_json ?? {}) as {
       client?: string; period?: string; currency?: string; activity?: string; benchmarks?: any; sections?: any[]; history?: any; plan?: { pages?: any[] }; theme?: Theme; breakdowns?: any; targets?: any;
     };

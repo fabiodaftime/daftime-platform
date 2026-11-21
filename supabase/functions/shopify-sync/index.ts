@@ -5,7 +5,7 @@
 // Scopes requis sur l'app Shopify : read_reports (+ accès « données client protégées » niveau 2 déclaré).
 
 import { corsHeaders, json } from "../_shared/cors.ts";
-import { requireStaff } from "../_shared/guard.ts";
+import { forbidClient, requireStaff } from "../_shared/guard.ts";
 import { parseSalesTable, salesQuery, salesToFacts, type TableData } from "../_shared/shopifyql.ts";
 import { ratesToReporting } from "../_shared/fx.ts";
 
@@ -42,6 +42,7 @@ Deno.serve(async (req) => {
     const body = await req.json().catch(() => ({}));
     const client_id: string | undefined = body.client_id;
     if (!client_id) return json({ error: "client_id requis" }, 400);
+    const forbidden = await forbidClient(guard, client_id); if (forbidden) return forbidden;
     const now = new Date();
     // Mois en cours inclus (le mois qui se construit sert aussi, ex. vue quotidienne) ; 13 mois d'historique.
     const to: string = body.to ?? monthStart(now);
