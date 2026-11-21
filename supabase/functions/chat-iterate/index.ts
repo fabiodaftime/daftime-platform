@@ -1,12 +1,13 @@
 // ④ chat-iterate — affine un dashboard existant selon une instruction en langage naturel.
-// Enregistre le résultat comme NOUVELLE version du dashboard (même statut).
+// Enregistre le résultat comme NOUVELLE version du dashboard. Un rapport déjà validé ou publié
+// repasse en « revue » : le HTML réécrit par le modèle n'est jamais en ligne sans nouvelle validation.
 //
 // Body: { dashboard_id: uuid, message: string, history?: {role, content}[] }
 
 import { corsHeaders, json } from "../_shared/cors.ts";
-import { requireStaff } from "../_shared/guard.ts";
+import { forbidClient, requireStaff } from "../_shared/guard.ts";
 import { callAnthropic, stripCodeFences, MODELS, type AnthropicMessage } from "../_shared/anthropic.ts";
-import { insertVersion } from "../_shared/versioning.ts";
+import { saveEditedDashboard } from "../_shared/versioning.ts";
 import { injectDashboardData } from "../_shared/dashboardHtml.ts";
 
 const SYSTEM = `Tu modifies un dashboard financier HTML existant selon l'instruction de l'utilisateur.
@@ -31,6 +32,7 @@ Deno.serve(async (req) => {
 
     const { data: dash } = await admin.from("dashboards").select("*").eq("id", dashboard_id).maybeSingle();
     if (!dash) return json({ error: "dashboard introuvable" }, 404);
+    const forbidden = await forbidClient(guard, dash.client_id); if (forbidden) return forbidden;
 
     const { data: client } = await admin.from("clients").select("brand").eq("id", dash.client_id).maybeSingle();
 
@@ -55,15 +57,10 @@ Deno.serve(async (req) => {
     const html = injectDashboardData(stripCodeFences(out), dash.data_json ?? {});
     if (html.length < 50 || !html.includes("<")) return json({ error: "réponse HTML invalide" }, 502);
 
-    const saved = await insertVersion(admin, "dashboards", { client_id: dash.client_id, period: dash.period }, {
-      standardized_data_id: dash.standardized_data_id,
-      html,
-      data_json: dash.data_json ?? {},
-      status: dash.status,
-      created_by: user.id,
-    });
+    const { saved, notice } = await saveEditedDashboard(admin, dash, { html, data_json: dash.data_json ?? {} }, user.id,
+      "HTML réécrit par chat-iterate");
 
-    return json({ ok: true, dashboard: saved, summary: "Dashboard mis à jour.", usage });
+    return json({ ok: true, dashboard: saved, summary: "Dashboard mis à jour." + notice, usage });
   } catch (e) {
     console.error("chat-iterate:", e);
     return json({ error: e instanceof Error ? e.message : String(e) }, 500);

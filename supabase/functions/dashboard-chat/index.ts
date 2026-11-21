@@ -9,9 +9,9 @@
 // Réponse: { action:'answer', answer } | { action:'edit', dashboard, summary }
 
 import { corsHeaders, json } from "../_shared/cors.ts";
-import { requireStaff } from "../_shared/guard.ts";
+import { forbidClient, requireStaff } from "../_shared/guard.ts";
 import { callAnthropic, extractJson, MODELS, type AnthropicMessage } from "../_shared/anthropic.ts";
-import { insertVersion } from "../_shared/versioning.ts";
+import { saveEditedDashboard } from "../_shared/versioning.ts";
 import { renderDashboardWithFx, type Metric, type DashPlan } from "../_shared/dashboardRender.ts";
 import { type Theme } from "../_shared/dashboardTheme.ts";
 
@@ -64,6 +64,7 @@ Deno.serve(async (req) => {
 
     const { data: dash } = await admin.from("dashboards").select("*").eq("id", dashboard_id).maybeSingle();
     if (!dash) return json({ error: "dashboard introuvable" }, 404);
+    const forbidden = await forbidClient(guard, (dash as any).client_id); if (forbidden) return forbidden;
     const dj = ((dash as any).data_json ?? {}) as {
       client?: string; period?: string; currency?: string; activity?: string; sections?: any[]; history?: any; plan?: DashPlan; theme?: Theme; breakdowns?: Record<string, { label: string; rows: unknown[] }>; targets?: Record<string, number>;
     };
@@ -95,10 +96,10 @@ Deno.serve(async (req) => {
         { pages: pages as any, theme: dj.theme ?? {} },
       );
       const data_json = { ...dj, plan: { ...(dj.plan ?? {}), pages }, points, points_auto: auto, points_manual: body.action === "set_points" };
-      const saved = await insertVersion(admin, "dashboards", { client_id: (dash as any).client_id, period: (dash as any).period }, {
-        standardized_data_id: (dash as any).standardized_data_id ?? null, html, data_json, status: (dash as any).status ?? "draft_ia", created_by: user.id,
-      });
-      return json({ action: "edit", dashboard: saved, summary: body.action === "reset_points" ? "Points calculés remis en place." : "Les 3 points du mois ont été mis à jour." });
+      // Édition humaine : jamais en ligne sans revalidation (un rapport publié repasse en revue).
+      const { saved, notice } = await saveEditedDashboard(admin, dash as any, { html, data_json }, user.id,
+        body.action === "reset_points" ? "3 points remis aux points calculés" : "3 points réécrits par le conseiller");
+      return json({ action: "edit", dashboard: saved, summary: (body.action === "reset_points" ? "Points calculés remis en place." : "Les 3 points du mois ont été mis à jour.") + notice });
     }
     const metricsText = Object.entries(metrics).map(([id, m]) =>
       `- ${id} (${m.label}) : ${m.value}${m.unit ? " " + m.unit : ""}${m.change_pct != null ? ` (${m.change_pct >= 0 ? "+" : ""}${m.change_pct}% vs M-1)` : ""}`).join("\n");
@@ -151,12 +152,11 @@ Deno.serve(async (req) => {
       { pages: plan.pages as any, theme },
     );
 
-    const saved = await insertVersion(admin, "dashboards", { client_id: (dash as any).client_id, period: (dash as any).period }, {
-      standardized_data_id: (dash as any).standardized_data_id ?? null,
-      html, data_json: { ...dj, plan, theme, benchmarks }, status: (dash as any).status ?? "draft_ia", created_by: user.id,
-    });
+    // Édition par chat (plan/thème/callouts IA) : jamais en ligne sans revalidation (un rapport publié repasse en revue).
+    const { saved, notice } = await saveEditedDashboard(admin, dash as any, { html, data_json: { ...dj, plan, theme, benchmarks } }, user.id,
+      "Mise en page modifiée par chat conseiller");
 
-    return json({ action: "edit", dashboard: saved, summary: parsed.summary ?? "Dashboard mis à jour." });
+    return json({ action: "edit", dashboard: saved, summary: (parsed.summary ?? "Dashboard mis à jour.") + notice });
   } catch (e) {
     console.error("dashboard-chat:", e);
     return json({ error: e instanceof Error ? e.message : String(e) }, 500);
