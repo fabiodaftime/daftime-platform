@@ -68,3 +68,47 @@ export function poorerStandardized(cand: Record<string, unknown>, cur: Record<st
   if (ns(cur) > 0 && ns(cand) === 0) return true;      // perd toutes les sections
   return false;
 }
+
+// ---- Éditions d'un dashboard (chat conseiller, 3 points manuels) -------------------------------
+// Une version créée par une ÉDITION n'hérite jamais d'un statut déjà validé : ce qui était « valide »,
+// « supervision » ou « publie » repasse en « revue ». Sinon la modification (texte IA compris) serait en
+// ligne côté client sans nouvelle validation. Avant validation, le statut est conservé.
+export const VALIDATED_STATUSES = ["valide", "supervision", "publie"] as const;
+export const EDIT_REVIEW_STATUS = "revue";
+
+export function statusAfterEdit(current: string | null | undefined): { status: string; revalidate: boolean } {
+  const cur = current && current.trim() ? current : "draft_ia";
+  return (VALIDATED_STATUSES as readonly string[]).includes(cur)
+    ? { status: EDIT_REVIEW_STATUS, revalidate: true }
+    : { status: cur, revalidate: false };
+}
+
+/** Phrase ajoutée au résumé renvoyé au conseiller quand l'édition a fait reculer le statut. */
+export function revalidationNotice(previous: string | null | undefined, revalidate: boolean): string {
+  if (!revalidate) return "";
+  return previous === "publie"
+    ? " Le rapport repasse en revue : il n'est plus visible du client tant qu'il n'est pas revalidé et republié."
+    : " Le rapport repasse en revue : il est à revalider.";
+}
+
+export interface EditableDashboard { id: string; client_id: string; period: string; standardized_data_id?: string | null; status?: string | null }
+
+/** Nouvelle version d'un dashboard issue d'une édition : statut recalculé, historique de statut tracé. */
+export async function saveEditedDashboard(
+  admin: SupabaseClient,
+  dash: EditableDashboard,
+  patch: { html: string; data_json: Record<string, unknown> },
+  userId: string,
+  note: string,
+): Promise<{ saved: Record<string, unknown> & { id: string }; status: string; revalidate: boolean; notice: string }> {
+  const { status, revalidate } = statusAfterEdit(dash.status);
+  const saved = await insertVersion(admin, "dashboards", { client_id: dash.client_id, period: dash.period }, {
+    standardized_data_id: dash.standardized_data_id ?? null, html: patch.html, data_json: patch.data_json, status, created_by: userId,
+  }) as Record<string, unknown> & { id: string };
+  const { error } = await admin.from("dashboard_status_history").insert({
+    dashboard_id: saved.id, from_status: dash.status ?? null, to_status: status, changed_by: userId,
+    note: revalidate ? `${note} — repasse en revue (était « ${dash.status} »)` : note,
+  });
+  if (error) console.warn("dashboard_status_history :", error.message);
+  return { saved, status, revalidate, notice: revalidationNotice(dash.status, revalidate) };
+}
