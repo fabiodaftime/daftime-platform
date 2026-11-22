@@ -1,0 +1,126 @@
+<!doctype html>
+<!--
+  Entrée HTML autonome des landings Hong Kong (voir build.rollupOptions dans vite.config.ts).
+  Même principe que portugal/index.html : lang="fr", Open Graph propres, et un bundle qui
+  n'embarque pas l'application. Trois entrées, une par URL, pour que les scrapers sans JS
+  (Facebook, WhatsApp, LinkedIn) voient le bon titre, la bonne canonical et le bon Open Graph :
+    hong-kong/index.html           → /hong-kong           (angle structure, et repli /hong-kong/*)
+    hong-kong/emirats/index.html   → /hong-kong/emirats
+    hong-kong/portugal/index.html  → /hong-kong/portugal
+  Même script src/hong-kong.tsx pour les trois : l'angle est déduit du chemin. Les meta de cette
+  entrée et des deux autres doivent rester alignées (ne changer que titre, description, canonical,
+  og:url, og:title, og:description, twitter:*). En production, vercel.json réécrit les chemins ;
+  en dev, vite.config.ts rejoue ces rewrites.
+
+  Le pixel Meta est posé ici, en dur, comme dans index.html : il part au chargement,
+  avant React, donc les rebonds rapides sont captés. Même ID que les LP e-commerce.
+-->
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#1A1D56" />
+
+    <!-- Préconnexion cal.com : l'iframe de RDV est montée au scroll, on ouvre la connexion avant -->
+    <link rel="preconnect" href="https://cal.com" crossorigin />
+    <link rel="preconnect" href="https://app.cal.com" crossorigin />
+    <link rel="dns-prefetch" href="https://cal.com" />
+
+    <!-- Polices : une seule famille (Poppins), 3 graisses, en chargement NON bloquant -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      media="print"
+      onload="this.media='all'"
+      href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600&display=swap"
+    />
+    <noscript>
+      <link
+        rel="stylesheet"
+        href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600&display=swap"
+      />
+    </noscript>
+
+    <link rel="canonical" href="https://www.daftime-advisory-platform.com/hong-kong/portugal" />
+    <title>Société à Hong Kong depuis le Portugal — Daftime</title>
+    <meta
+      name="description"
+      content="Entrepreneur au Portugal : Hong Kong est sorti de la liste noire portugaise. Fin des dividendes surtaxés, retour au régime classique, régime offshore hongkongais toujours disponible. Création, secrétariat, compta et audit inclus. Réserve 20 minutes."
+    />
+    <meta name="robots" content="index, follow" />
+
+    <!-- Open Graph — URL d'image ABSOLUE + dimensions (aperçu fiable Facebook/LinkedIn) -->
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content="fr_FR" />
+    <meta property="og:site_name" content="Daftime Advisory" />
+    <meta property="og:title" content="Hong Kong hors liste noire : ta société, déclarée correctement au Portugal." />
+    <meta
+      property="og:description"
+      content="Fin des dividendes surtaxés à 35 %, fin de la justification de chaque transaction : on revient au régime classique. Le régime offshore hongkongais, lui, est toujours là. Daftime est installé au Portugal et à Hong Kong."
+    />
+    <meta property="og:url" content="https://www.daftime-advisory-platform.com/hong-kong/portugal" />
+    <meta
+      property="og:image"
+      content="https://www.daftime-advisory-platform.com/og-hong-kong.jpg"
+    />
+    <meta
+      property="og:image:secure_url"
+      content="https://www.daftime-advisory-platform.com/og-hong-kong.jpg"
+    />
+    <meta property="og:image:type" content="image/jpeg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Daftime Hong Kong — depuis le Portugal" />
+
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Hong Kong hors liste noire : ta société, déclarée correctement au Portugal." />
+    <meta
+      name="twitter:description"
+      content="Retour au régime classique côté portugais, régime offshore hongkongais toujours là. Daftime est installé au Portugal et à Hong Kong."
+    />
+    <meta
+      name="twitter:image"
+      content="https://www.daftime-advisory-platform.com/og-hong-kong.jpg"
+    />
+
+    <!-- Favicons auto-hébergés (mêmes fichiers que l'application) -->
+    <link rel="icon" href="/favicon.ico" sizes="any" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="256x256" href="/favicon.png" />
+    <link rel="apple-touch-icon" href="/favicon.png" />
+
+    <!-- Vérification de domaine Meta (Business Manager) -->
+    <meta name="facebook-domain-verification" content="bah4ze2xh3iduliiw7n4oyac5xfupg" />
+
+    <!-- Pixel Meta + Clarity coupés en local : les visites de développement ne polluent pas les statistiques pub. -->
+    <script>window.__dftLocal = /^(localhost|127\.0\.0\.1|\[::1\])$|\.localhost$/.test(location.hostname);</script>
+
+    <!-- Meta Pixel Code -->
+    <script>
+      if (!window.__dftLocal) {
+      !function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,document,'script','https://connect.facebook.net/en_US/fbevents.js');
+      fbq('init', '2166358790810988');
+      fbq('track', 'PageView');
+      }
+    </script>
+    <!-- End Meta Pixel Code -->
+
+    <!-- Microsoft Clarity (heatmaps + rejeux de session) — même projet que les autres LP, filtrer sur l'URL /hong-kong/portugal.
+         Les ouvertures de FAQ y sont taguées (faq_ouverte) via src/lib/tracking.ts. -->
+    <script type="text/javascript">
+      if (!window.__dftLocal) (function(c,l,a,r,i,t,y){
+          c[a]=c[a]||function(){(c[a].q=c[a].q||[]).push(arguments)};
+          t=l.createElement(r);t.async=1;t.src="https://www.clarity.ms/tag/"+i;
+          y=l.getElementsByTagName(r)[0];y.parentNode.insertBefore(t,y);
+      })(window, document, "clarity", "script", "z1na59v72o");
+    </script>
+  </head>
+
+  <body>
+    <!-- Meta Pixel (repli sans JS) — doit être dans <body> -->
+    <noscript><img height="1" width="1" style="display:none" src="https://www.facebook.com/tr?id=2166358790810988&ev=PageView&noscript=1"/></noscript>
+    <div id="root"></div>
+    <script type="module" src="/src/hong-kong.tsx"></script>
+  </body>
+</html>

@@ -50,9 +50,11 @@ export default defineConfig(() => ({
         portugal: path.resolve(__dirname, "portugal/index.html"),
         // Landing « consultation e-commerce » + sa page /merci. Voir src/consultation.tsx.
         consultation: path.resolve(__dirname, "consultation-ecommerce/index.html"),
-        // Landings Hong Kong (3 angles, un gabarit) — entrée autonome, même principe que Portugal.
-        // Une seule entrée pour /hong-kong, /hong-kong/emirats, /hong-kong/portugal. Voir src/hong-kong.tsx.
+        // Landings Hong Kong (3 angles, un gabarit) — entrées autonomes, même principe que Portugal.
+        // Une entrée HTML par URL (meta et Open Graph propres), le même script src/hong-kong.tsx.
         hongkong: path.resolve(__dirname, "hong-kong/index.html"),
+        hongkongEmirats: path.resolve(__dirname, "hong-kong/emirats/index.html"),
+        hongkongPortugal: path.resolve(__dirname, "hong-kong/portugal/index.html"),
       },
     },
   },
