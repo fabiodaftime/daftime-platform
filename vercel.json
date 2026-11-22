@@ -9,6 +9,18 @@
       "destination": "/portugal/confidentialite.html"
     },
     {
+      "source": "/hong-kong",
+      "destination": "/hong-kong/index.html"
+    },
+    {
+      "source": "/hong-kong/emirats",
+      "destination": "/hong-kong/index.html"
+    },
+    {
+      "source": "/hong-kong/portugal",
+      "destination": "/hong-kong/index.html"
+    },
+    {
       "source": "/consultation-ecommerce",
       "destination": "/consultation-ecommerce/index.html"
     },
@@ -17,7 +29,7 @@
       "destination": "/consultation-ecommerce/index.html"
     },
     {
-      "source": "/((?!assets/|dashboards/|portugal/|consultation-ecommerce/|.*\\..*).*)",
+      "source": "/((?!assets/|dashboards/|portugal/|hong-kong/|consultation-ecommerce/|.*\\..*).*)",
       "destination": "/index.html"
     }
   ]

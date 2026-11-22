@@ -1,6 +1,31 @@
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
+import { readFileSync } from "fs";
 import react from "@vitejs/plugin-react-swc";
 import path from "path";
+
+// En dev, Vite ignore vercel.json : /portugal ou /hong-kong/emirats tomberaient sur le SPA
+// (index.html) au lieu de leur entrée autonome. On rejoue ici les rewrites « exacts » de
+// vercel.json (ceux sans regex), pour que les entrées répondent aux mêmes URLs qu'en production.
+function vercelRewritesInDev(): Plugin {
+  const { rewrites } = JSON.parse(readFileSync(path.resolve(__dirname, "vercel.json"), "utf8")) as {
+    rewrites: { source: string; destination: string }[];
+  };
+  const exact = new Map(rewrites.filter((r) => !/[()?*+]/.test(r.source)).map((r) => [r.source, r.destination]));
+  return {
+    name: "daftime-vercel-rewrites-dev",
+    apply: "serve",
+    configureServer(server) {
+      server.middlewares.use((req, _res, next) => {
+        const url = req.url ?? "";
+        const q = url.indexOf("?");
+        const pathname = (q === -1 ? url : url.slice(0, q)).replace(/\/+$/, "") || "/";
+        const dest = exact.get(pathname);
+        if (dest) req.url = dest + (q === -1 ? "" : url.slice(q));
+        next();
+      });
+    },
+  };
+}
 
 // https://vitejs.dev/config/
 export default defineConfig(() => ({
@@ -8,7 +33,7 @@ export default defineConfig(() => ({
     host: "::",
     port: 8080,
   },
-  plugins: [react()],
+  plugins: [react(), vercelRewritesInDev()],
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),
@@ -25,6 +50,9 @@ export default defineConfig(() => ({
         portugal: path.resolve(__dirname, "portugal/index.html"),
         // Landing « consultation e-commerce » + sa page /merci. Voir src/consultation.tsx.
         consultation: path.resolve(__dirname, "consultation-ecommerce/index.html"),
+        // Landings Hong Kong (3 angles, un gabarit) — entrée autonome, même principe que Portugal.
+        // Une seule entrée pour /hong-kong, /hong-kong/emirats, /hong-kong/portugal. Voir src/hong-kong.tsx.
+        hongkong: path.resolve(__dirname, "hong-kong/index.html"),
       },
     },
   },
