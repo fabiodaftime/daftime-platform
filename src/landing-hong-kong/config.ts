@@ -59,9 +59,12 @@ export const PRICING = {
 
 // ───────────────────────────────────────────────────────────────── Dates ──
 /**
- * Sortie de Hong Kong de la liste noire portugaise, telle qu'annoncée dans les
- * vidéos (« depuis le 1er janvier de cette année », tournées en novembre 2026).
- * ⚠️ À confirmer avec la Portaria avant diffusion.
+ * Sortie de Hong Kong de la liste noire portugaise (Portaria n.º 150/2004).
+ * Confirmé le 22 nov. 2026 : Portaria n.º 292/2025/1 du 5 septembre 2025, en
+ * vigueur le 6 septembre 2025, effets au 1er janvier 2026 — Hong Kong,
+ * Liechtenstein et Uruguay retirés, aucune juridiction ajoutée.
+ * Veille : Proposta de Lei n.º 90/XVII (juillet 2026) pour aligner la liste
+ * nationale sur la liste UE ; Hong Kong n'y figure pas, sans effet attendu.
  */
 export const BLACKLIST_EXIT = '1er janvier 2026';
 
