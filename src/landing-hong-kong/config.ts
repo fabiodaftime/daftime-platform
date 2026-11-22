@@ -22,14 +22,13 @@ export const PAGE_PATH: Record<Angle, string> = {
 const CAL_USER = 'fabio-vieira-daftime-advisory';
 /**
  * Un event cal.com PAR ANGLE, pour attribuer les RDV à la bonne campagne.
- * ⚠️ Les trois pointent pour l'instant sur l'event découverte existant (30 min).
- *    Créer trois events « Intro Call - Daftime Hong Kong (20min) » dans cal.com
- *    et remplacer les slugs ci-dessous — rien d'autre à toucher.
+ * Trois events « Intro Call - Daftime Hong Kong … (20min) » créés le 22 nov. 2026
+ * par duplication de « Intro Call - Daftime Portugal (20min) » (Google Meet, 20 min).
  */
 const CAL_EVENT: Record<Angle, string> = {
-  emirats: 'rendez-vous-decouverte-daftime-advisory-30min',
-  portugal: 'rendez-vous-decouverte-daftime-advisory-30min',
-  structure: 'rendez-vous-decouverte-daftime-advisory-30min',
+  emirats: 'intro-call-daftime-hong-kong-emirats-20min',
+  portugal: 'intro-call-daftime-hong-kong-portugal-20min',
+  structure: 'intro-call-daftime-hong-kong-20min',
 };
 export type Cal = { url: string; fullUrl: string };
 export const calFor = (angle: Angle): Cal => ({
