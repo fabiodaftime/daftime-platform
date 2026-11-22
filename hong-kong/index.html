@@ -2,11 +2,15 @@
 <!--
   Entrée HTML autonome des landings Hong Kong (voir build.rollupOptions dans vite.config.ts).
   Même principe que portugal/index.html : lang="fr", Open Graph propres, et un bundle qui
-  n'embarque pas l'application. Une seule entrée pour les trois URLs — /hong-kong,
-  /hong-kong/emirats, /hong-kong/portugal — l'angle est déduit du chemin dans src/hong-kong.tsx,
-  qui ajuste aussi la canonical ; le <title> est posé par la page (docTitle de l'angle).
-  En production, vercel.json réécrit ces trois chemins vers ce fichier ; en dev, vite.config.ts
-  rejoue ces rewrites.
+  n'embarque pas l'application. Trois entrées, une par URL, pour que les scrapers sans JS
+  (Facebook, WhatsApp, LinkedIn) voient le bon titre, la bonne canonical et le bon Open Graph :
+    hong-kong/index.html           → /hong-kong           (angle structure, et repli /hong-kong/*)
+    hong-kong/emirats/index.html   → /hong-kong/emirats
+    hong-kong/portugal/index.html  → /hong-kong/portugal
+  Même script src/hong-kong.tsx pour les trois : l'angle est déduit du chemin. Les meta de cette
+  entrée et des deux autres doivent rester alignées (ne changer que titre, description, canonical,
+  og:url, og:title, og:description, twitter:*). En production, vercel.json réécrit les chemins ;
+  en dev, vite.config.ts rejoue ces rewrites.
 
   Le pixel Meta est posé ici, en dur, comme dans index.html : il part au chargement,
   avant React, donc les rebonds rapides sont captés. Même ID que les LP e-commerce.
@@ -58,13 +62,13 @@
     <meta property="og:url" content="https://www.daftime-advisory-platform.com/hong-kong" />
     <meta
       property="og:image"
-      content="https://www.daftime-advisory-platform.com/og-hong-kong.png"
+      content="https://www.daftime-advisory-platform.com/og-hong-kong.jpg"
     />
     <meta
       property="og:image:secure_url"
-      content="https://www.daftime-advisory-platform.com/og-hong-kong.png"
+      content="https://www.daftime-advisory-platform.com/og-hong-kong.jpg"
     />
-    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:type" content="image/jpeg" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta property="og:image:alt" content="Daftime Hong Kong — la bonne structure à Hong Kong" />
@@ -77,7 +81,7 @@
     />
     <meta
       name="twitter:image"
-      content="https://www.daftime-advisory-platform.com/og-hong-kong.png"
+      content="https://www.daftime-advisory-platform.com/og-hong-kong.jpg"
     />
 
     <!-- Favicons auto-hébergés (mêmes fichiers que l'application) -->

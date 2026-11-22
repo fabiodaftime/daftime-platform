@@ -1,4 +1,16 @@
 {
+  "trailingSlash": false,
+  "headers": [
+    {
+      "source": "/assets/(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=31536000, immutable"
+        }
+      ]
+    }
+  ],
   "rewrites": [
     {
       "source": "/portugal",
@@ -14,10 +26,14 @@
     },
     {
       "source": "/hong-kong/emirats",
-      "destination": "/hong-kong/index.html"
+      "destination": "/hong-kong/emirats/index.html"
     },
     {
       "source": "/hong-kong/portugal",
+      "destination": "/hong-kong/portugal/index.html"
+    },
+    {
+      "source": "/hong-kong/(.*)",
       "destination": "/hong-kong/index.html"
     },
     {
