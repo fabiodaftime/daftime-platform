@@ -1,12 +1,15 @@
 // Envois de documents des PROSPECTS (landing /restauration, option « envoyer mes documents »).
-// Lecture seule + suivi : coordonnées, pub d'origine, fichiers déposés (téléchargement par lien signé
+// Consultation + suivi : coordonnées, pub d'origine, fichiers déposés (téléchargement par lien signé
 // de 60 s, le bucket est privé), et passage « à traiter » → « traité ».
-// Données écrites par l'edge function prospect-intake ; RLS : super_admin uniquement (phase 46).
+// Suppression définitive d'un envoi (fichiers PUIS demande) : la landing promet au prospect qu'il peut
+// la demander. Les fichiers partent par l'API Storage ; si un seul résiste, la demande est conservée,
+// pour ne jamais laisser de fichiers sans la fiche qui permet de les retrouver.
+// Données écrites par l'edge function prospect-intake ; RLS : super_admin uniquement (phases 46 et 47).
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { supabase } from '@/integrations/supabase/client';
 import { Button } from '@/components/ui/button';
-import { Check, Download, Mail, Phone, RefreshCw } from 'lucide-react';
+import { Check, Download, Mail, Phone, RefreshCw, Trash2 } from 'lucide-react';
 import { AppShell } from '@/components/layout/AppShell';
 
 const BUCKET = 'prospect-uploads';
@@ -32,6 +35,8 @@ export default function AdminProspects() {
   const [rows, setRows] = useState<Row[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [confirmId, setConfirmId] = useState<string | null>(null); // envoi dont la suppression attend une confirmation
+  const [deleting, setDeleting] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -53,6 +58,31 @@ export default function AdminProspects() {
     const { error: err } = await supabase.from('prospect_submissions' as any).update({ status }).eq('id', r.id);
     if (err) { setError(err.message); return; }
     setRows((cur) => cur.map((x) => (x.id === r.id ? { ...x, status } : x)));
+  };
+  // Suppression définitive : tout le dossier de l'envoi (y compris un fichier déposé mais non annoncé), puis la fiche.
+  const remove = async (r: Row) => {
+    setDeleting(r.id);
+    setError(null);
+    try {
+      const store = supabase.storage.from(BUCKET);
+      const { data: objects, error: listErr } = await store.list(r.id, { limit: 100 });
+      if (listErr) { setError(`Suppression impossible (lecture des fichiers) : ${listErr.message}`); return; }
+      const paths = (objects ?? []).map((o) => `${r.id}/${o.name}`);
+      if (paths.length) {
+        const { data: removed, error: rmErr } = await store.remove(paths);
+        // Sans droit de suppression, l'API répond « ok » avec une liste vide : on compte ce qui est réellement parti.
+        if (rmErr || (removed?.length ?? 0) < paths.length) {
+          setError(`Suppression interrompue : ${paths.length - (removed?.length ?? 0)} fichier(s) n'ont pas pu être effacés. La demande est conservée.`);
+          return;
+        }
+      }
+      const { error: delErr, count } = await supabase.from('prospect_submissions' as any).delete({ count: 'exact' }).eq('id', r.id);
+      if (delErr || !count) { setError(`Fichiers effacés, mais la demande n'a pas pu être supprimée${delErr ? ` : ${delErr.message}` : '.'}`); return; }
+      setRows((cur) => cur.filter((x) => x.id !== r.id));
+    } finally {
+      setDeleting(null);
+      setConfirmId(null);
+    }
   };
 
   return (
@@ -110,7 +140,20 @@ export default function AdminProspects() {
                 )}
               </div>
 
-              <div className="mt-3 flex justify-end">
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                {confirmId === r.id ? (
+                  <div className="flex flex-wrap items-center gap-2 text-sm">
+                    <span className="text-destructive">Supprimer définitivement cette demande{r.files.length ? ' et ses fichiers' : ''} ?</span>
+                    <Button variant="destructive" size="sm" disabled={deleting === r.id} onClick={() => remove(r)}>
+                      {deleting === r.id ? 'Suppression…' : 'Oui, supprimer'}
+                    </Button>
+                    <Button variant="ghost" size="sm" disabled={deleting === r.id} onClick={() => setConfirmId(null)}>Annuler</Button>
+                  </div>
+                ) : (
+                  <Button variant="ghost" size="sm" className="text-muted-foreground hover:text-destructive" onClick={() => setConfirmId(r.id)}>
+                    <Trash2 className="w-4 h-4 mr-1" /> Supprimer
+                  </Button>
+                )}
                 {r.status === 'done' ? (
                   <Button variant="ghost" size="sm" onClick={() => setStatus(r, 'received')}>Remettre « à traiter »</Button>
                 ) : (
