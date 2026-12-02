@@ -55,6 +55,8 @@ export default defineConfig(() => ({
         hongkong: path.resolve(__dirname, "hong-kong/index.html"),
         hongkongEmirats: path.resolve(__dirname, "hong-kong/emirats/index.html"),
         hongkongPortugal: path.resolve(__dirname, "hong-kong/portugal/index.html"),
+        // Landing « restauration » (pubs hospitality : RDV ou envoi de documents). Voir src/restauration.tsx.
+        restauration: path.resolve(__dirname, "restauration/index.html"),
       },
     },
   },
