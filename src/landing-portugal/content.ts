@@ -71,6 +71,19 @@ export const CTA_LABEL = 'Réserver 20 minutes';
  * Plus courte que celle du hero : à ce stade le visiteur a déjà lu l'offre,
  * il lui manque juste la permission de cliquer.
  */
+/**
+ * Simulateur — un lien sous les tarifs, pas un cadre : la page n'a qu'une action (réserver) et un seul objet encadré.
+ * Ton informatif : une estimation, aucune promesse d'économie (règles de publicité de l'OCC).
+ */
+export const SIMULATOR = {
+  title: 'Indépendant ou société : ce qu’il te reste',
+  text:
+    'Tu entres ton chiffre d’affaires et tes charges. Le simulateur estime ce qu’il te reste, cotisations et ' +
+    'impôts payés, en indépendant et en société. Une estimation indicative, pas un conseil : on regarde ton cas ' +
+    'pendant l’appel.',
+  link: 'Faire l’estimation',
+} as const;
+
 export const CTA_REASSURANCE = 'Sans engagement. Tu repars avec une réponse claire, même si tu ne travailles pas avec nous.';
 
 // ───────────────────────────────────────────── Friction → réponse (fusionné) ──
