@@ -17,16 +17,20 @@
 // permanence une porte de sortie « ouvrir dans le navigateur », et une bannière
 // proactive quand on détecte une webview — même logique que BookingModal.
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { isInAppBrowser } from '@/lib/inApp';
 import { trackSchedule } from '@/lib/tracking';
 import { CAL } from './config';
+import { withCampaignParams } from './params';
 
 export function CalEmbed({ onBooked }: { onBooked?: () => void }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const inApp = isInAppBrowser();
+  // La campagne de la publicité (utm_* de l'adresse de la page) suit le visiteur jusqu'à cal.com : voir ./params.ts.
+  const src = useMemo(() => withCampaignParams(CAL.url), []);
+  const fullUrl = useMemo(() => withCampaignParams(CAL.fullUrl), []);
 
   // Le parent passe une lambda : on la garde dans un ref pour ne pas réarmer
   // l'observer ni le listener à chaque rendu.
@@ -75,7 +79,7 @@ export function CalEmbed({ onBooked }: { onBooked?: () => void }) {
     <div ref={hostRef} className="overflow-hidden rounded-2xl border bg-card">
       {inApp && (
         <a
-          href={CAL.fullUrl}
+          href={fullUrl}
           target="_blank"
           rel="noopener noreferrer"
           className="flex items-center justify-center gap-1.5 border-b border-amber-200 bg-amber-50 px-4 py-2.5 text-xs font-medium text-amber-800"
@@ -95,7 +99,7 @@ export function CalEmbed({ onBooked }: { onBooked?: () => void }) {
         )}
         {visible && (
           <iframe
-            src={CAL.url}
+            src={src}
             title="Réserver 20 minutes avec Daftime Portugal"
             loading="lazy"
             onLoad={() => setLoaded(true)}
@@ -105,7 +109,7 @@ export function CalEmbed({ onBooked }: { onBooked?: () => void }) {
       </div>
 
       <a
-        href={CAL.fullUrl}
+        href={fullUrl}
         target="_blank"
         rel="noopener noreferrer"
         className="block border-t bg-muted/40 py-2.5 text-center text-xs text-muted-foreground hover:text-primary"
