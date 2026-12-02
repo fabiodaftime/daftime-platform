@@ -47,10 +47,11 @@ import { trackFaqOpen, trackViewContent } from '@/lib/tracking';
 import { FLAGS, HOST, LEGAL, LINKS, PRICING } from '@/landing-portugal/config';
 import {
   ARGUMENTS, COVERED, CTA_REASSURANCE, DUO, FAQ, HERO_REASSURANCE, HERO_SUBTITLE, HERO_VARIANTS,
-  PROOF, type HeroVariantKey,
+  PROOF, SIMULATOR, type HeroVariantKey,
 } from '@/landing-portugal/content';
 import { BOOKING_ANCHOR, CtaButton } from '@/landing-portugal/CtaButton';
 import { CalEmbed } from '@/landing-portugal/CalEmbed';
+import { withCampaignParams } from '@/landing-portugal/params';
 
 /** `?a=1|3` → variante de hero. Paramètre absent ou invalide → variante 1. */
 function useHeroVariant() {
@@ -75,6 +76,8 @@ export default function LandingPortugal() {
   const hero = useHeroVariant();
   const [booked, setBooked] = useState(false);
   const [showSticky, setShowSticky] = useState(false);
+  // La campagne de la publicité suit le visiteur jusqu'au simulateur, puis jusqu'à son rendez-vous.
+  const simulatorHref = useMemo(() => withCampaignParams(LINKS.simulator), []);
 
   // Barre CTA mobile + signal d'intérêt à mi-page (convention des LP du repo).
   useEffect(() => {
@@ -222,6 +225,19 @@ export default function LandingPortugal() {
                 {CTA_REASSURANCE}
               </p>
             </div>
+          </div>
+
+          {/* Simulateur : un filet et un lien, pas un second objet encadré ni une iframe (webviews Instagram). */}
+          <div className="mt-10 border-t pt-8">
+            <h3 className="text-lg font-semibold tracking-tight">{SIMULATOR.title}</h3>
+            <p className="mt-3 max-w-xl text-[15px] leading-relaxed text-muted-foreground">{SIMULATOR.text}</p>
+            <a
+              href={simulatorHref}
+              className="mt-3 inline-flex min-h-[44px] touch-manipulation items-center gap-2 text-[15px] font-semibold underline decoration-accent decoration-2 underline-offset-4"
+            >
+              {SIMULATOR.link}
+              <ArrowRight className="h-4 w-4" aria-hidden />
+            </a>
           </div>
         </div>
       </section>

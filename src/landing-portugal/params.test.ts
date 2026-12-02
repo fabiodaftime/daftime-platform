@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CAL } from './config';
+import { CAL, LINKS } from './config';
 import { withCampaignParams } from './params';
 
 describe('LP Portugal — paramètres de campagne transmis à cal.com', () => {
@@ -29,5 +29,13 @@ describe('LP Portugal — paramètres de campagne transmis à cal.com', () => {
     expect(out.searchParams.has('utm_source')).toBe(false);
     expect(out.searchParams.get('metadata[utm_campaign]')).toHaveLength(200);
     expect(withCampaignParams('pas une adresse', '?utm_source=meta')).toBe('pas une adresse');
+  });
+
+  it('le lien du simulateur porte la campagne, pour qu’elle suive le visiteur jusqu’à son rendez-vous', () => {
+    const out = new URL(withCampaignParams(LINKS.simulator, '?a=1&utm_source=meta&utm_campaign=Portugal%20-%20Accounting'));
+    expect(out.origin + out.pathname).toBe('https://hub.daftimeportugal.com/simulator/');
+    expect(out.searchParams.get('utm_source')).toBe('meta');
+    expect(out.searchParams.get('utm_campaign')).toBe('Portugal - Accounting');
+    expect(withCampaignParams(LINKS.simulator, '')).toBe(LINKS.simulator);
   });
 });

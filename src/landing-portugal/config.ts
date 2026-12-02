@@ -128,4 +128,9 @@ export const LINKS = {
    * Fichier : public/portugal/confidentialite.html
    */
   privacy: '/portugal/confidentialite',
+  /**
+   * Simulateur « indépendant ou société » : page publique du hub Daftime Portugal. Elle ne calcule qu'avec des
+   * barèmes validés par la contabilista ; la campagne de la publicité y est relayée (voir ./params.ts).
+   */
+  simulator: 'https://hub.daftimeportugal.com/simulator/',
 } as const;
