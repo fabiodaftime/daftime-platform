@@ -73,6 +73,7 @@ const AdminClientSettings = lazy(() => import("./pages/admin/AdminClientSettings
 const AdminAdvisors = lazy(() => import("./pages/admin/AdminAdvisors"));
 const AdminActivities = lazy(() => import("./pages/admin/AdminActivities"));
 const AdminCatalog = lazy(() => import("./pages/admin/AdminCatalog"));
+const AdminProspects = lazy(() => import("./pages/admin/AdminProspects"));
 const ClientSpace = lazy(load.ClientSpace);
 const NotFound = lazy(() => import("./pages/NotFound"));
 
@@ -309,6 +310,14 @@ const App = () => {
               element={
                 <ProtectedRoute requireSuperAdmin>
                   <AdminLabarileImport />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/admin/prospects"
+              element={
+                <ProtectedRoute requireSuperAdmin>
+                  <AdminProspects />
                 </ProtectedRoute>
               }
             />

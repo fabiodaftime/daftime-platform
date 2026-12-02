@@ -57,6 +57,14 @@ export function trackSchedule(params: Params = {}): void {
   track('appointment_booked', params, { skipMeta: true });
 }
 
+/** Demande réellement envoyée (formulaire « envoyer mes documents » soumis avec succès) → Meta
+ *  "SubmitApplication". Distinct de "Lead" (simple clic sur un CTA) : c'est la conversion à optimiser
+ *  pour le parcours « documents », comme "Schedule" l'est pour le parcours « rendez-vous ». */
+export function trackSubmitApplication(params: Params = {}): void {
+  try { window.fbq?.('track', 'SubmitApplication', params); } catch { /* noop */ }
+  track('documents_sent', params, { skipMeta: true });
+}
+
 /** Intérêt marqué (ex. scroll 50 % de la landing) → Meta "ViewContent". Une seule fois par session. */
 let viewContentFired = false;
 export function trackViewContent(params: Params = {}): void {

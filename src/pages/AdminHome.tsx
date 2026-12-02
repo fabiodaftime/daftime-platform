@@ -221,6 +221,7 @@ export default function AdminHome() {
                 {subLink(<Headset className="w-4 h-4" />, 'Conseillers', () => navigate('/admin/advisors'))}
                 {subLink(<Boxes className="w-4 h-4" />, 'Activités & templates', () => navigate('/admin/activities'))}
                 {subLink(<Users className="w-4 h-4" />, 'Utilisateurs', () => navigate('/admin/users'))}
+                {subLink(<Upload className="w-4 h-4" />, 'Envois prospects', () => navigate('/admin/prospects'))}
                 {subLink(<Upload className="w-4 h-4" />, 'Imports', () => navigate('/admin/csv-import'))}
                 {subLink(<Settings className="w-4 h-4" />, 'Outils legacy', () => navigate('/admin/data-sources'))}
               </div>
