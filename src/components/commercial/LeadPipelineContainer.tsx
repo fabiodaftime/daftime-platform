@@ -16,7 +16,7 @@ const eventsTable = () => supabase.from('lead_events' as any);
 
 export function LeadPipelineContainer() {
   const navigate = useNavigate();
-  const { user, isSuperAdmin } = useAuth();
+  const { user, isSuperAdmin, seesAllClients } = useAuth();
   const [leads, setLeads] = useState<Lead[]>([]);
   const [eventsByLead, setEventsByLead] = useState<Record<string, LeadEvent[] | undefined>>({});
   const [advisors, setAdvisors] = useState<{ id: string; name: string }[]>([]);
@@ -99,7 +99,7 @@ export function LeadPipelineContainer() {
       onNote={note}
       onCreate={create}
       onDelete={remove}
-      onOpenDocuments={isSuperAdmin ? () => navigate('/admin/prospects') : undefined}
+      onOpenDocuments={seesAllClients ? () => navigate('/admin/prospects') : undefined}
     />
   );
 }

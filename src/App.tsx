@@ -316,7 +316,7 @@ const App = () => {
             <Route
               path="/admin/prospects"
               element={
-                <ProtectedRoute requireSuperAdmin>
+                <ProtectedRoute requireAllClients>
                   <AdminProspects />
                 </ProtectedRoute>
               }

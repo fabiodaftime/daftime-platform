@@ -43,7 +43,7 @@ export function LeadPipeline({
   onNote: (id: string, text: string) => Promise<void> | void;
   onCreate: (lead: NewLead) => Promise<string | null> | string | null; // renvoie un message d'erreur, ou null
   onDelete: (id: string) => Promise<void> | void;
-  /** Absent quand l'utilisateur n'a pas accès aux fichiers des prospects (réservés au super admin). */
+  /** Absent quand l'utilisateur n'a pas accès aux fichiers des prospects (un collaborateur). */
   onOpenDocuments?: () => void;
 }) {
   const [filter, setFilter] = useState<Filter>('ouverts');
