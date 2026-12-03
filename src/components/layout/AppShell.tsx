@@ -6,7 +6,7 @@ import { useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { useAuth } from '@/hooks/useAuth';
 import { Button } from '@/components/ui/button';
-import { ArrowLeft, LogOut, Monitor, Moon, MoreHorizontal, Sun, X } from 'lucide-react';
+import { ArrowLeft, KeyRound, LogOut, Monitor, Moon, MoreHorizontal, Sun, X } from 'lucide-react';
 import daftimeLogo from '@/assets/daftime-logo-trans.png';
 import { StaffCommand } from './StaffCommand';
 import { useV2Theme } from './theme';
@@ -83,6 +83,8 @@ export function AppShell({
                         ))}
                       </div>
                     </div>
+                    {/* Seul chemin vers /profile : changer son mot de passe une fois connecté, sans passer par un mail. */}
+                    <button onClick={() => { setMenu(false); navigate('/profile'); }} className="w-full flex items-center gap-2 px-3 py-2 rounded-md text-sm hover:bg-muted transition"><KeyRound className="w-4 h-4" /> Profil et mot de passe</button>
                     <button onClick={doSignOut} className="w-full flex items-center gap-2 px-3 py-2 rounded-md text-sm hover:bg-muted transition"><LogOut className="w-4 h-4" /> Se déconnecter</button>
                   </motion.div>
                 )}
