@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/input';
 import { Plus, Trash2 } from 'lucide-react';
 import { deleteClient } from '@/lib/genericApi';
 import { AppShell } from '@/components/layout/AppShell';
+import { useAuth } from '@/hooks/useAuth';
 import { Shimmer } from '@/components/motion';
 
 function slugify(s: string) {
@@ -15,6 +16,7 @@ function slugify(s: string) {
 
 export default function AdminClients() {
   const navigate = useNavigate();
+  const { isSuperAdmin } = useAuth(); // supprimer un dossier : super admin seulement
   const [clients, setClients] = useState<any[]>([]);
   const [activityTypes, setActivityTypes] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -108,9 +110,11 @@ export default function AdminClients() {
                     <div className="font-semibold">{c.name}</div>
                     <div className="text-xs text-muted-foreground">{c.currency}{c.requires_supervision ? ' · supervision' : ''}</div>
                   </button>
-                  <button onClick={() => removeClient(c)} title="Supprimer" className="text-muted-foreground hover:text-destructive">
-                    <Trash2 className="w-4 h-4" />
-                  </button>
+                  {isSuperAdmin && (
+                    <button onClick={() => removeClient(c)} title="Supprimer" className="text-muted-foreground hover:text-destructive">
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  )}
                 </div>
               ))}
             </div>

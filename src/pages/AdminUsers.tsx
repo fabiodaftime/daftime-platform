@@ -51,11 +51,21 @@ interface UserWithRoles {
   created_at: string;
   roles: {
     id: string;
-    role: 'super_admin' | 'client_admin' | 'client_viewer';
+    role: string;
     company_id: string | null;
     company_name?: string;
   }[];
 }
+
+// Rôles de l'équipe Daftime (sans entreprise rattachée). Le super admin ne se donne pas depuis cet écran.
+type TeamRole = 'collaborateur' | 'manager' | 'admin';
+const TEAM_ROLES: TeamRole[] = ['collaborateur', 'manager', 'admin'];
+const TEAM_ROLE_LABEL: Record<TeamRole, string> = {
+  collaborateur: 'Collaborateur : ses dossiers',
+  manager: 'Manager : tous les dossiers',
+  admin: 'Admin : tous les dossiers',
+};
+const isTeamRole = (r: string): r is TeamRole => (TEAM_ROLES as string[]).includes(r);
 
 interface Company {
   id: string;
@@ -118,7 +128,7 @@ export default function AdminUsers() {
           .filter(r => r.user_id === profile.id)
           .map(r => ({
             id: r.id,
-            role: r.role as 'super_admin' | 'client_admin' | 'client_viewer',
+            role: r.role as string,
             company_id: r.company_id,
             company_name: r.company_id ? companyMap.get(r.company_id) : undefined
           }));
@@ -265,6 +275,33 @@ export default function AdminUsers() {
     }
   };
 
+  // Rôle d'équipe : un seul par personne. On retire l'ancien (collaborateur / manager / admin) puis on pose le nouveau.
+  const handleSetTeamRole = async (u: UserWithRoles, next: TeamRole | '') => {
+    const current = u.roles.find((r) => isTeamRole(r.role))?.role ?? '';
+    if (next === current) return;
+    const who = u.full_name || u.email;
+    const question = next
+      ? `Donner à ${who} le rôle d'équipe « ${TEAM_ROLE_LABEL[next]} » ?\n\nCette personne verra le suivi commercial et les dossiers clients correspondants.`
+      : `Retirer ${who} de l'équipe Daftime ? Cette personne ne verra plus les dossiers ni le suivi commercial.`;
+    if (!confirm(question)) return;
+    setSubmitting(true);
+    try {
+      const { error: delError } = await supabase.from('user_roles').delete().eq('user_id', u.id).in('role', TEAM_ROLES);
+      if (delError) throw delError;
+      if (next) {
+        const { error: insError } = await supabase.from('user_roles').insert({ user_id: u.id, role: next });
+        if (insError) throw insError;
+      }
+      toast({ title: next ? 'Rôle d\'équipe donné' : 'Rôle d\'équipe retiré', description: next ? `${who} : ${TEAM_ROLE_LABEL[next]}` : who });
+      fetchUsers();
+    } catch (error: any) {
+      console.error('Error setting team role:', error);
+      toast({ title: 'Erreur', description: error.message || 'Impossible de modifier le rôle d\'équipe', variant: 'destructive' });
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   const handleRemoveAccess = async (roleId: string) => {
     try {
       const { error } = await supabase
@@ -347,6 +384,15 @@ export default function AdminUsers() {
       {/* Main content */}
       <main className="max-w-7xl mx-auto px-6 py-8">
         <PlatformAccessNotice />
+        <div className="mb-6 rounded-lg border bg-card p-4 text-sm">
+          <div className="font-medium">Équipe Daftime</div>
+          <p className="mt-1 text-muted-foreground">
+            La colonne « Équipe Daftime » donne accès à la plateforme côté cabinet. Collaborateur : le suivi commercial et
+            les seuls dossiers rattachés à son conseiller (écran Conseillers). Manager : le suivi commercial et tous les
+            dossiers. La configuration, les utilisateurs, les documents envoyés par les prospects et les suppressions
+            restent réservés aux super admins.
+          </p>
+        </div>
         {/* Actions bar */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-8">
           <div className="relative">
@@ -422,6 +468,7 @@ export default function AdminUsers() {
             <TableHeader>
               <TableRow>
                 <TableHead>Utilisateur</TableHead>
+                <TableHead>Équipe Daftime</TableHead>
                 <TableHead>Accès aux dashboards</TableHead>
                 <TableHead>Créé le</TableHead>
                 <TableHead className="text-right">Actions</TableHead>
@@ -430,7 +477,7 @@ export default function AdminUsers() {
             <TableBody>
               {loading ? (
                 <TableRow>
-                  <TableCell colSpan={4} className="text-center py-8">
+                  <TableCell colSpan={5} className="text-center py-8">
                     <div className="flex items-center justify-center gap-2">
                       <div className="w-4 h-4 border-2 border-primary border-t-transparent rounded-full animate-spin" />
                       Chargement...
@@ -439,7 +486,7 @@ export default function AdminUsers() {
                 </TableRow>
               ) : filteredUsers.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={4} className="text-center py-8">
+                  <TableCell colSpan={5} className="text-center py-8">
                     <Users className="w-12 h-12 text-muted-foreground mx-auto mb-2" />
                     <p className="text-muted-foreground">Aucun utilisateur trouvé</p>
                   </TableCell>
@@ -454,11 +501,29 @@ export default function AdminUsers() {
                       </div>
                     </TableCell>
                     <TableCell>
+                      {u.roles.some((r) => r.role === 'super_admin') ? (
+                        getRoleBadge('super_admin')
+                      ) : (
+                        <select
+                          aria-label={`Rôle d'équipe de ${u.full_name || u.email}`}
+                          value={u.roles.find((r) => isTeamRole(r.role))?.role ?? ''}
+                          onChange={(e) => handleSetTeamRole(u, e.target.value as TeamRole | '')}
+                          disabled={submitting}
+                          className="h-9 rounded-md border border-input bg-background px-2 text-sm max-w-[230px]"
+                        >
+                          <option value="">Pas dans l'équipe</option>
+                          <option value="collaborateur">{TEAM_ROLE_LABEL.collaborateur}</option>
+                          <option value="manager">{TEAM_ROLE_LABEL.manager}</option>
+                          {u.roles.some((r) => r.role === 'admin') && <option value="admin">{TEAM_ROLE_LABEL.admin}</option>}
+                        </select>
+                      )}
+                    </TableCell>
+                    <TableCell>
                       <div className="flex flex-wrap gap-2">
-                        {u.roles.length === 0 ? (
+                        {u.roles.filter((r) => !isTeamRole(r.role) && r.role !== 'super_admin').length === 0 ? (
                           <span className="text-sm text-muted-foreground italic">Aucun accès</span>
                         ) : (
-                          u.roles.map((role) => (
+                          u.roles.filter((r) => !isTeamRole(r.role) && r.role !== 'super_admin').map((role) => (
                             <div key={role.id} className="flex items-center gap-1">
                               {getRoleBadge(role.role)}
                               {role.company_name && (

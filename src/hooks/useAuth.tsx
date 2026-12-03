@@ -2,7 +2,11 @@ import { useState, useEffect, createContext, useContext, ReactNode } from 'react
 import { User, Session } from '@supabase/supabase-js';
 import { supabase } from '@/integrations/supabase/client';
 
-type AppRole = 'super_admin' | 'client_admin' | 'client_viewer';
+type AppRole = 'super_admin' | 'client_admin' | 'client_viewer' | 'admin' | 'manager' | 'collaborateur' | 'client';
+
+// Équipe Daftime. « collaborateur » ne voit que les dossiers rattachés à son conseiller ; les trois autres voient tout.
+const STAFF_ROLES: AppRole[] = ['admin', 'manager', 'collaborateur', 'super_admin'];
+const ALL_CLIENTS_ROLES: AppRole[] = ['admin', 'manager', 'super_admin'];
 
 interface UserRole {
   role: AppRole;
@@ -15,6 +19,10 @@ interface AuthContextType {
   roles: UserRole[];
   loading: boolean;
   isSuperAdmin: boolean;
+  /** Membre de l'équipe Daftime (admin, manager, collaborateur ou super admin). */
+  isStaff: boolean;
+  /** Voit tous les dossiers (admin, manager, super admin) : un collaborateur ne voit que les siens. */
+  seesAllClients: boolean;
   signIn: (email: string, password: string) => Promise<{ error: Error | null }>;
   signUp: (email: string, password: string, fullName: string) => Promise<{ error: Error | null }>;
   signOut: () => Promise<void>;
@@ -108,6 +116,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const isSuperAdmin = roles.some(r => r.role === 'super_admin');
+  const isStaff = roles.some(r => STAFF_ROLES.includes(r.role));
+  const seesAllClients = roles.some(r => ALL_CLIENTS_ROLES.includes(r.role));
 
   return (
     <AuthContext.Provider value={{
@@ -116,6 +126,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       roles,
       loading,
       isSuperAdmin,
+      isStaff,
+      seesAllClients,
       signIn,
       signUp,
       signOut,

@@ -5,10 +5,12 @@ import { AppLoading } from '@/components/layout/AppLoading';
 interface ProtectedRouteProps {
   children: React.ReactNode;
   requireSuperAdmin?: boolean;
+  /** Réservé à l'équipe Daftime (tous rôles d'équipe). Les données restent filtrées par dossier côté base. */
+  requireStaff?: boolean;
 }
 
-export function ProtectedRoute({ children, requireSuperAdmin = false }: ProtectedRouteProps) {
-  const { user, loading, isSuperAdmin } = useAuth();
+export function ProtectedRoute({ children, requireSuperAdmin = false, requireStaff = false }: ProtectedRouteProps) {
+  const { user, loading, isSuperAdmin, isStaff } = useAuth();
 
   if (loading) return <AppLoading />;
 
@@ -17,6 +19,10 @@ export function ProtectedRoute({ children, requireSuperAdmin = false }: Protecte
   }
 
   if (requireSuperAdmin && !isSuperAdmin) {
+    return <Navigate to="/" replace />;
+  }
+
+  if (requireStaff && !isStaff) {
     return <Navigate to="/" replace />;
   }
 
