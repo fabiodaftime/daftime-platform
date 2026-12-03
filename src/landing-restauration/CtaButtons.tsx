@@ -31,21 +31,24 @@ export function CtaButtons({
   placement,
   onDark = false,
   compact = false,
+  header = false,
   only,
 }: {
-  /** Où se trouvent ces boutons (hero, options, offre, apres_faq, final, sticky). */
+  /** Où se trouvent ces boutons (entete, hero, options, offre, apres_faq, sticky). */
   placement: string;
   /** Sur fond navy : bouton principal clair, second bouton en contour blanc. */
   onDark?: boolean;
   /** Barre collante mobile : deux boutons côte à côte, moins hauts. */
   compact?: boolean;
+  /** En-tête collant (ordinateur) : deux petits boutons, libellés complets. */
+  header?: boolean;
   /** N'afficher qu'une des deux actions (bloc « deux façons de démarrer »). */
   only?: 'booking' | 'documents';
 }) {
-  const size = compact ? 'h-12 px-2 text-[14px]' : 'h-14 px-7 text-base sm:h-12';
-  const width = compact ? 'min-w-0 flex-1' : 'w-full sm:w-auto';
+  const size = header ? 'h-9 px-3.5 text-[13px]' : compact ? 'h-12 px-2 text-[14px]' : 'h-14 px-7 text-base sm:h-12';
+  const width = header ? '' : compact ? 'min-w-0 flex-1' : 'w-full sm:w-auto';
   return (
-    <div className={compact ? 'flex gap-2.5' : 'flex flex-col gap-3 sm:flex-row sm:flex-wrap'}>
+    <div className={header ? 'flex gap-2' : compact ? 'flex gap-2.5' : 'flex flex-col gap-3 sm:flex-row sm:flex-wrap'}>
       {only !== 'documents' && (
         <Button
           onClick={() => goBooking(placement)}

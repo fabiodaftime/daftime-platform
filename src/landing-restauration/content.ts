@@ -9,13 +9,17 @@
 //
 // REGISTRE : « tu », comme dans trois pubs sur quatre et sur les autres landings.
 //
+// PAGE COURTE, à la demande de Fabio (3 déc. 2026) : pas de tableau comparatif ni de liste d'objections,
+// les deux actions arrivent juste après l'offre. Pas de marché annoncé dans le hero : la page ne vise
+// pas que Dubaï (bureaux à Dubaï, Paris, Lisbonne et Hong Kong).
+//
 // RIEN D'INVENTÉ : pas de nombre de clients, pas de logo, pas de prix tant qu'il
 // n'y en a pas de réel. Les montants cités sont ceux des vidéos. Aucun tiret
 // cadratin dans les textes affichés.
 
 export type HeroVariant = { eyebrow: string; title: string };
 
-const EYEBROW = 'Restaurants, cafés, hôtels · Dubaï et Émirats';
+const EYEBROW = 'Restaurants, cafés, hôtels';
 
 /** `?a=N` → titre du hero. 0 = arrivée sans paramètre. */
 export const HERO_VARIANTS: Record<number, HeroVariant> = {
@@ -57,7 +61,7 @@ export const PROOF: { label: string; detail: string }[] = [
   { label: 'Un directeur financier', detail: 'Pas un logiciel de plus : quelqu’un qui lit tes chiffres et te dit quoi en faire.' },
   { label: 'Ton secteur', detail: 'Food cost, masse salariale, livraison, saisonnalité : on ne parle que de ça.' },
   { label: '48 heures', detail: 'Entre la réception de tes documents et ton premier diagnostic.' },
-  { label: 'Dubaï et Émirats', detail: 'Cabinet installé à Dubaï. On accompagne aussi des établissements ailleurs.' },
+  { label: 'Quatre bureaux', detail: 'Dubaï, Paris, Lisbonne et Hong Kong. Et tout peut se faire à distance.' },
 ];
 
 /** Le visuel du hero : un écran de caisse, une seule ligne allumée (repris de la pub hosp3). */
@@ -76,70 +80,6 @@ export const KPI_PREVIEW = {
   hot: { label: 'Commissions plateformes', value: '- 3 000 €' },
   caption: 'Illustration. Sur ton écran, la ligne qui coûte n’est pas en rouge : c’est notre travail de la trouver.',
 } as const;
-
-/** Tableau « ce que tu regardes / ce qu'on te montre ». */
-export const COMPARISON = {
-  title: 'Ce que ton solde bancaire ne te dit pas',
-  cols: ['Ce que tu regardes aujourd’hui', 'Ce qu’on te montre'] as [string, string],
-  rows: [
-    {
-      label: 'Rentabilité',
-      a: 'Le chiffre d’affaires, et ce qu’il reste sur le compte à la fin du mois.',
-      b: 'Ta marge réelle, canal par canal : salle, livraison, événements.',
-    },
-    {
-      label: 'Livraison',
-      a: 'Du volume en plus, donc une bonne nouvelle.',
-      b: 'Ce qu’il te reste après les commissions des plateformes, et les créneaux où elles te coûtent plus qu’elles ne rapportent.',
-    },
-    {
-      label: 'Équipe',
-      a: 'Une masse salariale qu’on constate en fin de mois.',
-      b: 'Ton staff cost en pourcentage du chiffre d’affaires, suivi chaque mois, avec le seuil à ne pas dépasser.',
-    },
-    {
-      label: 'Trésorerie',
-      a: 'Le solde du jour.',
-      b: 'Une prévision à 13 semaines : le creux de l’été, vu dès le printemps.',
-    },
-    {
-      label: 'Fiabilité',
-      a: 'Trois chiffres différents entre la caisse, la banque et le comptable.',
-      b: 'Un seul chiffre, rapproché entre tes sources et audité avant toute analyse.',
-    },
-  ],
-  caveat:
-    'Exemples tirés de situations rencontrées chez des restaurateurs. Les montants sont arrondis et les prénoms modifiés.',
-} as const;
-
-/** Friction → réponse : ce qu'on entend chez les restaurateurs, et ce qu'on en fait. */
-export const FRICTIONS: { quote: string; answer: string; detail: string }[] = [
-  {
-    quote: '« Mon restaurant est plein, et à la fin du mois il ne reste rien. »',
-    answer: 'On cherche les fuites de marge',
-    detail:
-      'Des achats qui montent sans que la carte suive, une livraison vendue à perte, un staff cost au-dessus de 35 %. ' +
-      'Trois fuites classiques, invisibles dans un chiffre d’affaires qui progresse.',
-  },
-  {
-    quote: '« Mon comptable m’envoie les chiffres deux mois après. »',
-    answer: 'Tu pilotes sur le mois en cours',
-    detail:
-      'On part de ta caisse et de ta banque, pas du bilan. Tu décides sur des chiffres récents, au moment où tu peux encore agir.',
-  },
-  {
-    quote: '« J’ai déjà une caisse qui sort tous les rapports. »',
-    answer: 'Un tableau ne prend pas de décision',
-    detail:
-      'Chiffre d’affaires, ticket moyen, remises, annulations : tu les as tous à l’écran. Le directeur financier te dit lesquels regarder, et quoi changer.',
-  },
-  {
-    quote: '« L’été à Dubaï, je serre les dents et j’attends septembre. »',
-    answer: 'On voit le creux 13 semaines avant',
-    detail:
-      'Décaler des travaux, mensualiser un loyer, recruter à la fin de l’été plutôt qu’au début : ces décisions se prennent au printemps, pas en juillet.',
-  },
-];
 
 /** Les deux façons de démarrer, telles qu'annoncées dans les vidéos. */
 export const OPTIONS = {
@@ -196,9 +136,9 @@ export const FAQ: { q: string; a: string }[] = [
       'Du moment que tu as une caisse, une banque et l’envie de savoir où part ta marge.',
   },
   {
-    q: 'Je ne suis pas à Dubaï, ça fonctionne quand même ?',
+    q: 'Où intervenez-vous ?',
     a:
-      'Oui. On est installés à Dubaï, mais tout se fait à distance : ' +
+      'Partout. Nos bureaux sont à Dubaï, Paris, Lisbonne et Hong Kong, et tout peut se faire à distance : ' +
       'documents en ligne, restitution en visio. Les repères changent d’un pays à l’autre, la méthode non.',
   },
   {
@@ -206,12 +146,6 @@ export const FAQ: { q: string; a: string }[] = [
     a:
       'Non. Ton comptable tient ta comptabilité et tes obligations. Nous, on s’occupe du pilotage : ' +
       'lire tes chiffres chaque mois, repérer ce qui coûte, et t’aider à décider. On travaille avec ses chiffres, pas contre lui.',
-  },
-  {
-    q: 'En combien de temps ai-je un retour ?',
-    a:
-      '48 heures après réception de documents exploitables. Si on ne peut pas les traiter en l’état, ' +
-      'on te fait une demande complémentaire et le délai repart de là.',
   },
   {
     q: 'Mes documents sont-ils en sécurité ?',
@@ -226,11 +160,6 @@ export const FAQ: { q: string; a: string }[] = [
       'et du nombre de sites : il t’est annoncé après le premier diagnostic, avant toute décision de ta part.',
   },
 ];
-
-export const FINAL = {
-  title: 'Tes chiffres parlent. Encore faut-il savoir les écouter.',
-  body: 'Un tableau ne prend pas de décision. Un directeur financier, si. Choisis ta façon de démarrer.',
-} as const;
 
 /** Section « envoyer mes documents ». */
 export const DOCS = {
@@ -252,7 +181,6 @@ export const DOCS = {
     whatsapp: 'WhatsApp ou téléphone',
     message: 'Un mot sur ta situation (facultatif)',
   },
-  cityPlaceholder: 'Dubaï',
   whatsappHint: 'Pour te joindre plus vite s’il manque un document.',
   filesLabel: 'Tes documents',
   filesCta: 'Choisir des fichiers',
