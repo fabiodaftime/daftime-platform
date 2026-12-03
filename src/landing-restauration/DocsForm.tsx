@@ -167,7 +167,7 @@ export function DocsForm() {
         </label>
         <label className={labelClass}>
           {DOCS.fields.city}
-          <input className={inputClass} value={f.city} onChange={set('city')} placeholder={DOCS.cityPlaceholder} autoComplete="address-level2" maxLength={80} disabled={sending} />
+          <input className={inputClass} value={f.city} onChange={set('city')} autoComplete="address-level2" maxLength={80} disabled={sending} />
         </label>
         <label className={labelClass}>
           {DOCS.fields.email}

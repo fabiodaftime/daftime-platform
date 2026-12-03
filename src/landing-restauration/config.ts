@@ -64,7 +64,7 @@ export const KINDS = [
 
 // ────────────────────────────────────────────────────────── Interrupteurs ──
 export const FLAGS = {
-  /** Barre collante en bas d'écran mobile (les deux actions), à partir de 60 % de viewport scrollé. */
+  /** Barre collante en bas d’écran mobile (les deux actions), dès que les boutons du hero sortent de l’écran. */
   stickyMobileCta: true,
 } as const;
 

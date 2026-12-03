@@ -1,6 +1,7 @@
 // ═══════════════════════════════════════════════════════════════════════════
 //  Landing DAFTIME ADVISORY « restauration » — une page pour les quatre pubs
-//  hospitality (restaurants, cafés, hôtels ; Dubaï et Émirats d'abord).
+//  hospitality (restaurants, cafés, hôtels ; aucun marché annoncé : bureaux à
+//  Dubaï, Paris, Lisbonne et Hong Kong).
 //
 //    /restauration          `?a=1..4` change UNIQUEMENT le titre du hero, pour
 //                           que chaque vidéo retrouve sa promesse à l'arrivée.
@@ -10,24 +11,28 @@
 //    2. envoyer ses documents → section #documents (formulaire + dépôt de fichiers)
 //  Textes dans src/landing-restauration/content.ts, valeurs dans config.ts.
 //
+//  PAGE COURTE (retours de Fabio, 3 déc. 2026) : hero, preuve, les deux options,
+//  l'offre, puis directement le calendrier et le formulaire ; la FAQ passe après.
+//  Plus de tableau comparatif ni de liste d'objections : ils retardaient l'action.
+//  Les deux boutons SUIVENT le visiteur : dans l'en-tête collant sur ordinateur,
+//  dans une barre en bas d'écran sur téléphone.
+//
 //  Même doctrine éditoriale que les landings Portugal et Hong Kong :
-//   1. Un seul objet encadré en navy : le bloc offre. Le reste est séparé par
-//      des filets, pas par des conteneurs (le formulaire et le calendrier sont
-//      des outils, pas des encadrés éditoriaux).
+//   1. Un seul objet éditorial encadré en navy : le bloc offre.
 //   2. Aucune série de blocs jumeaux : des listes, des hairlines.
 //   3. Aucun carré d'icône teinté ; les icônes ponctuent, ne décorent pas.
 //   Pas d'apparition au scroll : l'essentiel du trafic arrive par la webview
 //   Instagram, le contenu doit être visible sans qu'aucun effet ne s'exécute.
 // ═══════════════════════════════════════════════════════════════════════════
-import { useEffect, useMemo, useState } from 'react';
-import { ArrowRight, Check, ShieldCheck, Stamp } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowRight, Check, Stamp } from 'lucide-react';
 import daftimeLogo from '@/assets/daftime-logo-trans.png';
 import daftimeLogoWhite from '@/assets/daftime-logo-white-en.png';
 import { Button } from '@/components/ui/button';
 
 import { CAL, FLAGS, HOST, LEGAL, LINKS, PAGE_KEY } from '@/landing-restauration/config';
 import {
-  BOOKING, COMPARISON, CTA_REASSURANCE, DOCS, DOC_TITLE, FAQ, FINAL, FRICTIONS, HEADER_LABEL,
+  BOOKING, CTA_REASSURANCE, DOCS, DOC_TITLE, FAQ, HEADER_LABEL,
   HERO_REASSURANCE, HERO_SUBTITLE, HERO_VARIANTS, KPI_PREVIEW, OFFER, OPTIONS, PROOF,
 } from '@/landing-restauration/content';
 import { BOOKING_ANCHOR, CtaButtons, DOCS_ANCHOR } from '@/landing-restauration/CtaButtons';
@@ -87,40 +92,56 @@ export default function LandingRestauration() {
   const hero = useHeroVariant();
   const [booked, setBooked] = useState(false);
   const [showSticky, setShowSticky] = useState(false);
+  const heroCta = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     document.title = DOC_TITLE;
   }, []);
 
   // Barre d'actions mobile + signal d'intérêt à mi-page (convention des LP du repo).
+  // La barre apparaît dès que les boutons du hero sortent de l'écran, et s'efface tant que le
+  // calendrier ou le formulaire est à l'écran (elle ne doit recouvrir ni l'un ni l'autre).
   useEffect(() => {
     const onScroll = () => {
-      const y = window.scrollY;
-      const h = document.documentElement.scrollHeight - window.innerHeight;
-      // Masquée une fois les sections d'action atteintes : elle ne doit pas recouvrir le calendrier ni le formulaire.
-      const actionsTop = document.getElementById(BOOKING_ANCHOR)?.getBoundingClientRect().top ?? Infinity;
-      setShowSticky(y > window.innerHeight * 0.6 && actionsTop > window.innerHeight * 0.85);
-      if (h > 0 && y / h >= 0.5) trackViewContent({ page: PAGE_KEY });
+      const vh = window.innerHeight;
+      const h = document.documentElement.scrollHeight - vh;
+      if (h > 0 && window.scrollY / h >= 0.5) trackViewContent({ page: PAGE_KEY });
+      const heroGone = (heroCta.current?.getBoundingClientRect().bottom ?? 0) < 0;
+      const inAction = [BOOKING_ANCHOR, DOCS_ANCHOR].some((id) => {
+        const r = document.getElementById(id)?.getBoundingClientRect();
+        return !!r && r.top < vh * 0.85 && r.bottom > vh * 0.2;
+      });
+      setShowSticky(heroGone && !inAction);
     };
+    onScroll();
     window.addEventListener('scroll', onScroll, { passive: true });
-    return () => window.removeEventListener('scroll', onScroll);
+    window.addEventListener('resize', onScroll);
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('resize', onScroll);
+    };
   }, []);
 
   return (
     <div className="min-h-screen bg-background text-foreground antialiased">
-      {/* ───────────────────────────────────────────────────────── En-tête ── */}
-      <header className="border-b">
+      {/* ───────────────────────────────────────────────────────── En-tête ──
+          Collant. Sur ordinateur il porte les deux actions en permanence ;
+          sur téléphone c'est la barre du bas qui prend le relais. */}
+      <header className="sticky top-0 z-40 border-b bg-background/95 backdrop-blur">
         <div className="mx-auto flex h-14 max-w-5xl items-center gap-3 px-5">
           <img src={daftimeLogo} alt="Daftime" width={96} height={22} className="h-[22px] w-auto" />
           <span className="h-4 w-px bg-border" aria-hidden />
           <span className="text-[11px] font-bold uppercase tracking-[0.28em] text-primary">{HEADER_LABEL}</span>
+          <div className="ml-auto hidden sm:block">
+            <CtaButtons placement="entete" header />
+          </div>
         </div>
       </header>
 
       {/* ───────────────────────────────────────────────────────────── Hero ──
           Texte et les DEUX actions à gauche ; à droite (sous le texte sur
           mobile), l'écran de caisse de la pub : une seule ligne allumée. */}
-      <section className="mx-auto grid max-w-5xl items-center gap-10 px-5 pb-12 pt-12 lg:grid-cols-[1.1fr_0.9fr] lg:gap-14 sm:pb-16 sm:pt-20">
+      <section className="mx-auto grid max-w-5xl items-center gap-10 px-5 pb-12 pt-10 lg:grid-cols-[1.1fr_0.9fr] lg:gap-14 sm:pb-16 sm:pt-16">
         <div>
           <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-muted-foreground">{hero.eyebrow}</p>
           <span className="mt-3.5 block h-1 w-14 rounded-full bg-accent" aria-hidden />
@@ -128,7 +149,7 @@ export default function LandingRestauration() {
             {hero.title}
           </h1>
           <p className="mt-6 max-w-xl text-[17px] leading-relaxed text-muted-foreground sm:text-lg">{HERO_SUBTITLE}</p>
-          <div className="mt-9">
+          <div className="mt-9" ref={heroCta}>
             <CtaButtons placement="hero" />
             <p className="mt-3.5 flex items-start gap-2 text-[15px] leading-relaxed text-muted-foreground">
               <Check className="mt-1 h-4 w-4 flex-shrink-0 text-emerald-600" aria-hidden />
@@ -156,10 +177,10 @@ export default function LandingRestauration() {
       {/* ───────────────────────────────────────── Deux façons de démarrer ──
           La promesse de fin de vidéo, tenue dès le deuxième écran : deux
           colonnes de texte (pas deux cartes), chacune avec SON action. */}
-      <section className="mx-auto max-w-5xl px-5 py-12 sm:py-20">
+      <section className="mx-auto max-w-5xl px-5 py-12 sm:py-16">
         <SectionTitle>{OPTIONS.title}</SectionTitle>
         <p className="mt-4 max-w-xl text-[15px] leading-relaxed text-muted-foreground">{OPTIONS.intro}</p>
-        <div className="mt-10 grid gap-10 sm:mt-12 sm:grid-cols-2 sm:gap-12">
+        <div className="mt-9 grid gap-10 sm:grid-cols-2 sm:gap-12">
           {OPTIONS.items.map((o) => (
             <div key={o.label}>
               <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-muted-foreground">{o.step}</p>
@@ -174,66 +195,16 @@ export default function LandingRestauration() {
         </div>
       </section>
 
-      {/* ────────────────────────────────────────────────────── Comparaison ──
-          Deux colonnes et des filets. La colonne de droite porte le texte
-          plein, la gauche reste en gris. */}
-      <section className="border-t">
-        <div className="mx-auto max-w-5xl px-5 py-12 sm:py-20">
-          <SectionTitle>{COMPARISON.title}</SectionTitle>
-          <div className="mt-8 sm:mt-10">
-            <div className="hidden grid-cols-[0.7fr_1fr_1.2fr] gap-x-8 border-b pb-3 sm:grid">
-              <span />
-              <span className="text-[11px] font-bold uppercase tracking-[0.18em] text-muted-foreground">{COMPARISON.cols[0]}</span>
-              <span className="text-[11px] font-bold uppercase tracking-[0.18em] text-primary">{COMPARISON.cols[1]}</span>
-            </div>
-            <dl className="border-t sm:border-t-0">
-              {COMPARISON.rows.map((r) => (
-                <div key={r.label} className="grid gap-y-2 border-b py-5 sm:grid-cols-[0.7fr_1fr_1.2fr] sm:gap-x-8">
-                  <dt className="text-[16px] font-medium leading-snug tracking-tight">{r.label}</dt>
-                  <dd className="text-[15px] leading-relaxed text-muted-foreground">
-                    <span className="mb-0.5 block text-[11px] font-bold uppercase tracking-[0.18em] sm:hidden">{COMPARISON.cols[0]}</span>
-                    {r.a}
-                  </dd>
-                  <dd className="text-[15px] leading-relaxed text-foreground">
-                    <span className="mb-0.5 block text-[11px] font-bold uppercase tracking-[0.18em] text-primary sm:hidden">{COMPARISON.cols[1]}</span>
-                    {r.b}
-                  </dd>
-                </div>
-              ))}
-            </dl>
-          </div>
-          <p className="mt-6 text-[13px] leading-relaxed text-muted-foreground">{COMPARISON.caveat}</p>
-        </div>
-      </section>
-
-      {/* ────────────────────────────────────── Friction → réponse (fusionné) ──
-          La citation à gauche, la réponse à droite ; empilées sur mobile. */}
-      <section className="border-t">
-        <div className="mx-auto max-w-5xl px-5 py-12 sm:py-20">
-          <SectionTitle>Ce qu’on entend, et ce qu’on en fait</SectionTitle>
-          <ul className="mt-8 border-t sm:mt-10">
-            {FRICTIONS.map((a) => (
-              <li key={a.quote} className="grid gap-x-10 gap-y-2.5 border-b py-6 sm:grid-cols-2 sm:py-7">
-                <p className="text-[17px] font-medium leading-snug tracking-tight sm:text-lg">{a.quote}</p>
-                <p className="text-[15px] leading-relaxed text-muted-foreground">
-                  <span className="font-semibold text-foreground">{a.answer}.</span> {a.detail}
-                </p>
-              </li>
-            ))}
-          </ul>
-        </div>
-      </section>
-
       {/* ──────────────────────────────────────────────────────────── Offre ──
           LE seul objet éditorial encadré de la page, en navy. */}
       <section className="border-y bg-secondary">
-        <div className="mx-auto max-w-5xl px-5 py-12 sm:py-20">
+        <div className="mx-auto max-w-5xl px-5 py-12 sm:py-16">
           <SectionTitle>{OFFER.title}</SectionTitle>
           <p className="mt-4 max-w-xl text-[15px] leading-relaxed text-muted-foreground">{OFFER.intro}</p>
 
-          <div className="mt-10 rounded-2xl bg-primary p-7 text-primary-foreground sm:p-11">
+          <div className="mt-9 rounded-2xl bg-primary p-7 text-primary-foreground sm:p-10">
             <p className="text-[22px] font-semibold leading-snug tracking-tight sm:text-[28px]">{OFFER.headline}</p>
-            <ul className="mt-9 space-y-3.5 border-t border-white/15 pt-8">
+            <ul className="mt-7 space-y-3.5 border-t border-white/15 pt-7">
               {OFFER.included.map((x) => (
                 <li key={x} className="flex items-start gap-3 text-[15px] leading-relaxed">
                   <Check className="mt-1 h-4 w-4 flex-shrink-0 text-accent" aria-hidden />
@@ -241,8 +212,8 @@ export default function LandingRestauration() {
                 </li>
               ))}
             </ul>
-            <p className="mt-8 text-[13px] leading-relaxed text-primary-foreground/60">{OFFER.footnote}</p>
-            <div className="mt-9">
+            <p className="mt-7 text-[13px] leading-relaxed text-primary-foreground/60">{OFFER.footnote}</p>
+            <div className="mt-8">
               <CtaButtons placement="offre" onDark />
               <p className="mt-3.5 text-[15px] leading-relaxed text-primary-foreground/70">{CTA_REASSURANCE}</p>
             </div>
@@ -250,12 +221,57 @@ export default function LandingRestauration() {
         </div>
       </section>
 
+      {/* ─────────────────────────────────────────────────────── Réservation ──
+          scroll-mt-16 : l'en-tête collant ne doit pas recouvrir le titre à l'arrivée. */}
+      <section id={BOOKING_ANCHOR} className="scroll-mt-16 border-b">
+        <div className="mx-auto max-w-5xl px-5 py-12 sm:py-16">
+          <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-muted-foreground">Option 1</p>
+          <div className="mt-2">
+            <SectionTitle>{BOOKING.title}</SectionTitle>
+          </div>
+          <p className="mt-4 max-w-xl text-[15px] leading-relaxed text-muted-foreground">{BOOKING.sub}</p>
+          {booked && (
+            <p role="status" className="mt-6 border-l-2 border-emerald-600 bg-emerald-50 px-4 py-3 text-[15px] font-medium text-emerald-900">
+              {BOOKING.confirmed}
+            </p>
+          )}
+          <div className="mt-8">
+            <CalEmbed cal={CAL} page={PAGE_KEY} onBooked={() => setBooked(true)} />
+          </div>
+        </div>
+      </section>
+
+      {/* ──────────────────────────────────────────── Envoi de documents ── */}
+      <section id={DOCS_ANCHOR} className="scroll-mt-16 border-b bg-secondary">
+        <div className="mx-auto max-w-5xl px-5 py-12 sm:py-16">
+          <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-muted-foreground">Option 2</p>
+          <div className="mt-2">
+            <SectionTitle>{DOCS.title}</SectionTitle>
+          </div>
+          <p className="mt-4 max-w-xl text-[15px] leading-relaxed text-muted-foreground">{DOCS.sub}</p>
+          <div className="mt-8 grid gap-8 lg:grid-cols-[1fr_0.42fr] lg:gap-12">
+            <DocsForm />
+            <aside>
+              <h3 className="text-[11px] font-bold uppercase tracking-[0.18em] text-muted-foreground">{DOCS.checklistTitle}</h3>
+              <ul className="mt-4 space-y-3 border-t pt-5">
+                {DOCS.checklist.map((x) => (
+                  <li key={x} className="flex items-start gap-3 text-[15px] leading-relaxed">
+                    <Check className="mt-1 h-4 w-4 flex-shrink-0 text-emerald-600" aria-hidden />
+                    {x}
+                  </li>
+                ))}
+              </ul>
+            </aside>
+          </div>
+        </div>
+      </section>
+
       {/* ──────────────────────────────────────────────────────────────── FAQ ──
-          <details> natif : zéro JS, accessible au clavier. L'ouverture est
-          instrumentée : c'est la FAQ qui concentre le temps passé. */}
-      <section className="mx-auto max-w-5xl px-5 py-12 sm:py-20">
+          Après les deux actions : elle répond à ceux qui hésitent encore, sans
+          retarder ceux qui sont décidés. <details> natif : zéro JS. */}
+      <section className="mx-auto max-w-5xl px-5 py-12 sm:py-16">
         <SectionTitle>Questions fréquentes</SectionTitle>
-        <div className="mt-10 border-t">
+        <div className="mt-8 border-t">
           {FAQ.map((f) => (
             <details
               key={f.q}
@@ -275,61 +291,8 @@ export default function LandingRestauration() {
             </details>
           ))}
         </div>
-      </section>
-
-      {/* ────────────────────────────────────────────────── CTA de fin de page ── */}
-      <section className="bg-primary text-primary-foreground">
-        <div className="mx-auto flex max-w-5xl flex-col items-start gap-5 px-5 py-12 sm:py-16">
-          <ShieldCheck className="h-8 w-8 text-accent" aria-hidden />
-          <h2 className="max-w-xl text-[26px] font-semibold leading-[1.15] tracking-tight sm:text-[34px]">{FINAL.title}</h2>
-          <p className="max-w-lg text-[15px] leading-relaxed text-primary-foreground/75">{FINAL.body}</p>
-          <div className="w-full sm:w-auto">
-            <CtaButtons placement="final" onDark />
-          </div>
-        </div>
-      </section>
-
-      {/* ─────────────────────────────────────────────────────── Réservation ── */}
-      <section id={BOOKING_ANCHOR} className="scroll-mt-4 border-b bg-secondary">
-        <div className="mx-auto max-w-5xl px-5 py-12 sm:py-16">
-          <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-muted-foreground">Option 1</p>
-          <div className="mt-2">
-            <SectionTitle>{BOOKING.title}</SectionTitle>
-          </div>
-          <p className="mt-4 max-w-xl text-[15px] leading-relaxed text-muted-foreground">{BOOKING.sub}</p>
-          {booked && (
-            <p role="status" className="mt-6 border-l-2 border-emerald-600 bg-emerald-50 px-4 py-3 text-[15px] font-medium text-emerald-900">
-              {BOOKING.confirmed}
-            </p>
-          )}
-          <div className="mt-8">
-            <CalEmbed cal={CAL} page={PAGE_KEY} onBooked={() => setBooked(true)} />
-          </div>
-        </div>
-      </section>
-
-      {/* ──────────────────────────────────────────── Envoi de documents ── */}
-      <section id={DOCS_ANCHOR} className="scroll-mt-4 border-b">
-        <div className="mx-auto max-w-5xl px-5 py-12 sm:py-16">
-          <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-muted-foreground">Option 2</p>
-          <div className="mt-2">
-            <SectionTitle>{DOCS.title}</SectionTitle>
-          </div>
-          <p className="mt-4 max-w-xl text-[15px] leading-relaxed text-muted-foreground">{DOCS.sub}</p>
-          <div className="mt-8 grid gap-8 lg:grid-cols-[1fr_0.42fr] lg:gap-12">
-            <DocsForm />
-            <aside className="lg:order-none">
-              <h3 className="text-[11px] font-bold uppercase tracking-[0.18em] text-muted-foreground">{DOCS.checklistTitle}</h3>
-              <ul className="mt-4 space-y-3 border-t pt-5">
-                {DOCS.checklist.map((x) => (
-                  <li key={x} className="flex items-start gap-3 text-[15px] leading-relaxed">
-                    <Check className="mt-1 h-4 w-4 flex-shrink-0 text-emerald-600" aria-hidden />
-                    {x}
-                  </li>
-                ))}
-              </ul>
-            </aside>
-          </div>
+        <div className="mt-10">
+          <CtaButtons placement="apres_faq" />
         </div>
       </section>
 
