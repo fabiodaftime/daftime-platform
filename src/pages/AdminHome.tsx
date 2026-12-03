@@ -13,6 +13,7 @@ import { CountUp, GrowBar, Item, PageFade, Shimmer, Stagger, motion } from '@/co
 import { LOCATIONS, legacyDashboardRoute } from '@/lib/staff';
 import { currentPeriod, periodLabel, STATUS_LABELS } from '@/lib/genericApi';
 import { DocChecklistPanel } from '@/components/generic/DocChecklistPanel';
+import { LeadPipelineContainer } from '@/components/commercial/LeadPipelineContainer';
 import { reliabilityTone } from '@/components/generic/ControlsPanel';
 import { DOC_CHECKLIST } from '@/lib/docChecklist';
 
@@ -469,9 +470,11 @@ export default function AdminHome() {
           {/* ───────── COMMERCIAL ───────── */}
           {view === 'commercial' && (
             <>
-              <div>
-                <span className="eyebrow">Commercial</span>
-                <h1 className="text-2xl font-semibold tracking-tight mt-1">Checklists documents</h1>
+              {/* Suivi des leads (rendez-vous cal.com, envois de documents, ajouts manuels) — phase 48. */}
+              <LeadPipelineContainer />
+              <div className="pt-4">
+                <span className="eyebrow">Aide-mémoire</span>
+                <h2 className="text-xl font-semibold tracking-tight mt-1">Checklists documents</h2>
                 <p className="text-sm text-muted-foreground">Ce qu'il faut demander au prospect, par activité. Copie-colle pour l'envoyer.</p>
               </div>
               <div className="flex flex-wrap gap-2">

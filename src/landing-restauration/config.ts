@@ -27,6 +27,32 @@ export const PAGE_KEY = 'restauration';
 export type Cal = { url: string; fullUrl: string };
 export const CAL: Cal = { url: BOOKINGS.default.url, fullUrl: BOOKINGS.default.fullUrl };
 
+/**
+ * Ce que la page transmet à cal.com avec la réservation, pour le suivi commercial (onglet Commercial
+ * de la plateforme). cal.com recopie les `metadata[...]` tels quels dans son webhook ; Make les passe à
+ * l'edge function lead-intake. Le lead sait ainsi qu'il vient de /restauration, de quelle pub (`?a=`)
+ * et de quelle campagne (utm_*). Une adresse illisible ne doit jamais empêcher la prise de rendez-vous.
+ */
+const FORWARDED_UTM = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_id', 'utm_content', 'utm_term'] as const;
+export function withLeadContext(url: string, search?: string): string {
+  try {
+    const from = new URLSearchParams(search ?? window.location.search);
+    const u = new URL(url);
+    u.searchParams.set('metadata[origin]', PAGE_KEY);
+    const variant = from.get('a')?.trim().slice(0, 8);
+    if (variant) u.searchParams.set('metadata[variant]', variant);
+    for (const k of FORWARDED_UTM) {
+      const v = from.get(k)?.trim().slice(0, 200);
+      if (!v) continue;
+      u.searchParams.set(k, v);
+      u.searchParams.set(`metadata[${k}]`, v);
+    }
+    return u.toString();
+  } catch {
+    return url;
+  }
+}
+
 // ────────────────────────────────────────────────────────────── Meta Pixel ──
 // L'ID du pixel n'est PAS ici : le snippet se pose dans restauration/index.html,
 // avant React. Les événements passent par src/lib/tracking.ts :
