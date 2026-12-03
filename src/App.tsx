@@ -332,7 +332,7 @@ const App = () => {
             <Route
               path="/admin/clients"
               element={
-                <ProtectedRoute requireSuperAdmin>
+                <ProtectedRoute requireStaff>
                   <AdminClients />
                 </ProtectedRoute>
               }
@@ -340,7 +340,7 @@ const App = () => {
             <Route
               path="/admin/clients/:id"
               element={
-                <ProtectedRoute requireSuperAdmin>
+                <ProtectedRoute requireStaff>
                   <AdminClientCockpit />
                 </ProtectedRoute>
               }
@@ -348,7 +348,7 @@ const App = () => {
             <Route
               path="/admin/clients/:id/settings"
               element={
-                <ProtectedRoute requireSuperAdmin>
+                <ProtectedRoute requireStaff>
                   <AdminClientSettings />
                 </ProtectedRoute>
               }

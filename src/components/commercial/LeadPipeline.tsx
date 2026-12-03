@@ -43,7 +43,8 @@ export function LeadPipeline({
   onNote: (id: string, text: string) => Promise<void> | void;
   onCreate: (lead: NewLead) => Promise<string | null> | string | null; // renvoie un message d'erreur, ou null
   onDelete: (id: string) => Promise<void> | void;
-  onOpenDocuments: () => void;
+  /** Absent quand l'utilisateur n'a pas accès aux fichiers des prospects (réservés au super admin). */
+  onOpenDocuments?: () => void;
 }) {
   const [filter, setFilter] = useState<Filter>('ouverts');
   const [origin, setOrigin] = useState('');
@@ -109,7 +110,7 @@ export function LeadPipeline({
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button variant="outline" size="sm" onClick={onOpenDocuments}><FileText className="mr-1.5 h-4 w-4" /> Envois de documents</Button>
+          {onOpenDocuments && <Button variant="outline" size="sm" onClick={onOpenDocuments}><FileText className="mr-1.5 h-4 w-4" /> Envois de documents</Button>}
           <Button size="sm" onClick={() => { setAdding((v) => !v); setAddError(null); }}><Plus className="mr-1.5 h-4 w-4" /> Ajouter un lead</Button>
         </div>
       </div>
@@ -216,7 +217,7 @@ export function LeadPipeline({
                         <Video className="h-4 w-4" /> Lien de visio
                       </a>
                     )}
-                    {l.submission_id && (
+                    {l.submission_id && onOpenDocuments && (
                       <button onClick={onOpenDocuments} className="inline-flex items-center gap-1.5 text-primary hover:underline"><FileText className="h-4 w-4" /> Voir ses documents</button>
                     )}
                   </div>

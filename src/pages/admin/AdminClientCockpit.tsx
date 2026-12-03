@@ -82,7 +82,7 @@ const KEEP_NOTICE = '__keep_notice__';
 export default function AdminClientCockpit() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const { user } = useAuth();
+  const { user, isSuperAdmin } = useAuth();
 
   const [client, setClient] = useState<any>(null);
   const [period, setPeriod] = useState(currentPeriod());
@@ -569,9 +569,11 @@ export default function AdminClientCockpit() {
           <Button variant="ghost" size="sm" onClick={() => navigate(`/client/${id}`)} className="text-primary-foreground hover:bg-white/10">
             <Eye className="w-4 h-4 mr-1" /> Aperçu
           </Button>
-          <Button variant="ghost" size="icon" onClick={removeClient} className="text-primary-foreground hover:bg-white/10" title="Supprimer le client">
-            <Trash2 className="w-4 h-4" />
-          </Button>
+          {isSuperAdmin && (
+            <Button variant="ghost" size="icon" onClick={removeClient} className="text-primary-foreground hover:bg-white/10" title="Supprimer le client">
+              <Trash2 className="w-4 h-4" />
+            </Button>
+          )}
           <div className="hidden sm:flex items-center gap-1.5">
             <Button variant="ghost" size="icon" onClick={() => setPeriod(shiftPeriod(period, -1))} aria-label="Mois précédent" className="text-primary-foreground hover:bg-white/10 h-8 w-8">
               <ChevronLeft className="w-4 h-4" />

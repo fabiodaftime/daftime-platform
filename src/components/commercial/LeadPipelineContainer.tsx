@@ -99,7 +99,7 @@ export function LeadPipelineContainer() {
       onNote={note}
       onCreate={create}
       onDelete={remove}
-      onOpenDocuments={() => navigate('/admin/prospects')}
+      onOpenDocuments={isSuperAdmin ? () => navigate('/admin/prospects') : undefined}
     />
   );
 }

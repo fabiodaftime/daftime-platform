@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { supabase } from '@/integrations/supabase/client';
+import { useAuth } from '@/hooks/useAuth';
 import { Button } from '@/components/ui/button';
 import {
   Search, Plus, Users, Upload, Building2, ChevronRight, ChevronDown, Settings,
@@ -55,6 +56,9 @@ function labelAct(a: any): string {
 
 export default function AdminHome() {
   const navigate = useNavigate();
+  // Configuration (conseillers, utilisateurs, envois prospects, imports) : super admin seulement.
+  // Créer un dossier : équipe qui voit tous les dossiers (un collaborateur ne peut pas, la base le refuse).
+  const { isSuperAdmin, seesAllClients } = useAuth();
   const [clients, setClients] = useState<Client[]>([]);
   const [layoutByCompany, setLayoutByCompany] = useState<Record<string, string>>({});
   const [statusByClient, setStatusByClient] = useState<Record<string, string>>({});
@@ -214,10 +218,10 @@ export default function AdminHome() {
               </div>
             )}
             {item(view === 'commercial', <Target className="w-4 h-4 shrink-0" />, 'Commercial', () => setView('commercial'))}
-            {item(false, <Settings className="w-4 h-4 shrink-0" />, 'Configuration',
+            {isSuperAdmin && item(false, <Settings className="w-4 h-4 shrink-0" />, 'Configuration',
               () => setOpen((o) => ({ ...o, config: !o.config })),
               <ChevronDown className={`w-4 h-4 transition-transform ${open.config ? 'rotate-180' : ''}`} />)}
-            {open.config && (
+            {isSuperAdmin && open.config && (
               <div className="pl-3 space-y-0.5 border-l ml-5">
                 {subLink(<Headset className="w-4 h-4" />, 'Conseillers', () => navigate('/admin/advisors'))}
                 {subLink(<Boxes className="w-4 h-4" />, 'Activités & templates', () => navigate('/admin/activities'))}
@@ -228,7 +232,7 @@ export default function AdminHome() {
               </div>
             )}
           </nav>
-          <Button className="w-full rounded-xl" onClick={() => navigate('/admin/clients')}><Plus className="w-4 h-4 mr-2" /> Nouveau client</Button>
+          {seesAllClients && <Button className="w-full rounded-xl" onClick={() => navigate('/admin/clients')}><Plus className="w-4 h-4 mr-2" /> Nouveau client</Button>}
         </aside>
 
         {/* Contenu */}
