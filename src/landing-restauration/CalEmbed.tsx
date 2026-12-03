@@ -4,7 +4,7 @@
 // Meta « Schedule » sur le VRAI rendez-vous pris. Pas d'embed.js (son listener
 // global casse avec une iframe qu'il n'a pas créée).
 import { useEffect, useRef, useState } from 'react';
-import type { Cal } from './config';
+import { withLeadContext, type Cal } from './config';
 import { isInAppBrowser } from '@/lib/inApp';
 import { trackSchedule } from '@/lib/tracking';
 
@@ -50,7 +50,7 @@ export function CalEmbed({ cal, page, onBooked }: { cal: Cal; page: string; onBo
     <div ref={hostRef} className="overflow-hidden rounded-2xl border bg-card">
       {inApp && (
         <a
-          href={cal.fullUrl}
+          href={withLeadContext(cal.fullUrl)}
           target="_blank"
           rel="noopener noreferrer"
           className="flex items-center justify-center gap-1.5 border-b border-amber-200 bg-amber-50 px-4 py-2.5 text-xs font-medium text-amber-800"
@@ -67,7 +67,7 @@ export function CalEmbed({ cal, page, onBooked }: { cal: Cal; page: string; onBo
         )}
         {visible && (
           <iframe
-            src={cal.url}
+            src={withLeadContext(cal.url)}
             title="Prendre rendez-vous avec Daftime Advisory (30 minutes)"
             loading="lazy"
             onLoad={() => setLoaded(true)}
@@ -76,7 +76,7 @@ export function CalEmbed({ cal, page, onBooked }: { cal: Cal; page: string; onBo
         )}
       </div>
       <a
-        href={cal.fullUrl}
+        href={withLeadContext(cal.fullUrl)}
         target="_blank"
         rel="noopener noreferrer"
         className="block border-t bg-muted/40 py-2.5 text-center text-xs text-muted-foreground hover:text-primary"
