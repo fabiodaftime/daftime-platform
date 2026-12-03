@@ -388,8 +388,8 @@ export default function AdminUsers() {
           <div className="font-medium">Équipe Daftime</div>
           <p className="mt-1 text-muted-foreground">
             La colonne « Équipe Daftime » donne accès à la plateforme côté cabinet. Collaborateur : le suivi commercial et
-            les seuls dossiers rattachés à son conseiller (écran Conseillers). Manager : le suivi commercial et tous les
-            dossiers. La configuration, les utilisateurs, les documents envoyés par les prospects et les suppressions
+            les seuls dossiers rattachés à son conseiller (écran Conseillers). Manager : le suivi commercial, les documents
+            envoyés par les prospects et tous les dossiers. La configuration, les utilisateurs et les suppressions
             restent réservés aux super admins.
           </p>
         </div>

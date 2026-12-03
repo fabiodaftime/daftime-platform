@@ -7,10 +7,12 @@ interface ProtectedRouteProps {
   requireSuperAdmin?: boolean;
   /** Réservé à l'équipe Daftime (tous rôles d'équipe). Les données restent filtrées par dossier côté base. */
   requireStaff?: boolean;
+  /** Réservé à l'équipe qui voit tous les dossiers (admin, manager, super admin) : pas aux collaborateurs. */
+  requireAllClients?: boolean;
 }
 
-export function ProtectedRoute({ children, requireSuperAdmin = false, requireStaff = false }: ProtectedRouteProps) {
-  const { user, loading, isSuperAdmin, isStaff } = useAuth();
+export function ProtectedRoute({ children, requireSuperAdmin = false, requireStaff = false, requireAllClients = false }: ProtectedRouteProps) {
+  const { user, loading, isSuperAdmin, isStaff, seesAllClients } = useAuth();
 
   if (loading) return <AppLoading />;
 
@@ -23,6 +25,10 @@ export function ProtectedRoute({ children, requireSuperAdmin = false, requireSta
   }
 
   if (requireStaff && !isStaff) {
+    return <Navigate to="/" replace />;
+  }
+
+  if (requireAllClients && !seesAllClients) {
     return <Navigate to="/" replace />;
   }
 

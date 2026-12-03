@@ -4,13 +4,15 @@
 // Suppression définitive d'un envoi (fichiers PUIS demande) : la landing promet au prospect qu'il peut
 // la demander. Les fichiers partent par l'API Storage ; si un seul résiste, la demande est conservée,
 // pour ne jamais laisser de fichiers sans la fiche qui permet de les retrouver.
-// Données écrites par l'edge function prospect-intake ; RLS : super_admin uniquement (phases 46 et 47).
+// Données écrites par l'edge function prospect-intake. RLS : lecture et suivi pour l'équipe qui voit tous les
+// dossiers (admin, manager, super_admin : phase 50) ; suppression pour le super_admin seul (phase 47).
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { supabase } from '@/integrations/supabase/client';
 import { Button } from '@/components/ui/button';
 import { Check, Download, Mail, Phone, RefreshCw, Trash2 } from 'lucide-react';
 import { AppShell } from '@/components/layout/AppShell';
+import { useAuth } from '@/hooks/useAuth';
 
 const BUCKET = 'prospect-uploads';
 type FileMeta = { index: number; name: string; size: number; path: string; uploaded: boolean };
@@ -32,6 +34,7 @@ const when = (iso: string) => new Date(iso).toLocaleString('fr-FR', { day: '2-di
 
 export default function AdminProspects() {
   const navigate = useNavigate();
+  const { isSuperAdmin } = useAuth(); // supprimer un envoi : super admin seulement
   const [rows, setRows] = useState<Row[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -149,11 +152,11 @@ export default function AdminProspects() {
                     </Button>
                     <Button variant="ghost" size="sm" disabled={deleting === r.id} onClick={() => setConfirmId(null)}>Annuler</Button>
                   </div>
-                ) : (
+                ) : isSuperAdmin ? (
                   <Button variant="ghost" size="sm" className="text-muted-foreground hover:text-destructive" onClick={() => setConfirmId(r.id)}>
                     <Trash2 className="w-4 h-4 mr-1" /> Supprimer
                   </Button>
-                )}
+                ) : <span />}
                 {r.status === 'done' ? (
                   <Button variant="ghost" size="sm" onClick={() => setStatus(r, 'received')}>Remettre « à traiter »</Button>
                 ) : (
