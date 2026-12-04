@@ -74,8 +74,12 @@ if (!PAT) { console.log("SUPABASE_ACCESS_TOKEN absent → déploiement ignoré."
 
 const api = (p, init = {}) => fetch(`https://api.supabase.com/v1/projects/${REF}${p}`, { ...init, headers: { Authorization: `Bearer ${PAT}`, ...(init.headers ?? {}) } });
 const sharedFiles = readdirSync(path.join(FN_DIR, "_shared")).filter((f) => f.endsWith(".ts"));
-const keys = await (await api("/api-keys")).json();
-const anon = keys.find((k) => k.name === "anon")?.api_key;
+// Clé anon : sert seulement à vérifier que le worker démarre. Si l'API ne rend pas la liste des clés (jeton sans
+// ce droit, réponse d'erreur), on déploie quand même et le démarrage est marqué « non vérifié ».
+const keysRes = await api("/api-keys");
+const keys = await keysRes.json().catch(() => null);
+const anon = Array.isArray(keys) ? keys.find((k) => k.name === "anon")?.api_key : undefined;
+if (!anon) console.log(`Clé anon indisponible (/api-keys → ${keysRes.status}${keys?.message ? ` ${String(keys.message).slice(0, 120)}` : ""}) : démarrage des fonctions non vérifié.`);
 
 let failed = 0;
 for (const slug of slugs) {
