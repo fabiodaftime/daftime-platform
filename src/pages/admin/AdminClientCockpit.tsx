@@ -6,7 +6,7 @@ import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
 import { Button } from '@/components/ui/button';
-import { Globe, Search, FileUp, Wand2, LayoutDashboard, BookOpen, Palette, Trash2, Eye, Loader2, CheckCircle2, AlertCircle, Home, Activity, FileSearch, ChevronLeft, ChevronRight, SlidersHorizontal, Waypoints, KeyRound, ListOrdered, PanelRight, MessageSquare } from 'lucide-react';
+import { Globe, Search, FileUp, Wand2, LayoutDashboard, BookOpen, Palette, Trash2, Eye, Loader2, Check, CheckCircle2, AlertCircle, ArrowRight, Home, Activity, FileSearch, ChevronLeft, ChevronRight, SlidersHorizontal, Waypoints, KeyRound, ListOrdered, PanelRight, MessageSquare } from 'lucide-react';
 import { FlowMapPanel } from '@/components/flows/FlowMapPanel';
 import { RestaurantSetupPanel } from '@/components/generic/RestaurantSetupPanel';
 import { ShopOnboardingPanel } from '@/components/generic/ShopOnboardingPanel';
@@ -81,15 +81,34 @@ const DOC_CATEGORIES: Record<string, { value: string; label: string }[]> = {
   ],
 };
 
-function Section({ icon, title, children, action }: { icon: ReactNode; title: string; children: ReactNode; action?: ReactNode }) {
+// Bloc de travail. `step` : numéro d'ordre (remplace l'icône) quand l'onglet se lit comme une suite d'étapes ;
+// `hint` : une ligne qui dit quoi faire dans ce bloc.
+function Section({ icon, title, children, action, step, hint, className = '' }: { icon?: ReactNode; title: string; children: ReactNode; action?: ReactNode; step?: number; hint?: ReactNode; className?: string }) {
   return (
-    <section className="surface p-5 sm:p-6">
-      <div className="flex items-center gap-2.5 mb-4 flex-wrap">
-        <span className="h-8 w-8 grid place-items-center rounded-lg bg-muted text-primary shrink-0">{icon}</span>
-        <h2 className="font-semibold flex-1 min-w-0">{title}</h2>{action}
+    <section className={`surface p-5 sm:p-6 min-w-0 ${className}`}>
+      <div className="flex items-start gap-x-2.5 gap-y-3 mb-4 flex-wrap">
+        <span className={`h-8 w-8 grid place-items-center rounded-lg shrink-0 ${step ? 'bg-primary text-primary-foreground text-sm font-semibold num' : 'bg-muted text-primary'}`}>{step ?? icon}</span>
+        <div className="flex-1 min-w-[160px]">
+          <h2 className="font-semibold leading-8">{title}</h2>
+          {hint && <p className="text-xs text-muted-foreground leading-snug">{hint}</p>}
+        </div>
+        {action}
       </div>
       {children}
     </section>
+  );
+}
+
+// En-tête d'onglet, le même partout : ce qu'on fait ici (une phrase), et les actions de l'onglet à droite.
+function TabHead({ title, hint, children }: { title: ReactNode; hint?: ReactNode; children?: ReactNode }) {
+  return (
+    <div className="flex items-end justify-between gap-x-6 gap-y-3 flex-wrap">
+      <div className="min-w-0">
+        <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
+        {hint && <p className="text-sm text-muted-foreground mt-0.5 max-w-3xl">{hint}</p>}
+      </div>
+      {children && <div className="flex items-center gap-2 flex-wrap">{children}</div>}
+    </div>
   );
 }
 
@@ -572,39 +591,51 @@ export default function AdminClientCockpit() {
   const isResto = ['restaurant', 'restauration'].includes(client?.activity_types?.slug as string);
   // Secteur doté d'une table « poste → sources » : les fichiers se classent par NATURE (rapport de caisse, inventaire…).
   const hasKinds = !!lineSources(client?.activity_types?.slug as string);
-  const TABS = [
-    { id: 'home' as const, label: 'Accueil', icon: <Home className="w-4 h-4" /> },
-    { id: 'data' as const, label: 'Données', icon: <Wand2 className="w-4 h-4" /> },
-    { id: 'audit' as const, label: 'Audit', icon: <FileSearch className="w-4 h-4" /> },
-    { id: 'context' as const, label: 'Contexte', icon: <BookOpen className="w-4 h-4" /> },
-    { id: 'flows' as const, label: 'Flux', icon: <Waypoints className="w-4 h-4" /> },
-    { id: 'custom' as const, label: 'Personnalisation', icon: <Palette className="w-4 h-4" /> },
-    { id: 'shop' as const, label: isResto ? 'Établissement' : 'Paramètres shop', icon: <SlidersHorizontal className="w-4 h-4" /> },
-    { id: 'dashboard' as const, label: 'Dashboard', icon: <LayoutDashboard className="w-4 h-4" /> },
-    { id: 'access' as const, label: 'Accès client', icon: <KeyRound className="w-4 h-4" /> },
-  ];
-  const TAB_ICONS: Record<string, ShellNavItem['icon']> = { home: Home, data: Wand2, audit: FileSearch, context: BookOpen, flows: Waypoints, custom: Palette, shop: SlidersHorizontal, dashboard: LayoutDashboard, access: KeyRound };
-  const TAB_SHORT: Record<string, string> = { custom: 'Perso', shop: isResto ? 'Salle' : 'Shop', access: 'Accès' };
-  const shellNav: ShellNavItem[] = TABS.map((t) => ({ key: t.id, label: t.label, short: TAB_SHORT[t.id], icon: TAB_ICONS[t.id] }));
   const statuses = DASHBOARD_STATUSES.filter((s) => s !== 'supervision' || client?.requires_supervision);
   const missing: string[] = sd?.missing_items ?? [];
   const isTemplate = !!editData?.meta?.template;
   const validated = !!editData?.meta?.validated;
+  const published = dash?.status === 'publie';
   // Synthèse pour la page d'accueil de la fiche.
   const charteSet = !!(client?.brand?.colors?.primary || (Array.isArray(client?.brand?.palette) && client.brand.palette.length));
-  const steps = [
-    { label: 'Fichiers déposés', done: files.length > 0 },
-    { label: 'Standardisé', done: !!sd },
-    { label: 'Validé', done: validated },
-    { label: 'Dashboard généré', done: !!dash },
-    { label: 'Publié', done: dash?.status === 'publie' },
+  // Le fil du mois : les cinq étapes de production, dans l'ordre, avec l'onglet où chacune se fait. Affiché en haut
+  // de chaque onglet (on sait toujours où on en est) et détaillé sur l'accueil du dossier.
+  type Tab = typeof tab;
+  const steps: { label: string; done: boolean; tab: Tab; detail: string; cta: string; current?: boolean }[] = [
+    { label: 'Fichiers déposés', done: files.length > 0, tab: 'data', cta: 'Déposer les fichiers',
+      detail: files.length ? `${files.length} fichier${files.length > 1 ? 's' : ''} pour ce mois` : 'Aucun fichier pour ce mois' },
+    { label: 'Standardisé', done: !!sd, tab: 'data', cta: 'Lancer la lecture par l\'IA',
+      detail: sd ? (missing.length ? `${missing.length} pièce${missing.length > 1 ? 's' : ''} manquante${missing.length > 1 ? 's' : ''} à traiter` : 'Chiffres lus, rien à compléter') : 'L\'IA lit les fichiers et reconstitue les chiffres' },
+    // La validation n'existe que pour les dossiers à modèle : ailleurs, l'étape est acquise dès que les chiffres sont là.
+    { label: 'Validé', done: validated || (!!sd && !isTemplate), tab: 'data', cta: 'Relire et valider les chiffres',
+      detail: validated ? 'Chiffres relus et validés' : sd && !isTemplate ? 'Chiffres enregistrés' : 'Relecture des chiffres, puis validation' },
+    { label: 'Dashboard généré', done: !!dash, tab: 'dashboard', cta: 'Générer le dashboard',
+      detail: dash ? `Version ${dash.version} · ${STATUS_LABELS[dash.status] ?? dash.status}` : 'Pas encore généré pour ce mois' },
+    { label: 'Publié', done: published, tab: 'dashboard', cta: 'Relire et publier le rapport',
+      detail: published ? 'Visible par le client dans son espace' : 'Le client ne voit rien tant que le rapport n\'est pas publié' },
   ];
-  let _cur = false; for (const s of steps) { (s as any).current = !s.done && !_cur; if (!s.done) _cur = true; }
+  const nextStep = steps.find((s) => !s.done) ?? null;
+  if (nextStep) nextStep.current = true;
+  // Menu du dossier, rangé dans l'ordre du travail : d'abord la production du mois (données, audit, dashboard), puis
+  // ce qui se règle une fois pour le dossier. Coche = étape terminée, point = étape où reprendre.
+  const dataDone = steps[2].done;
+  const shellNav: ShellNavItem[] = [
+    { key: 'home', label: 'Accueil', icon: Home },
+    { key: 'data', label: 'Données', icon: Wand2, group: 'Production du mois', done: dataDone, badge: !dataDone && nextStep?.tab === 'data' },
+    { key: 'audit', label: 'Audit', icon: FileSearch, group: 'Production du mois' },
+    { key: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, group: 'Production du mois', done: published, badge: !published && nextStep?.tab === 'dashboard' },
+    { key: 'context', label: 'Contexte', icon: BookOpen, group: 'Dossier' },
+    { key: 'flows', label: 'Flux', icon: Waypoints, group: 'Dossier' },
+    { key: 'custom', label: 'Personnalisation', short: 'Perso', icon: Palette, group: 'Dossier' },
+    { key: 'shop', label: isResto ? 'Établissement' : 'Paramètres shop', short: isResto ? 'Salle' : 'Shop', icon: SlidersHorizontal, group: 'Dossier' },
+    { key: 'access', label: 'Accès client', short: 'Accès', icon: KeyRound, group: 'Dossier' },
+  ];
   const findRow = (id: string) => { for (const sec of editData?.sections ?? []) { const r = (sec.rows ?? []).find((x: any) => x.id === id); if (r) return r; } return null; };
   const homeKpis = ['ca', 'ebitda', 'resultat_net', 'cash_end'].map(findRow).filter(Boolean) as any[];
   const fmtV = (r: any) => { const v = r?.value; if (typeof v !== 'number') return '—'; const u = r.unit; if (u === '%') return v.toLocaleString('fr-FR', { maximumFractionDigits: 1 }) + ' %'; if (u === 'x') return v.toLocaleString('fr-FR', { maximumFractionDigits: 1 }) + '×'; return v.toLocaleString('fr-FR', { maximumFractionDigits: 0 }) + (u ? ` ${u}` : ''); };
 
-  // Assistant à droite du rapport : la page s'élargit et le menu latéral se réduit aux icônes pour garder un rapport lisible.
+  // Assistant à droite du rapport, sur très grand écran seulement (2xl) : le menu latéral garde sa largeur sur tous
+  // les onglets, donc en dessous de 1536 px l'assistant passe sous le rapport pour lui laisser la place.
   const docked = tab === 'dashboard' && !!dash && chatDock;
   // Hauteur de la colonne de l'assistant : de là où elle se trouve à l'écran jusqu'au bas de la fenêtre. La zone de
   // saisie reste ainsi visible dès l'arrivée sur l'onglet, sans descendre dans la page (une hauteur fixe la poussait
@@ -614,7 +645,7 @@ export default function AdminClientCockpit() {
   const hasBanner = !!notice || !!error;
   useEffect(() => {
     if (!docked) { setChatH(null); return; }
-    const wide = window.matchMedia('(min-width: 1280px)');
+    const wide = window.matchMedia('(min-width: 1536px)');
     let raf = 0;
     const measure = () => {
       cancelAnimationFrame(raf);
@@ -652,8 +683,7 @@ export default function AdminClientCockpit() {
   return (
     <AppShell
       title={client.name}
-      maxWidth={docked ? 'max-w-[1820px]' : undefined}
-      navCompact={docked}
+      maxWidth="max-w-none"
       nav={shellNav}
       active={tab}
       onNav={(k) => setTab(k as typeof tab)}
@@ -690,10 +720,33 @@ export default function AdminClientCockpit() {
         </>
       }
     >
-      <div className="space-y-6">
-        <p className="text-xs text-muted-foreground">
-          💾 Tout est enregistré automatiquement. Tu peux fermer et revenir plus tard pour finaliser — pense à sélectionner le bon mois.
-        </p>
+      <div className="space-y-5">
+        {/* Fil du mois : où on en est, et l'étape où reprendre. Présent sur tous les onglets. */}
+        <div className="surface px-4 sm:px-5 py-3 flex items-center gap-x-5 gap-y-3 flex-wrap">
+          <div className="shrink-0" title="Tout est enregistré automatiquement. Tu peux fermer et revenir plus tard pour finaliser : pense à sélectionner le bon mois.">
+            <div className="eyebrow">Mois en production</div>
+            <div className="font-semibold capitalize leading-tight">{periodLabel(period)}</div>
+          </div>
+          <ol className="flex items-center gap-x-1 gap-y-1.5 flex-wrap flex-1 min-w-0">
+            {steps.map((s, i) => (
+              <li key={s.label} className="flex items-center gap-1">
+                {i > 0 && <span className="hidden 2xl:block w-3 h-px bg-border" aria-hidden />}
+                <button onClick={() => setTab(s.tab)} title={s.detail} aria-current={s.current ? 'step' : undefined}
+                  className={`flex items-center gap-1.5 px-1.5 sm:pr-2.5 py-1 rounded-full text-[13px] transition-colors ${s.done ? 'text-[hsl(var(--good))] hover:bg-muted' : s.current ? 'bg-primary/10 text-primary font-medium' : 'text-muted-foreground hover:bg-muted'}`}>
+                  <span className={`w-5 h-5 rounded-full grid place-items-center text-[11px] num ${s.done ? 'bg-[hsl(var(--good)/0.14)]' : s.current ? 'bg-primary text-primary-foreground' : 'bg-muted'}`}>{s.done ? <Check className="w-3 h-3" /> : i + 1}</span>
+                  {/* Téléphone : seule l'étape en cours garde son libellé, les autres restent des pastilles. */}
+                  <span className={s.current ? '' : 'hidden sm:inline'}>{s.label}</span>
+                </button>
+              </li>
+            ))}
+          </ol>
+          {nextStep
+            ? tab === nextStep.tab
+              ? <span className="text-xs text-muted-foreground">À faire ici : <span className="text-foreground font-medium">{nextStep.cta}</span></span>
+              : <Button size="sm" onClick={() => setTab(nextStep.tab)}>{nextStep.cta}<ArrowRight className="w-3.5 h-3.5 ml-1.5" /></Button>
+            : <span className="text-xs inline-flex items-center gap-1.5 text-[hsl(var(--good))] font-medium"><CheckCircle2 className="w-4 h-4" />Mois publié</span>}
+        </div>
+
         {notice && (
           <div className={
             // Collé SOUS le header sticky (h-16 = 4 rem) et sous son z-index ; fonds OPAQUES :
@@ -717,316 +770,396 @@ export default function AdminClientCockpit() {
         {error && !notice && <div className="border border-destructive text-destructive rounded-lg px-4 py-2 text-sm">{error}</div>}
 
         <div className="min-w-0">
-          <PageFade id={tab} className="space-y-6">
+          <PageFade id={tab} className="space-y-5">
 
         {tab === 'home' && (
-          <div className="space-y-5">
-            <div className="rounded-xl border bg-card p-5">
-              <div className="flex items-start justify-between gap-3 flex-wrap">
-                <div>
-                  <h2 className="text-lg font-semibold">{client.name}</h2>
-                  <p className="text-sm text-muted-foreground">{client.activity_types?.name ?? '—'} · {client.currency ?? 'EUR'}{client.category ? ` · ${client.category}` : ''}</p>
-                </div>
-                <span className="text-xs px-2 py-1 rounded-full bg-muted">{period.slice(0, 7)}</span>
-              </div>
-            </div>
-
-            <div className="rounded-xl border bg-card p-5">
-              <div className="text-sm font-medium mb-3">Avancement du mois</div>
-              <ol className="flex flex-wrap gap-2">
-                {steps.map((s, i) => (
-                  <li key={i} className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-sm ${s.done ? 'bg-emerald-50 text-emerald-700' : (s as any).current ? 'bg-primary/10 text-primary font-medium' : 'bg-muted text-muted-foreground'}`}>
-                    <span className="w-5 h-5 rounded-full bg-white/70 flex items-center justify-center text-xs">{s.done ? '✓' : i + 1}</span>{s.label}
-                  </li>
-                ))}
-              </ol>
-            </div>
+          <>
+            <TabHead title={client.name}
+              hint={`${client.activity_types?.name ?? 'Activité non renseignée'} · ${client.currency ?? 'EUR'}${client.category ? ` · ${client.category}` : ''}`} />
 
             {homeKpis.length > 0 && (
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+              <div className={`grid grid-cols-2 gap-3 ${{ 1: 'md:grid-cols-1', 2: 'md:grid-cols-2', 3: 'md:grid-cols-3', 4: 'md:grid-cols-4' }[homeKpis.length] ?? 'md:grid-cols-4'}`}>
                 {homeKpis.map((r, i) => (
-                  <div key={i} className="rounded-xl border bg-card p-4">
+                  <div key={i} className="surface p-4">
                     <div className="text-xs text-muted-foreground">{r.label}</div>
-                    <div className="text-xl font-semibold mt-1">{fmtV(r)}</div>
+                    <div className="text-xl font-semibold mt-1 num">{fmtV(r)}</div>
                   </div>
                 ))}
               </div>
             )}
 
-            <div className="grid md:grid-cols-2 gap-4">
-              <div className="rounded-xl border bg-card p-5 text-sm space-y-2">
-                <div className="font-medium mb-1">À surveiller</div>
-                <div className="flex items-center justify-between"><span className="text-muted-foreground">Pièces manquantes</span><span className={missing.length ? 'text-amber-600 font-medium' : ''}>{missing.length}</span></div>
-                <div className="flex items-center justify-between"><span className="text-muted-foreground">Charte graphique</span>{charteSet ? <span className="text-emerald-600">définie</span> : <button className="text-primary underline" onClick={() => setTab('custom')}>à définir</button>}</div>
-                <div className="flex items-center justify-between"><span className="text-muted-foreground">Consignes dashboard</span>{guidanceText.trim() ? <span className="text-emerald-600">oui</span> : <button className="text-primary underline" onClick={() => setTab('custom')}>ajouter</button>}</div>
-                <div className="flex items-center justify-between"><span className="text-muted-foreground">Dashboard</span><span>{dash ? (STATUS_LABELS[dash.status] ?? dash.status) : '—'}</span></div>
-              </div>
-              <div className="rounded-xl border bg-card p-5 space-y-2">
-                <div className="font-medium mb-1 text-sm">Accès rapides</div>
-                <Button variant="outline" size="sm" className="w-full justify-start" onClick={() => setTab('data')}><FileUp className="w-4 h-4 mr-2" />Déposer / standardiser les données</Button>
-                <Button variant="outline" size="sm" className="w-full justify-start" onClick={() => setTab('custom')}><Palette className="w-4 h-4 mr-2" />Charte &amp; consignes</Button>
-                <Button size="sm" className="w-full justify-start" onClick={() => setTab('dashboard')} disabled={!sd}><LayoutDashboard className="w-4 h-4 mr-2" />{dash ? 'Voir le dashboard' : 'Générer le dashboard'}</Button>
-                <Button variant="outline" size="sm" className="w-full justify-start" onClick={() => setTab('access')}><KeyRound className="w-4 h-4 mr-2" />Donner l'accès au client</Button>
+            <div className="grid gap-5 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] items-start">
+              <Section icon={<ListOrdered className="w-4 h-4" />} title="Les étapes du mois" hint="Dans l'ordre. Le bouton plein est l'étape où reprendre.">
+                <ol className="divide-y -my-2">
+                  {steps.map((s, i) => (
+                    <li key={s.label} className="flex items-center gap-x-3 gap-y-2 py-3 flex-wrap">
+                      <span className={`w-7 h-7 rounded-full grid place-items-center text-xs num shrink-0 ${s.done ? 'bg-[hsl(var(--good)/0.14)] text-[hsl(var(--good))]' : s.current ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground'}`}>{s.done ? <Check className="w-3.5 h-3.5" /> : i + 1}</span>
+                      <div className="flex-1 min-w-[180px]">
+                        <div className={`text-sm ${s.current ? 'font-semibold' : 'font-medium'}`}>{s.label}</div>
+                        <div className="text-xs text-muted-foreground">{s.detail}</div>
+                      </div>
+                      <Button size="sm" variant={s.current ? 'default' : 'ghost'} onClick={() => setTab(s.tab)}>
+                        {s.current ? <>{s.cta}<ArrowRight className="w-3.5 h-3.5 ml-1.5" /></> : 'Ouvrir'}
+                      </Button>
+                    </li>
+                  ))}
+                </ol>
+              </Section>
+
+              <Section icon={<Activity className="w-4 h-4" />} title="À surveiller sur le dossier" hint="Ce qui se règle une fois et sert à tous les mois.">
+                <div className="text-sm divide-y -my-2">
+                  {([
+                    ['Pièces manquantes', missing.length ? `${missing.length} à traiter` : 'aucune', missing.length ? 'warn' : 'ok', 'data'],
+                    ['Contexte client', currentContext?.data ? 'renseigné' : 'à renseigner', currentContext?.data ? 'ok' : 'todo', 'context'],
+                    ['Charte graphique', charteSet ? 'définie' : 'à définir', charteSet ? 'ok' : 'todo', 'custom'],
+                    ['Consignes dashboard', guidanceText.trim() ? 'renseignées' : 'à ajouter', guidanceText.trim() ? 'ok' : 'todo', 'custom'],
+                    ['Rapport du mois', dash ? (STATUS_LABELS[dash.status] ?? dash.status) : 'pas encore généré', published ? 'ok' : 'plain', 'dashboard'],
+                    ['Accès du client', 'gérer les invitations', 'plain', 'access'],
+                  ] as [string, string, 'ok' | 'warn' | 'todo' | 'plain', Tab][]).map(([label, value, tone, to]) => (
+                    <button key={label} onClick={() => setTab(to)} className="w-full flex items-center justify-between gap-3 py-2.5 text-left hover:text-foreground group">
+                      <span className="text-muted-foreground group-hover:text-foreground transition-colors">{label}</span>
+                      <span className={`flex items-center gap-1.5 ${tone === 'ok' ? 'text-[hsl(var(--good))]' : tone === 'warn' ? 'text-[hsl(var(--warn))] font-medium' : tone === 'todo' ? 'text-primary underline underline-offset-2' : ''}`}>
+                        {value}<ChevronRight className="w-3.5 h-3.5 text-muted-foreground/60" />
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </Section>
+            </div>
+          </>
+        )}
+
+        {tab === 'data' && (
+          <>
+            <TabHead title="Données du mois"
+              hint="Trois étapes, dans l'ordre : déposer les fichiers, laisser l'IA les lire et répondre à ses questions, puis relire et valider les chiffres." />
+
+            {/* 1 colonne, puis 2 (fichiers | lecture + relecture), puis 3 sur très grand écran (une étape par colonne). */}
+            <div className="grid gap-5 items-start xl:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] min-[2200px]:grid-cols-[minmax(0,4fr)_minmax(0,4fr)_minmax(0,5fr)]">
+              <Section step={1} title={`Fichiers du mois (${files.length})`} hint="Les exports et pièces du client pour ce mois."
+                action={<div className="flex items-center gap-2 flex-wrap">
+                  {hasKinds && files.length > 0 && (
+                    <Button size="sm" variant="outline" onClick={classify} disabled={!!busy}
+                      title="Donne à chaque fichier sa nature (rapport de caisse, inventaire, paie…) avant de lire les chiffres : tu vois d'avance comment chacun sera traité">
+                      {busy === 'classify' ? <><Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />Classement…</> : <><ListOrdered className="w-3.5 h-3.5 mr-1.5" />Classer</>}
+                    </Button>
+                  )}
+                  <label>
+                    <input type="file" multiple className="hidden" onChange={(e) => { if (e.target.files?.length) uploadFiles(e.target.files); e.currentTarget.value = ''; }} />
+                    <span className={`inline-flex items-center h-9 px-3 text-sm font-medium rounded-md cursor-pointer transition-colors ${files.length ? 'border bg-card hover:bg-muted' : 'bg-primary text-primary-foreground hover:bg-primary/90'}`}>
+                      <FileUp className="w-3.5 h-3.5 mr-1.5" />{busy === 'files' ? 'Envoi…' : 'Déposer des fichiers'}
+                    </span>
+                  </label>
+                </div>}>
+                {hasKinds && <FileKindSummary files={files} />}
+                {files.length === 0 && <p className="text-sm text-muted-foreground">Aucun fichier pour {periodLabel(period)}. Dépose les exports du mois : chacun est reconnu dès le dépôt.</p>}
+                {files.length > 0 && (
+                  <p className="text-xs text-muted-foreground">{hasKinds
+                    ? 'Chaque fichier a une nature, qui décide des postes qu\'il renseigne et de la source qui fait foi en cas d\'écart. Elle est devinée au dépôt ; « Classer » complète avec l\'IA, et tu peux la changer à la main.'
+                    : 'Chaque fichier est reconnu au dépôt. Un commentaire suffit pour préciser le contexte ; le rôle ne se choisit que pour un format non reconnu.'}</p>
+                )}
+                {/* Une ligne par fichier : à gauche ce qu'il est et ce que le moteur en fera, à droite ce qu'on peut régler. */}
+                <ul className="mt-2 text-sm divide-y border-t">
+                  {files.map((f) => (
+                    <li key={f.id} className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1.5 py-2.5 items-start">
+                      <div className="min-w-0">
+                        <span className="font-medium break-words">{f.original_name}</span>
+                        {f.detected && (f.detected.label || f.detected.from) && (
+                          <span className={`ml-1.5 text-[11px] px-1.5 py-0.5 rounded whitespace-nowrap ${f.detected.recognized ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}
+                            title={f.detected.recognized ? 'Lu par un lecteur dédié (chiffres exacts)' : 'Format non reconnu : lu par l\'IA de secours (à vérifier)'}>
+                            {f.detected.label}{f.detected.from ? ` · ${fmtRange(f.detected.from, f.detected.to)}` : ''}
+                          </span>
+                        )}
+                        {missingContent.has(f.id) && <span className="block text-xs font-medium text-destructive" title="La ligne existe mais le fichier n'est plus dans le stockage : il ne sera pas lu. Redépose-le.">⚠ contenu manquant — redépose-le</span>}
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        {/* Rôle imposé : seulement si la reconnaissance échoue (ou s'il a déjà été forcé). */}
+                        {hasKinds && <FileKindSelect detected={f.detected} ignored={f.doc_role === 'ignore'} disabled={!!busy} onChange={(v) => changeKind(f, v)} />}
+                        {!hasKinds && (!f.detected?.recognized || f.doc_role) && (
+                          <select value={f.doc_role ?? ''} title="Catégorie du document (format non reconnu)"
+                            onChange={(e) => setFileMeta(f, { doc_role: e.target.value || null })}
+                            className="text-xs border rounded px-1 py-0.5 bg-background">
+                            {docCats.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
+                          </select>
+                        )}
+                        <button className="h-6 w-6 grid place-items-center rounded text-muted-foreground hover:text-destructive hover:bg-muted" onClick={() => deleteFile(f)} disabled={busy === 'files'}
+                          title="Supprimer ce fichier" aria-label={`Supprimer ${f.original_name}`}>
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                      <div className="col-span-2 flex items-start gap-3 flex-wrap [&>p]:basis-0 [&>p]:flex-1 [&>p]:min-w-[200px] [&>p]:pl-0">
+                        {hasKinds && <FileKindNote detected={f.detected} ignored={f.doc_role === 'ignore'} />}
+                        <input defaultValue={f.doc_note ?? ''} placeholder="commentaire…"
+                          onBlur={(e) => { const v = e.target.value || null; if (v !== (f.doc_note ?? null)) setFileMeta(f, { doc_note: v }); }}
+                          className="text-xs border rounded px-1.5 py-1 bg-background w-44 ml-auto" />
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+                {files.some((f: any) => !f.detected && !missingContent.has(f.id)) && (
+                  <button className="mt-2 text-xs underline text-muted-foreground hover:text-foreground" onClick={analyzeMissing} disabled={!!busy}>
+                    Reconnaître les fichiers déjà déposés ({files.filter((f: any) => !f.detected && !missingContent.has(f.id)).length})
+                  </button>
+                )}
+                <SourceCoverage clientId={id!} period={period} activity={(client as any)?.activity_types?.slug} refreshKey={files} />
+                {/* Autres façons d'alimenter le mois : sources branchées en direct, et liste des pièces à réclamer. */}
+                <div className="mt-5 pt-4 border-t space-y-3">
+                  <ConnectorsPanel clientId={id!} />
+                  <details className="border rounded-lg p-3 bg-muted/30">
+                    <summary className="cursor-pointer text-sm font-medium">Documents à demander au client (aide-mémoire)</summary>
+                    <div className="mt-3"><DocChecklistPanel activitySlug={(client as any)?.activity_types?.slug} /></div>
+                  </details>
+                </div>
+              </Section>
+
+              {/* Étapes 2 et 3 : empilées dans la colonne de droite, puis chacune dans sa colonne sur très grand écran. */}
+              <div className="min-w-0 space-y-5 min-[2200px]:space-y-0 min-[2200px]:contents">
+                <Section step={2} title="Lecture par l'IA" hint="L'IA lit les fichiers, reconstitue les chiffres et pose ses questions ici."
+                  action={<div className="flex items-center gap-2 flex-wrap">
+                    {hasKinds && sd && (
+                      <Button size="sm" variant="ghost" onClick={() => standardize(true)} disabled={!!busy}
+                        title="Un fichier déjà lu n'est pas relu : la même pièce donne toujours les mêmes chiffres. Ce bouton force une nouvelle lecture de tous les fichiers par l'IA.">
+                        Relire les fichiers
+                      </Button>
+                    )}
+                    {months.length > 1 && (
+                      <Button size="sm" variant="outline" onClick={standardizeAll} disabled={!!busy}
+                        title={`Tes exports couvrent ${months.length} mois (${periodLabel(months[0])} → ${periodLabel(months[months.length - 1])}) : standardise-les tous d'un coup.`}>
+                        Tous les mois ({months.length})
+                      </Button>
+                    )}
+                    <Button size="sm" variant={sd ? 'outline' : 'default'} onClick={() => standardize()} disabled={!!busy}>
+                      {busy === 'standardize' ? <><Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />Lecture…</> : <><Wand2 className="w-3.5 h-3.5 mr-1.5" />{sd ? 'Relancer la lecture' : 'Standardiser (IA)'}</>}
+                    </Button>
+                  </div>}>
+                  {(busy === 'standardize' || stdProgress) && (
+                    <div className="mb-3">
+                      <p className="text-sm text-primary flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />
+                        {stdProgress ? `${stdProgress.step} — ${stdProgress.done}/${stdProgress.total} fichiers (les fichiers déjà lus sont gardés en mémoire).` : 'Le moteur lit tes documents et reconstitue les chiffres…'}
+                      </p>
+                      {stdProgress && stdProgress.total > 0 && (
+                        <div className="mt-1.5 h-1.5 rounded-full bg-muted overflow-hidden"><div className="h-full bg-primary transition-all" style={{ width: `${Math.round((stdProgress.done / stdProgress.total) * 100)}%` }} /></div>
+                      )}
+                    </div>
+                  )}
+                  {!sd && busy !== 'standardize' && (
+                    <p className="text-sm text-muted-foreground mb-4">{files.length
+                      ? 'Les fichiers sont là : lance la lecture. Les questions de l\'IA (pièces manquantes, soldes, contreparties à qualifier) s\'afficheront ici.'
+                      : 'Dépose d\'abord les fichiers du mois (étape 1), puis lance la lecture.'}</p>
+                  )}
+                  {sd && missing.length === 0 && (
+                    <p className="text-sm text-[hsl(var(--good))] flex items-center gap-1.5 mb-4"><CheckCircle2 className="w-4 h-4" />Lecture faite, aucune pièce manquante signalée.</p>
+                  )}
+                  {sd && (
+                    <StructuredAnswers
+                      key={`${period}-${(sd as any)?.id ?? ''}`}
+                      period={period}
+                      accounts={((sd as any)?.data?.meta?.bank_accounts ?? []) as string[]}
+                      costParams={(client?.cost_params ?? null) as CostParamsLite | null}
+                      missingProducts={((sd as any)?.data?.meta?.cogs_missing_products ?? []) as { title: string; lines: number }[]}
+                      askCash={!((sd as any)?.data?.sections ?? []).some((s: any) => (s.rows ?? []).some((r: any) => r.id === 'cash_end' && typeof r.value === 'number'))
+                        || ((sd as any)?.data?.controls ?? []).some((c: any) => c.id === 'cash' && c.status === 'ecart')}
+                      busy={busy === 'structured'}
+                      onSave={saveStructured}
+                    />
+                  )}
+                  <MissingItemsTable
+                    items={missing}
+                    busy={busy === 'answer-missing'}
+                    onSubmit={(qa) => run('answer-missing', async () => {
+                      const msg = 'Réponses aux pièces manquantes :\n' + qa.map((x) => `- ${x.question}\n  → ${x.answer}`).join('\n');
+                      return applyAnswer(msg);
+                    })}
+                  />
+                  <CounterpartiesPanel context={(currentContext as any)?.data} busy={busy === 'counterparties'} onApply={applyCpOps} />
+                  {/* Replié par défaut : les questions de l'IA se traitent au-dessus, ceci sert aux précisions libres. */}
+                  <details className="border rounded-lg bg-background">
+                    <summary className="cursor-pointer px-3 py-2 text-sm font-medium">Préciser ou corriger en langage naturel</summary>
+                    <div className="px-3 pb-3">
+                      <AssistantChat
+                        placeholder="Ex : « le CA de mars ne sera pas dispo », « ajoute une ligne marge brute = 5000 », « regroupe les charges »…"
+                        onSend={async (message, history) => applyAnswer(message, history)}
+                      />
+                    </div>
+                  </details>
+                </Section>
+
+                <Section step={3} title="Relecture et validation" hint={isTemplate || !sd ? 'Relis les chiffres, corrige si besoin, puis valide : c\'est ce qui alimente le dashboard.' : 'Relis les chiffres, corrige si besoin, puis enregistre.'}
+                  action={<div className="flex items-center gap-2 flex-wrap">
+                    {validated && <span className="text-xs inline-flex items-center gap-1 px-2 py-1 rounded-full bg-emerald-100 text-emerald-700">✓ Validé</span>}
+                    {isTemplate && <Button size="sm" variant="outline" onClick={recompute} disabled={!!busy || !sd}>
+                      {busy === 'recompute' ? <><Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />Calcul…</> : 'Recalculer'}
+                    </Button>}
+                    {isTemplate
+                      ? <Button size="sm" onClick={validate} disabled={!!busy || !sd}>
+                          {busy === 'validate' ? <><Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />…</> : 'Valider'}
+                        </Button>
+                      : <Button size="sm" onClick={saveStandardized} disabled={!!busy || !sd}>
+                          {busy === 'save-sd' ? <><Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />…</> : 'Enregistrer'}
+                        </Button>}
+                  </div>}>
+                  {!sd
+                    ? <p className="text-sm text-muted-foreground">Les chiffres du mois s'afficheront ici après la lecture (étape 2).</p>
+                    : isTemplate
+                      ? <StandardizedReview data={editData} onInputChange={setInputValue} />
+                      : <StandardizedTableEditor value={editData} onChange={setEditData} />}
+                  {dataDone && (
+                    <div className="mt-4 pt-4 border-t flex items-center gap-2 flex-wrap text-sm">
+                      <span className="text-muted-foreground mr-auto">Chiffres prêts. Contrôle leur origine, ou passe au rapport.</span>
+                      <Button size="sm" variant="outline" onClick={() => setTab('audit')}><FileSearch className="w-3.5 h-3.5 mr-1.5" />Auditer</Button>
+                      <Button size="sm" onClick={() => setTab('dashboard')}>{dash ? 'Voir le dashboard' : 'Générer le dashboard'}<ArrowRight className="w-3.5 h-3.5 ml-1.5" /></Button>
+                    </div>
+                  )}
+                </Section>
               </div>
             </div>
-          </div>
+          </>
         )}
 
-        {tab === 'custom' && (
-        <Section icon={<Palette className="w-4 h-4" />} title="Charte graphique">
-          <BrandPanel clientId={id!} brand={client.brand} onChange={(b) => setClient({ ...client, brand: b })} />
-        </Section>
-        )}
-
-        {tab === 'custom' && (
-        <Section icon={<Activity className="w-4 h-4" />} title="Repères & verdicts (bon / moyen / alerte)">
-          <BenchmarksPanel
-            clientId={id!}
-            activity={(client as any)?.activity_types?.slug}
-            metrics={(((sd?.data?.sections ?? []) as any[]).flatMap((s) => (s.rows ?? []))
-              .filter((r: any) => r?.id && typeof r.value === 'number')
-              .map((r: any) => ({ id: r.id as string, label: (r.label as string) ?? r.id })))}
-            benchmarks={(client as any)?.benchmarks ?? {}}
-            dashboardId={dash?.id}
-            onApplied={() => { loadDashboard(); }}
-          />
-        </Section>
+        {tab === 'audit' && (
+          <>
+            <TabHead title="Audit de la donnée"
+              hint="Contrôle d'où vient chaque chiffre avant de générer le rapport. Deux sources se contredisent : choisis la valeur à retenir. Une lecture est fausse : décris la correction à droite." />
+            <div className="grid gap-5 items-start xl:grid-cols-[minmax(0,1fr)_380px]">
+              <Section icon={<FileSearch className="w-4 h-4" />} title="Chiffres et provenance" hint="Chaque indicateur, sa source, sa fiabilité et le détail du calcul.">
+                {sd?.data
+                  ? <DataAudit data={sd.data} activity={client?.activity_types?.slug} busy={!!busy} onDecide={decideValue} />
+                  : (
+                    <div className="text-sm text-muted-foreground flex items-center gap-3 flex-wrap">
+                      <span>Rien à auditer pour ce mois : les données ne sont pas encore standardisées.</span>
+                      <Button size="sm" variant="outline" onClick={() => setTab('data')}>Ouvrir les données</Button>
+                    </div>
+                  )}
+              </Section>
+              <aside className="space-y-5 xl:sticky xl:top-20 min-w-0">
+                <Section icon={<Wand2 className="w-4 h-4" />} title="Corriger une lecture" hint="L'IA relit les fichiers avec ta consigne et enregistre une nouvelle version.">
+                  <textarea value={auditMsg} onChange={(e) => setAuditMsg(e.target.value)} rows={4}
+                    onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); correctData(); } }}
+                    placeholder="Ex : « pour le CA tu as pris la colonne Gross, prends plutôt Net », « le poste pub vient du mauvais fichier »…"
+                    className="w-full bg-background border rounded-md px-2.5 py-2 text-sm outline-none focus:ring-2 focus:ring-primary/30" disabled={busy === 'audit-correct' || !sd?.data} />
+                  <Button size="sm" className="mt-2 w-full" onClick={correctData} disabled={!!busy || !auditMsg.trim() || !sd?.data}>
+                    {busy === 'audit-correct' ? <><Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />Correction…</> : 'Corriger'}
+                  </Button>
+                  {isTemplate && <p className="text-[11px] text-muted-foreground mt-2">Après une correction de valeur, « Recalculer » dans Données remet les ratios dérivés à jour.</p>}
+                </Section>
+                <Section icon={<ArrowRight className="w-4 h-4" />} title="Ensuite">
+                  <div className="space-y-2">
+                    <Button size="sm" variant="outline" className="w-full justify-start" onClick={() => setTab('data')}><Wand2 className="w-4 h-4 mr-2" />Revenir aux données{isTemplate && !validated ? ' pour valider' : ''}</Button>
+                    <Button size="sm" className="w-full justify-start" onClick={() => setTab('dashboard')} disabled={!sd}><LayoutDashboard className="w-4 h-4 mr-2" />{dash ? 'Voir le dashboard' : 'Générer le dashboard'}</Button>
+                  </div>
+                </Section>
+              </aside>
+            </div>
+          </>
         )}
 
         {tab === 'context' && (
-        <Section icon={<BookOpen className="w-4 h-4" />} title="Contexte client"
-          action={<Button size="sm" onClick={extractContext} disabled={busy === 'context'}>{busy === 'context' ? 'Extraction…' : 'Extraire le contexte'}</Button>}>
-          <textarea className="w-full h-28 border rounded-md p-2 text-sm" placeholder="Collez ici le contexte (ou joignez un .txt/.md/.docx/.pdf)…"
-            value={contextText} onChange={(e) => setContextText(e.target.value)} />
-          <label className="inline-block mt-2 text-sm">
-            <input type="file" accept=".txt,.md,.docx,.pdf" className="hidden"
-              onChange={(e) => { attachToField(e.target.files?.[0], setContextText); e.currentTarget.value = ''; }} />
-            <span className="underline cursor-pointer text-muted-foreground">{busy === 'extract-file' ? 'Extraction…' : 'joindre un .txt / .md / .docx / .pdf'}</span>
-          </label>
-          <div className="mt-4 grid md:grid-cols-2 gap-3">
-            <div className="rounded-lg border p-3">
-              <div className="flex items-center gap-1.5 text-sm font-medium"><Globe className="w-4 h-4 text-primary" />Site web du client</div>
-              <p className="text-xs text-muted-foreground mt-1">La page d'accueil et quelques pages utiles (à propos, carte, contact) sont lues pour compléter le contexte : adresse, horaires, offre, prix affichés.</p>
-              <div className="mt-2 flex gap-2">
-                <input value={siteUrl} onChange={(e) => setSiteUrl(e.target.value)} placeholder="https://site-du-client.com"
-                  className="flex-1 min-w-0 bg-background border rounded px-2.5 py-1.5 text-sm outline-none focus:ring-2 focus:ring-primary/30" />
-                <Button size="sm" variant="outline" onClick={readSite} disabled={!!busy || !siteUrl.trim()}>
-                  {busy === 'context-site' ? <><Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />Lecture…</> : 'Lire le site'}
-                </Button>
+          <>
+            <TabHead title="Contexte client"
+              hint="Ce que l'on sait du client. L'IA s'en sert pour lire les fichiers et rédiger le rapport : à alimenter à l'ouverture du dossier, puis après chaque call." />
+            <div className="grid gap-5 items-start xl:grid-cols-[minmax(340px,440px)_minmax(0,1fr)]">
+              <div className="space-y-5 min-w-0">
+                <Section step={1} title="Ajouter du contexte" hint="Transcription d'un call, notes, document."
+                  action={<Button size="sm" onClick={extractContext} disabled={busy === 'context'}>{busy === 'context' ? 'Extraction…' : 'Extraire'}</Button>}>
+                  <textarea className="w-full h-40 border rounded-md p-2 text-sm bg-background" placeholder="Colle ici le contexte (ou joins un .txt/.md/.docx/.pdf)…"
+                    value={contextText} onChange={(e) => setContextText(e.target.value)} />
+                  <label className="inline-block mt-2 text-sm">
+                    <input type="file" accept=".txt,.md,.docx,.pdf" className="hidden"
+                      onChange={(e) => { attachToField(e.target.files?.[0], setContextText); e.currentTarget.value = ''; }} />
+                    <span className="underline cursor-pointer text-muted-foreground">{busy === 'extract-file' ? 'Extraction…' : 'joindre un .txt / .md / .docx / .pdf'}</span>
+                  </label>
+                </Section>
+                <Section step={2} title="Compléter depuis le web" hint="Sans attendre le client : son site, puis ce qui se dit de lui.">
+                  <div className="space-y-3">
+                    <div className="rounded-lg border p-3">
+                      <div className="flex items-center gap-1.5 text-sm font-medium"><Globe className="w-4 h-4 text-primary" />Site web du client</div>
+                      <p className="text-xs text-muted-foreground mt-1">La page d'accueil et quelques pages utiles (à propos, carte, contact) sont lues : adresse, horaires, offre, prix affichés.</p>
+                      <div className="mt-2 flex gap-2">
+                        <input value={siteUrl} onChange={(e) => setSiteUrl(e.target.value)} placeholder="https://site-du-client.com"
+                          className="flex-1 min-w-0 bg-background border rounded px-2.5 py-1.5 text-sm outline-none focus:ring-2 focus:ring-primary/30" />
+                        <Button size="sm" variant="outline" onClick={readSite} disabled={!!busy || !siteUrl.trim()}>
+                          {busy === 'context-site' ? <><Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />Lecture…</> : 'Lire le site'}
+                        </Button>
+                      </div>
+                    </div>
+                    <div className="rounded-lg border p-3">
+                      <div className="flex items-center gap-1.5 text-sm font-medium"><Search className="w-4 h-4 text-primary" />Recherche sur le web</div>
+                      <p className="text-xs text-muted-foreground mt-1">Avis, presse, annuaires, à partir du nom du client. Chaque information garde sa source.</p>
+                      <Button size="sm" variant="outline" className="mt-2" onClick={searchWeb} disabled={!!busy || !client?.name}>
+                        {busy === 'context-web' ? <><Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />Recherche…</> : `Chercher « ${client?.name ?? ''} »`}
+                      </Button>
+                    </div>
+                  </div>
+                </Section>
               </div>
+              <Section icon={<BookOpen className="w-4 h-4" />} title="Ce que l'on sait du client" hint="Le contexte en vigueur, tel que l'IA le lit." className="[&>div:last-child]:!mt-0 [&>p:last-child]:!mt-0">
+                <ContextView data={(currentContext as any)?.data} />
+              </Section>
             </div>
-            <div className="rounded-lg border p-3">
-              <div className="flex items-center gap-1.5 text-sm font-medium"><Search className="w-4 h-4 text-primary" />Recherche sur le web</div>
-              <p className="text-xs text-muted-foreground mt-1">Cherche ce qui se dit du client en dehors de son site (avis, presse, annuaires), à partir de son nom. Chaque information garde sa source.</p>
-              <Button size="sm" variant="outline" className="mt-2" onClick={searchWeb} disabled={!!busy || !client?.name}>
-                {busy === 'context-web' ? <><Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />Recherche…</> : `Chercher « ${client?.name ?? ''} »`}
-              </Button>
-            </div>
-          </div>
-          <ContextView data={(currentContext as any)?.data} />
-        </Section>
+          </>
         )}
 
         {tab === 'flows' && <FlowMapPanel clientId={id!} currency={client?.currency} />}
 
-        {tab === 'data' && (<>
-        <details className="mb-4 border rounded-lg p-3 bg-muted/30">
-          <summary className="cursor-pointer text-sm font-medium">📋 Documents à demander (aide-mémoire closer)</summary>
-          <div className="mt-3"><DocChecklistPanel activitySlug={(client as any)?.activity_types?.slug} /></div>
-        </details>
-        <ConnectorsPanel clientId={id!} />
-        <Section icon={<FileUp className="w-4 h-4" />} title={`Fichiers du mois (${files.length})`}>
-          <label className="inline-block">
-            <input type="file" multiple className="hidden" onChange={(e) => { if (e.target.files?.length) uploadFiles(e.target.files); e.currentTarget.value = ''; }} />
-            <span className="inline-flex items-center px-3 py-2 text-sm rounded-md border cursor-pointer hover:bg-muted">
-              {busy === 'files' ? 'Envoi…' : 'Déposer des fichiers'}
-            </span>
-          </label>
-          {hasKinds && files.length > 0 && (
-            <Button size="sm" variant="outline" className="ml-2 align-top" onClick={classify} disabled={!!busy}
-              title="Donne à chaque fichier sa nature (rapport de caisse, inventaire, paie…) avant de lire les chiffres : tu vois d'avance comment chacun sera traité">
-              {busy === 'classify' ? <><Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />Classement…</> : <><ListOrdered className="w-3.5 h-3.5 mr-1.5" />Classer les fichiers</>}
-            </Button>
-          )}
-          {hasKinds && <FileKindSummary files={files} />}
-          <p className="mt-3 text-xs text-muted-foreground">{hasKinds
-            ? 'Chaque fichier a une nature, qui décide des postes qu\'il renseigne et de la source qui fait foi en cas d\'écart. Elle est devinée au dépôt ; « Classer les fichiers » complète avec l\'IA, et tu peux la changer à la main.'
-            : 'Chaque fichier est reconnu au dépôt. Un commentaire suffit pour préciser le contexte ; le rôle ne se choisit que pour un format non reconnu.'}</p>
-          <ul className="mt-1 text-sm divide-y">
-            {files.map((f) => (
-              <li key={f.id} className="flex flex-wrap items-center gap-2 text-muted-foreground py-1.5">
-                <span className="flex-1 min-w-[160px]">• {f.original_name}
-                  {f.detected && (
-                    <span className={`ml-1.5 text-[11px] px-1.5 py-0.5 rounded whitespace-nowrap ${f.detected.recognized ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}
-                      title={f.detected.recognized ? 'Lu par un lecteur dédié (chiffres exacts)' : 'Format non reconnu : lu par l\'IA de secours (à vérifier)'}>
-                      {f.detected.label}{f.detected.from ? ` · ${fmtRange(f.detected.from, f.detected.to)}` : ''}
-                    </span>
-                  )}
-                  {missingContent.has(f.id) && <span className="ml-1.5 text-xs font-medium text-destructive" title="La ligne existe mais le fichier n'est plus dans le stockage : il ne sera pas lu. Redépose-le.">⚠ contenu manquant — redépose-le</span>}
-                </span>
-                {/* Rôle imposé : seulement si la reconnaissance échoue (ou s'il a déjà été forcé). */}
-                {hasKinds && <FileKindSelect detected={f.detected} ignored={f.doc_role === 'ignore'} disabled={!!busy} onChange={(v) => changeKind(f, v)} />}
-                {!hasKinds && (!f.detected?.recognized || f.doc_role) && (
-                  <select value={f.doc_role ?? ''} title="Catégorie du document (format non reconnu)"
-                    onChange={(e) => setFileMeta(f, { doc_role: e.target.value || null })}
-                    className="text-xs border rounded px-1 py-0.5 bg-background">
-                    {docCats.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
-                  </select>
-                )}
-                <input defaultValue={f.doc_note ?? ''} placeholder="commentaire…"
-                  onBlur={(e) => { const v = e.target.value || null; if (v !== (f.doc_note ?? null)) setFileMeta(f, { doc_note: v }); }}
-                  className="text-xs border rounded px-1.5 py-0.5 bg-background w-40" />
-                <button className="text-xs underline hover:text-destructive" onClick={() => deleteFile(f)} disabled={busy === 'files'}>
-                  Supprimer
-                </button>
-                {hasKinds && <FileKindNote detected={f.detected} ignored={f.doc_role === 'ignore'} />}
-              </li>
-            ))}
-          </ul>
-          {files.some((f: any) => !f.detected && !missingContent.has(f.id)) && (
-            <button className="mt-2 text-xs underline text-muted-foreground hover:text-foreground" onClick={analyzeMissing} disabled={!!busy}>
-              Reconnaître les fichiers déjà déposés ({files.filter((f: any) => !f.detected && !missingContent.has(f.id)).length})
-            </button>
-          )}
-          <SourceCoverage clientId={id!} period={period} activity={(client as any)?.activity_types?.slug} refreshKey={files} />
-        </Section>
-
-        <Section icon={<Wand2 className="w-4 h-4" />} title="Données standardisées"
-          action={<div className="flex items-center gap-2">
-            {validated && <span className="text-xs inline-flex items-center gap-1 px-2 py-1 rounded-full bg-emerald-100 text-emerald-700">✓ Validé</span>}
-            <Button size="sm" variant="outline" onClick={() => standardize()} disabled={!!busy}>
-              {busy === 'standardize' ? <><Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />Lecture…</> : 'Standardiser (IA)'}
-            </Button>
-            {hasKinds && sd && (
-              <Button size="sm" variant="ghost" onClick={() => standardize(true)} disabled={!!busy}
-                title="Un fichier déjà lu n'est pas relu : la même pièce donne toujours les mêmes chiffres. Ce bouton force une nouvelle lecture de tous les fichiers par l'IA.">
-                Relire les fichiers
-              </Button>
-            )}
-            {months.length > 1 && (
-              <Button size="sm" variant="outline" onClick={standardizeAll} disabled={!!busy}
-                title={`Tes exports couvrent ${months.length} mois (${periodLabel(months[0])} → ${periodLabel(months[months.length - 1])}) : standardise-les tous d'un coup.`}>
-                Tous les mois ({months.length})
-              </Button>
-            )}
-            {isTemplate && <Button size="sm" variant="outline" onClick={recompute} disabled={!!busy || !sd}>
-              {busy === 'recompute' ? <><Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />Calcul…</> : 'Recalculer'}
-            </Button>}
-            {isTemplate
-              ? <Button size="sm" onClick={validate} disabled={!!busy || !sd}>
-                  {busy === 'validate' ? <><Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />…</> : 'Valider'}
-                </Button>
-              : <Button size="sm" onClick={saveStandardized} disabled={!!busy || !sd}>
-                  {busy === 'save-sd' ? <><Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />…</> : 'Enregistrer'}
-                </Button>}
-          </div>}>
-          {(busy === 'standardize' || stdProgress) && (
-            <div className="mb-3">
-              <p className="text-sm text-primary flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />
-                {stdProgress ? `${stdProgress.step} — ${stdProgress.done}/${stdProgress.total} fichiers (les fichiers déjà lus sont gardés en mémoire).` : 'Le moteur lit tes documents et reconstitue les chiffres…'}
-              </p>
-              {stdProgress && stdProgress.total > 0 && (
-                <div className="mt-1.5 h-1.5 rounded-full bg-muted overflow-hidden"><div className="h-full bg-primary transition-all" style={{ width: `${Math.round((stdProgress.done / stdProgress.total) * 100)}%` }} /></div>
-              )}
-            </div>
-          )}
-          {sd && (
-            <StructuredAnswers
-              key={`${period}-${(sd as any)?.id ?? ''}`}
-              period={period}
-              accounts={((sd as any)?.data?.meta?.bank_accounts ?? []) as string[]}
-              costParams={(client?.cost_params ?? null) as CostParamsLite | null}
-              missingProducts={((sd as any)?.data?.meta?.cogs_missing_products ?? []) as { title: string; lines: number }[]}
-              askCash={!((sd as any)?.data?.sections ?? []).some((s: any) => (s.rows ?? []).some((r: any) => r.id === 'cash_end' && typeof r.value === 'number'))
-                || ((sd as any)?.data?.controls ?? []).some((c: any) => c.id === 'cash' && c.status === 'ecart')}
-              busy={busy === 'structured'}
-              onSave={saveStructured}
-            />
-          )}
-          <MissingItemsTable
-            items={missing}
-            busy={busy === 'answer-missing'}
-            onSubmit={(qa) => run('answer-missing', async () => {
-              const msg = 'Réponses aux pièces manquantes :\n' + qa.map((x) => `- ${x.question}\n  → ${x.answer}`).join('\n');
-              return applyAnswer(msg);
-            })}
-          />
-          <CounterpartiesPanel context={(currentContext as any)?.data} busy={busy === 'counterparties'} onApply={applyCpOps} />
-          {isTemplate
-            ? <StandardizedReview data={editData} onInputChange={setInputValue} />
-            : <StandardizedTableEditor value={editData} onChange={setEditData} />}
-          <div className="mt-4">
-            <div className="text-xs text-muted-foreground mb-1">Affiner avec l'IA</div>
-            <AssistantChat
-              placeholder="Ex : « le CA de mars ne sera pas dispo », « ajoute une ligne marge brute = 5000 », « regroupe les charges »…"
-              onSend={async (message, history) => applyAnswer(message, history)}
-            />
-          </div>
-        </Section>
-        </>)}
-
-        {tab === 'audit' && (
-        <Section icon={<FileSearch className="w-4 h-4" />} title="Audit de la donnée">
-          {sd?.data
-            ? <DataAudit data={sd.data} activity={client?.activity_types?.slug} busy={!!busy} onDecide={decideValue} />
-            : <p className="text-sm text-muted-foreground">Standardisez d'abord les données (onglet « Données ») pour les auditer.</p>}
-          {sd?.data && (
-            <div className="mt-4 border-t pt-3">
-              <div className="text-xs text-muted-foreground mb-1.5">
-                Corriger l'extraction par l'IA — ex. « pour le CA tu as pris la colonne Gross, prends plutôt Net », « le poste pub vient du mauvais fichier ». L'IA ré-extrait depuis les fichiers et enregistre une nouvelle version.
-              </div>
-              <div className="flex gap-2">
-                <input value={auditMsg} onChange={(e) => setAuditMsg(e.target.value)}
-                  onKeyDown={(e) => { if (e.key === 'Enter') correctData(); }}
-                  placeholder="Votre correction…"
-                  className="flex-1 bg-background border rounded px-2.5 py-1.5 text-sm outline-none focus:ring-2 focus:ring-primary/30" disabled={busy === 'audit-correct'} />
-                <Button size="sm" onClick={correctData} disabled={!!busy || !auditMsg.trim()}>
-                  {busy === 'audit-correct' ? <><Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />Correction…</> : 'Corriger'}
-                </Button>
-              </div>
-              {isTemplate && <p className="text-[11px] text-muted-foreground mt-1.5">Astuce : après une correction de valeur, va dans « Données » → « Recalculer » pour recalculer exactement les ratios dérivés.</p>}
-            </div>
-          )}
-        </Section>
-        )}
-
         {tab === 'custom' && (
-        <Section icon={<BookOpen className="w-4 h-4" />} title="Consignes dashboard (reprises chaque mois)">
-          <p className="text-sm text-muted-foreground mb-3">
-            Ces consignes sont appliquées à <strong>chaque génération</strong>, et la <strong>forme du mois précédent est conservée</strong>. Colle la transcription du call : l'IA en extrait les consignes durables et les ajoute ci-dessous.
-          </p>
-          <div className="grid md:grid-cols-2 gap-4">
-            <div>
-              <div className="text-xs font-medium mb-1">Transcription / notes du call</div>
-              <textarea value={transcript} onChange={(e) => setTranscript(e.target.value)} rows={6}
-                placeholder="Colle la transcription, ou joins un .txt/.md/.docx/.pdf…"
-                className="w-full text-sm border rounded p-2 bg-background" />
-              <div className="flex items-center gap-3 mt-2">
-                <Button size="sm" variant="outline" onClick={ingestTranscript} disabled={!!busy}>
-                  {busy === 'ingest' ? <><Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />Analyse…</> : 'Intégrer au suivi (IA)'}
-                </Button>
-                <label className="text-sm">
-                  <input type="file" accept=".txt,.md,.docx,.pdf" className="hidden"
-                    onChange={(e) => { attachToField(e.target.files?.[0], setTranscript); e.currentTarget.value = ''; }} />
-                  <span className="underline cursor-pointer text-muted-foreground">{busy === 'extract-file' ? 'Extraction…' : 'joindre un fichier'}</span>
-                </label>
+          <>
+            <TabHead title="Personnalisation" hint="La forme du rapport pour ce client : sa charte, ses repères, et les consignes reprises à chaque génération." />
+            <div className="grid gap-5 items-start 2xl:grid-cols-2">
+              <div className="space-y-5 min-w-0">
+                <Section icon={<Palette className="w-4 h-4" />} title="Charte graphique">
+                  <BrandPanel clientId={id!} brand={client.brand} onChange={(b) => setClient({ ...client, brand: b })} />
+                </Section>
+                <Section icon={<BookOpen className="w-4 h-4" />} title="Consignes dashboard (reprises chaque mois)">
+                  <p className="text-sm text-muted-foreground mb-3">
+                    Ces consignes sont appliquées à <strong>chaque génération</strong>, et la <strong>forme du mois précédent est conservée</strong>. Colle la transcription du call : l'IA en extrait les consignes durables et les ajoute ci-dessous.
+                  </p>
+                  <div className="grid md:grid-cols-2 gap-4">
+                    <div>
+                      <div className="text-xs font-medium mb-1">Transcription / notes du call</div>
+                      <textarea value={transcript} onChange={(e) => setTranscript(e.target.value)} rows={6}
+                        placeholder="Colle la transcription, ou joins un .txt/.md/.docx/.pdf…"
+                        className="w-full text-sm border rounded p-2 bg-background" />
+                      <div className="flex items-center gap-3 mt-2">
+                        <Button size="sm" variant="outline" onClick={ingestTranscript} disabled={!!busy}>
+                          {busy === 'ingest' ? <><Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />Analyse…</> : 'Intégrer au suivi (IA)'}
+                        </Button>
+                        <label className="text-sm">
+                          <input type="file" accept=".txt,.md,.docx,.pdf" className="hidden"
+                            onChange={(e) => { attachToField(e.target.files?.[0], setTranscript); e.currentTarget.value = ''; }} />
+                          <span className="underline cursor-pointer text-muted-foreground">{busy === 'extract-file' ? 'Extraction…' : 'joindre un fichier'}</span>
+                        </label>
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-xs font-medium mb-1">Consignes durables (éditable)</div>
+                      <textarea value={guidanceText} onChange={(e) => setGuidanceText(e.target.value)} rows={6}
+                        placeholder="Les consignes reprises chaque mois apparaissent ici. Tu peux les corriger à la main."
+                        className="w-full text-sm border rounded p-2 bg-background" />
+                      <Button size="sm" className="mt-2" onClick={saveGuidance} disabled={!!busy}>
+                        {busy === 'guidance' ? <><Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />…</> : 'Enregistrer les consignes'}
+                      </Button>
+                    </div>
+                  </div>
+                </Section>
               </div>
+              <Section icon={<Activity className="w-4 h-4" />} title="Repères & verdicts (bon / moyen / alerte)">
+                <BenchmarksPanel
+                  clientId={id!}
+                  activity={(client as any)?.activity_types?.slug}
+                  metrics={(((sd?.data?.sections ?? []) as any[]).flatMap((s) => (s.rows ?? []))
+                    .filter((r: any) => r?.id && typeof r.value === 'number')
+                    .map((r: any) => ({ id: r.id as string, label: (r.label as string) ?? r.id })))}
+                  benchmarks={(client as any)?.benchmarks ?? {}}
+                  dashboardId={dash?.id}
+                  onApplied={() => { loadDashboard(); }}
+                />
+              </Section>
             </div>
-            <div>
-              <div className="text-xs font-medium mb-1">Consignes durables (éditable)</div>
-              <textarea value={guidanceText} onChange={(e) => setGuidanceText(e.target.value)} rows={6}
-                placeholder="Les consignes reprises chaque mois apparaissent ici. Tu peux les corriger à la main."
-                className="w-full text-sm border rounded p-2 bg-background" />
-              <Button size="sm" className="mt-2" onClick={saveGuidance} disabled={!!busy}>
-                {busy === 'guidance' ? <><Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />…</> : 'Enregistrer les consignes'}
-              </Button>
-            </div>
-          </div>
-        </Section>
+          </>
         )}
 
         {tab === 'shop' && isResto && (
-          <Section icon={<SlidersHorizontal className="w-4 h-4" />} title="Paramètres de l'établissement (onboarding)">
+          <Section icon={<SlidersHorizontal className="w-4 h-4" />} title="Paramètres de l'établissement (onboarding)" className="max-w-[1600px]">
             <RestaurantSetupPanel
               clientId={id!}
               currency={client?.currency ?? 'EUR'}
@@ -1041,7 +1174,7 @@ export default function AdminClientCockpit() {
         )}
 
         {tab === 'shop' && !isResto && (
-          <Section icon={<SlidersHorizontal className="w-4 h-4" />} title="Paramètres du shop (onboarding)">
+          <Section icon={<SlidersHorizontal className="w-4 h-4" />} title="Paramètres du shop (onboarding)" className="max-w-[1600px]">
             <ShopOnboardingPanel
               clientId={id!}
               initialProfile={(client?.shop_profile ?? {}) as never}
@@ -1054,82 +1187,103 @@ export default function AdminClientCockpit() {
         )}
 
         {tab === 'dashboard' && (
-        <div className={docked ? 'xl:grid xl:grid-cols-[minmax(0,1fr)_340px] 2xl:grid-cols-[minmax(0,1fr)_400px] xl:gap-4 xl:items-start space-y-6 xl:space-y-0' : 'space-y-6'}>
-        <div className="min-w-0 space-y-6">
-        <Section icon={<LayoutDashboard className="w-4 h-4" />} title="Dashboard"
-          action={<Button size="sm" onClick={generate} disabled={!!busy || genActive || !sd}>
-            {(busy === 'generate' || genActive) ? <><Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />Génération…</> : 'Générer (IA)'}
-          </Button>}>
-          {genActive && <p className="text-sm text-primary mb-3 flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />L'IA construit le dashboard et rédige l'analyse — ≈ 1 min. Vous pouvez quitter la page, il se chargera tout seul.</p>}
-          {!sd && <p className="text-sm text-muted-foreground mb-3">Standardisez d'abord les données pour générer un dashboard.</p>}
-          <details className="mb-3">
-            <summary className="cursor-pointer text-sm font-medium text-muted-foreground hover:text-foreground">⚙️ Graphiques obligatoires (toujours inclus)</summary>
-            <div className="mt-2">
-              <ForcedWidgetsPanel
-                clientId={id!}
-                dataJson={forcedData}
-                initial={(client?.forced_widgets ?? []) as never}
-                onChange={(fw) => setClient((c: any) => (c ? { ...c, forced_widgets: fw } : c))}
-              />
-            </div>
-          </details>
-          {dash ? (
-            <>
-              <div className="flex items-center gap-3 mb-3 text-sm">
-                <span>Statut :</span>
-                <select className="h-9 rounded-md border bg-background px-2" value={dash.status} onChange={(e) => changeStatus(e.target.value)} disabled={busy === 'status'}>
-                  {statuses.map((s) => <option key={s} value={s}>{STATUS_LABELS[s]}</option>)}
-                </select>
-                <span className="text-muted-foreground text-xs">v{dash.version}</span>
-                <button onClick={toggleChatDock} className="hidden xl:inline-flex items-center gap-1 ml-auto text-xs text-muted-foreground hover:text-foreground underline">
-                  <PanelRight className="w-3.5 h-3.5" />{chatDock ? 'Mettre l\'assistant en dessous' : 'Mettre l\'assistant à droite'}
-                </button>
-              </div>
-              <TailoringNote note={(currentContext as any)?.data?.dashboard_tailoring?.[period]} />
-              <DashboardFrame html={dash.html ?? ''} className={docked ? 'h-[calc(100vh-15rem)] min-h-[520px]' : ''} />
-              {history.length > 0 && (
-                <details className="mt-3 text-xs text-muted-foreground">
-                  <summary className="cursor-pointer">Historique du workflow ({history.length})</summary>
-                  <ul className="mt-2 space-y-1">
-                    {history.map((h) => <li key={h.id}>{STATUS_LABELS[h.from_status] ?? '—'} → {STATUS_LABELS[h.to_status]} · {new Date(h.created_at).toLocaleString()}</li>)}
-                  </ul>
-                </details>
+          <>
+            <TabHead title="Dashboard"
+              hint="Génère le rapport, relis-le, ajuste-le avec l'assistant, puis publie-le : le client ne le voit qu'une fois publié.">
+              {dash && (
+                <label className="flex items-center gap-2 text-sm text-muted-foreground">Statut
+                  <select className="h-9 rounded-md border bg-card px-2 text-foreground" value={dash.status} onChange={(e) => changeStatus(e.target.value)} disabled={busy === 'status'}>
+                    {statuses.map((s) => <option key={s} value={s}>{STATUS_LABELS[s]}</option>)}
+                  </select>
+                  <span className="text-xs num">v{dash.version}</span>
+                </label>
               )}
-            </>
-          ) : <p className="text-sm text-muted-foreground">Aucun dashboard généré pour ce mois.</p>}
-        </Section>
+              <Button size="sm" variant={dash ? 'outline' : 'default'} onClick={generate} disabled={!!busy || genActive || !sd}>
+                {(busy === 'generate' || genActive) ? <><Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />Génération…</> : dash ? 'Régénérer (IA)' : 'Générer (IA)'}
+              </Button>
+              {dash && !published && !client?.requires_supervision && (
+                <Button size="sm" onClick={() => changeStatus('publie')} disabled={!!busy}>Publier</Button>
+              )}
+            </TabHead>
+            {genActive && <p className="text-sm text-primary flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />L'IA construit le dashboard et rédige l'analyse — ≈ 1 min. Vous pouvez quitter la page, il se chargera tout seul.</p>}
+            {!sd && (
+              <div className="text-sm text-muted-foreground flex items-center gap-3 flex-wrap">
+                <span>Standardise d'abord les données du mois pour générer un dashboard.</span>
+                <Button size="sm" variant="outline" onClick={() => setTab('data')}>Ouvrir les données</Button>
+              </div>
+            )}
 
-        {dash && (
-          <Section icon={<ListOrdered className="w-4 h-4" />} title="Les 3 points du mois (relecture avant envoi)">
-            <PointsEditor dash={dash} onSaved={(d) => { setDash(d); loadDashboard(); }} />
-          </Section>
-        )}
-        </div>
-        {dash && (
-          <aside ref={chatRef} className={docked ? 'xl:sticky xl:top-20' : ''}>
-            <section className={`surface p-4 sm:p-5 flex flex-col ${docked ? 'xl:h-[calc(100vh-14rem)]' : ''}`} style={docked && chatH ? { height: chatH } : undefined}>
-              <div className="flex items-center gap-2.5 mb-3">
-                <span className="h-8 w-8 grid place-items-center rounded-lg bg-muted text-primary shrink-0"><MessageSquare className="w-4 h-4" /></span>
-                <div className="min-w-0">
-                  <h2 className="font-semibold leading-tight">Assistant du dashboard</h2>
-                  <p className="text-[11px] text-muted-foreground">Questions sur les chiffres et ajustements du rapport</p>
+            {/* Le rapport prend toute la largeur ; l'assistant se range à sa droite sur très grand écran, sinon dessous. */}
+            <div className={dash && docked ? '2xl:grid 2xl:grid-cols-[minmax(0,1fr)_400px] min-[2200px]:grid-cols-[minmax(0,1fr)_520px] 2xl:gap-5 2xl:items-start space-y-5 2xl:space-y-0' : 'space-y-5'}>
+              <div className="min-w-0 space-y-5">
+                {dash ? (
+                  <>
+                    <TailoringNote note={(currentContext as any)?.data?.dashboard_tailoring?.[period]} />
+                    <DashboardFrame html={dash.html ?? ''} className={docked ? 'h-[78vh] 2xl:h-[calc(100vh-10rem)] min-h-[520px]' : ''} />
+                  </>
+                ) : (
+                  <div className="surface p-8 text-center text-sm text-muted-foreground">Aucun dashboard généré pour {periodLabel(period)}.</div>
+                )}
+                <div className={`grid gap-5 items-start ${dash ? 'xl:grid-cols-2' : ''}`}>
+                  {dash && (
+                    <Section icon={<ListOrdered className="w-4 h-4" />} title="Les 3 points du mois" hint="À relire avant l'envoi au client.">
+                      <PointsEditor dash={dash} onSaved={(d) => { setDash(d); loadDashboard(); }} />
+                    </Section>
+                  )}
+                  <Section icon={<SlidersHorizontal className="w-4 h-4" />} title="Réglages du rapport" hint="Repris à chaque génération.">
+                    <details open={!dash}>
+                      <summary className="cursor-pointer text-sm font-medium text-muted-foreground hover:text-foreground">Graphiques obligatoires (toujours inclus)</summary>
+                      <div className="mt-2">
+                        <ForcedWidgetsPanel
+                          clientId={id!}
+                          dataJson={forcedData}
+                          initial={(client?.forced_widgets ?? []) as never}
+                          onChange={(fw) => setClient((c: any) => (c ? { ...c, forced_widgets: fw } : c))}
+                        />
+                      </div>
+                    </details>
+                    {history.length > 0 && (
+                      <details className="mt-3 text-xs text-muted-foreground">
+                        <summary className="cursor-pointer">Historique du workflow ({history.length})</summary>
+                        <ul className="mt-2 space-y-1">
+                          {history.map((h) => <li key={h.id}>{STATUS_LABELS[h.from_status] ?? '—'} → {STATUS_LABELS[h.to_status]} · {new Date(h.created_at).toLocaleString()}</li>)}
+                        </ul>
+                      </details>
+                    )}
+                  </Section>
                 </div>
               </div>
-              <DashboardChat key={dash.id} dashboardId={dash.id} onUpdated={(d) => { setDash(d); loadDashboard(); }}
-                className={docked ? 'h-80 xl:h-auto xl:flex-1' : 'h-80'}
-                suggestions={isResto
-                  ? ['Affiche le compte de résultat détaillé', 'Ajoute un graphique du chiffre d\'affaires par jour', 'Pourquoi le résultat d\'exploitation bouge ce mois-ci ?', 'Compare le coût matière au mois dernier']
-                  : ['Quelle est la marge nette ce mois-ci ?', 'Ajoute un graphique des ventes par pays', 'Pourquoi l\'EBITDA bouge ce mois-ci ?']} />
-            </section>
-          </aside>
-        )}
-        </div>
+              {dash && (
+                <aside ref={chatRef} className={docked ? '2xl:sticky 2xl:top-20' : ''}>
+                  <section className="surface p-4 sm:p-5 flex flex-col" style={docked && chatH ? { height: chatH } : undefined}>
+                    <div className="flex items-center gap-2.5 mb-3">
+                      <span className="h-8 w-8 grid place-items-center rounded-lg bg-muted text-primary shrink-0"><MessageSquare className="w-4 h-4" /></span>
+                      <div className="min-w-0 flex-1">
+                        <h2 className="font-semibold leading-tight">Assistant du dashboard</h2>
+                        <p className="text-[11px] text-muted-foreground">Questions sur les chiffres et ajustements du rapport</p>
+                      </div>
+                      <button onClick={toggleChatDock} title={chatDock ? 'Mettre l\'assistant sous le rapport' : 'Mettre l\'assistant à droite du rapport'}
+                        className="hidden 2xl:grid h-8 w-8 place-items-center rounded-md text-muted-foreground hover:text-foreground hover:bg-muted shrink-0" aria-label="Déplacer l'assistant">
+                        <PanelRight className="w-4 h-4" />
+                      </button>
+                    </div>
+                    <DashboardChat key={dash.id} dashboardId={dash.id} onUpdated={(d) => { setDash(d); loadDashboard(); }}
+                      className={docked ? 'h-80 2xl:h-auto 2xl:flex-1' : 'h-80'}
+                      suggestions={isResto
+                        ? ['Affiche le compte de résultat détaillé', 'Ajoute un graphique du chiffre d\'affaires par jour', 'Pourquoi le résultat d\'exploitation bouge ce mois-ci ?', 'Compare le coût matière au mois dernier']
+                        : ['Quelle est la marge nette ce mois-ci ?', 'Ajoute un graphique des ventes par pays', 'Pourquoi l\'EBITDA bouge ce mois-ci ?']} />
+                  </section>
+                </aside>
+              )}
+            </div>
+          </>
         )}
 
         {tab === 'access' && (
-          <div className="space-y-3">
-            <p className="text-sm text-muted-foreground">Invite une personne du client (fondateur, associé…) : un lien d'accès à usage unique est créé, tu le lui envoies toi-même. Elle choisit son mot de passe et arrive sur l'espace de ce dossier — et seulement celui-ci.</p>
-            <ClientAccessPanel clientId={id!} published={dash?.status === 'publie'} />
+          <div className="space-y-5 max-w-5xl">
+            <TabHead title="Accès client"
+              hint="Invite une personne du client (fondateur, associé…) : un lien d'accès à usage unique est créé, tu le lui envoies toi-même. Elle choisit son mot de passe et arrive sur l'espace de ce dossier, et seulement celui-ci." />
+            <ClientAccessPanel clientId={id!} published={published} />
           </div>
         )}
           </PageFade>
