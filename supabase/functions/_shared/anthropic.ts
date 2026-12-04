@@ -113,6 +113,46 @@ export async function callAnthropicTool<T = Record<string, unknown>>(opts: {
   try { return { input: extractJson<T>(text), usage: data.usage }; } catch { return { input: null, usage: data.usage }; }
 }
 
+// Appel avec RECHERCHE WEB (outil serveur d'Anthropic : la recherche s'exécute chez Anthropic, rien à boucler ici
+// hormis la reprise d'un tour mis en pause). Renvoie le texte final et les pages consultées.
+// Peut échouer si la recherche web n'est pas activée pour l'organisation : l'appelant doit prévoir un repli.
+export async function callAnthropicSearch(opts: {
+  model: string; system: string; user: string; max_uses?: number; max_tokens?: number; signal?: AbortSignal;
+}): Promise<{ text: string; sources: { url: string; title: string }[]; usage: unknown }> {
+  if (!ANTHROPIC_API_KEY) throw new Error("ANTHROPIC_API_KEY manquante");
+  const messages: AnthropicMessage[] = [{ role: "user", content: opts.user }];
+  const sources = new Map<string, string>();
+  let text = "", usage: unknown = null;
+  for (let turn = 0; turn < 4; turn++) {
+    const resp = await fetch("https://api.anthropic.com/v1/messages", {
+      method: "POST",
+      headers: { "x-api-key": ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+      body: JSON.stringify({
+        model: opts.model,
+        ...modelParams(opts.model, opts.max_tokens ?? 4000),
+        system: opts.system,
+        messages,
+        tools: [{ type: "web_search_20260209", name: "web_search", max_uses: opts.max_uses ?? 4 }],
+      }),
+      signal: opts.signal,
+    });
+    const raw = await resp.text();
+    if (!resp.ok) throw new Error(`Anthropic ${resp.status}: ${raw}`);
+    const data = JSON.parse(raw);
+    checkStop(data);
+    usage = data.usage;
+    for (const b of (data.content ?? []) as { type: string; text?: string; content?: unknown }[]) {
+      if (b.type === "text" && b.text) text += b.text;
+      // Résultat de recherche : une LISTE en cas de succès, un OBJET d'erreur sinon (jamais d'exception levée).
+      if (b.type === "web_search_tool_result" && Array.isArray(b.content))
+        for (const r of b.content as { type?: string; url?: string; title?: string }[]) if (r?.type === "web_search_result" && r.url) sources.set(r.url, r.title ?? r.url);
+    }
+    if (data.stop_reason !== "pause_turn") break;
+    messages.push({ role: "assistant", content: data.content });
+  }
+  return { text, sources: [...sources].map(([url, title]) => ({ url, title })), usage };
+}
+
 // Retire d'éventuelles balises de code ```html ... ``` autour d'une sortie HTML brute.
 export function stripCodeFences(s: string): string {
   const m = s.match(/```(?:html)?\s*([\s\S]*?)```/i);

@@ -33,6 +33,8 @@ WIDGETS DISPONIBLES :
 - bar/donut/radar/diverging/comparison/bullet/rings/gauge_grid/gauge/trend_grid/waterfall {metrics} · funnel {metrics ordonnés}
 - ranking/map/treemap/rose/polar/sunburst/pictorial/lollipop/share/histogram/calendar {breakdown:clé}
 - table {metrics} · callout {text,tone:info|warn|good} · flow (sankey P&L)
+- pnl {metrics ordonnés, totals:[ids des sous-totaux], details:[ids des lignes « dont »]} : compte de résultat complet (montant, % du CA, mois précédent, écart). Les lignes hors totals/details sont des charges, affichées en négatif. Quand on demande « le compte de résultat » ou « le P&L », c'est ce widget ; s'il existe déjà dans le plan, garde ses champs tels quels.
+- points · bridge · cash_forecast · scheduled · payment_levers (sans champ : blocs calculés, à conserver tels quels s'ils sont dans le plan)
 Règle : 4 à 8 graphes variés par page ; si historique < 3 mois, évite les graphes temporels.
 
 THÈME : mood ∈ vivid|aurora|ocean|sunset|forest|noir|neon|royal|slate|corporate|pastel|editorial|glass|minimal|dark ; background soft|plain|gradient|dark|mesh|glass ; header gradient|solid|dark|minimal|band ; kpi icon|accent|gradient|plain|glass ; icons {id:nom}.

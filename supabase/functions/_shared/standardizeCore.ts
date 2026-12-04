@@ -6,6 +6,7 @@ import type { Breakdown, ParsedExtract } from "./parsers.ts";
 import { reconcile, type FileExtract } from "./reconcile.ts";
 import { buildStandardized, EXPECTED_BREAKDOWNS, inputLines, type Catalog } from "./templates.ts";
 import { classifyGap } from "./conceptSources.ts";
+import { KIND_LABELS, lineSources, type DocKind } from "./docKinds.ts";
 
 export interface SkuCost { sku: string; name?: string; product_cost?: number; packaging?: number; inbound_transport?: number; duties?: number }
 export interface CostParams {
@@ -24,6 +25,7 @@ export interface EstablishmentParams {
   services?: string;           // « déjeuner + dîner », « dîner seul »…
   service_charge_pct?: number; // service charge facturé au client (ex. 10 % à Hong Kong)
   concept?: string;
+  custom?: { label: string; value: string; unit?: string }[]; // champs libres propres à l'établissement (contexte de lecture et d'analyse)
 }
 const ESTABLISHMENT_IDS = ["seats", "headcount", "rent"] as const;
 export const ESTABLISHMENT_SOURCE = "paramètres de l'établissement (saisis à l'onboarding)";
@@ -67,6 +69,7 @@ export interface Merged {
   kept: ParsedExtract[];
   revenueDocs: ParsedExtract[];
   effRoleOf: (e: ParsedExtract) => string;
+  replaced?: Record<string, { value: number; source: string }>; // valeur lue AVANT une correction du conseiller (candidate dans l'Audit)
   questions: string[]; // questions ciblées ajoutées aux « pièces manquantes » (réponses → règles)
   cogsMissing?: number; // lignes vendues toujours sans coût après complément SKU (contrôle de couverture)
   cogsMissingProducts?: { title: string; lines: number }[]; // produits concernés (saisie structurée)
@@ -471,14 +474,41 @@ export function finalize(inp: FinalizeInput): { data: Record<string, unknown>; m
   const labelOf = (id: string) => tpl.lines.find((l) => l.id === id)?.label ?? id;
   const NON_MONEY = new Set(["%", "x", "u", "nb", "ratio", "pts", "j", "jours", "mois", "q", "score"]);
   const monetaryIds = new Set(lines.filter((l) => !l.unit || !NON_MONEY.has(l.unit.trim())).map((l) => l.id));
-  const recLLM = reconcile(inp.llmExtracts, labelOf, { factor: inp.factor, monetaryIds, reporting: currency });
-  for (const ex of inp.llmExtracts) for (const [k, val] of Object.entries(ex.values)) {
-    if (m.values[k] != null) continue;
-    (m.traces[k] ??= []).push({ src: ex.sources?.[k] ?? `${ex.file} (IA)`, value: val });
+  // Secteur doté d'une table « poste → sources » (restauration) : ce que les lecteurs déterministes ont lu (relevés
+  // bancaires) devient UNE source parmi les autres — la banque ne prime plus sur l'inventaire ou le journal de paie.
+  // Une correction du conseiller (confiance « manual ») reste au-dessus de tout.
+  const table = lineSources(inp.activity);
+  const det: FileExtract[] = [];
+  if (table) {
+    const vals: Record<string, number> = {}, srcs: Record<string, string> = {};
+    for (const [k, v] of Object.entries(m.values)) {
+      if (!table[k]) continue;
+      if (m.confidence[k] !== "manual") { vals[k] = v; if (m.sources[k]) srcs[k] = m.sources[k]; }
+      else if (m.replaced?.[k]) { vals[k] = m.replaced[k].value; if (m.replaced[k].source) srcs[k] = m.replaced[k].source; }
+    }
+    const bankFiles = [...new Set(m.kept.map((e) => e.file).filter(Boolean))].join(" + ") || "relevé bancaire";
+    if (Object.keys(vals).length) det.push({ file: bankFiles, type: "bank_statement", kind: "bank", currency, values: vals, sources: srcs });
   }
-  const values = { ...recLLM.values, ...m.values };
-  const sources = { ...recLLM.sources, ...m.sources };
-  const confidence: Record<string, string> = { ...recLLM.confidence, ...m.confidence };
+  const recLLM = reconcile([...det, ...inp.llmExtracts], labelOf, { factor: inp.factor, monetaryIds, reporting: currency, activity: inp.activity });
+  const multi = (k: string) => (recLLM.candidates[k]?.length ?? 0) >= 2; // poste vu par plusieurs documents
+  const fromRec = (k: string) => !!table?.[k] && m.confidence[k] !== "manual" && multi(k);
+  for (const ex of inp.llmExtracts) for (const [k, val] of Object.entries(ex.values)) {
+    if (m.values[k] != null || multi(k)) continue;
+    (m.traces[k] ??= []).push({ src: ex.sources?.[k] ? `${ex.file} — ${ex.sources[k]}` : `${ex.file} (IA)`, value: val });
+  }
+  // Postes vus par plusieurs documents : la trace liste chaque valeur candidate, retenue ou gardée en contrôle.
+  for (const [k, list] of Object.entries(recLLM.candidates)) {
+    if (!multi(k) && !(m.confidence[k] === "manual" && table?.[k])) continue;
+    if (m.values[k] != null && !fromRec(k) && !(m.confidence[k] === "manual" && table?.[k])) continue;
+    const tr = list.map((c) => ({ src: `${c.file}${c.loc ? ` — ${c.loc}` : ""}${c.retained ? (c.summed ? " (additionné)" : "") : " (contrôle)"}`, value: c.value }));
+    m.traces[k] = m.confidence[k] === "manual" ? [...(m.traces[k] ?? []).filter((t) => !/\(remplacé\)$/.test(t.src)), ...tr.map((t) => ({ ...t, src: `${t.src.replace(/ \(contrôle\)$/, "")} (remplacé)` }))] : tr;
+  }
+  const values: Record<string, number> = { ...recLLM.values }, sources: Record<string, string> = { ...recLLM.sources };
+  const confidence: Record<string, string> = { ...recLLM.confidence };
+  for (const k of Object.keys(m.values)) {
+    if (fromRec(k)) continue; // arbitré par nature de document (la source déterministe y figure déjà comme candidate)
+    values[k] = m.values[k]; if (m.sources[k]) sources[k] = m.sources[k]; if (m.confidence[k]) confidence[k] = m.confidence[k];
+  }
   // Restauration : places, effectif et loyer du bail sont stables — repris de l'onboarding si le mois ne les documente pas.
   for (const f of establishmentFallbacks(values, inp.establishment)) {
     values[f.id] = f.value; sources[f.id] = ESTABLISHMENT_SOURCE; confidence[f.id] = "manual";
@@ -487,7 +517,15 @@ export function finalize(inp: FinalizeInput): { data: Record<string, unknown>; m
 
   const built = buildStandardized(tpl, values, sources, currency, m.traces);
   const data = built.data as { sections: { rows: Record<string, unknown>[] }[]; flags: unknown[]; meta?: Record<string, unknown>; breakdowns?: unknown };
-  for (const sec of data.sections) for (const row of sec.rows) { const c = confidence[row.id as string]; if (c) row.confidence = c; }
+  for (const sec of data.sections) for (const row of sec.rows) {
+    const id = row.id as string;
+    const c = confidence[id]; if (c) row.confidence = c;
+    // Audit : valeurs candidates, raison du choix, et valeur que le moteur retiendrait seul (si le conseiller a tranché).
+    if (multi(id) || (c === "manual" && recLLM.candidates[id])) {
+      row.candidates = recLLM.candidates[id]; row.why = recLLM.why[id];
+      if (c === "manual" && typeof recLLM.values[id] === "number") row.auto = recLLM.values[id];
+    }
+  }
 
   const flags: Flag[] = [...(data.flags as Flag[] ?? [])];
   if (inp.skipped.length) {
@@ -498,11 +536,17 @@ export function finalize(inp: FinalizeInput): { data: Record<string, unknown>; m
   flags.push({ id: "_fx", severity: "info", label: `Devises converties vers ${currency} (taux ${inp.fxSource}).` });
   const uniq = (xs: string[]) => xs.filter((x, i, a) => a.indexOf(x) === i).join(", ") || "—";
   const byRole = (role: string) => uniq(m.kept.filter((e) => m.effRoleOf(e) === role && role !== "revenue").map((e) => e.parser));
-  flags.push({ id: "_classif", severity: "info", label: `Documents classés — CA : ${uniq(m.revenueDocs.map((e) => `${e.file}`))} · Banque : ${byRole("bank")} · Charges : ${byRole("expense")}.` });
-  if (!m.revenueDocs.length) flags.push({ id: "_no_revenue", severity: "warn", label: /^restau/.test(inp.activity)
+  if (table) {
+    // Restauration : le classement se lit par NATURE de document (rapport de caisse, inventaire, paie…).
+    const byKind = new Map<string, string[]>();
+    for (const ex of inp.llmExtracts) { const k = ex.kind && ex.kind !== "other" ? KIND_LABELS[ex.kind as DocKind] : "Nature non déterminée"; byKind.set(k, [...(byKind.get(k) ?? []), ex.file]); }
+    for (const e of m.kept) byKind.set(KIND_LABELS.bank, [...(byKind.get(KIND_LABELS.bank) ?? []), e.file ?? e.parser]);
+    flags.push({ id: "_classif", severity: "info", label: `Documents classés — ${[...byKind.entries()].map(([k, fs]) => `${k} : ${fs.join(", ")}`).join(" · ") || "aucun document lu"}.` });
+  } else flags.push({ id: "_classif", severity: "info", label: `Documents classés — CA : ${uniq(m.revenueDocs.map((e) => `${e.file}`))} · Banque : ${byRole("bank")} · Charges : ${byRole("expense")}.` });
+  if (!m.revenueDocs.length && !(table && values.ca != null)) flags.push({ id: "_no_revenue", severity: "warn", label: /^restau/.test(inp.activity)
     ? "Aucune source de CA (rôle « CA ») — dépose le rapport de caisse du mois (Z de clôture ou export de la caisse) ou classe un document en « CA »."
     : "Aucune source de CA (rôle « CA ») — dépose l'export Shopify « Total sales over time » ou classe un document en « CA »." });
-  flags.push(...m.flags, ...(recLLM.conflicts as Flag[]));
+  flags.push(...m.flags, ...(recLLM.conflicts.filter((c) => confidence[c.id] !== "manual") as Flag[]));
 
   // Tri des absences (doctrine) : seuls les vrais « bugs » bloquent.
   const gaps = lines.filter((l) => l.core && values[l.id] == null).map((l) => { const g = classifyGap(l.id, inp.activity); return { concept: l.id, label: l.label, statut: g.statut, ask: g.ask ?? null }; });
@@ -522,6 +566,7 @@ export function finalize(inp: FinalizeInput): { data: Record<string, unknown>; m
   data.flags = flags;
   data.meta = { ...(data.meta ?? {}), fx: { reporting: currency, source: inp.fxSource, factor: inp.factor },
     classification: m.kept.map((e) => ({ parser: e.parser, file: e.file, role: e.role, effRole: m.effRoleOf(e), revenueCandidate: e.revenueCandidate ?? null, note: e.note })),
+    ...(table ? { documents: inp.llmExtracts.map((e) => ({ file: e.file, kind: e.kind ?? null, type: e.type, lines: Object.keys(e.values) })) } : {}),
     sources_count: m.kept.length + inp.llmExtracts.length, period: inp.period, currency, entity: inp.entity, gaps,
     validation: { ok: blocking.length === 0, blocking }, ...(completeness ? { completeness } : {}) };
 

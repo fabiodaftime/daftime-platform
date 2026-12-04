@@ -6,7 +6,7 @@ import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
 import { Button } from '@/components/ui/button';
-import { FileUp, Wand2, LayoutDashboard, BookOpen, Palette, Trash2, Eye, Loader2, CheckCircle2, AlertCircle, Home, Activity, FileSearch, ChevronLeft, ChevronRight, SlidersHorizontal, Waypoints, KeyRound, ListOrdered } from 'lucide-react';
+import { Globe, Search, FileUp, Wand2, LayoutDashboard, BookOpen, Palette, Trash2, Eye, Loader2, CheckCircle2, AlertCircle, Home, Activity, FileSearch, ChevronLeft, ChevronRight, SlidersHorizontal, Waypoints, KeyRound, ListOrdered, PanelRight, MessageSquare } from 'lucide-react';
 import { FlowMapPanel } from '@/components/flows/FlowMapPanel';
 import { RestaurantSetupPanel } from '@/components/generic/RestaurantSetupPanel';
 import { ShopOnboardingPanel } from '@/components/generic/ShopOnboardingPanel';
@@ -25,7 +25,10 @@ import { AssistantChat } from '@/components/generic/AssistantChat';
 import { MissingItemsTable } from '@/components/generic/MissingItemsTable';
 import { CounterpartiesPanel, type CpOp } from '@/components/generic/CounterpartiesPanel';
 import { StructuredAnswers, type CostParamsLite } from '@/components/generic/StructuredAnswers';
-import { analyzeFile, analyzeStoredFiles, coveredMonths, runStandardize, type StdProgress } from '@/lib/standardize';
+import { analyzeFile, analyzeStoredFiles, classifyFiles, coveredMonths, runStandardize, setFileKind, type StdProgress } from '@/lib/standardize';
+import { ContextView } from '@/components/generic/ContextView';
+import { FileKindNote, FileKindSelect, FileKindSummary } from '@/components/generic/FileKind';
+import { lineSources, type DocKind } from '../../../supabase/functions/_shared/docKinds';
 import { SourceCoverage } from '@/components/generic/SourceCoverage';
 import { ConnectorsPanel } from '@/components/generic/ConnectorsPanel';
 import { ClientAccessPanel } from '@/components/generic/ClientAccessPanel';
@@ -107,6 +110,10 @@ export default function AdminClientCockpit() {
   const [genActive, setGenActive] = useState(false); // génération en cours (tâche de fond) → on bloque un nouveau clic
 
   const [contextText, setContextText] = useState('');
+  const [siteUrl, setSiteUrl] = useState('');
+  // Assistant du dashboard : à droite du rapport sur grand écran (on lit les chiffres en posant la question), ou en dessous.
+  const [chatDock, setChatDock] = useState(() => { try { return localStorage.getItem('cockpit.chatDock') !== '0'; } catch { return true; } });
+  const toggleChatDock = () => setChatDock((v) => { try { localStorage.setItem('cockpit.chatDock', v ? '0' : '1'); } catch { /* stockage indisponible */ } return !v; });
   const [currentContext, setCurrentContext] = useState<any>(null);
   const [files, setFiles] = useState<any[]>([]);
   const [sd, setSd] = useState<any>(null);
@@ -127,9 +134,9 @@ export default function AdminClientCockpit() {
   const OP_LABELS: Record<string, string> = {
     standardize: 'Standardisation des données', generate: 'Génération du dashboard', validate: 'Validation',
     'save-sd': 'Enregistrement', recompute: 'Recalcul', status: 'Changement de statut',
-    files: 'Mise à jour des fichiers', 'answer-missing': 'Mise à jour des données', counterparties: 'Qualification des contreparties', structured: 'Enregistrement des réponses',
+    files: 'Mise à jour des fichiers', classify: 'Classement des fichiers', decide: 'Enregistrement de ta décision', 'answer-missing': 'Mise à jour des données', counterparties: 'Qualification des contreparties', structured: 'Enregistrement des réponses',
     guidance: 'Enregistrement des consignes', ingest: 'Analyse de la transcription',
-    'extract-file': 'Extraction du fichier',
+    'extract-file': 'Extraction du fichier', context: 'Lecture du contexte', 'context-site': 'Lecture du site du client', 'context-web': 'Recherche sur le web',
   };
 
   // Extrait le texte d'un fichier joint (txt/md/docx/pdf) et l'ajoute au champ cible.
@@ -200,6 +207,8 @@ export default function AdminClientCockpit() {
   useEffect(() => { loadClient(); loadContext(); }, [loadClient, loadContext]);
   useEffect(() => { loadFiles(); loadStandardized(); loadDashboard(); }, [loadFiles, loadStandardized, loadDashboard]);
   useEffect(() => { setGuidanceText(client?.dashboard_guidance ?? ''); }, [client]);
+  // Adresse du site : celle déjà lue pour le contexte, sinon celle donnée pour la charte graphique (Personnalisation).
+  useEffect(() => { setSiteUrl((u) => u || (currentContext as any)?.data?.site?.url || (client as any)?.brand?.site_url || ''); }, [client, currentContext]);
   // La génération écrit sa note d'adaptation dans le contexte → rechargé à chaque nouvelle version du dashboard.
   useEffect(() => { if (dash?.id) loadContext(); }, [dash?.id, loadContext]);
 
@@ -257,9 +266,21 @@ export default function AdminClientCockpit() {
   // --- actions ---
   const extractContext = () => run('context', async () => {
     if (!contextText.trim()) throw new Error('Collez du texte de contexte (ou importez un .txt/.md).');
-    await invokeFn('extract-context', { client_id: id, text: contextText });
+    const res = await invokeFn<{ summary?: string }>('extract-context', { client_id: id, text: contextText });
     setContextText('');
     await loadContext();
+    return res?.summary;
+  });
+  // Étayer le contexte en dehors du call : le site du client (déjà donné pour la charte), puis une recherche sur son nom.
+  const readSite = () => run('context-site', async () => {
+    const res = await invokeFn<{ summary?: string }>('extract-context', { client_id: id, url: siteUrl.trim() });
+    await loadContext();
+    return res?.summary;
+  });
+  const searchWeb = () => run('context-web', async () => {
+    const res = await invokeFn<{ summary?: string }>('extract-context', { client_id: id, search: true });
+    await loadContext();
+    return res?.summary;
   });
 
   const uploadFiles = (fileList: FileList) => run('files', async () => {
@@ -278,16 +299,31 @@ export default function AdminClientCockpit() {
         });
       }
       // Reconnaissance immédiate (source, période couverte) — un échec n'empêche jamais le dépôt.
-      const { data: row } = await supabase.from('files' as any).select('id, original_name, storage_path').eq('client_id', id).eq('storage_path', path).order('updated_at', { ascending: false }).limit(1).maybeSingle();
-      if (row) { try { await analyzeFile(f, row as any); } catch (e) { console.warn('reconnaissance', f.name, e); } }
+      const { data: row } = await supabase.from('files' as any).select('id, original_name, storage_path, detected').eq('client_id', id).eq('storage_path', path).order('updated_at', { ascending: false }).limit(1).maybeSingle();
+      if (row) { try { await analyzeFile(f, row as any, client?.activity_types?.slug); } catch (e) { console.warn('reconnaissance', f.name, e); } }
     }
     await loadFiles();
   });
   const analyzeMissing = () => run('files', async () => {
     const todo = files.filter((f: any) => !f.detected && !missingContent.has(f.id));
-    const n = await analyzeStoredFiles(todo, (d, t) => setNotice({ kind: 'running', text: `Reconnaissance des fichiers (${d}/${t})…` }));
+    const n = await analyzeStoredFiles(todo, (d, t) => setNotice({ kind: 'running', text: `Reconnaissance des fichiers (${d}/${t})…` }), client?.activity_types?.slug);
     await loadFiles();
     return `${n} fichier(s) reconnu(s).`;
+  });
+  // Classement préalable : chaque fichier reçoit sa nature (nom, contenu, puis IA) avant toute lecture de chiffres.
+  const classify = () => run('classify', async () => {
+    const r = await classifyFiles(id!, period, files.filter((f: any) => !missingContent.has(f.id)), client?.activity_types?.slug, (step) => setNotice({ kind: 'running', text: step }));
+    await loadFiles();
+    if (!r.total) return 'Tous les fichiers sont déjà classés à la main ou par l\'IA.';
+    return `${r.total - r.unknown} fichier(s) classé(s) sur ${r.total}${r.byAi ? `, dont ${r.byAi} par l'IA` : ''}${r.unknown ? ` — ${r.unknown} à classer à la main` : ''}. Vérifie la nature de chacun, puis standardise.`;
+  });
+  const changeKind = (f: any, v: DocKind | 'ignore' | null) => run('files', async () => {
+    if (v === 'ignore') await supabase.from('files' as any).update({ doc_role: 'ignore' }).eq('id', f.id);
+    else {
+      if (f.doc_role === 'ignore') await supabase.from('files' as any).update({ doc_role: null }).eq('id', f.id);
+      await setFileKind(f, v);
+    }
+    await loadFiles();
   });
 
   const deleteFile = (f: any) => run('files', async () => {
@@ -339,10 +375,11 @@ export default function AdminClientCockpit() {
     setStdProgress(p);
     setNotice({ kind: 'running', text: `${prefix}${p.step} (${p.done}/${p.total} fichiers)…` });
   };
-  const standardize = () => run('standardize', async () => {
+  // refresh : l'IA relit les fichiers au lieu de reprendre sa lecture précédente (utile si une lecture paraît fausse).
+  const standardize = (refresh = false) => run('standardize', async () => {
     markBg('standardize');
     try {
-      const res = await runStandardize(id!, period, { filesPeriod: stdFilesPeriod(), onProgress: onStdProgress('Standardisation — ') });
+      const res = await runStandardize(id!, period, { filesPeriod: stdFilesPeriod(), onProgress: onStdProgress('Standardisation — '), refresh });
       await loadStandardized();
       if (res?.warning) return res.warning;
     } finally { clearBg(); setStdProgress(null); }
@@ -425,6 +462,14 @@ export default function AdminClientCockpit() {
   };
 
   // Correction de l'extraction par chat (depuis l'audit) : ré-extrait/corrige via les fichiers, nouvelle version.
+  // Audit : le conseiller choisit la valeur d'un poste (ou revient au choix automatique), puis le mois est recalculé.
+  // Les lectures de l'IA sont reprises telles quelles : seul le poste tranché change.
+  const decideValue = (lineId: string, value: number | null, source: string) => run('decide', async () => {
+    await invokeFn('standardize-data', { client_id: id, period, files_period: stdFilesPeriod(), mode: 'decide', id: lineId, value, source });
+    try { await runStandardize(id!, period, { filesPeriod: stdFilesPeriod(), onProgress: onStdProgress('Mise à jour — ') }); } finally { setStdProgress(null); }
+    await Promise.all([loadStandardized(), loadContext()]);
+    return value == null ? 'Choix automatique rétabli pour ce poste.' : 'Décision enregistrée : ce poste garde ta valeur pour ce mois.';
+  });
   const correctData = () => run('audit-correct', async () => {
     const message = auditMsg.trim();
     if (!message) return;
@@ -525,6 +570,8 @@ export default function AdminClientCockpit() {
 
   const docCats = DOC_CATEGORIES[client?.activity_types?.slug as string] ?? DOC_CATEGORIES.default;
   const isResto = ['restaurant', 'restauration'].includes(client?.activity_types?.slug as string);
+  // Secteur doté d'une table « poste → sources » : les fichiers se classent par NATURE (rapport de caisse, inventaire…).
+  const hasKinds = !!lineSources(client?.activity_types?.slug as string);
   const TABS = [
     { id: 'home' as const, label: 'Accueil', icon: <Home className="w-4 h-4" /> },
     { id: 'data' as const, label: 'Données', icon: <Wand2 className="w-4 h-4" /> },
@@ -570,10 +617,14 @@ export default function AdminClientCockpit() {
     };
   })();
 
+  // Assistant à droite du rapport : la page s'élargit et le menu latéral se réduit aux icônes pour garder un rapport lisible.
+  const docked = tab === 'dashboard' && !!dash && chatDock;
+
   return (
     <AppShell
       title={client.name}
-      maxWidth="max-w-7xl"
+      maxWidth={docked ? 'max-w-7xl xl:max-w-[1820px]' : 'max-w-7xl'}
+      navCompact={docked}
       nav={shellNav}
       active={tab}
       onNav={(k) => setTab(k as typeof tab)}
@@ -723,9 +774,27 @@ export default function AdminClientCockpit() {
               onChange={(e) => { attachToField(e.target.files?.[0], setContextText); e.currentTarget.value = ''; }} />
             <span className="underline cursor-pointer text-muted-foreground">{busy === 'extract-file' ? 'Extraction…' : 'joindre un .txt / .md / .docx / .pdf'}</span>
           </label>
-          {currentContext && (
-            <pre className="mt-3 bg-muted/50 rounded p-3 text-xs overflow-auto max-h-48">{JSON.stringify(currentContext.data, null, 2)}</pre>
-          )}
+          <div className="mt-4 grid md:grid-cols-2 gap-3">
+            <div className="rounded-lg border p-3">
+              <div className="flex items-center gap-1.5 text-sm font-medium"><Globe className="w-4 h-4 text-primary" />Site web du client</div>
+              <p className="text-xs text-muted-foreground mt-1">La page d'accueil et quelques pages utiles (à propos, carte, contact) sont lues pour compléter le contexte : adresse, horaires, offre, prix affichés.</p>
+              <div className="mt-2 flex gap-2">
+                <input value={siteUrl} onChange={(e) => setSiteUrl(e.target.value)} placeholder="https://site-du-client.com"
+                  className="flex-1 min-w-0 bg-background border rounded px-2.5 py-1.5 text-sm outline-none focus:ring-2 focus:ring-primary/30" />
+                <Button size="sm" variant="outline" onClick={readSite} disabled={!!busy || !siteUrl.trim()}>
+                  {busy === 'context-site' ? <><Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />Lecture…</> : 'Lire le site'}
+                </Button>
+              </div>
+            </div>
+            <div className="rounded-lg border p-3">
+              <div className="flex items-center gap-1.5 text-sm font-medium"><Search className="w-4 h-4 text-primary" />Recherche sur le web</div>
+              <p className="text-xs text-muted-foreground mt-1">Cherche ce qui se dit du client en dehors de son site (avis, presse, annuaires), à partir de son nom. Chaque information garde sa source.</p>
+              <Button size="sm" variant="outline" className="mt-2" onClick={searchWeb} disabled={!!busy || !client?.name}>
+                {busy === 'context-web' ? <><Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />Recherche…</> : `Chercher « ${client?.name ?? ''} »`}
+              </Button>
+            </div>
+          </div>
+          <ContextView data={(currentContext as any)?.data} />
         </Section>
         )}
 
@@ -744,7 +813,16 @@ export default function AdminClientCockpit() {
               {busy === 'files' ? 'Envoi…' : 'Déposer des fichiers'}
             </span>
           </label>
-          <p className="mt-3 text-xs text-muted-foreground">Chaque fichier est reconnu au dépôt. Un commentaire suffit pour préciser le contexte ; le rôle ne se choisit que pour un format non reconnu.</p>
+          {hasKinds && files.length > 0 && (
+            <Button size="sm" variant="outline" className="ml-2 align-top" onClick={classify} disabled={!!busy}
+              title="Donne à chaque fichier sa nature (rapport de caisse, inventaire, paie…) avant de lire les chiffres : tu vois d'avance comment chacun sera traité">
+              {busy === 'classify' ? <><Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />Classement…</> : <><ListOrdered className="w-3.5 h-3.5 mr-1.5" />Classer les fichiers</>}
+            </Button>
+          )}
+          {hasKinds && <FileKindSummary files={files} />}
+          <p className="mt-3 text-xs text-muted-foreground">{hasKinds
+            ? 'Chaque fichier a une nature, qui décide des postes qu\'il renseigne et de la source qui fait foi en cas d\'écart. Elle est devinée au dépôt ; « Classer les fichiers » complète avec l\'IA, et tu peux la changer à la main.'
+            : 'Chaque fichier est reconnu au dépôt. Un commentaire suffit pour préciser le contexte ; le rôle ne se choisit que pour un format non reconnu.'}</p>
           <ul className="mt-1 text-sm divide-y">
             {files.map((f) => (
               <li key={f.id} className="flex flex-wrap items-center gap-2 text-muted-foreground py-1.5">
@@ -758,7 +836,8 @@ export default function AdminClientCockpit() {
                   {missingContent.has(f.id) && <span className="ml-1.5 text-xs font-medium text-destructive" title="La ligne existe mais le fichier n'est plus dans le stockage : il ne sera pas lu. Redépose-le.">⚠ contenu manquant — redépose-le</span>}
                 </span>
                 {/* Rôle imposé : seulement si la reconnaissance échoue (ou s'il a déjà été forcé). */}
-                {(!f.detected?.recognized || f.doc_role) && (
+                {hasKinds && <FileKindSelect detected={f.detected} ignored={f.doc_role === 'ignore'} disabled={!!busy} onChange={(v) => changeKind(f, v)} />}
+                {!hasKinds && (!f.detected?.recognized || f.doc_role) && (
                   <select value={f.doc_role ?? ''} title="Catégorie du document (format non reconnu)"
                     onChange={(e) => setFileMeta(f, { doc_role: e.target.value || null })}
                     className="text-xs border rounded px-1 py-0.5 bg-background">
@@ -771,6 +850,7 @@ export default function AdminClientCockpit() {
                 <button className="text-xs underline hover:text-destructive" onClick={() => deleteFile(f)} disabled={busy === 'files'}>
                   Supprimer
                 </button>
+                {hasKinds && <FileKindNote detected={f.detected} ignored={f.doc_role === 'ignore'} />}
               </li>
             ))}
           </ul>
@@ -785,9 +865,15 @@ export default function AdminClientCockpit() {
         <Section icon={<Wand2 className="w-4 h-4" />} title="Données standardisées"
           action={<div className="flex items-center gap-2">
             {validated && <span className="text-xs inline-flex items-center gap-1 px-2 py-1 rounded-full bg-emerald-100 text-emerald-700">✓ Validé</span>}
-            <Button size="sm" variant="outline" onClick={standardize} disabled={!!busy}>
+            <Button size="sm" variant="outline" onClick={() => standardize()} disabled={!!busy}>
               {busy === 'standardize' ? <><Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />Lecture…</> : 'Standardiser (IA)'}
             </Button>
+            {hasKinds && sd && (
+              <Button size="sm" variant="ghost" onClick={() => standardize(true)} disabled={!!busy}
+                title="Un fichier déjà lu n'est pas relu : la même pièce donne toujours les mêmes chiffres. Ce bouton force une nouvelle lecture de tous les fichiers par l'IA.">
+                Relire les fichiers
+              </Button>
+            )}
             {months.length > 1 && (
               <Button size="sm" variant="outline" onClick={standardizeAll} disabled={!!busy}
                 title={`Tes exports couvrent ${months.length} mois (${periodLabel(months[0])} → ${periodLabel(months[months.length - 1])}) : standardise-les tous d'un coup.`}>
@@ -853,7 +939,7 @@ export default function AdminClientCockpit() {
         {tab === 'audit' && (
         <Section icon={<FileSearch className="w-4 h-4" />} title="Audit de la donnée">
           {sd?.data
-            ? <DataAudit data={sd.data} />
+            ? <DataAudit data={sd.data} activity={client?.activity_types?.slug} busy={!!busy} onDecide={decideValue} />
             : <p className="text-sm text-muted-foreground">Standardisez d'abord les données (onglet « Données ») pour les auditer.</p>}
           {sd?.data && (
             <div className="mt-4 border-t pt-3">
@@ -917,6 +1003,9 @@ export default function AdminClientCockpit() {
               currency={client?.currency ?? 'EUR'}
               initialCosts={(client?.cost_params ?? {}) as never}
               bankAccounts={((sd as any)?.data?.meta?.bank_accounts ?? []) as string[]}
+              context={(currentContext as any)?.data}
+              rows={(((sd as any)?.data?.sections ?? []) as any[]).flatMap((x) => x.rows ?? [])}
+              period={period}
               onSaved={(cp) => setClient((c: any) => (c ? { ...c, cost_params: cp } : c))}
             />
           </Section>
@@ -935,7 +1024,9 @@ export default function AdminClientCockpit() {
           </Section>
         )}
 
-        {tab === 'dashboard' && (<>
+        {tab === 'dashboard' && (
+        <div className={docked ? 'xl:grid xl:grid-cols-[minmax(0,1fr)_340px] 2xl:grid-cols-[minmax(0,1fr)_400px] xl:gap-4 xl:items-start space-y-6 xl:space-y-0' : 'space-y-6'}>
+        <div className="min-w-0 space-y-6">
         <Section icon={<LayoutDashboard className="w-4 h-4" />} title="Dashboard"
           action={<Button size="sm" onClick={generate} disabled={!!busy || genActive || !sd}>
             {(busy === 'generate' || genActive) ? <><Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />Génération…</> : 'Générer (IA)'}
@@ -961,9 +1052,12 @@ export default function AdminClientCockpit() {
                   {statuses.map((s) => <option key={s} value={s}>{STATUS_LABELS[s]}</option>)}
                 </select>
                 <span className="text-muted-foreground text-xs">v{dash.version}</span>
+                <button onClick={toggleChatDock} className="hidden xl:inline-flex items-center gap-1 ml-auto text-xs text-muted-foreground hover:text-foreground underline">
+                  <PanelRight className="w-3.5 h-3.5" />{chatDock ? 'Mettre l\'assistant en dessous' : 'Mettre l\'assistant à droite'}
+                </button>
               </div>
               <TailoringNote note={(currentContext as any)?.data?.dashboard_tailoring?.[period]} />
-              <DashboardFrame html={dash.html ?? ''} />
+              <DashboardFrame html={dash.html ?? ''} className={docked ? 'h-[calc(100vh-15rem)] min-h-[520px]' : ''} />
               {history.length > 0 && (
                 <details className="mt-3 text-xs text-muted-foreground">
                   <summary className="cursor-pointer">Historique du workflow ({history.length})</summary>
@@ -981,12 +1075,27 @@ export default function AdminClientCockpit() {
             <PointsEditor dash={dash} onSaved={(d) => { setDash(d); loadDashboard(); }} />
           </Section>
         )}
+        </div>
         {dash && (
-          <Section icon={<Palette className="w-4 h-4" />} title="Assistant du dashboard (questions & ajustements)">
-            <DashboardChat dashboardId={dash.id} onUpdated={(d) => { setDash(d); loadDashboard(); }} />
-          </Section>
+          <aside className={docked ? 'xl:sticky xl:top-20' : ''}>
+            <section className={`surface p-4 sm:p-5 flex flex-col ${docked ? 'xl:h-[calc(100vh-6rem)]' : ''}`}>
+              <div className="flex items-center gap-2.5 mb-3">
+                <span className="h-8 w-8 grid place-items-center rounded-lg bg-muted text-primary shrink-0"><MessageSquare className="w-4 h-4" /></span>
+                <div className="min-w-0">
+                  <h2 className="font-semibold leading-tight">Assistant du dashboard</h2>
+                  <p className="text-[11px] text-muted-foreground">Questions sur les chiffres et ajustements du rapport</p>
+                </div>
+              </div>
+              <DashboardChat key={dash.id} dashboardId={dash.id} onUpdated={(d) => { setDash(d); loadDashboard(); }}
+                className={docked ? 'h-80 xl:h-auto xl:flex-1' : 'h-80'}
+                suggestions={isResto
+                  ? ['Affiche le compte de résultat détaillé', 'Ajoute un graphique du chiffre d\'affaires par jour', 'Pourquoi le résultat d\'exploitation bouge ce mois-ci ?', 'Compare le coût matière au mois dernier']
+                  : ['Quelle est la marge nette ce mois-ci ?', 'Ajoute un graphique des ventes par pays', 'Pourquoi l\'EBITDA bouge ce mois-ci ?']} />
+            </section>
+          </aside>
         )}
-        </>)}
+        </div>
+        )}
 
         {tab === 'access' && (
           <div className="space-y-3">
