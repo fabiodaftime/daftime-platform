@@ -1,7 +1,7 @@
 // Cockpit d'un client générique : contexte → fichiers → charte → standardisation →
 // génération dashboard → workflow de statut → chat d'itération (Phase 3, jalon de preuve).
 import { AppLoading } from '@/components/layout/AppLoading';
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
@@ -604,6 +604,38 @@ export default function AdminClientCockpit() {
   const homeKpis = ['ca', 'ebitda', 'resultat_net', 'cash_end'].map(findRow).filter(Boolean) as any[];
   const fmtV = (r: any) => { const v = r?.value; if (typeof v !== 'number') return '—'; const u = r.unit; if (u === '%') return v.toLocaleString('fr-FR', { maximumFractionDigits: 1 }) + ' %'; if (u === 'x') return v.toLocaleString('fr-FR', { maximumFractionDigits: 1 }) + '×'; return v.toLocaleString('fr-FR', { maximumFractionDigits: 0 }) + (u ? ` ${u}` : ''); };
 
+  // Assistant à droite du rapport : la page s'élargit et le menu latéral se réduit aux icônes pour garder un rapport lisible.
+  const docked = tab === 'dashboard' && !!dash && chatDock;
+  // Hauteur de la colonne de l'assistant : de là où elle se trouve à l'écran jusqu'au bas de la fenêtre. La zone de
+  // saisie reste ainsi visible dès l'arrivée sur l'onglet, sans descendre dans la page (une hauteur fixe la poussait
+  // sous l'écran tant que la colonne n'était pas collée en haut).
+  const chatRef = useRef<HTMLElement>(null);
+  const [chatH, setChatH] = useState<number | null>(null);
+  const hasBanner = !!notice || !!error;
+  useEffect(() => {
+    if (!docked) { setChatH(null); return; }
+    const wide = window.matchMedia('(min-width: 1280px)');
+    let raf = 0;
+    const measure = () => {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => {
+        const el = chatRef.current;
+        if (!el || !wide.matches) { setChatH(null); return; }
+        const top = Math.max(el.getBoundingClientRect().top, 80); // 80 px : position collée sous l'en-tête
+        setChatH(Math.max(280, Math.round(window.innerHeight - top - 16)));
+      });
+    };
+    measure();
+    const settle = window.setTimeout(measure, 450); // après l'animation d'entrée de l'onglet
+    window.addEventListener('scroll', measure, { passive: true });
+    window.addEventListener('resize', measure);
+    wide.addEventListener('change', measure);
+    return () => {
+      cancelAnimationFrame(raf); window.clearTimeout(settle);
+      window.removeEventListener('scroll', measure); window.removeEventListener('resize', measure); wide.removeEventListener('change', measure);
+    };
+  }, [docked, hasBanner]);
+
   if (!client) return <AppLoading nav maxWidth="max-w-7xl" />;
 
   // Données disponibles pour les graphiques obligatoires : celles du mois STANDARDISÉ (dispo avant toute
@@ -616,9 +648,6 @@ export default function AdminClientCockpit() {
       history: { labels: { ...labels, ...((dash?.data_json as any)?.history?.labels ?? {}) } },
     };
   })();
-
-  // Assistant à droite du rapport : la page s'élargit et le menu latéral se réduit aux icônes pour garder un rapport lisible.
-  const docked = tab === 'dashboard' && !!dash && chatDock;
 
   return (
     <AppShell
@@ -1077,8 +1106,8 @@ export default function AdminClientCockpit() {
         )}
         </div>
         {dash && (
-          <aside className={docked ? 'xl:sticky xl:top-20' : ''}>
-            <section className={`surface p-4 sm:p-5 flex flex-col ${docked ? 'xl:h-[calc(100vh-6rem)]' : ''}`}>
+          <aside ref={chatRef} className={docked ? 'xl:sticky xl:top-20' : ''}>
+            <section className={`surface p-4 sm:p-5 flex flex-col ${docked ? 'xl:h-[calc(100vh-14rem)]' : ''}`} style={docked && chatH ? { height: chatH } : undefined}>
               <div className="flex items-center gap-2.5 mb-3">
                 <span className="h-8 w-8 grid place-items-center rounded-lg bg-muted text-primary shrink-0"><MessageSquare className="w-4 h-4" /></span>
                 <div className="min-w-0">
