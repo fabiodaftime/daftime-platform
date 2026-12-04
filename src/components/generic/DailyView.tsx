@@ -35,7 +35,7 @@ function Sparkline({ values }: { values: number[] }) {
   );
 }
 
-export function DailyView({ clientId, currency = 'EUR' }: { clientId: string; currency?: string }) {
+export function DailyView({ clientId, currency = 'EUR', resto = false }: { clientId: string; currency?: string; resto?: boolean }) {
   const [rows, setRows] = useState<Row[] | null>(null);
 
   useEffect(() => {
@@ -98,7 +98,7 @@ export function DailyView({ clientId, currency = 'EUR' }: { clientId: string; cu
     <div className="rounded-xl border bg-[hsl(var(--warn)/0.08)] border-[hsl(var(--warn)/0.25)] p-5">
       <div className="font-semibold flex items-center gap-2"><Sunrise className="w-4 h-4 text-[hsl(var(--warn))]" /> Suivi quotidien pas encore actif</div>
       <p className="text-sm text-muted-foreground mt-2">
-        Ton suivi jour par jour s'affichera ici dès que ta boutique sera connectée. En attendant, retrouve ton analyse dans l'onglet <b>Rapport</b>.
+        Ton suivi jour par jour s'affichera ici dès que {resto ? 'ta caisse' : 'ta boutique'} sera connectée. En attendant, retrouve ton analyse dans l'onglet <b>Rapport</b>.
       </p>
     </div>
   );
@@ -113,40 +113,41 @@ export function DailyView({ clientId, currency = 'EUR' }: { clientId: string; cu
 
       {/* Bandeau du jour */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="rounded-xl border bg-card p-4">
+        <div className="surface p-5">
           <div className="text-xs text-muted-foreground flex items-center gap-1.5"><TrendingUp className="w-3.5 h-3.5" /> Ventes (CA)</div>
-          <div className="text-2xl font-semibold tabular-nums mt-1">{fmtMoney(m.yesterday?.ca ?? null, currency)}</div>
+          <div className="num text-[26px] leading-tight font-semibold mt-1.5">{fmtMoney(m.yesterday?.ca ?? null, currency)}</div>
           <div className="flex gap-3 mt-1"><Delta cur={m.yesterday?.ca ?? null} base={m.wow?.ca ?? null} label="vs sem. préc." /><Delta cur={m.yesterday?.ca ?? null} base={m.yoy?.ca ?? null} label="vs an dernier" /></div>
         </div>
-        <div className="rounded-xl border bg-card p-4">
-          <div className="text-xs text-muted-foreground flex items-center gap-1.5"><ShoppingBag className="w-3.5 h-3.5" /> Commandes <span className="text-[10px] opacity-70">estimé</span></div>
-          <div className="text-2xl font-semibold tabular-nums mt-1">{fmtInt(m.yesterday?.orders ?? null)}</div>
+        <div className="surface p-5">
+          <div className="text-xs text-muted-foreground flex items-center gap-1.5"><ShoppingBag className="w-3.5 h-3.5" /> {resto ? 'Couverts' : 'Commandes'} <span className="text-[10px] opacity-70">estimé</span></div>
+          <div className="num text-[26px] leading-tight font-semibold mt-1.5">{fmtInt(m.yesterday?.orders ?? null)}</div>
           <div className="flex gap-3 mt-1"><Delta cur={m.yesterday?.orders ?? null} base={m.wow?.orders ?? null} label="vs sem. préc." /></div>
         </div>
-        <div className="rounded-xl border bg-card p-4">
+        <div className="surface p-5">
           <div className="text-xs text-muted-foreground flex items-center gap-1.5"><Coins className="w-3.5 h-3.5" /> Marge <span className="text-[10px] opacity-70">estimée</span></div>
-          <div className="text-2xl font-semibold tabular-nums mt-1">{fmtMoney(m.yesterday?.marge_estimee ?? null, currency)}</div>
+          <div className="num text-[26px] leading-tight font-semibold mt-1.5">{fmtMoney(m.yesterday?.marge_estimee ?? null, currency)}</div>
           <div className="flex gap-3 mt-1"><Delta cur={m.yesterday?.marge_estimee ?? null} base={m.yoy?.marge_estimee ?? null} label="vs an dernier" /></div>
         </div>
       </div>
 
+      <div className="grid gap-5 xl:grid-cols-2">
       {/* Cumul du mois + projection */}
-      <div className="rounded-xl border bg-card p-5">
+      <div className="surface p-5 sm:p-6">
         <div className="flex items-baseline justify-between flex-wrap gap-2">
           <h3 className="font-semibold">Ce mois-ci (jour {m.dayNum}/{m.daysInMonth})</h3>
           <div className="text-sm text-muted-foreground">Projection fin de mois : <b className="text-foreground tabular-nums">{fmtMoney(m.projection, currency)}</b></div>
         </div>
         <div className="mt-3 grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <div><div className="text-xs text-muted-foreground">CA cumulé</div><div className="text-xl font-semibold tabular-nums">{fmtMoney(m.caMonth, currency)}</div></div>
-          <div><div className="text-xs text-muted-foreground">Même période, mois préc.</div><div className="text-xl font-semibold tabular-nums">{fmtMoney(m.caPrevMonth, currency)}</div><Delta cur={m.caMonth} base={m.caPrevMonth} label="" /></div>
-          <div><div className="text-xs text-muted-foreground">Même période, an dernier</div><div className="text-xl font-semibold tabular-nums">{fmtMoney(m.caLastYear, currency)}</div><Delta cur={m.caMonth} base={m.caLastYear} label="" /></div>
+          <div><div className="text-xs text-muted-foreground">CA cumulé</div><div className="num text-xl font-semibold">{fmtMoney(m.caMonth, currency)}</div></div>
+          <div><div className="text-xs text-muted-foreground">Même période, mois préc.</div><div className="num text-xl font-semibold">{fmtMoney(m.caPrevMonth, currency)}</div><Delta cur={m.caMonth} base={m.caPrevMonth} label="" /></div>
+          <div><div className="text-xs text-muted-foreground">Même période, an dernier</div><div className="num text-xl font-semibold">{fmtMoney(m.caLastYear, currency)}</div><Delta cur={m.caMonth} base={m.caLastYear} label="" /></div>
         </div>
         <Sparkline values={m.spark} />
         <div className="text-[11px] text-muted-foreground mt-1">CA des 30 derniers jours</div>
       </div>
 
       {/* Tendance 24 mois — barres maison (SVG/div), cohérent avec le reste du portail */}
-      <div className="rounded-xl border bg-card p-5">
+      <div className="surface p-5 sm:p-6">
         <h3 className="font-semibold mb-3">Tendance du CA sur 24 mois</h3>
         {(() => {
           const maxCa = Math.max(...m.monthly.map((d) => d.ca), 1);
@@ -165,6 +166,7 @@ export function DailyView({ clientId, currency = 'EUR' }: { clientId: string; cu
             </>
           );
         })()}
+      </div>
       </div>
     </div>
   );

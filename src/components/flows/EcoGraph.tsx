@@ -31,7 +31,7 @@ export function EcoGraph({ eco, pos, center, width, height, bulge = 0.12, stagge
 
   return (
     <div className="w-full overflow-x-auto">
-      <svg viewBox={`0 0 ${width} ${height}`} className="min-w-[720px] w-full h-auto select-none" role="img" aria-label="Écosystème du shop">
+      <svg viewBox={`0 0 ${width} ${height}`} className="min-w-[720px] w-full h-auto select-none" style={{ maxHeight: height }} role="img" aria-label="Écosystème du shop">
         <defs>
           {[...new Set(eco.edges.map((e) => e.color))].map((c) => (
             <marker key={c} id={`arr-${c.slice(1)}`} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto-start-reverse">

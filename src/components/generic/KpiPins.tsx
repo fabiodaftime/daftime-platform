@@ -46,10 +46,10 @@ export function KpiPins({ clientId, currency = 'EUR' }: { clientId: string; curr
 
   if (!pins || !pins.length) return null;
   return (
-    <div className="rounded-xl border bg-card p-5">
+    <div className="surface p-5 sm:p-6">
       <h2 className="font-semibold flex items-center gap-2"><Target className="w-4 h-4 text-accent" /> Tes indicateurs clés</h2>
       <p className="text-xs text-muted-foreground mt-0.5">Les ratios qu'on suit ensemble — avec ton objectif et pourquoi ils comptent.</p>
-      <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+      <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 min-[1900px]:grid-cols-4 gap-3">
         {pins.map((pin) => {
           const m = metrics[pin.metric_id];
           const st = m ? statusOf(m.value, pin.target, pin.direction) : 'warn';

@@ -165,7 +165,7 @@ function OrgChart({ eco }: { eco: Ecosystem }) {
   );
 
   return (
-    <div ref={box} className="relative w-full">
+    <div ref={box} className="relative w-full max-w-[1500px] mx-auto">
       <svg className="absolute inset-0 w-full h-full pointer-events-none overflow-visible">
         {lines.map((l, i) => {
           const my = (l.y1 + l.y2) / 2;
