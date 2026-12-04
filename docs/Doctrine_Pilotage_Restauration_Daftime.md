@@ -34,7 +34,7 @@ Toute conclusion part donc du résultat, puis remonte vers ce qui l'explique.
 
 | Niveau | Calcul | Ce qu'il dit |
 |---|---|---|
-| **CA net** | ventes hors taxes, après remises et offerts, **hors service charge et pourboires** | le volume réellement gagné |
+| **CA net** | ventes hors taxes, après remises et offerts, **service charge inclus s'il reste à l'établissement**, hors pourboires | le volume réellement gagné |
 | **Marge après matières** | CA net − matières consommées (nourriture + boissons) | ce que la carte laisse |
 | **Marge après personnel** | marge après matières − personnel chargé | ce que le service laisse |
 | **Résultat avant loyer** | marge après personnel − commissions de livraison − frais de paiement − énergie − marketing − autres charges | ce que l'exploitation produit, bail mis à part |
@@ -48,8 +48,11 @@ un résultat tromperait. Si le loyer manque, la cascade s'arrête un cran plus h
 
 ### 2.2 Règles de classement
 
-- **Service charge et pourboires** : hors CA. S'ils sont reversés à l'équipe, ils ne sont ni un produit ni
-  une charge du restaurant ; s'ils sont conservés, le conseiller le précise et ils sont traités à part.
+- **Service charge** : s'il reste à l'établissement, il fait partie du CA net — c'est un prix payé par le client
+  et gardé par la maison. Son montant est suivi sur la ligne « dont service charge facturé », sans être ajouté
+  une seconde fois. S'il est reversé à l'équipe, il n'est ni un produit ni une charge du restaurant : hors CA.
+  La question est posée une fois, à l'onboarding.
+- **Pourboires** : toujours hors CA. Reversés à l'équipe, ils ne sont ni un produit ni une charge.
 - **Remises et offerts** : déduits des ventes brutes pour obtenir le CA net ; suivis en % des ventes brutes.
 - **Matières** : nourriture et boissons consommées. Faute d'inventaire, ce sont les achats du mois — le dire,
   car un gros réassort ou un stock qui fond déplace le ratio sans que la cuisine ait changé.
@@ -170,7 +173,11 @@ livraison, prime cost, point mort. **Proscrits côté client** : EBITDA (dire «
 
 ## 12. Garde-fous avant toute conclusion
 
-- Le CA est-il bien **net**, hors service charge et pourboires ?
+- Le CA est-il bien **net** : après remises et offerts, service charge compris seulement s'il reste à
+  l'établissement, pourboires exclus ?
+- Quand le service charge est dans le CA, les ventes par famille (nourriture, boissons) restent hors service
+  charge : les ratios matières cuisine et boissons ressortent plus haut que le ratio global, sans que la cuisine
+  ait dérivé. Le dire avant de commenter un repère dépassé.
 - Les matières sont-elles des consommations ou des achats ? Un ratio matières sous 15 % signale presque toujours
   des factures manquantes, pas une cuisine exceptionnelle.
 - Le loyer est-il dans le mois ? Sans lui, pas de résultat d'exploitation.
