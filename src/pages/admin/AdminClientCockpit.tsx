@@ -1102,7 +1102,12 @@ export default function AdminClientCockpit() {
           </>
         )}
 
-        {tab === 'flows' && <FlowMapPanel clientId={id!} currency={client?.currency} />}
+        {tab === 'flows' && (
+          <div className="space-y-5">
+            <TabHead title="Flux" hint="La carte de l'argent du dossier : qui est qui, où il arrive, où il repart. L'IA rédige un brouillon, tu le corriges, puis tu le publies dans l'espace client." />
+            <FlowMapPanel clientId={id!} currency={client?.currency} />
+          </div>
+        )}
 
         {tab === 'custom' && (
           <>
