@@ -6,7 +6,7 @@ import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
 import { Button } from '@/components/ui/button';
-import { Globe, Search, FileUp, Wand2, LayoutDashboard, BookOpen, Palette, Trash2, Eye, Loader2, Check, CheckCircle2, AlertCircle, ArrowRight, Home, Activity, FileSearch, ChevronLeft, ChevronRight, SlidersHorizontal, Waypoints, KeyRound, ListOrdered, PanelRight, MessageSquare } from 'lucide-react';
+import { Globe, Search, FileUp, Wand2, LayoutDashboard, BookOpen, Palette, Trash2, Eye, Loader2, Check, CheckCircle2, AlertCircle, ArrowRight, Home, Activity, FileSearch, ChevronLeft, ChevronRight, SlidersHorizontal, Waypoints, KeyRound, CalendarRange, ListOrdered, PanelRight, MessageSquare } from 'lucide-react';
 import { FlowMapPanel } from '@/components/flows/FlowMapPanel';
 import { RestaurantSetupPanel } from '@/components/generic/RestaurantSetupPanel';
 import { ShopOnboardingPanel } from '@/components/generic/ShopOnboardingPanel';
@@ -20,6 +20,7 @@ import { StandardizedTableEditor } from '@/components/generic/StandardizedTableE
 import { StandardizedReview } from '@/components/generic/StandardizedReview';
 import { DashboardChat } from '@/components/generic/DashboardChat';
 import { DashboardFrame } from '@/components/generic/DashboardFrame';
+import { ForecastPanel } from '@/components/generic/ForecastPanel';
 import { ForcedWidgetsPanel } from '@/components/generic/ForcedWidgetsPanel';
 import { AssistantChat } from '@/components/generic/AssistantChat';
 import { MissingItemsTable } from '@/components/generic/MissingItemsTable';
@@ -145,8 +146,8 @@ export default function AdminClientCockpit() {
   // Onglet actif stocké dans l'URL (?tab=…) : le bouton « retour » du navigateur restaure
   // l'onglet où l'on était (ex. Audit) au lieu de repartir sur Home.
   const [searchParams, setSearchParams] = useSearchParams();
-  const tab = (searchParams.get('tab') ?? 'home') as 'home' | 'data' | 'audit' | 'context' | 'flows' | 'custom' | 'dashboard' | 'shop' | 'access';
-  const setTab = (t: 'home' | 'data' | 'audit' | 'context' | 'flows' | 'custom' | 'dashboard' | 'shop' | 'access') =>
+  const tab = (searchParams.get('tab') ?? 'home') as 'home' | 'data' | 'audit' | 'context' | 'flows' | 'custom' | 'forecast' | 'dashboard' | 'shop' | 'access';
+  const setTab = (t: 'home' | 'data' | 'audit' | 'context' | 'flows' | 'custom' | 'forecast' | 'dashboard' | 'shop' | 'access') =>
     setSearchParams((prev) => { const p = new URLSearchParams(prev); p.set('tab', t); return p; }, { replace: true });
 
   // Libellés lisibles des opérations (pour le bandeau d'état).
@@ -626,6 +627,7 @@ export default function AdminClientCockpit() {
     { key: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, group: 'Production du mois', done: published, badge: !published && nextStep?.tab === 'dashboard' },
     { key: 'context', label: 'Contexte', icon: BookOpen, group: 'Dossier' },
     { key: 'flows', label: 'Flux', icon: Waypoints, group: 'Dossier' },
+    { key: 'forecast', label: 'Prévisionnel', short: 'Prévu', icon: CalendarRange, group: 'Dossier' },
     { key: 'custom', label: 'Personnalisation', short: 'Perso', icon: Palette, group: 'Dossier' },
     { key: 'shop', label: isResto ? 'Établissement' : 'Paramètres shop', short: isResto ? 'Salle' : 'Shop', icon: SlidersHorizontal, group: 'Dossier' },
     { key: 'access', label: 'Accès client', short: 'Accès', icon: KeyRound, group: 'Dossier' },
@@ -1183,6 +1185,12 @@ export default function AdminClientCockpit() {
               bankAccounts={((sd as any)?.data?.meta?.bank_accounts ?? []) as string[]}
               onSaved={(sp, cp) => setClient((c: any) => (c ? { ...c, shop_profile: sp, cost_params: cp } : c))}
             />
+          </Section>
+        )}
+
+        {tab === 'forecast' && (
+          <Section icon={<CalendarRange className="w-4 h-4" />} title="Prévisionnel">
+            <ForecastPanel clientId={id!} currency={client?.currency ?? 'EUR'} activity={client?.activity_types?.slug} period={period} />
           </Section>
         )}
 

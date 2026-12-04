@@ -34,7 +34,8 @@ WIDGETS DISPONIBLES :
 - ranking/map/treemap/rose/polar/sunburst/pictorial/lollipop/share/histogram/calendar {breakdown:clé}
 - table {metrics} · callout {text,tone:info|warn|good} · flow (sankey P&L)
 - pnl {metrics ordonnés, totals:[ids des sous-totaux], details:[ids des lignes « dont »]} : compte de résultat complet (montant, % du CA, mois précédent, écart). Les lignes hors totals/details sont des charges, affichées en négatif. Quand on demande « le compte de résultat » ou « le P&L », c'est ce widget ; s'il existe déjà dans le plan, garde ses champs tels quels.
-- points · bridge · cash_forecast · scheduled · payment_levers (sans champ : blocs calculés, à conserver tels quels s'ils sont dans le plan)
+- points · bridge · cash_forecast · scheduled · payment_levers · cash_cover (sans champ : blocs calculés, à conserver tels quels s'ils sont dans le plan)
+- forecast_kpis · forecast_table · forecast_plan · forecast_cash (sans champ) · forecast_chart {metrics:[id d'un poste, ou "result" pour le résultat]} : blocs du PRÉVISIONNEL saisi dans le cockpit (prévu face au réalisé, atterrissage, trésorerie projetée). Les chiffres prévus ne se modifient pas ici : ils se corrigent dans l'onglet Prévisionnel du cockpit.
 Règle : 4 à 8 graphes variés par page ; si historique < 3 mois, évite les graphes temporels.
 
 THÈME : mood ∈ vivid|aurora|ocean|sunset|forest|noir|neon|royal|slate|corporate|pastel|editorial|glass|minimal|dark ; background soft|plain|gradient|dark|mesh|glass ; header gradient|solid|dark|minimal|band ; kpi icon|accent|gradient|plain|glass ; icons {id:nom}.
@@ -94,7 +95,7 @@ Deno.serve(async (req) => {
       const html = !pages.length ? (dash as { html?: string }).html ?? "" : await renderDashboardWithFx(
         { client: dj.client ?? client?.name ?? "", period: dj.period ?? (dash as any).period, currency: dj.currency ?? client?.currency ?? "EUR", activity: dj.activity, benchmarks,
           brand: client?.brand as any, theme: dj.theme ?? {}, metrics, history: dj.history ?? { months: [], series: {}, labels: {} }, breakdowns: dj.breakdowns as any, targets: dj.targets,
-          points: points as any, bridge: (dj as any).bridge?.vs_prev ?? (dj as any).bridge?.vs_avg3 ?? null, cashForecast: (dj as any).cash_forecast ?? null, paymentLevers: (dj as any).payment_levers ?? null },
+          points: points as any, bridge: (dj as any).bridge?.vs_prev ?? (dj as any).bridge?.vs_avg3 ?? null, cashForecast: (dj as any).cash_forecast ?? null, paymentLevers: (dj as any).payment_levers ?? null, forecast: (dj as any).forecast ?? null },
         { pages: pages as any, theme: dj.theme ?? {} },
       );
       const data_json = { ...dj, plan: { ...(dj.plan ?? {}), pages }, points, points_auto: auto, points_manual: body.action === "set_points" };
@@ -150,7 +151,7 @@ Deno.serve(async (req) => {
     const html = await renderDashboardWithFx(
       { client: dj.client ?? client?.name ?? "", period: dj.period ?? (dash as any).period, currency: dj.currency ?? client?.currency ?? "EUR", activity: dj.activity, benchmarks,
         brand: client?.brand as any, theme, metrics, history: dj.history ?? { months: [], series: {}, labels: {} }, breakdowns: dj.breakdowns as any, targets: dj.targets,
-        points: (dj as any).points ?? null, bridge: (dj as any).bridge?.vs_prev ?? (dj as any).bridge?.vs_avg3 ?? null, cashForecast: (dj as any).cash_forecast ?? null, paymentLevers: (dj as any).payment_levers ?? null },
+        points: (dj as any).points ?? null, bridge: (dj as any).bridge?.vs_prev ?? (dj as any).bridge?.vs_avg3 ?? null, cashForecast: (dj as any).cash_forecast ?? null, paymentLevers: (dj as any).payment_levers ?? null, forecast: (dj as any).forecast ?? null },
       { pages: plan.pages as any, theme },
     );
 

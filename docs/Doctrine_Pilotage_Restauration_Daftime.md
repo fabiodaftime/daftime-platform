@@ -127,6 +127,24 @@ Un restaurant encaisse tous les jours et décaisse par à-coups. Le besoin premi
 l'**anticipation** : savoir quelle semaine le loyer, la paie et le fournisseur tombent ensemble. La prévision
 vient des relevés bancaires ; sans eux, elle n'est pas produite (jamais estimée à la main).
 
+La page Trésorerie dit aussi **ce que la trésorerie couvre** : les charges fixes à payer chaque mois, le nombre de
+mois de charges fixes d'avance, et l'écart entre le résultat du mois et ce qui est resté en caisse (paiements
+décalés, stocks, investissements, emprunt, impôts). Ce sont des calculs sur les chiffres du mois, sans norme.
+
+### Le prévisionnel du dossier
+
+Chaque dossier peut porter un **prévisionnel** : une grille mois par mois (CA, couverts, matières, personnel, loyer,
+autres charges, mouvements de trésorerie hors exploitation), **saisie et corrigée à la main** par le cabinet avec le
+restaurateur, à partir de son budget s'il en a un, sinon des derniers mois réalisés. C'est un plan, pas une
+mesure : il est toujours présenté comme tel (« prévu », « projection »), jamais mêlé aux chiffres réalisés.
+
+- Le résultat prévu et la trésorerie projetée sont **recalculés** à partir des postes saisis, jamais saisis.
+- Le rapport compare le réalisé au prévu (mois et cumul), donne l'**atterrissage** de l'exercice (réalisé sur les
+  mois clos, prévu ensuite) et la **trésorerie projetée** : dernière trésorerie réalisée, plus le résultat prévu et
+  les autres mouvements saisis. Cette projection est une hypothèse mensuelle ; elle ne remplace pas la prévision à
+  13 semaines, qui reste tirée des relevés bancaires.
+- Un écart se lit dans le sens du poste : CA au-dessus du prévu ou charge en dessous = bonne nouvelle.
+
 ## 7. Le pont d'écarts : pourquoi le résultat a bougé
 
 L'écart de résultat d'un mois sur l'autre se décompose exactement, sans reste :
@@ -151,7 +169,8 @@ fait que reformuler, et toute reformulation qui change un chiffre est rejetée.
 
 Structure fixe : **Le mois** (3 points, chiffres-clés, cascade, pont) · **Salle & ventes** (jours, services,
 carte, canaux) · **Coûts & marges** (où part chaque 100 de CA, ratios contre repères, fournisseurs) ·
-**Trésorerie** (prévision à 13 semaines, échéances fixes) · **Les chiffres** (tableau complet).
+**Trésorerie** (ce que couvre la trésorerie, prévision à 13 semaines, échéances fixes) · **Prévisionnel** (si le
+dossier en a un : réalisé face au prévu, atterrissage, trésorerie projetée) · **Les chiffres** (tableau complet).
 
 Chiffres-clés de tête : résultat d'exploitation, résultat en % du CA, prime cost, couverts par jour (avec le
 point mort), CA, trésorerie de fin de mois.
