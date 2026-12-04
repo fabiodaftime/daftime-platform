@@ -5,12 +5,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Maximize2, Minimize2, Printer, ExternalLink } from 'lucide-react';
+import { useFitHeight, type FitOptions } from '@/hooks/useFitHeight';
 
 // Aperçu piloté (cockpit) : le cadre étant isolé, on lui passe le titre de la page à montrer par message.
 const PAGE_SCRIPT = `<script>window.addEventListener('message',function(e){var t=e.data&&e.data.daftimePage;if(typeof t!=='string')return;var n=function(s){return (s||'').trim().toLowerCase()};document.querySelectorAll('.tab').forEach(function(b){if(n(b.textContent)===n(t)&&!b.classList.contains('on'))b.click();});});</script>`;
 
-export function DashboardFrame({ html, showPdf = true, className = '', page }: {
+export function DashboardFrame({ html, showPdf = true, className = '', page, fit }: {
   html: string; showPdf?: boolean; className?: string;
+  /** Cale le cadre sur l'écran : il s'arrête au bas de la fenêtre, quoi qu'il y ait au-dessus. Les classes de
+   *  hauteur de `className` servent alors de repli (écran étroit, avant la première mesure). */
+  fit?: FitOptions;
   /** Titre de la page du rapport à afficher (aperçu à côté d'un éditeur). Absent : le rapport s'ouvre sur sa 1re page. */
   page?: string | null;
 }) {
@@ -19,6 +23,7 @@ export function DashboardFrame({ html, showPdf = true, className = '', page }: {
   const showPage = useCallback(() => { if (page) frameRef.current?.contentWindow?.postMessage({ daftimePage: page }, '*'); }, [page]);
   useEffect(() => { showPage(); }, [showPage]);
   const [full, setFull] = useState(false);
+  const fitH = useFitHeight(wrapRef, { ...fit, enabled: !!fit && fit.enabled !== false });
 
   useEffect(() => {
     const onChange = () => setFull(document.fullscreenElement === wrapRef.current);
@@ -58,6 +63,7 @@ export function DashboardFrame({ html, showPdf = true, className = '', page }: {
     <div
       ref={wrapRef}
       className={`relative bg-white ${full ? 'h-screen w-screen' : `rounded-xl border overflow-hidden shadow-sm ${className || 'h-[78vh] min-h-[520px]'}`}`}
+      style={!full && fitH ? { height: fitH, minHeight: 0 } : undefined}
     >
       <div className="absolute top-2.5 right-2.5 z-10 flex items-center gap-1">
         {showPdf && (

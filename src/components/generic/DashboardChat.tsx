@@ -24,7 +24,8 @@ export function DashboardChat({
   const [error, setError] = useState<string | null>(null);
 
   const endRef = useRef<HTMLDivElement>(null);
-  useEffect(() => { endRef.current?.scrollIntoView({ block: 'nearest' }); }, [turns, busy]);
+  // Suit le fil quand il avance. Pas à l'ouverture (fil vide) : la page descendait toute seule jusqu'à l'assistant.
+  useEffect(() => { if (turns.length || busy) endRef.current?.scrollIntoView({ block: 'nearest' }); }, [turns, busy]);
 
   const send = async (preset?: string) => {
     const message = (preset ?? input).trim();

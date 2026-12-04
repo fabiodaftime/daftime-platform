@@ -20,6 +20,7 @@ import { StandardizedTableEditor } from '@/components/generic/StandardizedTableE
 import { StandardizedReview } from '@/components/generic/StandardizedReview';
 import { DashboardChat } from '@/components/generic/DashboardChat';
 import { DashboardFrame } from '@/components/generic/DashboardFrame';
+import { useFitHeight } from '@/hooks/useFitHeight';
 import { ForecastPanel } from '@/components/generic/ForecastPanel';
 import { CashEventsPanel } from '@/components/generic/CashEventsPanel';
 import type { CashEvent } from '../../../supabase/functions/_shared/cashEvents';
@@ -129,6 +130,10 @@ const DASH_VIEWS: { key: DashView; label: string; step?: number }[] = [
 // Outil à gauche, rapport à droite (collé en haut quand on descend) ; l'un sous l'autre en dessous de 1280 px.
 const WORK_GRID = 'grid gap-5 items-start xl:grid-cols-[minmax(440px,560px)_minmax(0,1fr)] min-[2200px]:grid-cols-[680px_minmax(0,1fr)]';
 const SIDE_FRAME = 'h-[70vh] xl:h-[calc(100vh-7rem)] min-h-[520px]';
+// Rapport calé sur l'écran : il finit au bas de la fenêtre, quelle que soit la hauteur de ce qui le précède.
+const STICK_TOP = 80; // px : où une colonne collante se fige sous l'en-tête (classe top-20)
+const FIT_SIDE = { minWidth: 1280, stickyTop: STICK_TOP }; // rapport à côté d'un éditeur (colonne collante, dès xl)
+const FIT_READ = { minWidth: 1024 };                       // rapport en lecture : hauteur prise en haut de page
 
 export default function AdminClientCockpit() {
   const { id } = useParams<{ id: string }>();
@@ -661,31 +666,7 @@ export default function AdminClientCockpit() {
   // saisie reste ainsi visible dès l'arrivée sur l'onglet, sans descendre dans la page (une hauteur fixe la poussait
   // sous l'écran tant que la colonne n'était pas collée en haut).
   const chatRef = useRef<HTMLElement>(null);
-  const [chatH, setChatH] = useState<number | null>(null);
-  const hasBanner = !!notice || !!error;
-  useEffect(() => {
-    if (!docked) { setChatH(null); return; }
-    const wide = window.matchMedia('(min-width: 1536px)');
-    let raf = 0;
-    const measure = () => {
-      cancelAnimationFrame(raf);
-      raf = requestAnimationFrame(() => {
-        const el = chatRef.current;
-        if (!el || !wide.matches) { setChatH(null); return; }
-        const top = Math.max(el.getBoundingClientRect().top, 80); // 80 px : position collée sous l'en-tête
-        setChatH(Math.max(280, Math.round(window.innerHeight - top - 16)));
-      });
-    };
-    measure();
-    const settle = window.setTimeout(measure, 450); // après l'animation d'entrée de l'onglet
-    window.addEventListener('scroll', measure, { passive: true });
-    window.addEventListener('resize', measure);
-    wide.addEventListener('change', measure);
-    return () => {
-      cancelAnimationFrame(raf); window.clearTimeout(settle);
-      window.removeEventListener('scroll', measure); window.removeEventListener('resize', measure); wide.removeEventListener('change', measure);
-    };
-  }, [docked, hasBanner]);
+  const chatH = useFitHeight(chatRef, { enabled: docked, minWidth: 1536, stickyTop: STICK_TOP, min: 280 });
 
   if (!client) return <AppLoading nav />;
 
@@ -1295,7 +1276,7 @@ export default function AdminClientCockpit() {
                   <div className={docked ? '2xl:grid 2xl:grid-cols-[minmax(0,1fr)_400px] min-[2200px]:grid-cols-[minmax(0,1fr)_520px] 2xl:gap-5 2xl:items-start space-y-5 2xl:space-y-0' : 'space-y-5'}>
                     <div className="min-w-0 space-y-5">
                       <TailoringNote note={(currentContext as any)?.data?.dashboard_tailoring?.[period]} />
-                      <DashboardFrame html={dash.html ?? ''} className={docked ? 'h-[78vh] 2xl:h-[calc(100vh-20rem)] min-h-[520px]' : ''} />
+                      <DashboardFrame html={dash.html ?? ''} className={docked ? 'h-[78vh] 2xl:h-[calc(100vh-20rem)] min-h-[520px]' : ''} fit={FIT_READ} />
                     </div>
                     {dash && (
                       <aside ref={chatRef} className={docked ? '2xl:sticky 2xl:top-20' : ''}>
@@ -1327,7 +1308,7 @@ export default function AdminClientCockpit() {
                     <Section icon={<ListOrdered className="w-4 h-4" />} title="Les 3 points du mois" hint="Ce que le client lit en premier : à relire avant l'envoi.">
                       <PointsEditor dash={dash} onSaved={(d) => { setDash(d); loadDashboard(); }} />
                     </Section>
-                    <div className="min-w-0 xl:sticky xl:top-20"><DashboardFrame html={dash.html ?? ''} className={SIDE_FRAME} /></div>
+                    <div className="min-w-0 xl:sticky xl:top-20"><DashboardFrame html={dash.html ?? ''} className={SIDE_FRAME} fit={FIT_SIDE} /></div>
                   </div>
                 )}
 
@@ -1336,7 +1317,7 @@ export default function AdminClientCockpit() {
                     <Section icon={<LayoutTemplate className="w-4 h-4" />} title="Mise en page du rapport" hint="Pages, blocs et titres : à la main, sans IA, et repris d'un mois sur l'autre si tu le décides.">
                       <ReportLayoutPanel clientId={id!} dash={dash} onSaved={(d) => { setDash(d); loadDashboard(); }} onPage={setPreviewPage} />
                     </Section>
-                    <div className="min-w-0 xl:sticky xl:top-20"><DashboardFrame html={dash.html ?? ''} className={SIDE_FRAME} page={previewPage} /></div>
+                    <div className="min-w-0 xl:sticky xl:top-20"><DashboardFrame html={dash.html ?? ''} className={SIDE_FRAME} page={previewPage} fit={FIT_SIDE} /></div>
                   </div>
                 )}
 
