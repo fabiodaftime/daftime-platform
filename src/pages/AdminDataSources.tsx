@@ -2,6 +2,7 @@
 // Phase 1: pilot on 'digit'. Per-entity mapping of cells to canonical fields.
 
 import { useEffect, useMemo, useState } from 'react';
+import { StaffShell } from '@/components/layout/StaffShell';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, RefreshCw, Save, FlaskConical, ExternalLink } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -194,13 +195,10 @@ export default function AdminDataSources() {
   };
 
   return (
-    <div className="min-h-screen bg-background p-6 md:p-10">
-      <div className="mx-auto max-w-5xl space-y-6">
+    <StaffShell title="Outils legacy" maxWidth="max-w-5xl">
+      <div className="space-y-6">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <Button variant="ghost" size="sm" onClick={() => ((window.history.state?.idx ?? 0) > 0 ? navigate(-1) : navigate('/'))}>
-              <ArrowLeft className="h-4 w-4 mr-1" /> Retour
-            </Button>
             <div>
               <h1 className="text-2xl font-semibold">Sources de données</h1>
               <p className="text-sm text-muted-foreground">
@@ -362,6 +360,6 @@ export default function AdminDataSources() {
           </Button>
         </div>
       </div>
-    </div>
+    </StaffShell>
   );
 }

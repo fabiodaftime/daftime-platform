@@ -13,6 +13,7 @@
 // Pas d'upload silencieux : tant que `errors.length > 0`, le bouton commit est désactivé.
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { StaffShell } from '@/components/layout/StaffShell';
 import { useNavigate } from 'react-router-dom';
 import Papa from 'papaparse';
 import { z } from 'zod';
@@ -924,13 +925,10 @@ export default function AdminCsvImport() {
   }, []);
 
   return (
-    <div className="min-h-screen bg-background p-6">
-      <div className="max-w-5xl mx-auto space-y-6">
+    <StaffShell title="Imports" maxWidth="max-w-5xl">
+      <div className="space-y-6">
         <div className="flex items-center justify-between">
           <div>
-            <Button variant="ghost" size="sm" onClick={() => ((window.history.state?.idx ?? 0) > 0 ? navigate(-1) : navigate('/'))}>
-              <ArrowLeft className="w-4 h-4 mr-2" /> Retour
-            </Button>
             <h1 className="text-2xl font-semibold mt-2">Import CSV</h1>
             <p className="text-sm text-muted-foreground">
               Téléchargez le template, remplissez-le, puis envoyez-le. Toute erreur de format ou clé inconnue est listée avant l'import (aucun upload silencieux). Le contrôle d'alignement et le recalcul YTD sont déclenchés automatiquement après chaque import.
@@ -982,6 +980,6 @@ export default function AdminCsvImport() {
           </Tabs>
         )}
       </div>
-    </div>
+    </StaffShell>
   );
 }

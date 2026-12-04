@@ -6,7 +6,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Boxes, Save, CheckCircle2 } from 'lucide-react';
-import { AppShell } from '@/components/layout/AppShell';
+import { StaffShell } from '@/components/layout/StaffShell';
 
 interface ActivityType { id: string; slug: string; name: string; is_active: boolean; config?: any }
 
@@ -43,7 +43,7 @@ export default function AdminActivities() {
   };
 
   return (
-    <AppShell title="Activités & templates" maxWidth="max-w-4xl" onBack={() => ((window.history.state?.idx ?? 0) > 0 ? navigate(-1) : navigate('/'))}>
+    <StaffShell title="Activités & templates" maxWidth="max-w-4xl">
       <div className="space-y-4">
         <p className="text-sm text-muted-foreground">
           Chaque type d'activité peut porter un <strong>catalogue d'indicateurs</strong> (postes extraits + KPIs calculés) utilisé par le moteur de standardisation et de génération. Les catalogues détaillés sont pour l'instant définis dans le code.
@@ -83,6 +83,6 @@ export default function AdminActivities() {
           </table>
         </div>
       </div>
-    </AppShell>
+    </StaffShell>
   );
 }

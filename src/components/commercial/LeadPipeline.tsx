@@ -1,18 +1,24 @@
-// Suivi commercial : la liste des leads, par étape. Composant de PRÉSENTATION : il ne parle pas à
-// Supabase (voir LeadPipelineContainer), ce qui permet de l'afficher avec des données d'exemple.
+// Suivi commercial : les leads, par étape. Composant de PRÉSENTATION : il ne parle pas à Supabase
+// (voir LeadPipelineContainer), ce qui permet de l'afficher avec des données d'exemple.
 //
-// Parti pris : une liste filtrée par étape plutôt qu'un tableau à colonnes glissables. On classe un
-// lead avec un menu, on voit d'un coup d'œil ce qui est prévu (rendez-vous, prochaine action) et ce
-// qui ne l'est pas (« rien de prévu »), et ça reste utilisable sur téléphone.
-import { useMemo, useState } from 'react';
-import { CalendarClock, ChevronDown, FileText, Mail, Phone, Plus, Search, Trash2, TriangleAlert, Video } from 'lucide-react';
+// Mise en page (refonte déc. 2026, alignée sur le pipeline du hub Portugal) :
+//  - quatre repères en tête (en cours, rendez-vous à venir, rien de prévu, gagnés) ;
+//  - deux vues : « Tableau » (une colonne par étape, on déplace une carte en la glissant) et « Liste »
+//    (une ligne par lead, filtrable par étape), le choix est retenu d'une visite à l'autre ;
+//  - la fiche d'un lead s'ouvre dans un volet à droite : la vue d'ensemble reste visible derrière.
+// Sur téléphone, les colonnes défilent à l'horizontale et la liste devient une pile de cartes.
+import { useEffect, useMemo, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
+import { CalendarClock, FileText, KanbanSquare, List, Mail, Phone, Plus, Search, Trash2, TriangleAlert, Video, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   CLOSED, STAGES, SOURCE_LABEL, adLabel, hasUpcomingBooking, isOverdue, needsAttention, originLabel, relativeDay, sortLeads, stageLabel,
   type Lead, type LeadEvent, type LeadPatch, type LeadStage, type NewLead,
 } from '@/lib/leads';
 
-type Filter = 'ouverts' | LeadStage;
+type Filter = 'ouverts' | 'tous' | LeadStage;
+type View = 'tableau' | 'liste';
+const VIEW_KEY = 'daftime.leads.view';
 
 const STAGE_TONE: Record<LeadStage, string> = {
   nouveau: 'bg-amber-100 text-amber-800',
@@ -23,9 +29,18 @@ const STAGE_TONE: Record<LeadStage, string> = {
   gagne: 'bg-emerald-100 text-emerald-800',
   perdu: 'bg-muted text-muted-foreground',
 };
-const field = 'h-10 w-full rounded-lg border bg-background px-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary/25';
+const STAGE_DOT: Record<LeadStage, string> = {
+  nouveau: 'bg-amber-500', rdv_pris: 'bg-blue-500', rdv_fait: 'bg-indigo-500', diagnostic: 'bg-violet-500',
+  proposition: 'bg-primary', gagne: 'bg-emerald-500', perdu: 'bg-muted-foreground/50',
+};
+// Deux gabarits de champ : `field` dans les formulaires, `tool` (plus bas, sur fond de carte) dans la barre d'outils.
+// Séparés plutôt que surchargés : deux classes Tailwind de hauteur ou de largeur sur un même élément ne se départagent pas par l'ordre d'écriture.
+const fieldBase = 'rounded-lg border px-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary/25';
+const field = `${fieldBase} h-10 w-full bg-background`;
+const tool = `${fieldBase} h-9 bg-card`;
 const dateTime = (iso: string) =>
   new Date(iso).toLocaleString('fr-FR', { weekday: 'short', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+const leadTitle = (l: Lead) => l.company || l.name || l.email;
 
 export function LeadPipeline({
   leads, eventsByLead, advisors, loading, error, canDelete,
@@ -46,7 +61,10 @@ export function LeadPipeline({
   /** Absent quand l'utilisateur n'a pas accès aux fichiers des prospects (un collaborateur). */
   onOpenDocuments?: () => void;
 }) {
-  const [filter, setFilter] = useState<Filter>('ouverts');
+  const [view, setView] = useState<View>(() => { try { return localStorage.getItem(VIEW_KEY) === 'liste' ? 'liste' : 'tableau'; } catch { return 'tableau'; } });
+  const [filter, setFilter] = useState<Filter>('ouverts');   // vue Liste
+  const [showClosed, setShowClosed] = useState(false);       // vue Tableau : colonnes Gagné / Perdu
+  const [onlyIdle, setOnlyIdle] = useState(false);
   const [origin, setOrigin] = useState('');
   const [q, setQ] = useState('');
   const [openId, setOpenId] = useState<string | null>(null);
@@ -54,10 +72,14 @@ export function LeadPipeline({
   const [draft, setDraft] = useState<NewLead>({ email: '', name: '', company: '', phone: '', origin: 'restauration' });
   const [addError, setAddError] = useState<string | null>(null);
   const [note, setNote] = useState('');
-  const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [dragId, setDragId] = useState<string | null>(null);
+  const [overStage, setOverStage] = useState<LeadStage | null>(null);
+
+  const chooseView = (v: View) => { setView(v); try { localStorage.setItem(VIEW_KEY, v); } catch { /* stockage indisponible */ } };
 
   const counts = useMemo(() => {
-    const c: Record<string, number> = { ouverts: 0 };
+    const c: Record<string, number> = { ouverts: 0, tous: leads.length };
     for (const s of STAGES) c[s.key] = 0;
     for (const l of leads) { c[l.stage]++; if (!CLOSED.includes(l.stage)) c.ouverts++; }
     return c;
@@ -65,23 +87,34 @@ export function LeadPipeline({
   const origins = useMemo(() => [...new Set(leads.map((l) => l.origin).filter(Boolean) as string[])].sort(), [leads]);
   const upcoming = leads.filter((l) => hasUpcomingBooking(l)).length;
   const idle = leads.filter((l) => needsAttention(l)).length;
+  const advisorName = (id: string | null) => advisors.find((a) => a.id === id)?.name ?? null;
 
-  const shown = useMemo(() => {
+  // Filtres communs aux deux vues (recherche, origine, « rien de prévu ») ; l'étape se filtre par vue.
+  const matching = useMemo(() => {
     const needle = q.trim().toLowerCase();
     return sortLeads(leads.filter((l) =>
-      (filter === 'ouverts' ? !CLOSED.includes(l.stage) : l.stage === filter) &&
       (!origin || l.origin === origin) &&
+      (!onlyIdle || needsAttention(l)) &&
       (!needle || [l.name, l.company, l.email, l.phone, l.city, ...(l.alt_emails ?? [])].some((v) => v?.toLowerCase().includes(needle))),
     ));
-  }, [leads, filter, origin, q]);
+  }, [leads, origin, onlyIdle, q]);
+  const listed = useMemo(
+    () => matching.filter((l) => (filter === 'tous' ? true : filter === 'ouverts' ? !CLOSED.includes(l.stage) : l.stage === filter)),
+    [matching, filter],
+  );
+  const columns = STAGES.filter((s) => showClosed || !CLOSED.includes(s.key));
+  const shownCount = view === 'liste' ? listed.length : matching.filter((l) => showClosed || !CLOSED.includes(l.stage)).length;
 
-  const toggle = (id: string) => {
-    setNote('');
-    setConfirmDelete(null);
-    if (openId === id) { setOpenId(null); return; }
-    setOpenId(id);
-    onOpen(id);
-  };
+  const opened = openId ? leads.find((l) => l.id === openId) ?? null : null;
+  const open = (id: string) => { setNote(''); setConfirmDelete(false); setOpenId(id); onOpen(id); };
+  const close = () => setOpenId(null);
+  useEffect(() => {
+    if (!openId) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpenId(null); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [openId]);
+
   const create = async () => {
     const email = draft.email.trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) { setAddError('Un e-mail valide est nécessaire : c’est lui qui identifie le lead.'); return; }
@@ -91,10 +124,57 @@ export function LeadPipeline({
     setAdding(false);
     setDraft({ email: '', name: '', company: '', phone: '', origin: draft.origin });
   };
-  const tab = (key: Filter, label: string, title?: string) => (
+  const drop = (stage: LeadStage, id: string | null) => {
+    const lead = id ? leads.find((l) => l.id === id) : null;
+    if (lead && lead.stage !== stage) onUpdate(lead.id, { stage });
+    setDragId(null); setOverStage(null);
+  };
+
+  // Ce qui est prévu pour un lead, en une ligne : rendez-vous, prochaine action, ou l'alerte « rien de prévu ».
+  const signals = (l: Lead, compact = false) => {
+    const overdue = isOverdue(l);
+    return (
+      <>
+        {hasUpcomingBooking(l) && (
+          <span className="inline-flex items-center gap-1 font-medium text-blue-800" title={dateTime(l.booking_start!)}>
+            <CalendarClock className="h-3.5 w-3.5 shrink-0" /> RDV {relativeDay(l.booking_start!)}{compact ? '' : `, ${dateTime(l.booking_start!)}`}
+          </span>
+        )}
+        {l.booking_status === 'cancelled' && !CLOSED.includes(l.stage) && <span className="text-amber-700">Rendez-vous annulé</span>}
+        {l.next_action && (
+          <span className={overdue ? 'font-medium text-destructive' : 'text-foreground'}>
+            {l.next_action}{l.next_action_at ? ` (${relativeDay(l.next_action_at)})` : ''}
+          </span>
+        )}
+        {needsAttention(l) && !l.next_action && (
+          <span className="inline-flex items-center gap-1 text-amber-700"><TriangleAlert className="h-3.5 w-3.5 shrink-0" /> Rien de prévu</span>
+        )}
+      </>
+    );
+  };
+
+  const stat = (label: string, value: number, sub: string, tone = '', onClick?: () => void, pressed?: boolean) => {
+    const body = (
+      <>
+        <div className="text-xs text-muted-foreground">{label}</div>
+        <div className={`num mt-1 text-3xl font-semibold ${tone}`}>{value}</div>
+        <div className="mt-0.5 text-xs text-muted-foreground">{sub}</div>
+      </>
+    );
+    return onClick
+      ? <button onClick={onClick} aria-pressed={pressed} className={`surface surface-hover p-4 text-left ${pressed ? 'ring-2 ring-primary/40' : ''}`}>{body}</button>
+      : <div className="surface p-4">{body}</div>;
+  };
+  const chip = (key: Filter, label: string, title?: string) => (
     <button key={key} title={title} onClick={() => setFilter(key)} aria-pressed={filter === key}
-      className={`whitespace-nowrap rounded-full border px-3.5 py-1.5 text-sm transition ${filter === key ? 'border-primary bg-primary text-primary-foreground' : 'bg-card hover:bg-muted'}`}>
+      className={`whitespace-nowrap rounded-full border px-3 py-1 text-[13px] transition ${filter === key ? 'border-primary bg-primary text-primary-foreground' : 'bg-card hover:bg-muted'}`}>
       {label} <span className={`ml-1 tabular-nums ${filter === key ? 'opacity-80' : 'text-muted-foreground'}`}>{counts[key] ?? 0}</span>
+    </button>
+  );
+  const viewBtn = (v: View, label: string, Icon: typeof List) => (
+    <button onClick={() => chooseView(v)} aria-pressed={view === v}
+      className={`inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-sm transition ${view === v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}`}>
+      <Icon className="h-4 w-4" /> {label}
     </button>
   );
 
@@ -104,20 +184,24 @@ export function LeadPipeline({
         <div>
           <span className="eyebrow">Commercial</span>
           <h1 className="mt-1 text-2xl font-semibold tracking-tight">Suivi des leads</h1>
-          <p className="text-sm text-muted-foreground">
-            {counts.ouverts} lead{counts.ouverts > 1 ? 's' : ''} en cours · {upcoming} rendez-vous à venir
-            {idle > 0 && <span className="text-amber-700"> · {idle} sans rien de prévu</span>}
-          </p>
+          <p className="text-sm text-muted-foreground">Rendez-vous pris, documents envoyés depuis une landing, et leads ajoutés à la main.</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          {onOpenDocuments && <Button variant="outline" size="sm" onClick={onOpenDocuments}><FileText className="mr-1.5 h-4 w-4" /> Envois de documents</Button>}
-          <Button size="sm" onClick={() => { setAdding((v) => !v); setAddError(null); }}><Plus className="mr-1.5 h-4 w-4" /> Ajouter un lead</Button>
+          {onOpenDocuments && <Button variant="outline" size="sm" className="h-9" onClick={onOpenDocuments}><FileText className="mr-1.5 h-4 w-4" /> Envois de documents</Button>}
+          <Button size="sm" className="h-9" onClick={() => { setAdding((v) => !v); setAddError(null); }}><Plus className="mr-1.5 h-4 w-4" /> Ajouter un lead</Button>
         </div>
+      </div>
+
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {stat('Leads en cours', counts.ouverts, 'ni gagnés ni perdus')}
+        {stat('Rendez-vous à venir', upcoming, 'planifiés et pas encore passés', upcoming ? 'text-blue-800' : '')}
+        {stat('Rien de prévu', idle, onlyIdle ? 'filtre actif, cliquer pour l’enlever' : 'sans rendez-vous ni prochaine action', idle ? 'text-amber-700' : '', () => setOnlyIdle((v) => !v), onlyIdle)}
+        {stat('Gagnés', counts.gagne, `${counts.perdu} perdu${counts.perdu > 1 ? 's' : ''}`, counts.gagne ? 'text-emerald-700' : '')}
       </div>
 
       {adding && (
         <div className="surface p-4 sm:p-5">
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
             <input className={field} placeholder="E-mail *" type="email" value={draft.email} onChange={(e) => setDraft({ ...draft, email: e.target.value })} />
             <input className={field} placeholder="Nom" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
             <input className={field} placeholder="Établissement / société" value={draft.company} onChange={(e) => setDraft({ ...draft, company: e.target.value })} />
@@ -134,171 +218,276 @@ export function LeadPipeline({
         </div>
       )}
 
+      {/* Barre d'outils : vue, recherche, filtres */}
       <div className="flex flex-wrap items-center gap-2">
-        <div className="-mx-1 flex flex-1 gap-2 overflow-x-auto px-1 pb-1">
-          {tab('ouverts', 'En cours', 'Tous les leads ni gagnés ni perdus')}
-          {STAGES.map((s) => tab(s.key, s.label, s.hint))}
+        <div className="inline-flex rounded-lg border bg-card p-0.5">
+          {viewBtn('tableau', 'Tableau', KanbanSquare)}
+          {viewBtn('liste', 'Liste', List)}
         </div>
-      </div>
-      <div className="flex flex-wrap gap-2">
-        <div className="relative flex-1 sm:max-w-xs">
+        <div className="relative min-w-[11rem] flex-1 sm:max-w-xs">
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Nom, établissement, e-mail…" className={`${field} pl-9`} />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Nom, établissement, e-mail…" className={`${tool} w-full pl-9`} />
         </div>
         {origins.length > 1 && (
-          <select className={field.replace('w-full', 'w-auto')} value={origin} onChange={(e) => setOrigin(e.target.value)} aria-label="Filtrer par origine">
+          <select className={tool} value={origin} onChange={(e) => setOrigin(e.target.value)} aria-label="Filtrer par origine">
             <option value="">Toutes les origines</option>
             {origins.map((o) => <option key={o} value={o}>{originLabel(o)}</option>)}
           </select>
         )}
+        {view === 'tableau' && (
+          <label className="inline-flex cursor-pointer items-center gap-2 text-sm text-muted-foreground">
+            <input type="checkbox" className="h-4 w-4 accent-[hsl(var(--primary))]" checked={showClosed} onChange={(e) => setShowClosed(e.target.checked)} /> Gagnés et perdus
+          </label>
+        )}
+        <span className="num ml-auto text-xs text-muted-foreground">{shownCount} lead{shownCount > 1 ? 's' : ''}</span>
       </div>
+      {view === 'liste' && (
+        <div className="no-scrollbar -mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1">
+          {chip('ouverts', 'En cours', 'Tous les leads ni gagnés ni perdus')}
+          {STAGES.map((s) => chip(s.key, s.label, s.hint))}
+          {chip('tous', 'Tous')}
+        </div>
+      )}
 
       {error && <div className="rounded-lg border border-destructive px-4 py-2 text-sm text-destructive">{error}</div>}
-      {!loading && shown.length === 0 && (
+      {!loading && leads.length === 0 && (
         <p className="surface p-6 text-sm text-muted-foreground">
-          {leads.length === 0
-            ? 'Aucun lead pour le moment. Ils arrivent ici dès qu’un prospect prend rendez-vous ou envoie ses documents depuis une landing.'
-            : 'Aucun lead ne correspond à ce filtre.'}
+          Aucun lead pour le moment. Ils arrivent ici dès qu’un prospect prend rendez-vous ou envoie ses documents depuis une landing.
         </p>
       )}
 
-      <ul className="space-y-2.5">
-        {shown.map((l) => {
-          const open = openId === l.id;
-          const ad = adLabel(l);
-          const events = eventsByLead[l.id];
-          const tel = l.phone?.replace(/[^0-9]/g, '');
-          const overdue = isOverdue(l);
-          return (
-            <li key={l.id} className="surface overflow-hidden">
-              <button onClick={() => toggle(l.id)} aria-expanded={open} className="flex w-full items-start gap-3 p-4 text-left sm:p-5">
-                <div className="min-w-0 flex-1">
-                  <p className="truncate font-semibold">
-                    {l.company || l.name || l.email}
-                    {l.company && l.name && <span className="font-normal text-muted-foreground"> · {l.name}</span>}
-                  </p>
-                  <p className="mt-0.5 truncate text-sm text-muted-foreground">
-                    {[SOURCE_LABEL[l.source], originLabel(l.origin), ad ? `pub « ${ad} »` : null, l.kind, l.city].filter(Boolean).join(' · ')}
-                  </p>
-                  <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px]">
-                    {hasUpcomingBooking(l) && (
-                      <span className="inline-flex items-center gap-1.5 font-medium text-blue-800"><CalendarClock className="h-4 w-4" /> RDV {relativeDay(l.booking_start!)}, {dateTime(l.booking_start!)}</span>
-                    )}
-                    {l.booking_status === 'cancelled' && !CLOSED.includes(l.stage) && <span className="text-amber-700">Rendez-vous annulé</span>}
-                    {l.submission_id && <span className="inline-flex items-center gap-1.5 text-muted-foreground"><FileText className="h-4 w-4" /> Documents reçus</span>}
-                    {l.next_action && (
-                      <span className={overdue ? 'font-medium text-destructive' : 'text-foreground'}>
-                        À faire : {l.next_action}{l.next_action_at ? ` (${relativeDay(l.next_action_at)})` : ''}
-                      </span>
-                    )}
-                    {needsAttention(l) && !l.next_action && (
-                      <span className="inline-flex items-center gap-1.5 text-amber-700"><TriangleAlert className="h-4 w-4" /> Rien de prévu</span>
-                    )}
-                  </div>
+      {/* ───────── Vue Tableau : une colonne par étape ───────── */}
+      {view === 'tableau' && leads.length > 0 && (
+        <div className="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-3 sm:mx-0 sm:px-0 md:snap-none">
+          {columns.map((s) => {
+            const col = matching.filter((l) => l.stage === s.key);
+            const over = overStage === s.key && dragId !== null;
+            return (
+              <section key={s.key} aria-label={s.label}
+                onDragOver={(e) => { if (dragId) { e.preventDefault(); if (overStage !== s.key) setOverStage(s.key); } }}
+                onDrop={(e) => { e.preventDefault(); drop(s.key, e.dataTransfer.getData('text/plain') || dragId); }}
+                className={`flex w-[272px] shrink-0 snap-start flex-col rounded-xl border bg-muted/40 transition-colors md:w-auto md:min-w-[190px] md:flex-1 md:basis-0 md:shrink ${over ? 'bg-primary/5 ring-2 ring-primary/40' : ''} ${CLOSED.includes(s.key) ? 'opacity-80' : ''}`}>
+                <header className="flex items-center justify-between gap-2 px-3 pb-2 pt-3" title={s.hint}>
+                  <span className="flex min-w-0 items-center gap-2 text-sm font-medium"><span className={`h-2 w-2 shrink-0 rounded-full ${STAGE_DOT[s.key]}`} /><span className="truncate">{s.label}</span></span>
+                  <span className="num rounded-full border bg-card px-2 py-0.5 text-xs text-muted-foreground">{col.length}</span>
+                </header>
+                <div className="no-scrollbar max-h-[calc(100vh-330px)] min-h-[96px] flex-1 space-y-2 overflow-y-auto px-2 pb-2">
+                  {col.map((l) => {
+                    const ad = adLabel(l);
+                    const stale = needsAttention(l);
+                    return (
+                      <article key={l.id} draggable
+                        onDragStart={(e) => { e.dataTransfer.setData('text/plain', l.id); e.dataTransfer.effectAllowed = 'move'; setDragId(l.id); }}
+                        onDragEnd={() => { setDragId(null); setOverStage(null); }}
+                        onClick={() => open(l.id)}
+                        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(l.id); } }}
+                        tabIndex={0} role="button" aria-label={`Ouvrir ${leadTitle(l)}`}
+                        className={`surface surface-hover cursor-pointer select-none p-3 text-sm ${dragId === l.id ? 'opacity-40' : ''} ${isOverdue(l) ? 'border-l-4 border-l-destructive' : stale ? 'border-l-4 border-l-amber-400' : ''} ${openId === l.id ? 'ring-2 ring-primary/40' : ''}`}>
+                        <div className="truncate font-medium">{leadTitle(l)}</div>
+                        {l.company && l.name && <div className="truncate text-xs text-muted-foreground">{l.name}</div>}
+                        <div className="mt-2 flex flex-col gap-1 text-[12px]">{signals(l, true)}</div>
+                        <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+                          <span className="rounded-full bg-muted px-2 py-0.5">{originLabel(l.origin)}</span>
+                          {ad && <span className="max-w-full truncate rounded-full bg-muted px-2 py-0.5" title={`Pub « ${ad} »`}>{ad}</span>}
+                          {l.submission_id && <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5"><FileText className="h-3 w-3" /> Documents</span>}
+                          <span className="ml-auto">{relativeDay(l.last_event_at)}</span>
+                        </div>
+                      </article>
+                    );
+                  })}
+                  {!col.length && <p className="px-2 py-5 text-center text-xs text-muted-foreground">{over ? 'Déposer ici' : 'Aucun lead'}</p>}
                 </div>
-                <div className="flex flex-shrink-0 flex-col items-end gap-2">
-                  <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${STAGE_TONE[l.stage]}`}>{stageLabel(l.stage)}</span>
-                  <span className="text-[11px] text-muted-foreground">{relativeDay(l.last_event_at)}</span>
-                  <ChevronDown className={`h-4 w-4 text-muted-foreground transition-transform ${open ? 'rotate-180' : ''}`} />
-                </div>
-              </button>
+              </section>
+            );
+          })}
+        </div>
+      )}
 
-              {open && (
-                <div className="border-t bg-muted/30 p-4 sm:p-5">
-                  <div className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
-                    <a href={`mailto:${l.email}`} className="inline-flex items-center gap-1.5 text-primary hover:underline"><Mail className="h-4 w-4" /> {l.email}</a>
-                    {(l.alt_emails ?? []).map((alt) => (
-                      <a key={alt} href={`mailto:${alt}`} className="inline-flex items-center gap-1.5 text-primary hover:underline"><Mail className="h-4 w-4" /> {alt}</a>
-                    ))}
-                    {l.phone && (
-                      <a href={`https://wa.me/${tel}`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 text-primary hover:underline">
-                        <Phone className="h-4 w-4" /> {l.phone}
-                      </a>
-                    )}
-                    {hasUpcomingBooking(l) && l.booking_url && (
-                      <a href={l.booking_url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 text-primary hover:underline">
-                        <Video className="h-4 w-4" /> Lien de visio
-                      </a>
-                    )}
-                    {l.submission_id && onOpenDocuments && (
-                      <button onClick={onOpenDocuments} className="inline-flex items-center gap-1.5 text-primary hover:underline"><FileText className="h-4 w-4" /> Voir ses documents</button>
-                    )}
-                  </div>
-
-                  <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                    <label className="text-[13px] font-medium">Étape
-                      <select className={`${field} mt-1`} value={l.stage} onChange={(e) => onUpdate(l.id, { stage: e.target.value as LeadStage })}>
-                        {STAGES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
-                      </select>
-                    </label>
-                    <label className="text-[13px] font-medium">Suivi par
-                      <select className={`${field} mt-1`} value={l.advisor_id ?? ''} onChange={(e) => onUpdate(l.id, { advisor_id: e.target.value || null })}>
-                        <option value="">Personne</option>
-                        {advisors.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-                      </select>
-                    </label>
-                    <label className="text-[13px] font-medium">Prochaine action
-                      <input className={`${field} mt-1`} defaultValue={l.next_action ?? ''} placeholder="Relancer, envoyer la proposition…"
-                        onBlur={(e) => { const v = e.target.value.trim() || null; if (v !== l.next_action) onUpdate(l.id, { next_action: v }); }} />
-                    </label>
-                    <label className="text-[13px] font-medium">Pour le
-                      <input type="date" className={`${field} mt-1`} value={l.next_action_at ?? ''} onChange={(e) => onUpdate(l.id, { next_action_at: e.target.value || null })} />
-                    </label>
-                  </div>
-                  {l.stage === 'perdu' && (
-                    <label className="mt-3 block text-[13px] font-medium">Raison de la perte
-                      <input className={`${field} mt-1`} defaultValue={l.lost_reason ?? ''} placeholder="Trop cher, pas le bon moment, injoignable…"
-                        onBlur={(e) => { const v = e.target.value.trim() || null; if (v !== l.lost_reason) onUpdate(l.id, { lost_reason: v }); }} />
-                    </label>
-                  )}
-                  <label className="mt-3 block text-[13px] font-medium">Notes
-                    <textarea className={`${field} mt-1 h-20 py-2`} defaultValue={l.notes ?? ''} placeholder="Contexte, taille de l’établissement, ce qui a été dit…"
-                      onBlur={(e) => { const v = e.target.value.trim() || null; if (v !== l.notes) onUpdate(l.id, { notes: v }); }} />
-                  </label>
-
-                  <div className="mt-5">
-                    <p className="eyebrow">Historique</p>
-                    <div className="mt-2 flex gap-2">
-                      <input className={field} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Ajouter une ligne à l’historique (appel passé, message envoyé…)"
-                        onKeyDown={(e) => { if (e.key === 'Enter' && note.trim()) { onNote(l.id, note.trim()); setNote(''); } }} />
-                      <Button variant="outline" size="sm" className="h-10" disabled={!note.trim()} onClick={() => { onNote(l.id, note.trim()); setNote(''); }}>Ajouter</Button>
+      {/* ───────── Vue Liste ───────── */}
+      {view === 'liste' && leads.length > 0 && (
+        listed.length === 0 ? <p className="surface p-6 text-sm text-muted-foreground">Aucun lead ne correspond à ce filtre.</p> : (
+          <>
+            <div className="surface hidden overflow-x-auto md:block">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b bg-muted/40 text-left">
+                    {['Lead', 'Étape', 'Origine', 'Ce qui est prévu', 'Suivi par', 'Dernier mouvement'].map((h) => <th key={h} className="eyebrow px-4 py-2.5 font-normal">{h}</th>)}
+                  </tr>
+                </thead>
+                <tbody>
+                  {listed.map((l) => {
+                    const ad = adLabel(l);
+                    return (
+                      <tr key={l.id} onClick={() => open(l.id)} className={`cursor-pointer border-b transition-colors last:border-0 hover:bg-muted/40 ${openId === l.id ? 'bg-muted/60' : ''}`}>
+                        <td className="max-w-[22rem] px-4 py-3">
+                          <div className="truncate font-medium">{leadTitle(l)}</div>
+                          <div className="truncate text-xs text-muted-foreground">{[l.company && l.name ? l.name : null, l.kind, l.city].filter(Boolean).join(' · ') || l.email}</div>
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-3"><span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${STAGE_TONE[l.stage]}`}>{stageLabel(l.stage)}</span></td>
+                        <td className="px-4 py-3 text-muted-foreground">
+                          <div className="whitespace-nowrap">{originLabel(l.origin)} · {SOURCE_LABEL[l.source]}</div>
+                          {ad && <div className="truncate text-xs">pub « {ad} »</div>}
+                        </td>
+                        <td className="px-4 py-3"><div className="flex flex-col gap-0.5 text-[13px]">{signals(l)}{l.submission_id && <span className="inline-flex items-center gap-1 text-muted-foreground"><FileText className="h-3.5 w-3.5" /> Documents reçus</span>}</div></td>
+                        <td className="whitespace-nowrap px-4 py-3 text-muted-foreground">{advisorName(l.advisor_id) ?? '—'}</td>
+                        <td className="whitespace-nowrap px-4 py-3 text-muted-foreground">{relativeDay(l.last_event_at)}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            <div className="space-y-2 md:hidden">
+              {listed.map((l) => (
+                <button key={l.id} onClick={() => open(l.id)} className="surface w-full p-3 text-left">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="truncate font-medium">{leadTitle(l)}</div>
+                      <div className="truncate text-xs text-muted-foreground">{[l.company && l.name ? l.name : null, originLabel(l.origin)].filter(Boolean).join(' · ')}</div>
                     </div>
-                    {events === undefined ? (
-                      <p className="mt-3 text-sm text-muted-foreground">Chargement…</p>
-                    ) : events.length === 0 ? (
-                      <p className="mt-3 text-sm text-muted-foreground">Rien dans l’historique.</p>
-                    ) : (
-                      <ol className="mt-3 space-y-2 border-l pl-4">
-                        {events.map((ev) => (
-                          <li key={ev.id} className="text-sm">
-                            <span className="text-muted-foreground">{dateTime(ev.created_at)}</span> · {ev.detail ?? ev.kind}
-                          </li>
+                    <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium ${STAGE_TONE[l.stage]}`}>{stageLabel(l.stage)}</span>
+                  </div>
+                  <div className="mt-2 flex flex-col gap-0.5 text-[13px]">{signals(l)}</div>
+                </button>
+              ))}
+            </div>
+          </>
+        )
+      )}
+
+      {/* ───────── Fiche du lead : volet à droite ───────── */}
+      <AnimatePresence>
+        {opened && (
+          <>
+            <motion.div key="voile" className="fixed inset-0 z-40 !mt-0 bg-black/25" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={close} />
+            <motion.aside key={opened.id} role="dialog" aria-modal="true" aria-label={`Fiche de ${leadTitle(opened)}`}
+              className="fixed inset-y-0 right-0 z-50 !mt-0 flex w-full max-w-[520px] flex-col border-l bg-background shadow-2xl"
+              initial={{ x: '100%' }} animate={{ x: 0 }} exit={{ x: '100%' }} transition={{ type: 'spring', stiffness: 380, damping: 38 }}>
+              {(() => {
+                const l = opened;
+                const ad = adLabel(l);
+                const events = eventsByLead[l.id];
+                const tel = l.phone?.replace(/[^0-9]/g, '');
+                return (
+                  <>
+                    <header className="flex items-start gap-3 border-b px-5 py-4">
+                      <div className="min-w-0 flex-1">
+                        <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${STAGE_TONE[l.stage]}`}>{stageLabel(l.stage)}</span>
+                        <h2 className="mt-2 truncate text-lg font-semibold tracking-tight">{leadTitle(l)}</h2>
+                        <p className="truncate text-sm text-muted-foreground">
+                          {[l.company && l.name ? l.name : null, SOURCE_LABEL[l.source], originLabel(l.origin), ad ? `pub « ${ad} »` : null, l.kind, l.city].filter(Boolean).join(' · ')}
+                        </p>
+                      </div>
+                      <button onClick={close} aria-label="Fermer la fiche" className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"><X className="h-4 w-4" /></button>
+                    </header>
+
+                    <div className="flex-1 space-y-5 overflow-y-auto px-5 py-5">
+                      <div className="flex flex-col gap-2 text-sm">
+                        <a href={`mailto:${l.email}`} className="inline-flex items-center gap-2 text-primary hover:underline"><Mail className="h-4 w-4 shrink-0" /> <span className="truncate">{l.email}</span></a>
+                        {(l.alt_emails ?? []).map((alt) => (
+                          <a key={alt} href={`mailto:${alt}`} className="inline-flex items-center gap-2 text-primary hover:underline"><Mail className="h-4 w-4 shrink-0" /> <span className="truncate">{alt}</span></a>
                         ))}
-                      </ol>
-                    )}
-                  </div>
+                        {l.phone && (
+                          <a href={`https://wa.me/${tel}`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 text-primary hover:underline"><Phone className="h-4 w-4 shrink-0" /> {l.phone}</a>
+                        )}
+                      </div>
 
-                  {canDelete && (
-                    <div className="mt-5 flex flex-wrap items-center gap-2 border-t pt-4 text-sm">
-                      {confirmDelete === l.id ? (
-                        <>
-                          <span className="text-destructive">Supprimer ce lead et son historique ?{l.submission_id ? ' Ses documents ne sont pas supprimés.' : ''}</span>
-                          <Button variant="destructive" size="sm" onClick={() => { onDelete(l.id); setConfirmDelete(null); setOpenId(null); }}>Oui, supprimer</Button>
-                          <Button variant="ghost" size="sm" onClick={() => setConfirmDelete(null)}>Annuler</Button>
-                        </>
-                      ) : (
-                        <Button variant="ghost" size="sm" className="text-muted-foreground hover:text-destructive" onClick={() => setConfirmDelete(l.id)}>
-                          <Trash2 className="mr-1 h-4 w-4" /> Supprimer le lead
-                        </Button>
+                      {(hasUpcomingBooking(l) || l.submission_id || (l.booking_status === 'cancelled' && !CLOSED.includes(l.stage))) && (
+                        <div className="surface space-y-2 p-3.5 text-sm">
+                          {hasUpcomingBooking(l) && (
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="inline-flex items-center gap-2 font-medium text-blue-800"><CalendarClock className="h-4 w-4" /> RDV {relativeDay(l.booking_start!)}, {dateTime(l.booking_start!)}</span>
+                              {l.booking_url && <a href={l.booking_url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 text-primary hover:underline"><Video className="h-4 w-4" /> Lien de visio</a>}
+                            </div>
+                          )}
+                          {l.booking_status === 'cancelled' && !CLOSED.includes(l.stage) && <div className="text-amber-700">Rendez-vous annulé</div>}
+                          {l.submission_id && (
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="inline-flex items-center gap-2 text-muted-foreground"><FileText className="h-4 w-4" /> Documents reçus</span>
+                              {onOpenDocuments && <button onClick={onOpenDocuments} className="text-primary hover:underline">Voir ses documents</button>}
+                            </div>
+                          )}
+                        </div>
                       )}
+
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <label className="text-[13px] font-medium">Étape
+                          <select className={`${field} mt-1`} value={l.stage} onChange={(e) => onUpdate(l.id, { stage: e.target.value as LeadStage })}>
+                            {STAGES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
+                          </select>
+                        </label>
+                        <label className="text-[13px] font-medium">Suivi par
+                          <select className={`${field} mt-1`} value={l.advisor_id ?? ''} onChange={(e) => onUpdate(l.id, { advisor_id: e.target.value || null })}>
+                            <option value="">Personne</option>
+                            {advisors.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+                          </select>
+                        </label>
+                        <label className="text-[13px] font-medium">Prochaine action
+                          <input className={`${field} mt-1`} defaultValue={l.next_action ?? ''} placeholder="Relancer, envoyer la proposition…"
+                            onBlur={(e) => { const v = e.target.value.trim() || null; if (v !== l.next_action) onUpdate(l.id, { next_action: v }); }} />
+                        </label>
+                        <label className="text-[13px] font-medium">Pour le
+                          <input type="date" className={`${field} mt-1`} value={l.next_action_at ?? ''} onChange={(e) => onUpdate(l.id, { next_action_at: e.target.value || null })} />
+                        </label>
+                      </div>
+                      {l.stage === 'perdu' && (
+                        <label className="block text-[13px] font-medium">Raison de la perte
+                          <input className={`${field} mt-1`} defaultValue={l.lost_reason ?? ''} placeholder="Trop cher, pas le bon moment, injoignable…"
+                            onBlur={(e) => { const v = e.target.value.trim() || null; if (v !== l.lost_reason) onUpdate(l.id, { lost_reason: v }); }} />
+                        </label>
+                      )}
+                      <label className="block text-[13px] font-medium">Notes
+                        <textarea className={`${field} mt-1 h-24 py-2`} defaultValue={l.notes ?? ''} placeholder="Contexte, taille de l’établissement, ce qui a été dit…"
+                          onBlur={(e) => { const v = e.target.value.trim() || null; if (v !== l.notes) onUpdate(l.id, { notes: v }); }} />
+                      </label>
+
+                      <div>
+                        <p className="eyebrow">Historique</p>
+                        <div className="mt-2 flex gap-2">
+                          <input className={field} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Appel passé, message envoyé…"
+                            onKeyDown={(e) => { if (e.key === 'Enter' && note.trim()) { onNote(l.id, note.trim()); setNote(''); } }} />
+                          <Button variant="outline" size="sm" className="h-10" disabled={!note.trim()} onClick={() => { onNote(l.id, note.trim()); setNote(''); }}>Ajouter</Button>
+                        </div>
+                        {events === undefined ? (
+                          <p className="mt-3 text-sm text-muted-foreground">Chargement…</p>
+                        ) : events.length === 0 ? (
+                          <p className="mt-3 text-sm text-muted-foreground">Rien dans l’historique.</p>
+                        ) : (
+                          <ol className="mt-4 space-y-3 border-l pl-4">
+                            {events.map((ev) => (
+                              <li key={ev.id} className="relative text-sm">
+                                <span className="absolute -left-[21px] top-1.5 h-2 w-2 rounded-full bg-accent ring-4 ring-background" />
+                                <div>{ev.detail ?? ev.kind}</div>
+                                <div className="mt-0.5 text-xs text-muted-foreground">{dateTime(ev.created_at)}</div>
+                              </li>
+                            ))}
+                          </ol>
+                        )}
+                      </div>
                     </div>
-                  )}
-                </div>
-              )}
-            </li>
-          );
-        })}
-      </ul>
+
+                    {canDelete && (
+                      <footer className="flex flex-wrap items-center gap-2 border-t px-5 py-3 text-sm">
+                        {confirmDelete ? (
+                          <>
+                            <span className="text-destructive">Supprimer ce lead et son historique ?{l.submission_id ? ' Ses documents ne sont pas supprimés.' : ''}</span>
+                            <Button variant="destructive" size="sm" onClick={() => { onDelete(l.id); setConfirmDelete(false); setOpenId(null); }}>Oui, supprimer</Button>
+                            <Button variant="ghost" size="sm" onClick={() => setConfirmDelete(false)}>Annuler</Button>
+                          </>
+                        ) : (
+                          <Button variant="ghost" size="sm" className="text-muted-foreground hover:text-destructive" onClick={() => setConfirmDelete(true)}>
+                            <Trash2 className="mr-1 h-4 w-4" /> Supprimer le lead
+                          </Button>
+                        )}
+                      </footer>
+                    )}
+                  </>
+                );
+              })()}
+            </motion.aside>
+          </>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Plus, Trash2 } from 'lucide-react';
 import { deleteClient } from '@/lib/genericApi';
-import { AppShell } from '@/components/layout/AppShell';
+import { StaffShell } from '@/components/layout/StaffShell';
 import { useAuth } from '@/hooks/useAuth';
 import { Shimmer } from '@/components/motion';
 import { CURRENCIES } from '@/lib/currencies';
@@ -64,7 +64,7 @@ export default function AdminClients() {
   };
 
   return (
-    <AppShell title="Clients — pipeline IA" onBack={() => ((window.history.state?.idx ?? 0) > 0 ? navigate(-1) : navigate('/'))}>
+    <StaffShell title="Clients — pipeline IA" onBack={() => ((window.history.state?.idx ?? 0) > 0 ? navigate(-1) : navigate('/'))}>
       <div className="space-y-8">
         <section className="surface p-6 sm:p-7">
           <span className="eyebrow">Créer un dossier</span>
@@ -125,6 +125,6 @@ export default function AdminClients() {
           )}
         </section>
       </div>
-    </AppShell>
+    </StaffShell>
   );
 }

@@ -9,6 +9,18 @@ export const LOCATIONS = [
 
 export type LocationKey = (typeof LOCATIONS)[number]['key'];
 
+// Catégorie d'un dossier (colonne clients.category). Indépendante de l'implantation : un dossier de test à
+// Hong Kong reste un dossier de Hong Kong. Seuls les dossiers « production » comptent dans le suivi mensuel.
+export const CLIENT_CATEGORIES = [
+  { key: 'production', label: 'Production', tone: 'bg-emerald-100 text-emerald-700' },
+  { key: 'test', label: 'Test & fictifs', tone: 'bg-slate-200 text-slate-700' },
+  { key: 'ponctuel', label: 'Ponctuel', tone: 'bg-indigo-100 text-indigo-700' },
+  { key: 'a_categoriser', label: 'À classer', tone: 'bg-amber-100 text-amber-700' },
+] as const;
+export type ClientCategory = (typeof CLIENT_CATEGORIES)[number]['key'];
+export const categoryOf = (c: { category?: string | null }): ClientCategory =>
+  (CLIENT_CATEGORIES.find((x) => x.key === c.category)?.key ?? 'production');
+
 export const locationLabel = (key?: string | null) =>
   LOCATIONS.find((l) => l.key === key)?.label ?? 'Dubaï';
 

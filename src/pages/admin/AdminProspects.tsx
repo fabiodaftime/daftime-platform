@@ -11,7 +11,7 @@ import { useNavigate } from 'react-router-dom';
 import { supabase } from '@/integrations/supabase/client';
 import { Button } from '@/components/ui/button';
 import { Check, Download, Mail, Phone, RefreshCw, Trash2 } from 'lucide-react';
-import { AppShell } from '@/components/layout/AppShell';
+import { StaffShell } from '@/components/layout/StaffShell';
 import { useAuth } from '@/hooks/useAuth';
 
 const BUCKET = 'prospect-uploads';
@@ -89,7 +89,7 @@ export default function AdminProspects() {
   };
 
   return (
-    <AppShell title="Envois prospects" maxWidth="max-w-4xl" onBack={() => ((window.history.state?.idx ?? 0) > 0 ? navigate(-1) : navigate('/'))}
+    <StaffShell title="Envois de documents" maxWidth="max-w-4xl"
       actions={<Button variant="ghost" size="sm" onClick={load} className="text-primary-foreground hover:bg-white/10"><RefreshCw className="w-4 h-4 mr-1" /> Actualiser</Button>}>
       <div className="space-y-4">
         {error && <div className="border border-destructive text-destructive rounded-lg px-4 py-2 text-sm">{error}</div>}
@@ -167,6 +167,6 @@ export default function AdminProspects() {
           );
         })}
       </div>
-    </AppShell>
+    </StaffShell>
   );
 }

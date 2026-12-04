@@ -1,6 +1,11 @@
 // Shell applicatif Daftime (front v2) : barre du haut translucide (logo, titre, menu utilisateur) et, si la page
-// fournit une navigation, un menu latéral fin sur ordinateur + une barre d'onglets en bas sur mobile (façon app).
+// fournit une navigation, un menu latéral sur ordinateur + une barre d'onglets en bas sur mobile (façon app).
 // Le style v2 (`.v2`, index.css) ne s'applique qu'aux pages qui utilisent ce shell.
+//
+// Disposition (alignée sur le hub Portugal, déc. 2026) : la barre du haut prend toute la largeur, le menu est épinglé
+// au bord gauche de l'écran dans un panneau teinté sur toute la hauteur, et seul le contenu est borné (1600 px par
+// défaut). Sur un grand écran on profite donc de la largeur, et le menu ne bouge jamais d'une page à l'autre.
+// Une page étroite (formulaire) passe son propre `maxWidth` : son contenu reste alors calé à gauche, à côté du menu.
 import { useState, type ComponentType, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
@@ -15,17 +20,19 @@ const STAFF_ROLES = ['admin', 'manager', 'collaborateur', 'super_admin'];
 // Entrée du contenu à chaque page : fondu court (la barre du haut ne bouge pas → pas de « coupure »).
 const ENTER = { initial: { opacity: 0, y: 6 }, animate: { opacity: 1, y: 0 }, transition: { duration: 0.28, ease: [0.22, 1, 0.36, 1] } } as const;
 
-export interface ShellNavItem { key: string; label: string; short?: string; icon: ComponentType<{ className?: string }>; badge?: boolean } // short : libellé de la barre mobile
+export const SHELL_WIDTH = 'max-w-[1600px]';
+// short : libellé de la barre mobile ; group : intertitre affiché au-dessus du premier élément du groupe ; count : compteur à droite.
+export interface ShellNavItem { key: string; label: string; short?: string; icon: ComponentType<{ className?: string }>; badge?: boolean; group?: string; count?: number }
 
 export function AppShell({
-  title, onBack, actions, children, maxWidth = 'max-w-6xl',
+  title, onBack, actions, children, maxWidth = SHELL_WIDTH,
   nav, active, onNav, aside, navCompact = false,
 }: {
   title?: ReactNode;
   onBack?: () => void;
   actions?: ReactNode;
   children: ReactNode;
-  maxWidth?: string;
+  maxWidth?: string;                    // largeur maximale du contenu (pas de la barre du haut ni du menu)
   nav?: ShellNavItem[];                 // navigation de la page (optionnelle)
   active?: string;
   onNav?: (key: string) => void;
@@ -47,9 +54,9 @@ export function AppShell({
   const moreActive = overflow.some((n) => n.key === active);
 
   return (
-    <div className="v2 min-h-screen">
+    <div className="v2 min-h-screen overflow-x-clip">
       <header className="glass sticky top-0 z-30 border-b">
-        <div className={`${maxWidth} mx-auto px-4 sm:px-6 h-16 flex items-center gap-3`}>
+        <div className="px-4 sm:px-6 h-16 flex items-center gap-3">
           {onBack && (
             <Button variant="ghost" size="icon" onClick={onBack} className="-ml-2 shrink-0" aria-label="Retour"><ArrowLeft className="w-4 h-4" /></Button>
           )}
@@ -96,27 +103,35 @@ export function AppShell({
       </header>
 
       {nav && nav.length ? (
-        <div className={`${maxWidth} mx-auto px-4 sm:px-6 pt-6 pb-28 lg:pb-10 grid grid-cols-1 lg:grid-cols-[228px_1fr] ${navCompact ? 'xl:grid-cols-[44px_1fr] xl:gap-5' : ''} gap-8`}>
-          <aside className="hidden lg:block">
-            <div className="sticky top-24 space-y-5">
+        <div className={`grid grid-cols-1 lg:grid-cols-[240px_1fr] ${navCompact ? 'xl:grid-cols-[64px_1fr]' : ''} lg:min-h-[calc(100vh-4rem)]`}>
+          <aside className="hidden lg:block border-r bg-muted/40">
+            <div className="sticky top-16 max-h-[calc(100vh-4rem)] overflow-y-auto no-scrollbar px-3 pt-6 pb-10 space-y-5">
               <nav className="space-y-0.5" aria-label="Sections">
-                {nav.map((item) => {
+                {nav.map((item, i) => {
                   const on = item.key === active;
+                  const heading = item.group && item.group !== nav[i - 1]?.group ? item.group : null;
                   return (
-                    <button key={item.key} onClick={() => onNav?.(item.key)} aria-current={on ? 'page' : undefined} title={navCompact ? item.label : undefined}
-                      className={`relative w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm transition-colors ${navCompact ? 'xl:justify-center xl:px-0' : ''} ${on ? 'text-primary font-medium' : 'text-muted-foreground hover:text-foreground hover:bg-muted/70'}`}>
-                      {on && <motion.span layoutId="nav-pill" className="absolute inset-0 rounded-lg bg-card shadow-[var(--shadow-card)] border" transition={{ type: 'spring', stiffness: 420, damping: 36 }} />}
-                      <item.icon className="relative w-4 h-4 shrink-0" />
-                      <span className={`relative ${navCompact ? 'xl:hidden' : ''}`}>{item.label}</span>
-                      {item.badge && <span className={`relative ml-auto h-2 w-2 rounded-full bg-accent shadow-[0_0_0_3px_hsl(var(--accent)/0.25)] ${navCompact ? 'xl:absolute xl:right-1 xl:top-1.5' : ''}`} />}
-                    </button>
+                    <div key={item.key}>
+                      {heading && <div className={`eyebrow px-3 pb-1.5 ${i > 0 ? 'pt-5' : ''} ${navCompact ? 'xl:hidden' : ''}`}>{heading}</div>}
+                      <button onClick={() => onNav?.(item.key)} aria-current={on ? 'page' : undefined} title={navCompact ? item.label : undefined}
+                        className={`relative w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm text-left transition-colors ${navCompact ? 'xl:justify-center xl:px-0' : ''} ${on ? 'text-primary font-medium' : 'text-muted-foreground hover:text-foreground hover:bg-muted/70'}`}>
+                        {on && <motion.span layoutId="nav-pill" className="absolute inset-0 rounded-lg bg-card shadow-[var(--shadow-card)] border" transition={{ type: 'spring', stiffness: 420, damping: 36 }} />}
+                        <item.icon className="relative w-4 h-4 shrink-0" />
+                        <span className={`relative min-w-0 truncate ${navCompact ? 'xl:hidden' : ''}`}>{item.label}</span>
+                        {item.count != null && item.count > 0 && <span className={`relative ml-auto num text-[11px] text-muted-foreground ${navCompact ? 'xl:hidden' : ''}`}>{item.count}</span>}
+                        {item.badge && <span className={`relative ml-auto h-2 w-2 rounded-full bg-accent shadow-[0_0_0_3px_hsl(var(--accent)/0.25)] ${navCompact ? 'xl:absolute xl:right-1 xl:top-1.5' : ''}`} />}
+                      </button>
+                    </div>
                   );
                 })}
               </nav>
               {aside && <div className={navCompact ? 'xl:hidden' : ''}>{aside}</div>}
             </div>
           </aside>
-          <motion.main className="min-w-0" {...ENTER}>{children}</motion.main>
+          <div className="min-w-0 px-4 sm:px-6 lg:px-8 pt-6 pb-28 lg:pb-10">
+            {/* Largeur par défaut : contenu centré dans l'espace restant (pas de trou d'un seul côté sur un très grand écran). Largeur réduite : calé à gauche. */}
+            <motion.main className={`min-w-0 w-full ${maxWidth} ${maxWidth === SHELL_WIDTH ? 'mx-auto' : ''}`} {...ENTER}>{children}</motion.main>
+          </div>
         </div>
       ) : (
         <motion.main className={`${maxWidth} mx-auto px-4 sm:px-6 py-8`} {...ENTER}>{children}</motion.main>

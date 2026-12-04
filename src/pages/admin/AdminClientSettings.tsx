@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Eye, ExternalLink, Save } from 'lucide-react';
-import { AppShell } from '@/components/layout/AppShell';
+import { StaffShell } from '@/components/layout/StaffShell';
 import { LOCATIONS, legacyDashboardRoute } from '@/lib/staff';
 import { currencyOptions } from '@/lib/currencies';
 
@@ -91,7 +91,7 @@ export default function AdminClientSettings() {
     : navigate(`/admin/clients/${id}`);
 
   return (
-    <AppShell
+    <StaffShell
       title={`Réglages — ${client.name}`}
       maxWidth="max-w-3xl"
       onBack={() => ((window.history.state?.idx ?? 0) > 0 ? navigate(-1) : navigate('/'))}
@@ -199,6 +199,6 @@ export default function AdminClientSettings() {
           </div>
         </section>
       </div>
-    </AppShell>
+    </StaffShell>
   );
 }

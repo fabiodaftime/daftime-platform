@@ -636,7 +636,7 @@ export default function AdminClientCockpit() {
     };
   }, [docked, hasBanner]);
 
-  if (!client) return <AppLoading nav maxWidth="max-w-7xl" />;
+  if (!client) return <AppLoading nav />;
 
   // Données disponibles pour les graphiques obligatoires : celles du mois STANDARDISÉ (dispo avant toute
   // génération), complétées par celles du dashboard (répartitions dérivées à la génération).
@@ -652,7 +652,7 @@ export default function AdminClientCockpit() {
   return (
     <AppShell
       title={client.name}
-      maxWidth={docked ? 'max-w-7xl xl:max-w-[1820px]' : 'max-w-7xl'}
+      maxWidth={docked ? 'max-w-[1820px]' : undefined}
       navCompact={docked}
       nav={shellNav}
       active={tab}
