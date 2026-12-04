@@ -652,7 +652,7 @@ export default function AdminClientCockpit() {
   return (
     <AppShell
       title={client.name}
-      maxWidth={docked ? 'max-w-[1820px]' : undefined}
+      maxWidth={tab === 'dashboard' && dash ? 'max-w-none' : undefined}
       navCompact={docked}
       nav={shellNav}
       active={tab}

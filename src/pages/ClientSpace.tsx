@@ -514,7 +514,7 @@ export default function ClientSpace() {
     .sort((a, b) => (a < b ? 1 : -1));
 
   return (
-    <AppShell title={client.name} nav={visibleNav} active={tab} onNav={go} aside={AdvisorCard}>
+    <AppShell title={client.name} nav={visibleNav} active={tab} onNav={go} aside={AdvisorCard} maxWidth={tab === 'dashboard' && dash ? 'max-w-none' : undefined}>
       {isStaff && (
         <button onClick={() => navigate(-1)} className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition">
           <ChevronLeft className="w-4 h-4" /> Retour (vue équipe)
