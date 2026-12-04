@@ -6,7 +6,7 @@ import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
 import { Button } from '@/components/ui/button';
-import { Globe, Search, FileUp, Wand2, LayoutDashboard, BookOpen, Palette, Trash2, Eye, Loader2, Check, CheckCircle2, AlertCircle, ArrowRight, Home, Activity, FileSearch, ChevronLeft, ChevronRight, SlidersHorizontal, Waypoints, KeyRound, CalendarRange, ListOrdered, PanelRight, MessageSquare } from 'lucide-react';
+import { Globe, Search, FileUp, Wand2, LayoutDashboard, BookOpen, Palette, Trash2, Eye, Loader2, Check, CheckCircle2, AlertCircle, ArrowRight, Home, Activity, FileSearch, ChevronLeft, ChevronRight, SlidersHorizontal, Waypoints, KeyRound, CalendarRange, ListOrdered, PanelRight, MessageSquare, LayoutTemplate } from 'lucide-react';
 import { FlowMapPanel } from '@/components/flows/FlowMapPanel';
 import { RestaurantSetupPanel } from '@/components/generic/RestaurantSetupPanel';
 import { ShopOnboardingPanel } from '@/components/generic/ShopOnboardingPanel';
@@ -34,6 +34,7 @@ import { SourceCoverage } from '@/components/generic/SourceCoverage';
 import { ConnectorsPanel } from '@/components/generic/ConnectorsPanel';
 import { ClientAccessPanel } from '@/components/generic/ClientAccessPanel';
 import { PointsEditor } from '@/components/generic/PointsEditor';
+import { ReportLayoutPanel } from '@/components/generic/ReportLayoutPanel';
 import { invokeFn, currentPeriod, shiftPeriod, periodLabel, DASHBOARD_STATUSES, STATUS_LABELS, logActivity, deleteClient } from '@/lib/genericApi';
 import { extractTextFromFile } from '@/lib/extractText';
 
@@ -1260,6 +1261,11 @@ export default function AdminClientCockpit() {
                     )}
                   </Section>
                 </div>
+                {dash && (
+                  <Section icon={<LayoutTemplate className="w-4 h-4" />} title="Mise en page du rapport" hint="Pages, blocs et titres : modifiables à la main, sans IA, et repris d'un mois sur l'autre si tu le décides.">
+                    <ReportLayoutPanel clientId={id!} dash={dash} onSaved={(d) => { setDash(d); loadDashboard(); }} />
+                  </Section>
+                )}
               </div>
               {dash && (
                 <aside ref={chatRef} className={docked ? '2xl:sticky 2xl:top-20' : ''}>

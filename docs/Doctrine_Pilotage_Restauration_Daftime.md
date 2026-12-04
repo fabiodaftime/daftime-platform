@@ -167,10 +167,17 @@ fait que reformuler, et toute reformulation qui change un chiffre est rejetée.
 
 ## 9. Le rapport mensuel
 
-Structure fixe : **Le mois** (3 points, chiffres-clés, cascade, pont) · **Salle & ventes** (jours, services,
+Structure standard : **Le mois** (3 points, chiffres-clés, cascade, pont) · **Salle & ventes** (jours, services,
 carte, canaux) · **Coûts & marges** (où part chaque 100 de CA, ratios contre repères, fournisseurs) ·
 **Trésorerie** (ce que couvre la trésorerie, prévision à 13 semaines, échéances fixes) · **Prévisionnel** (si le
 dossier en a un : réalisé face au prévu, atterrissage, trésorerie projetée) · **Les chiffres** (tableau complet).
+
+Cette structure est le point de départ, pas un carcan. L'équipe peut l'adapter à un dossier depuis le cockpit
+(pages, blocs, titres, sans IA) et **garder cette mise en page comme modèle du dossier** : chaque rapport suivant
+la reprend. Trois règles : le modèle ne contient aucun chiffre (ils viennent toujours des données du mois) ; un
+bloc resté standard suit le standard du mois, un bloc personnalisé est repris tel quel ; un bloc né d'une nouvelle
+donnée (relevés bancaires, prévisionnel) s'ajoute seul, un bloc que l'équipe a retiré reste retiré. Les lectures
+du mois sont réécrites à chaque génération ; une note fixe (rappel d'objectif, définition) se reprend chaque mois.
 
 Chiffres-clés de tête : résultat d'exploitation, résultat en % du CA, prime cost, couverts par jour (avec le
 point mort), CA, trésorerie de fin de mois.
