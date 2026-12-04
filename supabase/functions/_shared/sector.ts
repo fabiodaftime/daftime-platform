@@ -1,0 +1,81 @@
+// PROFIL SECTORIEL — module PUR. Le moteur a été écrit pour l'e-commerce ; ce module porte ce qui change
+// d'un secteur à l'autre dans la RÉDACTION (doctrine injectée dans les prompts, vocabulaire, jargon à traduire).
+// Les CALCULS restent dans le catalogue du secteur (activity_types.config) et dans les modules du livrable
+// (reportPlan / monthPoints / marginBridge pour l'e-commerce ; restaurant.ts pour la restauration).
+//
+// Sources de vérité : docs/Doctrine_Pilotage_Econamy_Daftime.md (e-commerce) et
+// docs/Doctrine_Pilotage_Restauration_Daftime.md (restauration).
+
+export type Sector = "ecommerce" | "restaurant" | "generic";
+
+export function sectorOf(slug?: string | null): Sector {
+  const s = (slug ?? "").toLowerCase();
+  if (s === "restaurant" || s === "restauration") return "restaurant";
+  if (s.startsWith("ecommerce")) return "ecommerce";
+  return "generic";
+}
+
+const DOCTRINE_ECOM = `DOCTRINE DAFTIME (prime sur tes habitudes d'analyste) :
+- Cascade CM1 → CM2 → CM3 au cœur (CM1 = CA − marchandises ; CM2 = CM1 − logistique − frais de paiement ; CM3 = CM2 − pub). Ne raisonne pas en « marge brute / EBITDA » quand la cascade est fournie.
+- Marge d'abord : le CA n'est jamais l'axe de jugement ; toute conclusion part de la marge réelle.
+- La pub se juge contre le POINT MORT DU SHOP (breakeven_roas = 1 / CM2, fourni), jamais contre une norme externe (« ROAS de 3 », « conversion de 2 % »…).
+- Ordre de raisonnement : (1) le shop gagne-t-il et où ? (2) l'acquisition est-elle rentable ? (3) vitesse de croissance ? (4) quoi regarder ce mois-ci ? — jamais la croissance avant (1) et (2).
+- Double lecture : engagement (« je gagne de l'argent ? ») ET trésorerie (« je tiens ? »).
+- Ton : tutoiement, langage e-commerce ; jargon comptable proscrit (pas de BFR, DSO, DIO, DPO, CCC) ; distingue fait / hypothèse / recommandation.`;
+
+const DOCTRINE_RESTO = `DOCTRINE DAFTIME — RESTAURATION (prime sur tes habitudes d'analyste) :
+- Cascade au cœur : CA net → marge après matières → marge après personnel → résultat avant loyer → résultat d'exploitation. Matières + personnel = PRIME COST : c'est LE chiffre que le restaurateur pilote (repère : 60 à 65 % du CA au plus).
+- Résultat d'abord : une salle pleine ne prouve rien. Le CA et les couverts sont des repères de volume, jamais l'axe de jugement ; toute conclusion part de ce qu'il reste après matières, personnel et loyer.
+- Le remplissage se juge contre le POINT MORT DE L'ÉTABLISSEMENT (couverts par jour à servir pour couvrir les charges fixes, fourni), jamais contre une norme externe.
+- Ordre de raisonnement : (1) le restaurant gagne-t-il de l'argent, et où part le CA ? (2) matières et personnel sont-ils tenus ? (3) le remplissage couvre-t-il les charges fixes ? (4) quoi regarder ce mois-ci ? — jamais le volume avant (1) et (2).
+- Double lecture : engagement (« je gagne de l'argent ? ») ET trésorerie (« je tiens ? », échéances à venir : loyer, salaires, fournisseurs, impôts).
+- Les repères (ratio matières, personnel, loyer) posent une question, ils ne rendent pas un verdict : ils dépendent du concept, de la ville et du bail.
+- Ton : tutoiement, langage de restaurateur (couverts, ticket moyen, service, carte, matières, offerts, plateformes de livraison) ; jargon comptable proscrit (pas d'EBITDA, de BFR, de COGS, d'OPEX : dis « résultat d'exploitation », « matières », « charges ») ; distingue fait / hypothèse / recommandation.`;
+
+const DOCTRINE_GENERIC = `DOCTRINE DAFTIME (prime sur tes habitudes d'analyste) :
+- Marge d'abord : le CA n'est jamais l'axe de jugement ; toute conclusion part de la marge réelle.
+- Double lecture : engagement (« je gagne de l'argent ? ») ET trésorerie (« je tiens ? »).
+- Ton : tutoiement ; jargon comptable proscrit (pas de BFR, DSO, DIO, DPO, CCC) ; distingue fait / hypothèse / recommandation.`;
+
+/** Doctrine injectée dans les prompts de rédaction, selon le secteur du dossier. */
+export function doctrineFor(sector: Sector): string {
+  return sector === "restaurant" ? DOCTRINE_RESTO : sector === "ecommerce" ? DOCTRINE_ECOM : DOCTRINE_GENERIC;
+}
+
+export interface Voice {
+  advisor: string;     // « conseiller e-commerce » — rôle donné au modèle qui reformule
+  report: string;      // « rapport mensuel e-commerce »
+  business: string;    // « shop » / « restaurant » / « entreprise »
+  keep: string;        // vocabulaire à conserver tel quel dans les reformulations
+  defaults: string;    // ce que le rapport contient déjà par défaut (prompt d'adaptation au dossier)
+}
+const VOICES: Record<Sector, Voice> = {
+  ecommerce: {
+    advisor: "conseiller e-commerce", report: "rapport mensuel e-commerce", business: "shop",
+    keep: "MER reste MER, jamais « ROAS » ; CM1/CM2/CM3 restent tels quels",
+    defaults: "3 points du mois, cascade CA → CM1 → CM2 → CM3, pont d'écarts, pub vs point mort, nouveaux vs récurrents, produits, retours, pays, trésorerie à 13 semaines",
+  },
+  restaurant: {
+    advisor: "directeur financier spécialisé en restauration", report: "rapport mensuel de restaurant", business: "restaurant",
+    keep: "« prime cost » reste « prime cost » ; « couverts », « ticket moyen », « point mort », « matières » restent tels quels ; jamais « EBITDA » (dis « résultat d'exploitation »)",
+    defaults: "3 points du mois, cascade CA → après matières → après personnel → avant loyer → résultat d'exploitation, pont d'écarts, prime cost, point mort en couverts par jour, salle et ticket moyen, livraison, trésorerie à 13 semaines et échéances fixes",
+  },
+  generic: {
+    advisor: "conseiller financier", report: "rapport mensuel", business: "entreprise",
+    keep: "garde les termes du fait d'origine", defaults: "3 points du mois, cascade du résultat, trésorerie",
+  },
+};
+export const voiceFor = (sector: Sector): Voice => VOICES[sector];
+
+// Filet anti-jargon appliqué à tout texte du livrable (titres, callouts, points) — l'IA l'oublie parfois.
+const JARGON_ALL: [RegExp, string][] = [
+  [/\bBFR\b/g, "argent immobilisé"], [/\bDSO\b/g, "délai d'encaissement"], [/\bDPO\b/g, "délai de paiement fournisseurs"],
+  [/\bDIO\b/g, "jours de stock"], [/\bCCC\b/g, "cycle de cash"],
+];
+const JARGON_RESTO: [RegExp, string][] = [
+  [/\bEBITDA\b/g, "résultat d'exploitation"], [/\bCOGS\b/g, "matières"], [/\bOPEX\b/gi, "charges"],
+];
+export function dejargonFor(sector: Sector): (s?: string) => string | undefined {
+  const rules = sector === "restaurant" ? [...JARGON_ALL, ...JARGON_RESTO] : JARGON_ALL;
+  return (s) => (s ? rules.reduce((t, [re, rep]) => t.replace(re, rep), s) : s);
+}

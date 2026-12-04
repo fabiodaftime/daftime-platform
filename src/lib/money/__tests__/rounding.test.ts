@@ -25,7 +25,7 @@ import {
   type SupportedCurrency,
 } from '../rounding';
 
-const CURRENCIES: SupportedCurrency[] = ['USD', 'EUR', 'AED'];
+const CURRENCIES: SupportedCurrency[] = ['USD', 'EUR', 'AED', 'HKD'];
 
 // ---------------------------------------------------------------------------
 // roundHalfAwayFromZero — comportement de base

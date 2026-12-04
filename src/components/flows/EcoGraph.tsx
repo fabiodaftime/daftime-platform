@@ -1,8 +1,8 @@
 // Rendu SVG commun des vues « Cercle » et « Réseau » : liens (épaisseur = flux mensuel, flèche = sens,
 // pointillés = lien sans flux régulier), nœuds par famille, société au centre, survol qui isole les liens.
 // Les vues ne diffèrent que par le placement des points (positions fournies).
-import { useState } from 'react';
-import { GCOLOR, cut, kMonth, type EcoEdge, type Ecosystem } from './ecosystem';
+import { useContext, useState } from 'react';
+import { FlowCurrency, GCOLOR, cut, kMonth, type EcoEdge, type Ecosystem } from './ecosystem';
 
 export interface Placed { x: number; y: number }
 
@@ -23,6 +23,7 @@ export function EcoGraph({ eco, pos, center, width, height, bulge = 0.12, stagge
 }) {
   const [hover, setHover] = useState<string | null>(null);
   const nodes = eco.groups.flatMap((g) => eco.members[g.key]).filter((n) => pos.has(n.id));
+  const cur = useContext(FlowCurrency);
   const P = (id: string) => (id === 'center' ? center : pos.get(id) ?? center);
   const max = Math.max(1, ...eco.edges.map((e) => e.amount ?? 0));
   const active = (e: EcoEdge) => !hover || e.from === hover || e.to === hover;
@@ -48,7 +49,7 @@ export function EcoGraph({ eco, pos, center, width, height, bulge = 0.12, stagge
           return (
             <path key={i} d={`M${a.x},${a.y} Q${mx},${my} ${tx},${ty}`} fill="none" stroke={e.color} strokeWidth={w} strokeOpacity={active(e) ? 0.55 : 0.07}
               strokeDasharray={e.dashed ? '6 5' : undefined} markerEnd={`url(#arr-${e.color.slice(1)})`}>
-              <title>{[e.label, e.amount ? kMonth(e.amount) : ''].filter(Boolean).join(' · ')}</title>
+              <title>{[e.label, e.amount ? kMonth(e.amount, cur) : ''].filter(Boolean).join(' · ')}</title>
             </path>
           );
         })}
@@ -65,9 +66,9 @@ export function EcoGraph({ eco, pos, center, width, height, bulge = 0.12, stagge
               {n.person ? <circle cx={p.x} cy={p.y} r={4} fill={c} /> : <rect x={p.x - 4} y={p.y - 4} width={8} height={8} rx={1.5} fill={c} />}
               <text x={lx} y={ly + dy} textAnchor={anchor} fontSize={12.5} fontWeight={600} fill="currentColor">{cut(n.name)}</text>
               {(n.amount || n.group === 'structure') && (
-                <text x={lx} y={ly + dy + 15} textAnchor={anchor} fontSize={11} fill="#6B7280">{n.amount ? kMonth(n.amount) : cut(n.sub ?? '', 34)}</text>
+                <text x={lx} y={ly + dy + 15} textAnchor={anchor} fontSize={11} fill="#6B7280">{n.amount ? kMonth(n.amount, cur) : cut(n.sub ?? '', 34)}</text>
               )}
-              <title>{[n.name, n.sub, n.amount ? kMonth(n.amount) : ''].filter(Boolean).join(' — ')}</title>
+              <title>{[n.name, n.sub, n.amount ? kMonth(n.amount, cur) : ''].filter(Boolean).join(' — ')}</title>
             </g>
           );
         })}

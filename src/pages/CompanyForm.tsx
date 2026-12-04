@@ -9,6 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { ArrowLeft, Save, Trash2 } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import { Database } from '@/integrations/supabase/types';
+import { CURRENCIES } from '@/lib/currencies';
 
 type DashboardLayout = Database['public']['Enums']['dashboard_layout'];
 
@@ -24,12 +25,7 @@ const LAYOUT_OPTIONS: { value: DashboardLayout; label: string }[] = [
   { value: 'default', label: 'Default' },
 ];
 
-const CURRENCY_OPTIONS = [
-  { value: 'EUR', label: 'Euro (€)' },
-  { value: 'USD', label: 'US Dollar ($)' },
-  { value: 'GBP', label: 'British Pound (£)' },
-  { value: 'CHF', label: 'Swiss Franc (CHF)' },
-];
+const CURRENCY_OPTIONS = CURRENCIES.map((c) => ({ value: c.code, label: c.label }));
 
 export default function CompanyForm() {
   const { id } = useParams();

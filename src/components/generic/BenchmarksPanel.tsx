@@ -11,6 +11,20 @@ type Ov = { dir?: 'high' | 'low'; good?: number; warn?: number; ref?: string; of
 type Def = { dir: 'high' | 'low'; good: number; warn: number; ref: string };
 
 // Doit refléter supabase/functions/_shared/benchmarks.ts (placeholders + lignes pré-remplies).
+// Restauration : repères de place (ils posent une question, pas un verdict — concept, ville et bail les déplacent).
+const RESTO: Record<string, Def> = {
+  food_cost_rate: { dir: 'low', good: 32, warn: 36, ref: 'repère 28-32 %' },
+  kitchen_cost_rate: { dir: 'low', good: 32, warn: 36, ref: 'repère cuisine 28-32 %' },
+  beverage_cost_rate: { dir: 'low', good: 25, warn: 30, ref: 'repère boissons 20-25 %' },
+  payroll_rate: { dir: 'low', good: 33, warn: 38, ref: 'repère 28-33 %' },
+  prime_cost_rate: { dir: 'low', good: 60, warn: 65, ref: 'repère ≤ 60-65 %' },
+  rent_rate: { dir: 'low', good: 12, warn: 20, ref: "repère 8-12 % · jusqu'à 15-20 % en centre cher" },
+  taux_marge_brute: { dir: 'high', good: 68, warn: 64, ref: 'repère 68-72 %' },
+  marge_ebitda: { dir: 'high', good: 10, warn: 5, ref: 'viser 10-15 %' },
+  delivery_fee_rate: { dir: 'low', good: 25, warn: 32, ref: 'plateformes 20-30 %' },
+  discount_rate: { dir: 'low', good: 3, warn: 6, ref: 'remises et offerts < 3 %' },
+  safety_margin: { dir: 'high', good: 20, warn: 10, ref: 'vs ton point mort' },
+};
 const DEF: Record<string, Record<string, Def>> = {
   ecommerce: {
     conversion_rate: { dir: 'high', good: 2.5, warn: 1.5, ref: 'repère 2-3 %' },
@@ -27,6 +41,8 @@ const DEF: Record<string, Record<string, Def>> = {
     bfr_days: { dir: 'low', good: 30, warn: 60, ref: 'BFR < 30 j de CA' },
     stock_days: { dir: 'low', good: 60, warn: 90, ref: 'rotation stock' },
   },
+  restaurant: RESTO,
+  restauration: RESTO,
   default: {
     taux_marge_brute: { dir: 'high', good: 40, warn: 25, ref: 'cible > 40 %' },
     marge_ebitda: { dir: 'high', good: 10, warn: 0, ref: 'viser > 10 %' },

@@ -9,6 +9,7 @@ import { Label } from '@/components/ui/label';
 import { Eye, ExternalLink, Save } from 'lucide-react';
 import { AppShell } from '@/components/layout/AppShell';
 import { LOCATIONS, legacyDashboardRoute } from '@/lib/staff';
+import { currencyOptions } from '@/lib/currencies';
 
 const MONTHS = ['Jan', 'Fév', 'Mar', 'Avr', 'Mai', 'Jun', 'Jul', 'Aoû', 'Sep', 'Oct', 'Nov', 'Déc'];
 const CATEGORIES = [
@@ -131,7 +132,10 @@ export default function AdminClientSettings() {
             </div>
             <div className="space-y-1.5">
               <Label>Devise</Label>
-              <Input value={form.currency} onChange={(e) => set('currency', e.target.value.toUpperCase())} className="w-32" />
+              <select className="w-full h-10 rounded-md border bg-background px-3 text-sm" aria-label="Devise"
+                value={form.currency} onChange={(e) => set('currency', e.target.value)}>
+                {currencyOptions(form.currency).map((c) => <option key={c.code} value={c.code}>{c.label}</option>)}
+              </select>
             </div>
             <div className="space-y-1.5">
               <Label>Conseiller assigné</Label>

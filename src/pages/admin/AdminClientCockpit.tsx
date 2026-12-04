@@ -8,6 +8,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { Button } from '@/components/ui/button';
 import { FileUp, Wand2, LayoutDashboard, BookOpen, Palette, Trash2, Eye, Loader2, CheckCircle2, AlertCircle, Home, Activity, FileSearch, ChevronLeft, ChevronRight, SlidersHorizontal, Waypoints, KeyRound, ListOrdered } from 'lucide-react';
 import { FlowMapPanel } from '@/components/flows/FlowMapPanel';
+import { RestaurantSetupPanel } from '@/components/generic/RestaurantSetupPanel';
 import { ShopOnboardingPanel } from '@/components/generic/ShopOnboardingPanel';
 import { DocChecklistPanel } from '@/components/generic/DocChecklistPanel';
 import { AppShell, type ShellNavItem } from '@/components/layout/AppShell';
@@ -50,6 +51,18 @@ const DOC_CATEGORIES: Record<string, { value: string; label: string }[]> = {
     { value: 'bank', label: 'Banque' },
     { value: 'ads', label: 'Publicité (Meta, Google…)' },
     { value: 'accounting', label: 'Données comptables' },
+    { value: 'ignore', label: 'Ignorer' },
+  ],
+  // Restauration : mêmes rôles que le moteur (revenue / psp / bank / expense…), dits avec les mots du métier.
+  restaurant: [
+    { value: '', label: 'Auto' },
+    { value: 'revenue', label: 'Ventes (rapport de caisse)' },
+    { value: 'psp', label: 'Encaissements (cartes, plateformes de livraison)' },
+    { value: 'bank', label: 'Banque' },
+    { value: 'expense', label: 'Charge (matières, paie, loyer, énergie…)' },
+    { value: 'ads', label: 'Marketing' },
+    { value: 'accounting', label: 'Données comptables' },
+    { value: 'internal', label: 'Interne' },
     { value: 'ignore', label: 'Ignorer' },
   ],
   default: [
@@ -511,6 +524,7 @@ export default function AdminClientCockpit() {
   };
 
   const docCats = DOC_CATEGORIES[client?.activity_types?.slug as string] ?? DOC_CATEGORIES.default;
+  const isResto = ['restaurant', 'restauration'].includes(client?.activity_types?.slug as string);
   const TABS = [
     { id: 'home' as const, label: 'Accueil', icon: <Home className="w-4 h-4" /> },
     { id: 'data' as const, label: 'Données', icon: <Wand2 className="w-4 h-4" /> },
@@ -518,12 +532,12 @@ export default function AdminClientCockpit() {
     { id: 'context' as const, label: 'Contexte', icon: <BookOpen className="w-4 h-4" /> },
     { id: 'flows' as const, label: 'Flux', icon: <Waypoints className="w-4 h-4" /> },
     { id: 'custom' as const, label: 'Personnalisation', icon: <Palette className="w-4 h-4" /> },
-    { id: 'shop' as const, label: 'Paramètres shop', icon: <SlidersHorizontal className="w-4 h-4" /> },
+    { id: 'shop' as const, label: isResto ? 'Établissement' : 'Paramètres shop', icon: <SlidersHorizontal className="w-4 h-4" /> },
     { id: 'dashboard' as const, label: 'Dashboard', icon: <LayoutDashboard className="w-4 h-4" /> },
     { id: 'access' as const, label: 'Accès client', icon: <KeyRound className="w-4 h-4" /> },
   ];
   const TAB_ICONS: Record<string, ShellNavItem['icon']> = { home: Home, data: Wand2, audit: FileSearch, context: BookOpen, flows: Waypoints, custom: Palette, shop: SlidersHorizontal, dashboard: LayoutDashboard, access: KeyRound };
-  const TAB_SHORT: Record<string, string> = { custom: 'Perso', shop: 'Shop', access: 'Accès' };
+  const TAB_SHORT: Record<string, string> = { custom: 'Perso', shop: isResto ? 'Salle' : 'Shop', access: 'Accès' };
   const shellNav: ShellNavItem[] = TABS.map((t) => ({ key: t.id, label: t.label, short: TAB_SHORT[t.id], icon: TAB_ICONS[t.id] }));
   const statuses = DASHBOARD_STATUSES.filter((s) => s !== 'supervision' || client?.requires_supervision);
   const missing: string[] = sd?.missing_items ?? [];
@@ -896,7 +910,19 @@ export default function AdminClientCockpit() {
         </Section>
         )}
 
-        {tab === 'shop' && (
+        {tab === 'shop' && isResto && (
+          <Section icon={<SlidersHorizontal className="w-4 h-4" />} title="Paramètres de l'établissement (onboarding)">
+            <RestaurantSetupPanel
+              clientId={id!}
+              currency={client?.currency ?? 'EUR'}
+              initialCosts={(client?.cost_params ?? {}) as never}
+              bankAccounts={((sd as any)?.data?.meta?.bank_accounts ?? []) as string[]}
+              onSaved={(cp) => setClient((c: any) => (c ? { ...c, cost_params: cp } : c))}
+            />
+          </Section>
+        )}
+
+        {tab === 'shop' && !isResto && (
           <Section icon={<SlidersHorizontal className="w-4 h-4" />} title="Paramètres du shop (onboarding)">
             <ShopOnboardingPanel
               clientId={id!}

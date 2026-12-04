@@ -59,12 +59,44 @@ export const DOC_CHECKLIST: Record<string, ActivityChecklist> = {
     { t: 'Factures émises (honoraires)', req: true },
     { t: 'Suivi du temps / jours facturés' }, { t: 'Factures de sous-traitance' }, { t: 'Justificatifs de dépenses' },
   ] }] },
-  restaurant: { label: 'Restauration', docs: [{ cat: 'Base', items: [
-    { t: 'Relevé bancaire du mois', req: true },
-    { t: 'Z de caisse / export TPE', req: true },
-    { t: 'Factures fournisseurs (matières)', req: true },
-    { t: 'Journal de paie' }, { t: 'Factures de charges (loyer, énergie)' },
-  ] }] },
+  // Restauration — secteur prioritaire. Doctrine : docs/Doctrine_Pilotage_Restauration_Daftime.md.
+  restaurant: {
+    label: 'Restauration',
+    docs: [
+      { cat: 'Ventes — caisse', items: [
+        { t: 'Rapport de caisse du mois', req: true, note: 'Z de clôture mensuel ou export de la caisse : ventes hors taxes, remises, offerts, service charge, couverts' },
+        { t: 'Ventes par famille et par article', note: 'entrées, plats, desserts, vins, cocktails, softs — pour le mix et les meilleures ventes' },
+        { t: 'Ventes par jour et par service', note: 'midi / soir — pour lire les jours creux et le remplissage' },
+        { t: 'Relevés des plateformes de livraison', req: true, note: 'si le restaurant livre : ventes, commissions et reversements (Foodpanda, Keeta, Deliveroo, Talabat, Uber Eats…)' },
+      ] },
+      { cat: 'Banque et encaissements', items: [
+        { t: 'Relevés bancaires du mois', req: true, note: 'tous les comptes, toutes les devises, avec le solde — idéalement les 3 derniers mois pour la trésorerie à 13 semaines' },
+        { t: 'Relevés du terminal de paiement', note: 'cartes et paiements mobiles : montants versés et frais retenus' },
+      ] },
+      { cat: 'Matières', items: [
+        { t: 'Factures fournisseurs matières', req: true, note: 'nourriture et boissons du mois — ou le grand livre fournisseurs' },
+        { t: 'Inventaire de fin de mois', note: "s'il existe : sans inventaire, le ratio matières est calculé sur les achats du mois" },
+      ] },
+      { cat: 'Personnel', items: [
+        { t: 'Journal de paie ou récapitulatif des salaires', req: true, note: 'salaires, charges patronales (MPF à Hong Kong), extras, logement' },
+        { t: 'Planning ou heures travaillées', note: 'pour le CA par heure travaillée' },
+      ] },
+      { cat: 'Loyer et charges', items: [
+        { t: 'Bail et dernier avis de loyer', req: true, note: 'loyer, charges, management fee, taxes foncières, part variable sur le CA, date de fin et de révision' },
+        { t: "Factures d'énergie et charges récurrentes", note: 'électricité, gaz, eau, entretien, assurances, licences, logiciels' },
+        { t: "Échéanciers d'emprunt et de crédit-bail", note: 'pour les échéances fixes à venir' },
+      ] },
+    ],
+    params: [
+      'Nombre de places assises (salle et terrasse)',
+      "Jours d'ouverture par semaine et heures de service (midi, soir)",
+      'Effectif en équivalent temps plein',
+      'Le service charge reste-t-il au restaurant ou est-il reversé à l\'équipe ?',
+      'Concept et positionnement (bistrot, gastronomique, bar, vente à emporter) — pour lire les repères',
+      'Fermetures prévues, saisonnalité, événements privés',
+      'Échéances à venir connues : révision du loyer, travaux, gros achats, impôts',
+    ],
+  },
   immo_agence: { label: 'Immobilier — Agence', docs: [{ cat: 'Base', items: [
     { t: 'Relevé bancaire du mois', req: true },
     { t: 'Honoraires / commissions encaissés', req: true },

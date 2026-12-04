@@ -16,21 +16,13 @@ import { prepareReport } from "../_shared/reportData.ts";
 import { availableExtras, buildReportPlan, hasCascade, tailorFromText, type Tailoring } from "../_shared/reportPlan.ts";
 import { numbersPreserved } from "../_shared/monthPoints.ts";
 import type { CashForecast } from "../_shared/cashForecast.ts";
+import { dejargonFor, doctrineFor, sectorOf, voiceFor } from "../_shared/sector.ts";
+import { buildRestaurantPlan, isRestaurantReport } from "../_shared/restaurant.ts";
 
-// DOCTRINE (docs/Doctrine_Pilotage_Econamy_Daftime.md) — fait autorité sur toute convention générale.
-const DOCTRINE = `DOCTRINE DAFTIME (prime sur tes habitudes d'analyste) :
-- Cascade CM1 → CM2 → CM3 au cœur (CM1 = CA − marchandises ; CM2 = CM1 − logistique − frais de paiement ; CM3 = CM2 − pub). Ne raisonne pas en « marge brute / EBITDA » quand la cascade est fournie.
-- Marge d'abord : le CA n'est jamais l'axe de jugement ; toute conclusion part de la marge réelle.
-- La pub se juge contre le POINT MORT DU SHOP (breakeven_roas = 1 / CM2, fourni), jamais contre une norme externe (« ROAS de 3 », « conversion de 2 % »…).
-- Ordre de raisonnement : (1) le shop gagne-t-il et où ? (2) l'acquisition est-elle rentable ? (3) vitesse de croissance ? (4) quoi regarder ce mois-ci ? — jamais la croissance avant (1) et (2).
-- Double lecture : engagement (« je gagne de l'argent ? ») ET trésorerie (« je tiens ? »).
-- Ton : tutoiement, langage e-commerce ; jargon comptable proscrit (pas de BFR, DSO, DIO, DPO, CCC) ; distingue fait / hypothèse / recommandation.`;
-// Filet anti-jargon sur tout texte du livrable (titres de pages/graphes, callouts, points) — l'IA l'oublie parfois.
-const JARGON: [RegExp, string][] = [
-  [/\bBFR\b/g, "argent immobilisé"], [/\bDSO\b/g, "délai d'encaissement"], [/\bDPO\b/g, "délai de paiement fournisseurs"],
-  [/\bDIO\b/g, "jours de stock"], [/\bCCC\b/g, "cycle de cash"],
-];
-const dejargon = (s?: string) => (s ? JARGON.reduce((t, [re, rep]) => t.replace(re, rep), s) : s);
+// DOCTRINE : docs/Doctrine_Pilotage_Econamy_Daftime.md (e-commerce) et docs/Doctrine_Pilotage_Restauration_Daftime.md
+// (restauration) — font autorité sur toute convention générale. Le texte injecté dans les prompts, le vocabulaire et
+// le filet anti-jargon dépendent du secteur du dossier : voir _shared/sector.ts.
+const DOCTRINE_OF = (activity: string) => doctrineFor(sectorOf(activity));
 
 const PLAN_SYSTEM = (activity: string) => `Tu es un ANALYSTE FINANCIER SENIOR et le CONSEILLER de ce client "${activity}". Tu ne « poses pas des graphes » : tu produis un RAPPORT MENSUEL qui RACONTE UNE HISTOIRE — où en est l'entreprise ce mois-ci, ce qui va, ce qui ne va pas, et quoi faire. Le dashboard est livré à un dirigeant qui paie pour du CONSEIL, pas pour une galerie de graphiques.
 
@@ -40,9 +32,9 @@ POSTURE & EXIGENCE D'ANALYSE :
   · La page « Vue d'ensemble » s'ouvre par un callout de SYNTHÈSE (3-5 phrases) : la lecture du mois en langage dirigeant.
   · CHAQUE page contient au moins 1 callout d'analyse : constat chiffré → interprétation → reco ou point de vigilance (tone good/warn/info).
   · Les callouts citent des chiffres RÉELS (fournis) mais tu PEUX et DOIS interpréter et conseiller. Tu n'inventes jamais un chiffre ; tu as le droit de raisonner dessus.
-- Mobilise ta connaissance du SECTEUR "${activity}" : KPIs qui comptent vraiment, pièges classiques. Pour de l'E-COMMERCE : cascade CM1 → CM2 → CM3, MER face au point mort pub (1/CM2), CM2 par commande, panier moyen, taux de retour, saisonnalité.
+- Mobilise ta connaissance du SECTEUR "${activity}" : KPIs qui comptent vraiment, pièges classiques. Pour de l'E-COMMERCE : cascade CM1 → CM2 → CM3, MER face au point mort pub (1/CM2), CM2 par commande, panier moyen, taux de retour, saisonnalité. Pour un RESTAURANT : prime cost (matières + personnel), loyer rapporté au CA, couverts et ticket moyen, point mort en couverts par jour, livraison après commissions, trésorerie et échéances fixes.
 
-${DOCTRINE}
+${DOCTRINE_OF(activity)}
 - Les « 3 points du mois » et le « pont d'écarts » sont insérés automatiquement en tête de la 1re page : ne les recopie pas, appuie tes callouts dessus.
 
 ANTI-RÉPÉTITION (problème n°1 à éviter) :
@@ -140,7 +132,7 @@ const NARRATIVE_SYSTEM = (activity: string) => `Tu es un ANALYSTE FINANCIER SENI
 - N'invente AUCUN chiffre : tu peux calculer des ratios/écarts simples à partir des valeurs fournies et les interpréter.
 - SYNTHÈSE (3-5 phrases) : la lecture du mois pour un dirigeant — performance, ce qui va / ne va pas, et l'enjeu principal. Concrète, chiffrée, sans jargon.
 - INSIGHTS : pour CHAQUE page (par index), 1 analyse = constat chiffré → interprétation/cause plausible → recommandation ou point de vigilance.
-${DOCTRINE}
+${DOCTRINE_OF(activity)}
 - TONE : good (point fort), warn (dérive/risque), info (lecture neutre).
 - THÈME : choisis un "mood" adapté à l'univers ${activity} (ne définis PAS de couleurs/police, elles viennent de la marque) et des icônes par KPI si utile.
 Réponds UNIQUEMENT en JSON : {"theme":{"mood":"...","icons":{}},"synthese":"...","insights":[{"page":0,"title":"...","text":"...","tone":"good|warn|info"}, ...]}`;
@@ -395,11 +387,12 @@ Deno.serve(async (req) => {
     const { data: ctxRow } = await admin.from("contexts").select("data").eq("client_id", client_id).eq("is_current", true).maybeSingle();
     const objectives = ((ctxRow?.data as { objectives?: Record<string, number> } | null)?.objectives) ?? {};
     const rep = prepareReport({ period: period!, currency: (client as { currency?: string } | null)?.currency ?? "EUR",
-      activityConfig: (client as { activity_types?: { config?: unknown } } | null)?.activity_types?.config, sdData: sd.data, history: (hist ?? []) as { period: string; data: unknown }[], objectives });
+      activityConfig: (client as { activity_types?: { config?: unknown } } | null)?.activity_types?.config,
+      activity: (client as { activity_types?: { slug?: string } } | null)?.activity_types?.slug, sdData: sd.data, history: (hist ?? []) as { period: string; data: unknown }[], objectives });
     const { sections, metrics, history, breakdowns, targets, bridgePrev, bridgeAvg, mainBridge, pointFacts, cashForecast, paymentLevers } = rep;
     const series = history.series;
     const fmtE = (x: number) => Math.round(x).toLocaleString("fr-FR");
-    const bridgeText = (b: Bridge | null) => b ? `${b.level.toUpperCase()} ${fmtE(b.from)} (${b.base}) → ${fmtE(b.to)} ce mois (${b.delta >= 0 ? "+" : ""}${fmtE(b.delta)}) : ${b.effects.map((e) => `${e.label} ${e.value >= 0 ? "+" : ""}${fmtE(e.value)}`).join(" ; ")}${b.missing ? ` [${b.missing}]` : ""}` : "";
+    const bridgeText = (b: Bridge | null) => b ? `${b.levelLabel ?? b.level.toUpperCase()} ${fmtE(b.from)} (${b.base}) → ${fmtE(b.to)} ce mois (${b.delta >= 0 ? "+" : ""}${fmtE(b.delta)}) : ${b.effects.map((e) => `${e.label} ${e.value >= 0 ? "+" : ""}${fmtE(e.value)}`).join(" ; ")}${b.missing ? ` [${b.missing}]` : ""}` : "";
 
     // CONTINUITÉ : plan du mois précédent (forme à conserver) + consignes durables (retours de call).
     const { data: prevDash } = await admin.from("dashboards").select("period, data_json")
@@ -428,6 +421,9 @@ Deno.serve(async (req) => {
 
     const activity = (client as { activity_types?: { slug?: string } })?.activity_types?.slug ?? "inconnu";
     const brief = (client as { activity_types?: { config?: { dashboard?: unknown } } })?.activity_types?.config?.dashboard;
+    // Profil sectoriel : doctrine injectée dans les prompts, vocabulaire, filet anti-jargon.
+    const sector = sectorOf(activity);
+    const DOCTRINE = doctrineFor(sector), voice = voiceFor(sector), dejargon = dejargonFor(sector);
 
     // Texte des données dispo + brief pour le plan.
     const metricsText = sections.map((s) =>
@@ -464,7 +460,9 @@ Deno.serve(async (req) => {
     // dépasser le délai de la passerelle. La fonction répond tout de suite ; le cockpit recharge
     // dès que la nouvelle version apparaît en base.
     const produce = async () => {
-      const doctrinal = hasCascade(rep);
+      // Livrable à structure fixe : cascade CM (e-commerce) ou cascade restaurant (CA → matières → personnel → loyer).
+      const restoReport = isRestaurantReport(rep);
+      const doctrinal = hasCascade(rep) || restoReport;
       const a = availability(sections, history.months.length, Object.keys(breakdowns ?? {}), Object.keys(targets ?? {}));
       // Diagnostic sectoriel (repères) → on l'injecte pour que l'analyse IA soit FONDÉE, pas vague.
       const diagLines = Object.keys(metrics).map((id) => {
@@ -483,16 +481,17 @@ Deno.serve(async (req) => {
       // consignes et le contexte, UNIQUEMENT parmi ce qui a de la donnée ; demandes non servies notées pour l'équipe.
       let tailoring: Tailoring & { unmet?: { demande: string; raison: string }[]; source: string } = { source: "aucune" };
       if (doctrinal && (guidance || ctxText)) {
-        const kw = tailorFromText(guidance, rep);
+        // Les blocs optionnels (par commande, brut → net…) sont ceux de l'e-commerce : sans objet pour un restaurant.
+        const kw = restoReport ? {} as Tailoring : tailorFromText(guidance, rep);
         tailoring = { ...kw, source: "mots-clés" };
-        const extras = availableExtras(rep);
+        const extras = restoReport ? [] : availableExtras(rep);
         try {
           const ctrl = new AbortController(); const timer = setTimeout(() => ctrl.abort(), 30_000);
           let raw: string;
           try {
             raw = (await callAnthropic({ model: MODELS.quality, max_tokens: 900, signal: ctrl.signal,
-              system: `${DOCTRINE}\nTu ADAPTES un rapport mensuel à structure fixe aux demandes d'un client. Tu choisis : (1) jusqu'à 5 indicateurs de tête (ids EXACTS de la liste), les plus demandés d'abord, en gardant la marge après pub et la trésorerie si possible ; (2) les blocs optionnels utiles (ids EXACTS de la liste) ; (3) les demandes du client que les données ne permettent PAS encore de servir (demande courte + raison factuelle : donnée absente, source à brancher…). N'invente aucun id. Réponds UNIQUEMENT en JSON : {"kpis":["…"],"extras":["…"],"unmet":[{"demande":"…","raison":"…"}]}`,
-              messages: [{ role: "user", content: `CONSIGNES DU CONSEILLER :\n${guidance.slice(0, 4000) || "—"}\n\nCONTEXTE DU DOSSIER :\n${ctxText || "—"}\n\nINDICATEURS DISPONIBLES (id — libellé) :\n${Object.entries(metrics).map(([id, m]) => `${id} — ${m.label}`).join("\n")}\n\nBLOCS OPTIONNELS DISPONIBLES :\n${extras.map((x) => `${x.id} — ${x.label}`).join("\n") || "aucun"}\n\nDÉJÀ PRÉSENT PAR DÉFAUT : 3 points du mois, cascade CA → CM1 → CM2 → CM3, pont d'écarts, pub vs point mort, nouveaux vs récurrents, produits, retours, pays, trésorerie à 13 semaines.` }] })).text;
+              system: `${DOCTRINE}\nTu ADAPTES un rapport mensuel à structure fixe aux demandes d'un client. Tu choisis : (1) jusqu'à 5 indicateurs de tête (ids EXACTS de la liste), les plus demandés d'abord, en gardant ${restoReport ? "le résultat d'exploitation, le prime cost et la trésorerie" : "la marge après pub et la trésorerie"} si possible ; (2) les blocs optionnels utiles (ids EXACTS de la liste) ; (3) les demandes du client que les données ne permettent PAS encore de servir (demande courte + raison factuelle : donnée absente, source à brancher…). N'invente aucun id. Réponds UNIQUEMENT en JSON : {"kpis":["…"],"extras":["…"],"unmet":[{"demande":"…","raison":"…"}]}`,
+              messages: [{ role: "user", content: `CONSIGNES DU CONSEILLER :\n${guidance.slice(0, 4000) || "—"}\n\nCONTEXTE DU DOSSIER :\n${ctxText || "—"}\n\nINDICATEURS DISPONIBLES (id — libellé) :\n${Object.entries(metrics).map(([id, m]) => `${id} — ${m.label}`).join("\n")}\n\nBLOCS OPTIONNELS DISPONIBLES :\n${extras.map((x) => `${x.id} — ${x.label}`).join("\n") || "aucun"}\n\nDÉJÀ PRÉSENT PAR DÉFAUT : ${voice.defaults}.` }] })).text;
           } finally { clearTimeout(timer); }
           const ia = extractJson<{ kpis?: unknown[]; extras?: unknown[]; unmet?: { demande?: unknown; raison?: unknown }[] }>(raw);
           const kpis = (ia.kpis ?? []).filter((x): x is string => typeof x === "string" && !!metrics[x]).slice(0, 5);
@@ -502,7 +501,7 @@ Deno.serve(async (req) => {
           tailoring = { kpis: kpis.length ? kpis : kw.kpis, extras: [...new Set([...ex, ...(kw.extras ?? [])])], unmet, source: "ia" };
         } catch (e) { console.warn("adaptation IA ignorée (repli mots-clés)", e instanceof Error ? e.message : String(e)); }
       }
-      let plan: DashPlan | null = doctrinal ? buildReportPlan(rep, forcedWidgets, tailoring) : null;
+      let plan: DashPlan | null = restoReport ? buildRestaurantPlan(rep, forcedWidgets, tailoring) : doctrinal ? buildReportPlan(rep, forcedWidgets, tailoring) : null;
       // Thème : le système « rapport » (clair, marque) s'applique à tous ; seules les icônes viennent de l'IA.
       let theme: Record<string, unknown> = {};
       const composeMsg = [{ role: "user" as const, content:
@@ -554,7 +553,7 @@ Deno.serve(async (req) => {
           let raw: string;
           try {
             raw = (await callAnthropic({ model: MODELS.fast, max_tokens: 800, signal: ctrl.signal,
-              system: `${DOCTRINE}\nTu reformules les « 3 points du mois » d'un conseiller e-commerce : UNE ligne chacun (30 mots max), tutoiement, direct, concret. Tu ne changes, n'ajoutes ni n'arrondis AUCUN chiffre (recopie-les à l'identique) et tu gardes l'ordre. Tu gardes le vocabulaire (MER reste MER, jamais « ROAS » ; CM1/CM2/CM3 restent tels quels). Tu n'ajoutes AUCUNE recommandation ni conclusion absente du fait : c'est un constat, le conseiller recommandera. Réponds UNIQUEMENT en JSON : {"points":["…","…","…"]}`,
+              system: `${DOCTRINE}\nTu reformules les « 3 points du mois » d'un ${voice.advisor} : UNE ligne chacun (${restoReport ? "45" : "30"} mots max), tutoiement, direct, concret. Tu ne changes, n'ajoutes ni n'arrondis AUCUN chiffre (recopie-les à l'identique) et tu gardes l'ordre. Tu gardes le vocabulaire (${voice.keep}). Tu n'ajoutes AUCUNE recommandation ni conclusion absente du fait : c'est un constat, le conseiller recommandera. Réponds UNIQUEMENT en JSON : {"points":["…","…","…"]}`,
               messages: [{ role: "user", content: pointFacts.map((p, i) => `${i + 1}. ${p.text}`).join("\n") }] })).text;
           } finally { clearTimeout(timer); }
           const out = extractJson<{ points?: string[] }>(raw).points ?? [];
@@ -569,7 +568,7 @@ Deno.serve(async (req) => {
           let raw: string;
           try {
             raw = (await callAnthropic({ model: MODELS.quality, max_tokens: 1500, signal: ctrl.signal,
-              system: `${DOCTRINE}\nTu écris la LECTURE de chaque page d'un rapport mensuel e-commerce (le rapport, ses graphes et « les 3 points du mois » existent déjà). Pour chaque page : 2 à 3 phrases, tutoiement, concret — le constat chiffré le plus important de la page, sa cause probable, et quoi regarder. N'invente AUCUN chiffre (uniquement ceux fournis), ne répète pas les 3 points mot pour mot. Réponds UNIQUEMENT en JSON : {"insights":[{"page":0,"text":"…","tone":"good|warn|info"}]}`,
+              system: `${DOCTRINE}\nTu écris la LECTURE de chaque page d'un ${voice.report} (le rapport, ses graphes et « les 3 points du mois » existent déjà). Pour chaque page : 2 à 3 phrases, tutoiement, concret — le constat chiffré le plus important de la page, sa cause probable, et quoi regarder. N'invente AUCUN chiffre (uniquement ceux fournis), ne répète pas les 3 points mot pour mot. Réponds UNIQUEMENT en JSON : {"insights":[{"page":0,"text":"…","tone":"good|warn|info"}]}`,
               messages: [{ role: "user", content: `Client : ${client?.name ?? ""} — ${period}\nPAGES : ${readable.map((x) => `${x.i}. ${x.title}`).join(" · ")}\n\nCHIFFRES :\n${metricsText}\n\nPONT D'ÉCARTS : ${bridgeText(mainBridge) || "—"}\nLES 3 POINTS : ${points.map((x) => x.text).join(" | ")}${cashForecast ? `\nTRÉSORERIE 13 SEMAINES : point bas ${fmtE(cashForecast.low.balance)} le ${cashForecast.low.date}${cashForecast.below_zero ? ` (sous zéro le ${cashForecast.below_zero})` : ""}` : ""}${guidance ? `\n\nCONSIGNES DU CONSEILLER (à respecter : angles, indicateurs et vocabulaire demandés) :\n${guidance.slice(0, 4000)}` : ""}${ctxText ? `\n\nCONTEXTE DU DOSSIER (enjeux, objectifs, points de vigilance — relie tes lectures à ces enjeux) :\n${ctxText}` : ""}${cashForecast?.oneoffs?.length ? `\nSORTIES PONCTUELLES NON RECONDUITES dans la projection : ${cashForecast.oneoffs.map((o) => `${o.counterparty} ${fmtE(o.amount)}`).join(", ")}` : ""}${paymentLevers ? `
 ARGENT AVANCÉ CE MOIS (fait) ET LEVIERS DE DÉCALAGE (hypothèse : +30 j de délai obtenus) : ${paymentLevers.items.map((i) => `${i.label} ${fmtE(i.monthly)} (${i.how} ; levier : ${i.lever})`).join(" ; ")} — gain total une fois ${fmtE(paymentLevers.total)}${paymentLevers.scenario ? `, point bas projeté ${fmtE(paymentLevers.scenario.low.balance)} le ${paymentLevers.scenario.low.date}` : ""}` : ""}${cashForecast?.plan ? `\nSCÉNARIO « ${cashForecast.plan.label} » : point bas ${fmtE(cashForecast.plan.low.balance)} le ${cashForecast.plan.low.date}` : ""}` }] })).text;
           } finally { clearTimeout(timer); }

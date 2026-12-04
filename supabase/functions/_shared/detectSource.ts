@@ -14,6 +14,9 @@ export const FAMILY_LABELS: Record<SourceFamily, string> = {
 // Familles attendues pour un e-commerce (lignes de la grille de couverture), dans l'ordre de la cascade.
 export const EXPECTED_FAMILIES: Record<string, SourceFamily[]> = {
   ecommerce: ["sales", "cogs", "logistics", "ads", "bank"],
+  // Restauration : la caisse (ventes), ses encaissements (cartes, plateformes) et la banque.
+  restaurant: ["sales", "payments", "bank"],
+  restauration: ["sales", "payments", "bank"],
 };
 
 export interface DetectedSource {
