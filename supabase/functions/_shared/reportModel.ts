@@ -30,7 +30,7 @@ export const BLOCK_LABELS: Record<string, string> = {
   rings: "Anneaux d'objectifs", gauge_grid: "Jauges", diverging: "Écarts", comparison: "Ce mois face au mois précédent",
   trend_grid: "Tendances", scorecard: "Diagnostic du mois", matrix_table: "Tableau détaillé", scatter: "Nuage de points",
   pnl: "Compte de résultat", points: "Les 3 points du mois", bridge: "Pourquoi le résultat a bougé",
-  cash_forecast: "Trésorerie à 13 semaines", payment_levers: "Argent avancé et leviers", scheduled: "Échéances fixes à venir",
+  cash_forecast: "Trésorerie à 13 semaines", payment_levers: "Argent avancé et leviers", scheduled: "Échéances à venir",
   cash_cover: "Ce que couvre la trésorerie", forecast_kpis: "Prévisionnel : écarts et atterrissage",
   forecast_chart: "Prévisionnel : prévu et réalisé", forecast_table: "Prévisionnel : poste par poste",
   forecast_plan: "Prévisionnel : l'exercice mois par mois", forecast_cash: "Trésorerie projetée sur l'exercice",

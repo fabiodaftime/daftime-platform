@@ -13,7 +13,8 @@ import { BRIDGE_LABELS, type Bridge, type BridgeKey } from "./marginBridge.ts";
 import type { MonthPoint } from "./monthPoints.ts";
 import type { Breakdown, DashPlan, Widget } from "./dashboardRender.ts";
 import type { ReportData } from "./reportData.ts";
-import type { CashForecast } from "./cashForecast.ts";
+import type { CashOutlook } from "./cashOutlook.ts";
+import { outlookLead } from "./cashEvents.ts";
 
 type V = Record<string, number | null | undefined>;
 const num = (x: unknown): number | null => (typeof x === "number" && isFinite(x) ? x : null);
@@ -84,7 +85,7 @@ export function restaurantBridge(cur: V, base: V, baseLabel: string): Bridge | n
 }
 
 // ───────────────────────── LES 3 POINTS DU MOIS ─────────────────────────
-type Fc = Pick<CashForecast, "start" | "low" | "below_zero" | "plan" | "scheduled">;
+type Fc = Pick<CashOutlook, "start" | "low" | "below_zero" | "plan" | "scheduled" | "source" | "events">;
 export interface RestaurantPointsExtra { prev?: V | null }
 
 export function selectRestaurantPoints(v: V, bridge: Bridge | null, currency = "EUR", forecast?: Fc | null, extra: RestaurantPointsExtra = {}): MonthPoint[] {
@@ -148,15 +149,18 @@ export function selectRestaurantPoints(v: V, bridge: Bridge | null, currency = "
     const s = [...forecast.scheduled!].sort((a, b) => b.amount * b.days.length - a.amount * a.days.length);
     return { total: s.reduce((t, x) => t + x.amount * x.days.length, 0), names: s.slice(0, 3).map((x) => x.counterparty) };
   })() : null;
-  const dueTxt = fixedDue && fixedDue.total > 0 ? ` Échéances fixes repérées : ${cur(fixedDue.total)} par mois (${fixedDue.names.join(", ")}).` : "";
+  // Échéance notée au dossier la plus lourde dans la fenêtre (loyer annuel, impôt, matériel) : elle explique souvent le point bas.
+  const noted = [...(forecast?.events ?? [])].filter((o) => o.amount < 0).sort((a, b) => a.amount - b.amount)[0];
+  const dueTxt = (fixedDue && fixedDue.total > 0 ? ` Échéances fixes ${forecast?.source === "books" ? "retenues" : "repérées"} : ${cur(fixedDue.total)} par mois (${fixedDue.names.join(", ")}).` : "")
+    + (noted ? ` Échéance notée : ${noted.label}, ${cur(-noted.amount)} le ${dfr(noted.date)}.` : "");
   const cashEnd = n("cash_end");
   const cashVar = n("cash_variation") ?? (cashEnd != null && n("cash_start") != null ? cashEnd - n("cash_start")! : null);
   const tension = forecast && (forecast.below_zero || forecast.low.balance < forecast.start.balance * 0.5);
   if (tension) {
     out.push({ key: "tresorerie", tone: "warn",
       text: (forecast!.below_zero
-        ? `À rythme constant, ta trésorerie passe sous zéro le ${dfr(forecast!.below_zero)} (point bas ${cur(forecast!.low.balance)} le ${dfr(forecast!.low.date)}, sur 13 semaines).`
-        : `À rythme constant, ta trésorerie descend à ${cur(forecast!.low.balance)} le ${dfr(forecast!.low.date)} (point bas sur 13 semaines, contre ${cur(forecast!.start.balance)} aujourd'hui).`) + dueTxt });
+        ? `${outlookLead(forecast)}, ta trésorerie passe sous zéro le ${dfr(forecast!.below_zero)} (point bas ${cur(forecast!.low.balance)} le ${dfr(forecast!.low.date)}, sur 13 semaines).`
+        : `${outlookLead(forecast)}, ta trésorerie descend à ${cur(forecast!.low.balance)} le ${dfr(forecast!.low.date)} (point bas sur 13 semaines, contre ${cur(forecast!.start.balance)} aujourd'hui).`) + dueTxt });
     return out.slice(0, 3);
   }
   if (!forecast && cashVar != null && cashEnd != null && cashVar < 0 && (cashEnd <= 0 || -cashVar > Math.abs(cashEnd) * 0.1)) {
@@ -214,7 +218,7 @@ export function selectRestaurantPoints(v: V, bridge: Bridge | null, currency = "
   else if (forecast) {
     const drop = cashVar != null && cashVar < 0;
     out.push({ key: "tresorerie", tone: "good",
-      text: `${drop ? `Ta trésorerie a baissé de ${cur(-cashVar!)} ce mois, mais ta` : "Ta"} projection à 13 semaines reste solide : point bas ${cur(forecast.low.balance)} le ${dfr(forecast.low.date)}.${dueTxt}` });
+      text: `${drop ? `Ta trésorerie a baissé de ${cur(-cashVar!)} ce mois, mais ta` : "Ta"} projection à 13 semaines${forecast.source === "books" ? ", estimée depuis ta comptabilité," : ""} reste solide : point bas ${cur(forecast.low.balance)} le ${dfr(forecast.low.date)}.${dueTxt}` });
   } else {
     const cov = n("covers"), pcov = p("covers"), tk = n("ticket_moyen"), ptk = p("ticket_moyen");
     if (cov != null && pcov != null && pcov > 0 && tk != null && ptk != null && ptk > 0) {
@@ -353,7 +357,7 @@ export function buildRestaurantPlan(d: ReportData, forced: Widget[] = [], tailor
     ...W(kpis(undefined, "cash_end", "cash_variation", "cash_start")),
     ...W(has("cash_end") && has("fixed_costs") && { type: "cash_cover" }),
     ...W(d.cashForecast && { type: "cash_forecast" }),
-    ...W(d.cashForecast?.scheduled?.length && { type: "scheduled" }),
+    ...W((d.cashForecast?.scheduled?.length || d.cashForecast?.events?.length || d.cashForecast?.later?.length) && { type: "scheduled" }),
     ...W(d.paymentLevers?.items?.length && { type: "payment_levers" }),
     ...W(trend("cash_end") && { type: "line", title: `Trésorerie de fin de mois — ${span}`, metrics: ["cash_end"] }),
     ...W(pick("cash_start", "cash_end").length === 2 && { type: "bar", title: "Trésorerie : début et fin de mois", metrics: ["cash_start", "cash_end"] }),

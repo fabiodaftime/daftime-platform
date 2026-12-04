@@ -6,8 +6,18 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Maximize2, Minimize2, Printer, ExternalLink } from 'lucide-react';
 
-export function DashboardFrame({ html, showPdf = true, className = '' }: { html: string; showPdf?: boolean; className?: string }) {
+// Aperçu piloté (cockpit) : le cadre étant isolé, on lui passe le titre de la page à montrer par message.
+const PAGE_SCRIPT = `<script>window.addEventListener('message',function(e){var t=e.data&&e.data.daftimePage;if(typeof t!=='string')return;var n=function(s){return (s||'').trim().toLowerCase()};document.querySelectorAll('.tab').forEach(function(b){if(n(b.textContent)===n(t)&&!b.classList.contains('on'))b.click();});});</script>`;
+
+export function DashboardFrame({ html, showPdf = true, className = '', page }: {
+  html: string; showPdf?: boolean; className?: string;
+  /** Titre de la page du rapport à afficher (aperçu à côté d'un éditeur). Absent : le rapport s'ouvre sur sa 1re page. */
+  page?: string | null;
+}) {
   const wrapRef = useRef<HTMLDivElement>(null);
+  const frameRef = useRef<HTMLIFrameElement>(null);
+  const showPage = useCallback(() => { if (page) frameRef.current?.contentWindow?.postMessage({ daftimePage: page }, '*'); }, [page]);
+  useEffect(() => { showPage(); }, [showPage]);
   const [full, setFull] = useState(false);
 
   useEffect(() => {
@@ -62,7 +72,7 @@ export function DashboardFrame({ html, showPdf = true, className = '' }: { html:
           {full ? <><Minimize2 className="w-4 h-4 mr-1.5" /> Quitter</> : <><Maximize2 className="w-4 h-4 mr-1.5" /> Plein écran</>}
         </Button>
       </div>
-      <iframe title="dashboard" srcDoc={html} sandbox="allow-scripts" className="w-full h-full bg-white border-0" />
+      <iframe ref={frameRef} title="dashboard" srcDoc={page === undefined ? html : html + PAGE_SCRIPT} onLoad={showPage} sandbox="allow-scripts" className="w-full h-full bg-white border-0" />
     </div>
   );
 }

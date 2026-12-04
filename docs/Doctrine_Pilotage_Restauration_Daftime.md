@@ -124,8 +124,32 @@ avec un résultat qui baisse est un signal à nommer.
   **échéances fixes à venir** (loyer, salaires, cotisations, énergie, emprunt, impôts), avec leur date.
 
 Un restaurant encaisse tous les jours et décaisse par à-coups. Le besoin premier du restaurateur est
-l'**anticipation** : savoir quelle semaine le loyer, la paie et le fournisseur tombent ensemble. La prévision
-vient des relevés bancaires ; sans eux, elle n'est pas produite (jamais estimée à la main).
+l'**anticipation** : savoir quelle semaine le loyer, la paie et le fournisseur tombent ensemble.
+
+La **prévision à 13 semaines** a deux sources, dans cet ordre, et le rapport dit toujours laquelle :
+
+1. **Les relevés bancaires**, quand ils couvrent la fin du mois : rythme des encaissements et des dépenses,
+   échéances mensuelles repérées. C'est la prévision de référence.
+2. **À défaut de relevés, la comptabilité** : la trésorerie de fin de mois, puis les encaissements et les charges du
+   prévisionnel du dossier (sinon la moyenne des trois derniers mois réalisés) répartis jour par jour, la paie en
+   fin de mois, le loyer le 1er. C'est une **estimation**, présentée comme telle (« estimée depuis la
+   comptabilité ») : elle ne connaît ni les délais de paiement ni ce qui n'est pas dans les comptes. Sans
+   trésorerie de fin de mois ni mois chiffré, elle n'est pas produite.
+
+Dans les deux cas, les **échéances notées au dossier** sont posées à leur date.
+
+### Les échéances notées au dossier
+
+Ce qui ne tombe pas tous les mois ne se devine ni sur trois mois de relevés ni dans une moyenne : loyer payé à
+l'année, assurance, impôt, achat de matériel, échéance d'emprunt trimestrielle, treizième mois, rentrée
+exceptionnelle. Le cabinet les **note une fois** au dossier (libellé, montant, date, rythme) ; elles reviennent
+ensuite seules dans la trésorerie à 13 semaines, dans le tableau des échéances à venir et dans la trésorerie
+projetée du prévisionnel.
+
+Chaque échéance dit si elle est **en plus des charges** du prévisionnel (matériel, impôt, emprunt : la trésorerie
+baisse du montant entier à la date) ou **déjà comptée chaque mois** dans le résultat (loyer ou assurance payés
+d'avance : la charge reste dans le résultat de chaque mois, la trésorerie ne bouge qu'à la date du paiement). Une
+somme n'est jamais comptée deux fois.
 
 La page Trésorerie dit aussi **ce que la trésorerie couvre** : les charges fixes à payer chaque mois, le nombre de
 mois de charges fixes d'avance, et l'écart entre le résultat du mois et ce qui est resté en caisse (paiements
@@ -140,9 +164,10 @@ mesure : il est toujours présenté comme tel (« prévu », « projection »), 
 
 - Le résultat prévu et la trésorerie projetée sont **recalculés** à partir des postes saisis, jamais saisis.
 - Le rapport compare le réalisé au prévu (mois et cumul), donne l'**atterrissage** de l'exercice (réalisé sur les
-  mois clos, prévu ensuite) et la **trésorerie projetée** : dernière trésorerie réalisée, plus le résultat prévu et
-  les autres mouvements saisis. Cette projection est une hypothèse mensuelle ; elle ne remplace pas la prévision à
-  13 semaines, qui reste tirée des relevés bancaires.
+  mois clos, prévu ensuite) et la **trésorerie projetée** : dernière trésorerie réalisée, plus le résultat prévu,
+  les autres mouvements saisis et les échéances notées au dossier. Cette projection est une hypothèse mensuelle ;
+  elle ne remplace pas la prévision à 13 semaines, qui vient des relevés bancaires quand ils existent et, sinon,
+  s'appuie sur ce même prévisionnel.
 - Un écart se lit dans le sens du poste : CA au-dessus du prévu ou charge en dessous = bonne nouvelle.
 
 ## 7. Le pont d'écarts : pourquoi le résultat a bougé
@@ -169,7 +194,7 @@ fait que reformuler, et toute reformulation qui change un chiffre est rejetée.
 
 Structure standard : **Le mois** (3 points, chiffres-clés, cascade, pont) · **Salle & ventes** (jours, services,
 carte, canaux) · **Coûts & marges** (où part chaque 100 de CA, ratios contre repères, fournisseurs) ·
-**Trésorerie** (ce que couvre la trésorerie, prévision à 13 semaines, échéances fixes) · **Prévisionnel** (si le
+**Trésorerie** (ce que couvre la trésorerie, prévision à 13 semaines, échéances à venir) · **Prévisionnel** (si le
 dossier en a un : réalisé face au prévu, atterrissage, trésorerie projetée) · **Les chiffres** (tableau complet).
 
 Cette structure est le point de départ, pas un carcan. L'équipe peut l'adapter à un dossier depuis le cockpit

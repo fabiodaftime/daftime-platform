@@ -7,7 +7,8 @@ import { assess, type BenchOverride } from "./benchmarks.ts";
 import { ratesToReporting } from "./fx.ts";
 import type { Bridge } from "./marginBridge.ts";
 import type { MonthPoint } from "./monthPoints.ts";
-import type { CashForecast } from "./cashForecast.ts";
+import type { CashOutlook } from "./cashOutlook.ts";
+import { rhythmLabel } from "./cashEvents.ts";
 import type { PaymentLevers } from "./paymentLevers.ts";
 import { monthShort, type FcRow, type ForecastView } from "./forecast.ts";
 
@@ -29,7 +30,7 @@ export interface RenderCtx {
   targets?: Record<string, number>;
   fxRate?: number; // unités de la devise locale (AED, HKD) pour 1 EUR (bascule devise) — injecté par renderDashboardWithFx ; repli constant sinon
   bridge?: Bridge | null;      // pont d'écarts de marge (déterministe) — widget "bridge"
-  cashForecast?: CashForecast | null; // trésorerie à 13 semaines — widget "cash_forecast"
+  cashForecast?: CashOutlook | null; // trésorerie à 13 semaines (relevés bancaires, ou comptabilité à défaut) — widget "cash_forecast"
   paymentLevers?: PaymentLevers | null; // argent avancé + leviers de décalage — widget "payment_levers"
   points?: MonthPoint[] | null; // les 3 points du mois — widget "points"
   forecast?: ForecastView | null; // prévisionnel du dossier (saisi à la main) — widgets "forecast_*"
@@ -760,12 +761,14 @@ export function renderDashboard(ctx: RenderCtx, plan: DashPlan): string {
         return chCard(id, w.title ?? (b.levelLabel ? `Pourquoi ton ${b.levelLabel} a bougé (vs ${b.base})`.replace("ton marge", "ta marge") : `Pourquoi la marge a bougé (${lv}, vs ${b.base})`));
       }
       case "cash_forecast": {
-        // TRÉSORERIE À 13 SEMAINES : solde projeté fin de semaine (rythme constant) + point bas daté.
+        // TRÉSORERIE À 13 SEMAINES : solde projeté fin de semaine + point bas daté. Tirée des relevés bancaires (rythme
+        // constant) ou, sans relevés, estimée depuis la comptabilité — la source est toujours dite au lecteur.
         const f = ctx.cashForecast;
         if (!f || !f.weeks?.length) return "";
+        const books = f.source === "books";
         const d = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
         const id = `ch${cid++}`;
-        const series = [{ name: f.plan || ctx.paymentLevers?.scenario ? "Au rythme actuel" : "Trésorerie projetée", data: [f.start.balance, ...f.weeks.map((x) => x.balance)], color: f.below_zero ? "#e24b4a" : primary }];
+        const series = [{ name: books ? "Trésorerie estimée" : f.plan || ctx.paymentLevers?.scenario ? "Au rythme actuel" : "Trésorerie projetée", data: [f.start.balance, ...f.weeks.map((x) => x.balance)], color: f.below_zero ? "#e24b4a" : primary }];
         if (f.plan?.weeks?.length) series.push({ name: `Selon ton ${f.plan.label}`, data: [f.start.balance, ...f.plan.weeks.map((x) => x.balance)], color: distinctFrom(primary) });
         const lvs = ctx.paymentLevers?.scenario;
         if (lvs?.weeks?.length === f.weeks.length) series.push({ name: "Avec 30 j de délai négociés", data: [f.start.balance, ...lvs.weeks.map((x) => x.balance)], color: GOOD });
@@ -775,17 +778,21 @@ export function renderDashboard(ctx: RenderCtx, plan: DashPlan): string {
           ? `passage sous zéro le ${d(s.below_zero)} · point bas ${m(s.low.balance)} le ${d(s.low.date)}` : `point bas ${m(s.low.balance)} le ${d(s.low.date)}`;
         const lowTxt = (f.plan ? `Au rythme actuel : ${lowOf(f)} — selon ton ${f.plan.label} : ${lowOf(f.plan)}` : lowOf(f).replace(/^./, (c) => c.toUpperCase()))
           + (lvs ? (lvs.low.date === f.start.date ? " — avec les délais négociés : plus de baisse sous le niveau actuel" : ` — avec les délais négociés : ${lowOf(lvs)}`) : "");
-        const notes = [f.hypotheses?.[0] ?? "", ...(f.oneoffs?.length ? [`Sorties ponctuelles non reconduites : ${f.oneoffs.slice(0, 3).map((o) => `${o.counterparty} ${m(o.amount)}`).join(", ")}.`] : []),
+        const sgn = (x: number) => `${x < 0 ? "−" : "+"}${m(Math.abs(x))}`;
+        const notedTxt = f.events?.length ? `Échéances notées à ton dossier, comptées à leur date : ${f.events.slice(0, 4).map((o) => `${o.label} ${sgn(o.amount)} le ${d(o.date)}`).join(", ")}${f.events.length > 4 ? ` et ${f.events.length - 4} autre(s)` : ""}.` : "";
+        const notes = [f.hypotheses?.[0] ?? "", books ? f.hypotheses?.[1] ?? "" : "", notedTxt, ...(f.oneoffs?.length ? [`Sorties ponctuelles non reconduites : ${f.oneoffs.slice(0, 3).map((o) => `${o.counterparty} ${m(o.amount)}`).join(", ")}.`] : []),
           ...(f.neutralized ? [`Virements entre tes comptes neutralisés (${m(f.neutralized)}).`] : [])].filter(Boolean);
-        return `<div class="card chartcard"><div class="card-t">${esc(w.title ?? "Trésorerie à 13 semaines")}</div>` +
+        return `<div class="card chartcard"><div class="card-t">${esc(w.title ?? (books ? "Trésorerie à 13 semaines (estimée depuis la comptabilité)" : "Trésorerie à 13 semaines"))}</div>` +
           `<div class="co-t" style="margin:2px 0 6px;color:${f.below_zero ? "#dc2626" : "inherit"}">${esc(lowTxt)}</div><div class="echart" id="${id}"></div>` +
-          `<div style="font-size:11.5px;opacity:.7;margin-top:6px">Projection (hypothèse) : ${esc(notes.join(" "))}</div></div>`;
+          `<div style="font-size:11.5px;opacity:.7;margin-top:6px">${books ? "" : "Projection (hypothèse) : "}${esc(notes.join(" "))}</div></div>`;
       }
       case "scheduled": {
-        // ÉCHÉANCES FIXES À VENIR : ce qui tombe tous les mois (loyer, salaires, fournisseurs récurrents), repéré sur les
-        // relevés, avec la PROCHAINE date de chaque échéance — « anticiper les frais à venir ».
+        // ÉCHÉANCES À VENIR : ce qui tombe tous les mois (loyer, salaires, fournisseurs récurrents — repéré sur les
+        // relevés, ou tiré de la comptabilité sans relevés) ET les échéances notées au dossier (loyer annuel, impôt,
+        // matériel…), avec la PROCHAINE date de chacune — « anticiper les frais à venir ».
         const f = ctx.cashForecast;
-        if (!f?.scheduled?.length) return "";
+        const noted = f?.events ?? [], later = f?.later ?? [];
+        if (!f || (!f.scheduled?.length && !noted.length && !later.length)) return "";
         const m = (x: number) => esc(fmt(x, ctx.currency, ctx.currency));
         const start = f.start.date;
         const nextDate = (dom: number): string => {
@@ -795,16 +802,30 @@ export function renderDashboard(ctx: RenderCtx, plan: DashPlan): string {
           const dt = inMonth > d0 ? new Date(Date.UTC(y, mo, inMonth)) : new Date(Date.UTC(y, mo + 1, Math.min(dom, last(y, mo + 1))));
           return dt.toISOString().slice(0, 10);
         };
-        const rows = f.scheduled.flatMap((x) => x.days.map((dom) => ({ cp: x.counterparty, amount: x.amount, date: nextDate(dom), times: x.days.length })))
+        const tagOf = (o: { amount: number; every_months: number }) => `${o.every_months > 0 ? rhythmLabel(o.every_months).toLowerCase() : "ponctuel"}${o.amount > 0 ? ", entrée" : ""}`;
+        const fixed = (f.scheduled ?? []).flatMap((x) => x.days.map((dom) => ({ cp: x.counterparty, amount: x.amount, date: nextDate(dom), tag: x.days.length > 1 ? `${x.days.length} fois par mois` : "" })));
+        const rows = [...fixed, ...noted.map((o) => ({ cp: o.label, amount: Math.abs(o.amount), date: o.date, tag: tagOf(o) }))]
           .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : b.amount - a.amount));
-        const monthly = f.scheduled.reduce((s, x) => s + x.amount * x.days.length, 0);
+        const monthly = (f.scheduled ?? []).reduce((s, x) => s + x.amount * x.days.length, 0);
         const d = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
-        const shown = rows.slice(0, 12);
-        return `<div class="card"><div class="card-t">${esc(w.title ?? "Tes échéances fixes à venir")}</div>` +
+        const dy = (iso: string) => `${d(iso)}/${iso.slice(2, 4)}`;
+        const shown = rows.slice(0, 14);
+        const tr = (date: string, cp: string, tag: string, amount: number) => `<tr><td>${date}</td><td>${esc(cp)}${tag ? ` <span style="opacity:.6">(${esc(tag)})</span>` : ""}</td><td class="num">${m(amount)}</td></tr>`;
+        const books = f.source === "books";
+        const foot = [
+          f.scheduled?.length ? (books
+            ? "Personnel et loyer : montants du prévisionnel du dossier ou, à défaut, de la moyenne des derniers mois (pas de relevés bancaires sur la période)."
+            : "Échéances mensuelles repérées sur tes relevés : payées 1 à 3 fois par mois, au moins 2 des 3 derniers mois. Montant retenu : le plus élevé entre la médiane et le dernier mois (prudence).") : "",
+          noted.length || later.length ? "Les échéances ponctuelles ou non mensuelles (loyer annuel, impôt, matériel…) sont celles notées à ton dossier." : "",
+          rows.length > shown.length ? `${rows.length - shown.length} autre(s) échéance(s) non affichée(s).` : "",
+        ].filter(Boolean).join(" ");
+        return `<div class="card"><div class="card-t">${esc(w.title ?? (noted.length || later.length ? "Tes échéances à venir" : "Tes échéances fixes à venir"))}</div>` +
           `<table class="tbl"><thead><tr><th>Prochaine date</th><th>Échéance</th><th class="num">Montant</th></tr></thead><tbody>` +
-          shown.map((r) => `<tr><td>${d(r.date)}</td><td>${esc(r.cp)}${r.times > 1 ? ` <span style="opacity:.6">(${r.times} fois par mois)</span>` : ""}</td><td class="num">${m(r.amount)}</td></tr>`).join("") +
-          `<tr class="tot"><td>Chaque mois</td><td>${f.scheduled.length} échéance(s) récurrente(s)</td><td class="num">${m(monthly)}</td></tr></tbody></table>` +
-          `<div style="font-size:11.5px;opacity:.7;margin-top:8px">Repérées sur tes relevés : payées 1 à 3 fois par mois, au moins 2 des 3 derniers mois. Montant retenu : le plus élevé entre la médiane et le dernier mois (prudence).${rows.length > shown.length ? ` ${rows.length - shown.length} autre(s) échéance(s) non affichée(s).` : ""}</div></div>`;
+          shown.map((r) => tr(d(r.date), r.cp, r.tag, r.amount)).join("") +
+          (f.scheduled?.length ? `<tr class="tot"><td>Chaque mois</td><td>${f.scheduled.length} échéance(s) récurrente(s)</td><td class="num">${m(monthly)}</td></tr>` : "") +
+          (later.length ? `<tr><td colspan="3" style="padding-top:12px;font-size:11.5px;opacity:.7;text-transform:uppercase;letter-spacing:.04em">Au-delà de 13 semaines</td></tr>` +
+            later.map((o) => tr(dy(o.date), o.label, tagOf(o), Math.abs(o.amount))).join("") : "") +
+          `</tbody></table><div style="font-size:11.5px;opacity:.7;margin-top:8px">${foot}</div></div>`;
       }
       case "cash_cover": {
         // « EST-CE QUE JE TIENS ? » — la trésorerie de fin de mois face aux charges fixes à payer chaque mois, et l'écart
@@ -920,9 +941,10 @@ export function renderDashboard(ctx: RenderCtx, plan: DashPlan): string {
         const id = `ch${cid++}`;
         charts.push({ id, kind: "line", labels: c.labels, series });
         const lowTxt = low ? `Point bas projeté : ${fmt(low.value, ctx.currency, ctx.currency)} fin ${monthShort(low.period)}${under ? " (passage sous zéro)" : ""}` : "";
+        const evTxt = c.events?.length ? `Échéances notées comptées : ${c.events.slice(0, 5).map((o) => `${o.label} ${o.amount < 0 ? "−" : "+"}${fmt(Math.abs(o.amount), ctx.currency, ctx.currency)} (${monthShort(o.date)})`).join(", ")}${c.events.length > 5 ? ` et ${c.events.length - 5} autre(s)` : ""}.` : "";
         return `<div class="card chartcard"><div class="card-t">${esc(w.title ?? "Trésorerie projetée sur l'exercice")}</div>` +
           `${lowTxt ? `<div class="co-t" style="margin:2px 0 6px;color:${under ? "#dc2626" : "inherit"}">${esc(lowTxt)}</div>` : ""}<div class="echart" id="${id}"></div>` +
-          `<div style="font-size:11.5px;opacity:.7;margin-top:6px">Projection (hypothèse) : dernière trésorerie réalisée, à laquelle s'ajoutent chaque mois le résultat prévu et les autres mouvements saisis au prévisionnel (emprunt, investissement, impôt). Les décalages de paiement ne sont pas modélisés.</div></div>`;
+          `<div style="font-size:11.5px;opacity:.7;margin-top:6px">Projection (hypothèse) : dernière trésorerie réalisée, à laquelle s'ajoutent chaque mois le résultat prévu, les autres mouvements saisis au prévisionnel et les échéances notées au dossier (loyer annuel, impôt, matériel…). Les décalages de paiement ne sont pas modélisés.${evTxt ? ` ${esc(evTxt)}` : ""}</div></div>`;
       }
       case "payment_levers": {
         // ARGENT AVANCÉ CHAQUE MOIS + LEVIERS DE DÉCALAGE : fait (montants payés dans le mois) / hypothèse (gain à +30 j).

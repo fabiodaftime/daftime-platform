@@ -7,6 +7,7 @@
 //  (3) la trésorerie ne passe en tête que si la PROJECTION 13 semaines montre une tension ; sinon le signal le
 //      plus coûteux en € (retours qui dérapent, canal qui perd, rupture d'un best-seller, dérive du pont d'écarts).
 
+import { outlookLead } from "./cashEvents.ts";
 import type { Bridge } from "./marginBridge.ts";
 
 export type PointKey = "gagne" | "acquisition" | "tresorerie" | "derive" | "croissance" | "retours" | "canal" | "stock"
@@ -21,7 +22,7 @@ export interface PointsExtra { prev?: V | null; breakdowns?: Bk | null }
 const LEVEL_FR = { cm1: "marge produit", cm2: "marge après opérations", cm3: "marge après pub" } as const;
 
 export function selectMonthPoints(v: V, bridge: Bridge | null, currency = "EUR", baseLabel?: string,
-  forecast?: { start: { balance: number }; low: { date: string; balance: number }; below_zero?: string;
+  forecast?: { start: { balance: number }; low: { date: string; balance: number }; below_zero?: string; source?: string; events?: unknown[];
     plan?: { label: string; low: { date: string; balance: number }; below_zero?: string } } | null,
   extra: PointsExtra = {}): MonthPoint[] {
   const eur = (x: number) => new Intl.NumberFormat("fr-FR", { style: "currency", currency, maximumFractionDigits: 0 }).format(x);
@@ -102,8 +103,8 @@ export function selectMonthPoints(v: V, bridge: Bridge | null, currency = "EUR",
   if (tension) {
     out.push({ key: "tresorerie", tone: "warn",
       text: (forecast!.below_zero
-        ? `À rythme constant, ta trésorerie passe sous zéro le ${dfr(forecast!.below_zero)} (point bas ${eur(forecast!.low.balance)} le ${dfr(forecast!.low.date)}, sur 13 semaines).`
-        : `À rythme constant, ta trésorerie descend à ${eur(forecast!.low.balance)} le ${dfr(forecast!.low.date)} (point bas sur 13 semaines, contre ${eur(forecast!.start.balance)} aujourd'hui).`)
+        ? `${outlookLead(forecast)}, ta trésorerie passe sous zéro le ${dfr(forecast!.below_zero)} (point bas ${eur(forecast!.low.balance)} le ${dfr(forecast!.low.date)}, sur 13 semaines).`
+        : `${outlookLead(forecast)}, ta trésorerie descend à ${eur(forecast!.low.balance)} le ${dfr(forecast!.low.date)} (point bas sur 13 semaines, contre ${eur(forecast!.start.balance)} aujourd'hui).`)
         + (forecast!.plan ? ` Selon ton ${forecast!.plan.label} : ${forecast!.plan.below_zero ? `sous zéro le ${dfr(forecast!.plan.below_zero)}` : `point bas ${eur(forecast!.plan.low.balance)} le ${dfr(forecast!.plan.low.date)}`}.` : "") });
     return out.slice(0, 3);
   }
@@ -161,7 +162,7 @@ export function selectMonthPoints(v: V, bridge: Bridge | null, currency = "EUR",
   else if (forecast) {
     const drop = cashVar != null && cashVar < 0;
     out.push({ key: "tresorerie", tone: "good",
-      text: `${drop ? `Ta trésorerie a baissé de ${eur(-cashVar!)} ce mois, mais ta` : "Ta"} projection à 13 semaines reste solide : point bas ${eur(forecast.low.balance)} le ${dfr(forecast.low.date)}.` });
+      text: `${drop ? `Ta trésorerie a baissé de ${eur(-cashVar!)} ce mois, mais ta` : "Ta"} projection à 13 semaines${forecast.source === "books" ? ", estimée depuis ta comptabilité," : ""} reste solide : point bas ${eur(forecast.low.balance)} le ${dfr(forecast.low.date)}.` });
   } else if (bridge) {
     const vol = bridge.effects.find((e) => e.key === "volume");
     if (vol && Math.abs(vol.value) >= 1) out.push({ key: "croissance", tone: vol.value >= 0 ? "good" : "info",

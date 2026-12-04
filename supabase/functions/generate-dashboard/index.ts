@@ -16,6 +16,9 @@ import { prepareReport } from "../_shared/reportData.ts";
 import { availableExtras, buildReportPlan, hasCascade, tailorFromText, type Tailoring } from "../_shared/reportPlan.ts";
 import { numbersPreserved } from "../_shared/monthPoints.ts";
 import type { CashForecast } from "../_shared/cashForecast.ts";
+import type { PaymentLevers } from "../_shared/paymentLevers.ts";
+import { cleanEvents, type CashEvent } from "../_shared/cashEvents.ts";
+import { cashOutlook, shiftScenario, type CashOutlook } from "../_shared/cashOutlook.ts";
 import { dejargonFor, doctrineFor, sectorOf, voiceFor } from "../_shared/sector.ts";
 import { buildRestaurantPlan, isRestaurantReport } from "../_shared/restaurant.ts";
 import { applyModel, cleanPages } from "../_shared/reportModel.ts";
@@ -387,31 +390,59 @@ Deno.serve(async (req) => {
     }
 
     // DONNÉES DU LIVRABLE (module partagé _shared/reportData.ts, identique au banc de rendu local).
-    const { data: hist } = await admin.from("standardized_data").select("period, data")
-      .eq("client_id", client_id).eq("is_current", true).lt("period", period).order("period", { ascending: false }).limit(5);
+    // Mois réalisés du dossier (36 au plus, mois du rapport compris) : l'historique du rapport, le réalisé du
+    // prévisionnel et la base de la trésorerie estimée depuis la comptabilité viennent de cette même lecture.
+    const { data: pastRows } = await admin.from("standardized_data").select("period, data")
+      .eq("client_id", client_id).eq("is_current", true).lte("period", period).order("period", { ascending: false }).limit(36);
+    const past = (pastRows ?? []) as { period: string; data: unknown }[];
+    const hist = past.filter((r) => r.period < period!).slice(0, 5);
     const { data: ctxRow } = await admin.from("contexts").select("data").eq("client_id", client_id).eq("is_current", true).maybeSingle();
     const objectives = ((ctxRow?.data as { objectives?: Record<string, number> } | null)?.objectives) ?? {};
+    const activitySlug = (client as { activity_types?: { slug?: string } } | null)?.activity_types?.slug;
+    const fcLines = forecastLines(activitySlug);
+
+    // PRÉVISIONNEL du dossier (saisi à la main dans le cockpit) et ÉCHÉANCES notées (loyer annuel, impôt, matériel…).
+    // Sans l'un, sans l'autre, ou sans leurs tables, le rapport sort comme avant.
+    const fcByMonth: ByMonth = {};
+    let cashEvents: CashEvent[] = [];
+    try {
+      const { data: fcRows, error: fcErr } = await admin.from("client_forecasts").select("period, values").eq("client_id", client_id);
+      if (!fcErr) for (const r of (fcRows ?? []) as { period: string; values: Record<string, number> }[]) fcByMonth[monthKey(r.period)] = r.values ?? {};
+    } catch (e) { console.warn("prévisionnel ignoré", e instanceof Error ? e.message : String(e)); }
+    try {
+      const { data: evRows, error: evErr } = await admin.from("client_cash_events")
+        .select("id, label, amount, direction, first_date, every_months, until_date, spread_months, note").eq("client_id", client_id);
+      if (!evErr) cashEvents = cleanEvents(evRows);
+    } catch (e) { console.warn("échéances ignorées", e instanceof Error ? e.message : String(e)); }
+    // Le mois du rapport fait foi tel qu'il est standardisé ici (version demandée), posé en dernier.
+    const actualsAll = actualsFromStandardized([...past, { period: period!, data: sd.data }]);
+
+    // TRÉSORERIE À 13 SEMAINES : celle des relevés bancaires (calculée à la standardisation) complétée des échéances
+    // notées ; sans relevés, une estimation depuis la comptabilité et le prévisionnel. Posée dans les données du mois
+    // avant la préparation du rapport : les 3 points, la page Trésorerie et les blocs lisent la même courbe.
+    const sdBase = (sd.data ?? {}) as { cash_forecast?: CashForecast | null; payment_levers?: PaymentLevers | null };
+    let outlook: CashOutlook | null = sdBase.cash_forecast ?? null;
+    try {
+      outlook = cashOutlook(sdBase.cash_forecast, { period: period!, lines: fcLines, forecast: fcByMonth, actuals: actualsAll, events: cashEvents });
+    } catch (e) { console.warn("trésorerie à 13 semaines : échéances ignorées", e instanceof Error ? e.message : String(e)); }
+    const levers = sdBase.payment_levers?.scenario && outlook
+      ? { ...sdBase.payment_levers, scenario: shiftScenario(sdBase.payment_levers.scenario, outlook) } : sdBase.payment_levers;
+    const sdData = { ...sdBase, cash_forecast: outlook, payment_levers: levers ?? null };
+
     const rep = prepareReport({ period: period!, currency: (client as { currency?: string } | null)?.currency ?? "EUR",
       activityConfig: (client as { activity_types?: { config?: unknown } } | null)?.activity_types?.config,
-      activity: (client as { activity_types?: { slug?: string } } | null)?.activity_types?.slug, sdData: sd.data, history: (hist ?? []) as { period: string; data: unknown }[], objectives });
+      activity: activitySlug, sdData, history: hist, objectives });
     const { sections, metrics, history, breakdowns, targets, bridgePrev, bridgeAvg, mainBridge, pointFacts, cashForecast, paymentLevers } = rep;
     const series = history.series;
 
-    // PRÉVISIONNEL du dossier (saisi à la main dans le cockpit) : prévu face au réalisé, atterrissage, trésorerie projetée.
-    // Sans prévisionnel (ou sans la table), le rapport sort comme avant.
+    // Vue du prévisionnel : prévu face au réalisé, atterrissage, trésorerie projetée (échéances notées comprises).
     let forecast: ForecastView | null = null;
     try {
-      const { data: fcRows, error: fcErr } = await admin.from("client_forecasts").select("period, values").eq("client_id", client_id);
-      if (!fcErr && fcRows?.length) {
-        const { data: past } = await admin.from("standardized_data").select("period, data")
-          .eq("client_id", client_id).eq("is_current", true).lte("period", period).order("period", { ascending: false }).limit(36);
-        const actuals = actualsFromStandardized((past ?? []) as { period: string; data: unknown }[]);
+      if (Object.keys(fcByMonth).length) {
         // Le mois du rapport : exactement les chiffres affichés ailleurs dans le rapport.
-        actuals[monthKey(period!)] = { ...(actuals[monthKey(period!)] ?? {}),
-          ...Object.fromEntries(Object.entries(metrics).filter(([, m]) => typeof m.value === "number" && isFinite(m.value)).map(([k, m]) => [k, m.value as number])) };
-        const fc: ByMonth = {};
-        for (const r of fcRows as { period: string; values: Record<string, number> }[]) fc[monthKey(r.period)] = r.values ?? {};
-        forecast = forecastView({ lines: forecastLines((client as { activity_types?: { slug?: string } } | null)?.activity_types?.slug), forecast: fc, actuals, period: period! });
+        const actuals: ByMonth = { ...actualsAll, [monthKey(period!)]: { ...(actualsAll[monthKey(period!)] ?? {}),
+          ...Object.fromEntries(Object.entries(metrics).filter(([, m]) => typeof m.value === "number" && isFinite(m.value)).map(([k, m]) => [k, m.value as number])) } };
+        forecast = forecastView({ lines: fcLines, forecast: fcByMonth, actuals, period: period!, events: cashEvents });
       }
     } catch (e) { console.warn("prévisionnel ignoré", e instanceof Error ? e.message : String(e)); }
     const fmtE = (x: number) => Math.round(x).toLocaleString("fr-FR");
