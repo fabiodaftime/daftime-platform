@@ -273,6 +273,22 @@ describe("rapport restaurant (données, plan, rendu)", () => {
   });
   const html = renderDashboard({ client: "Restaurant Exemple", period: PERIOD, currency: CURRENCY, activity: "restaurant", metrics: rep.metrics, history: rep.history,
     breakdowns: rep.breakdowns, targets: rep.targets, bridge: rep.mainBridge, points: rep.pointFacts, cashForecast: rep.cashForecast, paymentLevers: rep.paymentLevers }, plan);
+  it("mise en page : rapport pleine largeur, aucun graphique seul à mi-largeur, tuiles en rangées équilibrées", () => {
+    expect(html).toContain(".report .dash{max-width:none}");
+    expect(html).not.toMatch(/class="cell (half|wide)"/);
+    for (const page of html.split('<section class="page').slice(1)) {
+      // Entre deux blocs pleine largeur, chaque série de graphiques remplit ses rangées : r1 seule, r2 par deux, r3 par trois.
+      const cells = [...page.matchAll(/<div class="cell (\w+)">/g)].map((m) => m[1]);
+      for (let i = 0; i < cells.length;) {
+        const size = cells[i] === "full" ? 1 : Number(cells[i].slice(1));
+        expect(cells.slice(i, i + size), page.slice(0, 80)).toEqual(Array(size).fill(cells[i]));
+        i += size;
+      }
+    }
+    // La barre de répartition est une bande : toujours pleine largeur.
+    expect(html).toMatch(/<div class="cell full"><div class="card"><div class="card-t">Où part chaque 100 de CA/);
+    expect(html).toMatch(/<div class="kpis k\d+">/);
+  });
   it("rendu : vocabulaire du métier, devise HKD, repères sectoriels, point mort sur la tuile couverts", () => {
     expect(html).toContain("Restauration");
     for (const t of RESTAURANT_PAGES) expect(html).toContain(t.replace("&", "&amp;"));
