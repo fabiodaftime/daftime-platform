@@ -128,11 +128,11 @@ Deno.serve(async (req) => {
     // Même réservation déjà connue et active : rien à refaire (Make peut rejouer un événement).
     if (!moved && lead.booking_uid === uid && lead.booking_status === "active") return json({ ok: true, lead_id: lead.id, skipped: "déjà enregistrée" });
     // Réservation faite avec une autre adresse que celle de la fiche : on la rattache et on le note.
-    const known: string[] = Array.isArray(lead.alt_emails) ? lead.alt_emails : [];
-    const otherEmail = String(lead.email ?? "").toLowerCase() !== email && !known.includes(email);
+    const altEmails: string[] = Array.isArray(lead.alt_emails) ? lead.alt_emails : [];
+    const otherEmail = String(lead.email ?? "").toLowerCase() !== email && !altEmails.includes(email);
     await admin.from("leads").update({
       ...booking,
-      ...(otherEmail ? { alt_emails: [...known, email] } : {}),
+      ...(otherEmail ? { alt_emails: [...altEmails, email] } : {}),
       name: lead.name ?? (name || null),
       phone: lead.phone ?? (phone || null),
       origin: lead.origin ?? origin,
