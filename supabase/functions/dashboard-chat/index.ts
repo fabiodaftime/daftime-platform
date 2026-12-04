@@ -12,6 +12,7 @@ import { corsHeaders, json } from "../_shared/cors.ts";
 import { forbidClient, requireStaff } from "../_shared/guard.ts";
 import { callAnthropic, extractJson, MODELS, type AnthropicMessage } from "../_shared/anthropic.ts";
 import { saveEditedDashboard } from "../_shared/versioning.ts";
+import { planPages } from "../_shared/reportModel.ts";
 import { renderDashboardWithFx, type Metric, type DashPlan } from "../_shared/dashboardRender.ts";
 import { type Theme } from "../_shared/dashboardTheme.ts";
 
@@ -62,7 +63,7 @@ Deno.serve(async (req) => {
     const dashboard_id: string | undefined = body.dashboard_id;
     const message: string = (body.message ?? "").toString();
     const history: AnthropicMessage[] = Array.isArray(body.history) ? body.history.slice(-6) : [];
-    const manual = body.action === "set_points" || body.action === "reset_points";
+    const manual = body.action === "set_points" || body.action === "reset_points" || body.action === "set_plan";
     if (!dashboard_id || (!manual && !message.trim())) return json({ error: "dashboard_id et message requis" }, 400);
 
     const { data: dash } = await admin.from("dashboards").select("*").eq("id", dashboard_id).maybeSingle();
@@ -77,6 +78,24 @@ Deno.serve(async (req) => {
 
     const metrics = idVal(dj.sections ?? []);
 
+    // MISE EN PAGE modifiée à la main dans le cockpit (pages, blocs, titres) : re-rendu sans IA, mêmes chiffres, même thème.
+    // Re-rendu sans IA d'un rapport retouché à la main : mêmes chiffres, même thème, seuls les pages ou les points changent.
+    const rerender = (pages: unknown, points: unknown) => renderDashboardWithFx(
+      { client: dj.client ?? client?.name ?? "", period: dj.period ?? (dash as any).period, currency: dj.currency ?? client?.currency ?? "EUR", activity: dj.activity, benchmarks,
+        brand: client?.brand as any, theme: dj.theme ?? {}, metrics, history: dj.history ?? { months: [], series: {}, labels: {} }, breakdowns: dj.breakdowns as any, targets: dj.targets,
+        points: points as any, bridge: (dj as any).bridge?.vs_prev ?? (dj as any).bridge?.vs_avg3 ?? null, cashForecast: (dj as any).cash_forecast ?? null, paymentLevers: (dj as any).payment_levers ?? null, forecast: (dj as any).forecast ?? null },
+      { pages: pages as any, theme: dj.theme ?? {} },
+    );
+    if (body.action === "set_plan") {
+      const pages = planPages(body.pages);
+      if (!pages.length) return json({ error: "La mise en page est vide : garde au moins un bloc." }, 400);
+      const html = await rerender(pages, (dj as { points?: unknown }).points ?? null);
+      // Rapport d'avant le modèle par dossier : la structure d'avant la 1re retouche sert de « standard du mois ».
+      const standard_plan = (dj as { standard_plan?: unknown }).standard_plan ?? { pages: dj.plan?.pages ?? [] };
+      // Édition humaine : jamais en ligne sans revalidation (un rapport publié repasse en revue).
+      const { saved, notice } = await saveEditedDashboard(admin, dash as any, { html, data_json: { ...dj, plan: { ...(dj.plan ?? {}), pages }, standard_plan } }, user.id, "Mise en page modifiée à la main");
+      return json({ action: "edit", dashboard: saved, summary: "Mise en page appliquée au rapport de ce mois." + notice });
+    }
     // 3 POINTS DU MOIS réécrits par le conseiller (ou remis aux points calculés) : re-rendu sans IA, même plan/thème.
     if (manual) {
       const auto = (dj as { points_auto?: unknown[]; points?: unknown[] }).points_auto ?? (dj as { points?: unknown[] }).points ?? [];
@@ -92,12 +111,7 @@ Deno.serve(async (req) => {
         pages[0].widgets = [{ type: "points", title: "Les 3 points du mois" }, ...(pages[0].widgets ?? [])];
       // Rapport sans mise en page enregistrée (ancienne génération) : on ne re-rend PAS son HTML (il serait vidé) —
       // seuls les points de l'espace client changent.
-      const html = !pages.length ? (dash as { html?: string }).html ?? "" : await renderDashboardWithFx(
-        { client: dj.client ?? client?.name ?? "", period: dj.period ?? (dash as any).period, currency: dj.currency ?? client?.currency ?? "EUR", activity: dj.activity, benchmarks,
-          brand: client?.brand as any, theme: dj.theme ?? {}, metrics, history: dj.history ?? { months: [], series: {}, labels: {} }, breakdowns: dj.breakdowns as any, targets: dj.targets,
-          points: points as any, bridge: (dj as any).bridge?.vs_prev ?? (dj as any).bridge?.vs_avg3 ?? null, cashForecast: (dj as any).cash_forecast ?? null, paymentLevers: (dj as any).payment_levers ?? null, forecast: (dj as any).forecast ?? null },
-        { pages: pages as any, theme: dj.theme ?? {} },
-      );
+      const html = !pages.length ? (dash as { html?: string }).html ?? "" : await rerender(pages, points);
       const data_json = { ...dj, plan: { ...(dj.plan ?? {}), pages }, points, points_auto: auto, points_manual: body.action === "set_points" };
       // Édition humaine : jamais en ligne sans revalidation (un rapport publié repasse en revue).
       const { saved, notice } = await saveEditedDashboard(admin, dash as any, { html, data_json }, user.id,

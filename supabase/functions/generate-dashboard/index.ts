@@ -18,6 +18,7 @@ import { numbersPreserved } from "../_shared/monthPoints.ts";
 import type { CashForecast } from "../_shared/cashForecast.ts";
 import { dejargonFor, doctrineFor, sectorOf, voiceFor } from "../_shared/sector.ts";
 import { buildRestaurantPlan, isRestaurantReport } from "../_shared/restaurant.ts";
+import { applyModel, cleanPages } from "../_shared/reportModel.ts";
 import { actualsFromStandardized, applyForecast, forecastLines, forecastView, monthKey, type ByMonth, type ForecastView } from "../_shared/forecast.ts";
 
 // DOCTRINE : docs/Doctrine_Pilotage_Econamy_Daftime.md (e-commerce) et docs/Doctrine_Pilotage_Restauration_Daftime.md
@@ -619,12 +620,31 @@ ARGENT AVANCÉ CE MOIS (fait) ET LEVIERS DE DÉCALAGE (hypothèse : +30 j de dé
       }
 
       plan = applyForecast(plan, forecast); // page « Prévisionnel » + trésorerie projetée, pour tous les modèles de rapport
+
+      // MODÈLE DU DOSSIER : si l'équipe a fixé la mise en page (cockpit → Dashboard → Mise en page), elle remplace la
+      // structure standard du mois. Les blocs restés standard suivent le standard ; ce qui est nouveau depuis le modèle
+      // (nouvelle donnée) s'ajoute seul ; ce qui a été retiré le reste. Sans modèle (ou sans la table) : plan standard.
+      const standardPages = JSON.parse(JSON.stringify(plan.pages)) as DashPlan["pages"];
+      let modelInfo: { applied: true; updated_at: string | null; added: { page: string; label: string }[] } | null = null;
+      try {
+        const { data: mrow, error: mErr } = await admin.from("client_report_models").select("pages, base, updated_at").eq("client_id", client_id).maybeSingle();
+        const mPages = !mErr && mrow ? cleanPages((mrow as { pages?: unknown }).pages) : [];
+        if (mPages.some((p) => p.widgets.length)) {
+          const base = Array.isArray((mrow as { base?: unknown }).base) ? ((mrow as { base: unknown[] }).base).map(String) : [];
+          const names = { ...(history.labels ?? {}), ...Object.fromEntries(Object.entries(breakdowns ?? {}).map(([k, v]) => [k, (v as { label?: string })?.label ?? k])) };
+          const r = applyModel({ pages: mPages, base }, standardPages, names);
+          if (r.pages.length) {
+            plan = { ...plan, pages: r.pages as DashPlan["pages"] };
+            modelInfo = { applied: true, updated_at: (mrow as { updated_at?: string }).updated_at ?? null, added: r.added };
+          }
+        }
+      } catch (e) { console.warn("modèle du dossier ignoré", e instanceof Error ? e.message : String(e)); }
       const html = await renderDashboardWithFx(
         { client: client?.name ?? "", period, currency: client?.currency ?? "EUR", activity, benchmarks: clientBench, brand: client?.brand as any, theme: theme as any, metrics, history, breakdowns, targets, bridge: mainBridge, points, cashForecast, paymentLevers, forecast },
         plan,
       );
       const clientData = { client: client?.name ?? "", period, currency: client?.currency ?? "EUR", activity, benchmarks: clientBench, sections, history, plan, theme, breakdowns, targets,
-        points, bridge: { vs_prev: bridgePrev, vs_avg3: bridgeAvg }, cash_forecast: cashForecast, payment_levers: paymentLevers, forecast, tailoring: { kpis: tailoring.kpis, extras: tailoring.extras } };
+        points, bridge: { vs_prev: bridgePrev, vs_avg3: bridgeAvg }, cash_forecast: cashForecast, payment_levers: paymentLevers, forecast, standard_plan: { pages: standardPages }, model: modelInfo, tailoring: { kpis: tailoring.kpis, extras: tailoring.extras } };
       const saved = await insertVersion(admin, "dashboards", { client_id, period }, {
         standardized_data_id: sd.id, html, data_json: clientData, status: "draft_ia", created_by: user.id,
       });
