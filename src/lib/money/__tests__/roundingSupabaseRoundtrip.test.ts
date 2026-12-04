@@ -62,7 +62,7 @@ class FakeNumericTable {
   }
 }
 
-const CURRENCIES: SupportedCurrency[] = ['USD', 'EUR', 'AED'];
+const CURRENCIES: SupportedCurrency[] = ['USD', 'EUR', 'AED', 'HKD'];
 
 describe('Round-trip Supabase ↔ rounding (writer arrondit, reader vérifie)', () => {
   const table = new FakeNumericTable();

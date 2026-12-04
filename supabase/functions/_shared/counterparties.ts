@@ -35,7 +35,7 @@ export function toClassify(unqualified: { label: string; value: number }[], know
   });
 }
 
-export const CLASSIFY_SYSTEM = (activity: string) => `Tu qualifies des DÉBITS BANCAIRES d'une entreprise « ${activity} » (e-commerce le plus souvent) pour un conseiller financier.
+export const CLASSIFY_SYSTEM = (activity: string) => `Tu qualifies des DÉBITS BANCAIRES d'une entreprise « ${activity} » (${/^restau/.test(activity) ? "restaurant : « stock » = fournisseurs de nourriture et de boissons, c'est-à-dire les matières ; le loyer, l'énergie, l'entretien et le linge vont en « other » ; « logistics » = livraisons des fournisseurs" : "e-commerce le plus souvent"}) pour un conseiller financier.
 Pour chaque contrepartie, donne la catégorie la plus probable et une confiance HONNÊTE entre 0 et 1.
 
 Catégories : ads (régie publicitaire, agence média), stock (fournisseur de marchandises, fabricant, emballages), internal (virement vers un autre compte de l'entreprise ou du dirigeant, apport), loan (échéance d'emprunt), payroll (salaires, rémunération du dirigeant, freelances), tools (logiciels, SaaS, abonnements), logistics (transport, 3PL, douane), tax (impôts), vat (TVA), bankfees (frais bancaires), other (autre charge d'exploitation : loyer, honoraires, assurances…), ignore (à exclure).

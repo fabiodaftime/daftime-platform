@@ -9,7 +9,9 @@
 
 import type { Bridge } from "./marginBridge.ts";
 
-export type PointKey = "gagne" | "acquisition" | "tresorerie" | "derive" | "croissance" | "retours" | "canal" | "stock";
+export type PointKey = "gagne" | "acquisition" | "tresorerie" | "derive" | "croissance" | "retours" | "canal" | "stock"
+  // Restauration (restaurant.ts) :
+  | "point_mort" | "prime_cost" | "matieres" | "personnel" | "livraison" | "remises" | "activite";
 export interface MonthPoint { key: PointKey; tone: "good" | "warn" | "info"; text: string }
 
 type V = Record<string, number | undefined>;

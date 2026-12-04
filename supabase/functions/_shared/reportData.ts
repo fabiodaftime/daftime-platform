@@ -8,6 +8,8 @@ import { selectMonthPoints, type MonthPoint } from "./monthPoints.ts";
 import { buildStandardized, getCatalog } from "./templates.ts";
 import type { CashForecast } from "./cashForecast.ts";
 import type { PaymentLevers } from "./paymentLevers.ts";
+import { sectorOf, type Sector } from "./sector.ts";
+import { RESTO_BRIDGE_KEYS, caSplit, restaurantBridge, selectRestaurantPoints } from "./restaurant.ts";
 
 export type Row = { id?: string; label?: string; value?: unknown; unit?: string; type?: string; change_pct?: number };
 export type Sec = { label?: string; rows: Row[] };
@@ -27,11 +29,13 @@ const shiftP = (p: string, k: number) => new Date(Date.UTC(Number(p.slice(0, 4))
 
 export interface ReportInput {
   period: string; currency: string; activityConfig?: unknown;
+  activity?: string;                                // slug du secteur (activity_types.slug) ; à défaut, celui du catalogue
   sdData: unknown;                                  // standardized_data.data du mois
   history: { period: string; data: unknown }[];     // mois précédents (tous ordres)
   objectives?: Record<string, number>;
 }
 export interface ReportData {
+  sector: Sector;
   sections: Sec[]; metrics: Record<string, Metric>;
   history: { months: string[]; series: Record<string, (number | null)[]>; labels: Record<string, string> };
   breakdowns: Record<string, Bk> | undefined; targets: Record<string, number>;
@@ -48,26 +52,35 @@ export function prepareReport(inp: ReportInput): ReportData {
 
   // Dérivés du catalogue COURANT (cascade CM, point mort…) recalculés sur chaque mois (valeurs stockées prioritaires).
   const cat = getCatalog(inp.activityConfig);
+  const sector = sectorOf(inp.activity ?? cat?.slug);
+  const resto = sector === "restaurant";
   if (cat) for (const m of monthsRaw) m.map = { ...flatValues(buildStandardized(cat, m.map, {}, "EUR").data), ...m.map };
-  for (const m of monthsRaw) m.map = { ...deriveUnit(m.map), ...m.map };
+  // Dérivés « par commande » de l'e-commerce : sans objet pour un restaurant (son catalogue porte les siens).
+  if (!resto) for (const m of monthsRaw) m.map = { ...deriveUnit(m.map), ...m.map };
   const curMap = monthsRaw[monthsRaw.length - 1].map;
   const prevEntry = monthsRaw.find((m) => m.period.slice(0, 7) === shiftP(period, -1).slice(0, 7));
   // « vs M-1 » = le mois PRÉCÉDENT strict (pas le dernier mois disponible, qui peut être M-3), avec ses dérivés recalculés.
   const prevMap: Record<string, number> = prevEntry?.map ?? {};
-  const bridgePrev = prevEntry ? marginBridge(curMap, prevEntry.map, monthName(prevEntry.period)) : null;
+  const bridgeOf = resto ? restaurantBridge : marginBridge;
+  const bridgePrev = prevEntry ? bridgeOf(curMap, prevEntry.map, monthName(prevEntry.period)) : null;
   const prior3 = monthsRaw.filter((m) => m.period < period && m.period >= shiftP(period, -3));
-  const avg3 = averageBase(prior3.map((m) => m.map));
-  const bridgeAvg = avg3 ? marginBridge(curMap, avg3, "moyenne des 3 mois précédents") : null;
+  const avg3 = resto ? averageBase(prior3.map((m) => m.map), RESTO_BRIDGE_KEYS, ["ca", "food_cost"]) : averageBase(prior3.map((m) => m.map));
+  const bridgeAvg = avg3 ? bridgeOf(curMap, avg3, "moyenne des 3 mois précédents") : null;
   const mainBridge = bridgePrev ?? bridgeAvg;
   const cashForecast = ((inp.sdData as { cash_forecast?: CashForecast })?.cash_forecast) ?? null;
   const paymentLevers = ((inp.sdData as { payment_levers?: PaymentLevers })?.payment_levers) ?? null;
   // Signaux e-commerce pour le 3e point (retours, canaux, stock) + mois précédent (tendance du coût d'acquisition).
-  const pointFacts = selectMonthPoints(curMap, mainBridge, currency, undefined, cashForecast,
-    { prev: Object.keys(prevMap).length ? prevMap : null, breakdowns: (inp.sdData as { breakdowns?: Record<string, Bk> })?.breakdowns ?? null });
+  // Restaurant : ses propres règles (résultat et prime cost, point mort en couverts par jour, dérives).
+  const prevOrNull = Object.keys(prevMap).length ? prevMap : null;
+  const pointFacts = resto ? selectRestaurantPoints(curMap, mainBridge, currency, cashForecast, { prev: prevOrNull })
+    : selectMonthPoints(curMap, mainBridge, currency, undefined, cashForecast,
+      { prev: prevOrNull, breakdowns: (inp.sdData as { breakdowns?: Record<string, Bk> })?.breakdowns ?? null });
 
-  const breakdowns = (inp.sdData as { breakdowns?: Record<string, Bk> })?.breakdowns
+  let breakdowns = (inp.sdData as { breakdowns?: Record<string, Bk> })?.breakdowns
     ? JSON.parse(JSON.stringify((inp.sdData as { breakdowns: Record<string, Bk> }).breakdowns)) as Record<string, Bk> : undefined;
   if (breakdowns) deriveComposites(breakdowns);
+  // Restaurant : « où part chaque 100 de CA » (matières, personnel, loyer, frais, ce qu'il reste) — calculé, pas extrait.
+  if (resto) { const split = caSplit(curMap); if (split) breakdowns = { ...(breakdowns ?? {}), ca_split: split }; }
 
   const sections: Sec[] = (((inp.sdData as { sections?: unknown[] })?.sections ?? []) as { label?: string; rows?: Row[] }[]).map((s) => ({
     label: s.label,
@@ -79,18 +92,30 @@ export function prepareReport(inp: ReportInput): ReportData {
     }),
   }));
   // Cascade de marges absente de la donnée stockée (mois standardisé avant la cascade) → ajoutée depuis le recalcul.
+  // Restaurant : idem pour TOUS les indicateurs calculés du catalogue (ratios, point mort, par couvert), rangés
+  // dans leur section — un mois standardisé avant l'enrichissement du catalogue donne quand même le rapport complet.
   if (cat) {
     const have = new Set(sections.flatMap((s) => s.rows.map((r) => r.id)));
     const pm = prevEntry?.map ?? {};
-    const add: Row[] = cat.lines.filter((l) => l.section === "cascade" && !have.has(l.id) && typeof curMap[l.id] === "number").map((l) => {
+    const toRow = (l: (typeof cat.lines)[number]): Row => {
       const v = curMap[l.id], pv = pm[l.id];
       return { id: l.id, label: l.label, value: v, unit: l.unit === "CUR" ? currency : (l.unit ?? ""),
         ...(l.total ? { type: "total" } : {}), ...(typeof pv === "number" && pv !== 0 ? { change_pct: Math.round(((v - pv) / Math.abs(pv)) * 1000) / 10 } : {}) };
-    });
-    if (add.length) sections.unshift({ label: "Cascade de marges", rows: add });
+    };
+    const missing = cat.lines.filter((l) => (l.section === "cascade" || (resto && !!l.formula)) && !have.has(l.id) && typeof curMap[l.id] === "number");
+    const cascadeLabel = cat.sections.find((s) => s.key === "cascade")?.label ?? "Cascade de marges";
+    const add = missing.filter((l) => l.section === "cascade").map(toRow);
+    if (add.length) { const ex = sections.find((s) => s.label === cascadeLabel); if (ex) ex.rows.push(...add); else sections.unshift({ label: "Cascade de marges", rows: add }); }
+    for (const sec of cat.sections) {
+      if (sec.key === "cascade") continue;
+      const rows = missing.filter((l) => l.section === sec.key).map(toRow);
+      if (!rows.length) continue;
+      const ex = sections.find((s) => s.label === sec.label);
+      if (ex) ex.rows.push(...rows); else sections.push({ label: sec.label, rows });
+    }
   }
   // Indicateurs DÉRIVÉS (par commande, écart brut → net, coûts variables / fixes) : ajoutés s'ils manquent.
-  {
+  if (!resto) {
     const have = new Set(sections.flatMap((s) => s.rows.map((r) => r.id)));
     const pm = prevEntry?.map ?? {};
     const add: Row[] = DERIVED.filter((x) => !have.has(x.id) && typeof curMap[x.id] === "number").map((x) => {
@@ -117,7 +142,7 @@ export function prepareReport(inp: ReportInput): ReportData {
   const metrics: Record<string, Metric> = {};
   for (const s of sections) for (const r of s.rows) if (typeof r.value === "number" && r.id) metrics[r.id] = { value: r.value, label: r.label ?? r.id, unit: r.unit ?? "", change_pct: r.change_pct ?? null };
 
-  return { sections, metrics, history, breakdowns, targets, curMap, prevMap, bridgePrev, bridgeAvg, mainBridge, pointFacts, cashForecast, paymentLevers };
+  return { sector, sections, metrics, history, breakdowns, targets, curMap, prevMap, bridgePrev, bridgeAvg, mainBridge, pointFacts, cashForecast, paymentLevers };
 }
 
 // Indicateurs dérivés au rendu, sur chaque mois (valeurs stockées prioritaires). Coûts variables = CA − CM3

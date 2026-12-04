@@ -4,6 +4,7 @@ export const LOCATIONS = [
   { key: 'dubai', label: 'Dubaï', flag: '🇦🇪' },
   { key: 'france', label: 'France', flag: '🇫🇷' },
   { key: 'portugal', label: 'Portugal', flag: '🇵🇹' },
+  { key: 'hong_kong', label: 'Hong Kong', flag: '🇭🇰' },
 ] as const;
 
 export type LocationKey = (typeof LOCATIONS)[number]['key'];

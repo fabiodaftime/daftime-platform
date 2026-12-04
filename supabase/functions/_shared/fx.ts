@@ -1,10 +1,15 @@
 // Taux de change vers la devise de reporting du client.
-// Source : BCE (eurofxref, base EUR) + parité USD/AED (le dirham est arrimé au dollar : 1 USD = 3,6725 AED).
+// Source : BCE (eurofxref, base EUR — publie USD, GBP, CHF, HKD, SGD…) + parité USD/AED (le dirham est arrimé
+// au dollar : 1 USD = 3,6725 AED).
 // Repli : taux internes fournis (overrides, ex. via le contexte du dossier) puis constantes de secours.
 // Renvoie factor[CUR] = nombre d'unités de la devise de reporting pour 1 unité de CUR.
 
 const PEG_USD_AED = 3.6725;
-const FALLBACK_EUR: Record<string, number> = { EUR: 1, USD: 1.08, GBP: 0.85 }; // 1 EUR = X (repli si BCE indispo)
+// Le dollar de Hong Kong est arrimé au dollar US dans une bande 7,75 – 7,85 : le milieu sert de repli
+// (jamais de cours officiel : la BCE fait foi dès qu'elle répond).
+export const PEG_USD_HKD = 7.8;
+// 1 EUR = X (repli si BCE indispo). AED et HKD sont déduits de l'USD par leur parité.
+const FALLBACK_EUR: Record<string, number> = { EUR: 1, USD: 1.08, GBP: 0.85 };
 
 async function ecbEurRates(dateISO: string): Promise<Record<string, number> | null> {
   try {
@@ -32,14 +37,19 @@ export async function ratesToReporting(
   const source = eur ? "BCE" : "repli";
   if (!eur) eur = { ...FALLBACK_EUR };
   if (eur.AED == null && eur.USD != null) eur.AED = eur.USD * PEG_USD_AED; // AED via parité USD
+  if (eur.HKD == null && eur.USD != null) eur.HKD = eur.USD * PEG_USD_HKD; // HKD via parité USD (repli)
 
-  const repPerEur = eur[rep] ?? 1;
+  // Devise de reporting sans taux : on ne convertit RIEN (un facteur 1 par défaut traiterait la devise comme
+  // de l'euro et fausserait tous les montants sans le dire). Les autres devises restent telles quelles, signalées.
+  const repPerEur = eur[rep];
   const factor: Record<string, number> = {};
-  for (const [cur, eurRate] of Object.entries(eur)) if (eurRate > 0) factor[cur] = (1 / eurRate) * repPerEur; // 1 cur -> EUR -> rep
+  if (typeof repPerEur === "number" && repPerEur > 0)
+    for (const [cur, eurRate] of Object.entries(eur)) if (eurRate > 0) factor[cur] = (1 / eurRate) * repPerEur; // 1 cur -> EUR -> rep
   factor[rep] = 1;
 
   if (overrides) for (const [k, v] of Object.entries(overrides)) if (typeof v === "number" && isFinite(v) && v > 0) factor[k.toUpperCase()] = v;
-  return { factor, source: overrides && Object.keys(overrides).length ? `${source}+interne` : source };
+  const base = typeof repPerEur === "number" && repPerEur > 0 ? source : `aucun taux pour ${rep}`;
+  return { factor, source: overrides && Object.keys(overrides).length ? `${base}+interne` : base };
 }
 
 // Convertit un montant d'une devise vers la devise de reporting via la table de facteurs.

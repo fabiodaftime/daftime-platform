@@ -2,9 +2,9 @@
 //  - Organigramme : associés en haut, sociétés au milieu, parties prenantes par famille en dessous ;
 //  - Réseau : placement libre par attraction des liens (les acteurs les plus liés se rapprochent) ;
 //  - Cercle : la société au centre, les familles en couronne.
-import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { FlowMap } from '../../../supabase/functions/_shared/flowMap';
-import { buildEcosystem, cut, GCOLOR, kMonth, type EcoNode, type Ecosystem, type GroupKey } from './ecosystem';
+import { buildEcosystem, cut, FlowCurrency, GCOLOR, kMonth, type EcoNode, type Ecosystem, type GroupKey } from './ecosystem';
 import { EcoGraph, EcoLegend, type Placed } from './EcoGraph';
 
 const W = 1100, H = 780;
@@ -85,6 +85,7 @@ function forceLayout(eco: Ecosystem): { pos: Map<string, Placed>; center: Placed
 // ---- Organigramme ---------------------------------------------------------------------------------------
 type Line = { x1: number; y1: number; x2: number; y2: number; color: string; dashed?: boolean; w: number; label?: string; straight?: boolean };
 function OrgChart({ eco }: { eco: Ecosystem }) {
+  const cur = useContext(FlowCurrency);
   const box = useRef<HTMLDivElement>(null);
   const refs = useRef(new Map<string, HTMLElement>());
   const [lines, setLines] = useState<Line[]>([]);
@@ -151,7 +152,7 @@ function OrgChart({ eco }: { eco: Ecosystem }) {
   // Flux entre la société au centre et une autre entité (interco, frais…) : résumés sur la carte de cette entité.
   const linkInfo = (id: string) => {
     const parts = eco.edges.filter((e) => (e.from === id && e.to === 'center') || (e.from === 'center' && e.to === id))
-      .map((e) => [e.label, e.amount ? kMonth(e.amount) : ''].filter(Boolean).join(' ')).filter((t) => t && t !== eco.members.structure.find((n) => n.id === id)?.sub);
+      .map((e) => [e.label, e.amount ? kMonth(e.amount, cur) : ''].filter(Boolean).join(' ')).filter((t) => t && t !== eco.members.structure.find((n) => n.id === id)?.sub);
     return parts.length ? `Avec ${cut(eco.center.name, 20)} : ${[...new Set(parts)].join(' · ')}` : '';
   };
   const Card = ({ n, dark, children }: { n: EcoNode; dark?: boolean; children?: ReactNode }) => (
@@ -197,14 +198,14 @@ function OrgChart({ eco }: { eco: Ecosystem }) {
                 <div key={g.key} ref={reg(`fam:${g.key}`)} className="rounded-lg border bg-background overflow-hidden" style={{ borderTop: `3px solid ${g.color}` }}>
                   <div className="px-3 pt-2 pb-1.5 flex items-baseline justify-between gap-2">
                     <span className="text-xs font-bold uppercase tracking-wide" style={{ color: g.color }}>{g.label}</span>
-                    {tot > 0 && <span className="text-[11px] text-muted-foreground tabular-nums whitespace-nowrap">{kMonth(tot)}</span>}
+                    {tot > 0 && <span className="text-[11px] text-muted-foreground tabular-nums whitespace-nowrap">{kMonth(tot, cur)}</span>}
                   </div>
                   {g.hint && <div className="px-3 -mt-1 pb-1 text-[10px] text-muted-foreground">{g.hint}</div>}
                   <ul className="px-3 pb-2.5 space-y-1">
                     {list.slice(0, 7).map((m) => (
                       <li key={m.id} className="text-[12.5px] leading-tight flex justify-between gap-2">
                         <span>{cut(m.name, 30)}{m.payer && m.payer !== 'center' ? <span className="block text-[10.5px] text-muted-foreground">via le compte de {nameOf(m.payer)}</span> : null}</span>
-                        {m.amount ? <span className="text-muted-foreground tabular-nums whitespace-nowrap">{kMonth(m.amount).replace('/mois', '')}</span> : null}
+                        {m.amount ? <span className="text-muted-foreground tabular-nums whitespace-nowrap">{kMonth(m.amount, cur).replace('/mois', '')}</span> : null}
                       </li>
                     ))}
                     {list.length > 7 && <li className="text-[11px] text-muted-foreground">+ {list.length - 7} autre(s)</li>}

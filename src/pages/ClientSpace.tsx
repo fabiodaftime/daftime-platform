@@ -40,6 +40,7 @@ const NAV: { key: TabKey; label: string; short?: string; icon: ShellNavItem['ico
 
 // Questions suggérées : langage e-commerce quand la cascade de marges existe, générique sinon.
 const SUGGESTIONS_ECOM = ['Combien je gagne par commande après la pub ?', 'Ma pub est-elle rentable ce mois-ci ?', 'Quand ma trésorerie sera-t-elle au plus bas ?'];
+const SUGGESTIONS_RESTO = ["Que me reste-t-il sur 100 de chiffre d'affaires ?", 'Combien de couverts par jour pour couvrir mes charges ?', 'Quelles échéances tombent dans les prochaines semaines ?'];
 const SUGGESTIONS_GENERIC = ["Quel est mon chiffre d'affaires ce mois-ci ?", 'Quel est mon poste de dépense le plus élevé ?', 'Comment a évolué ma marge par rapport au mois dernier ?'];
 
 function labelActivity(a: any): string {
@@ -134,15 +135,24 @@ function MonthlyTrend({ series, currency }: { series: Array<{ period: string; va
 
 // Un seul mois publié : ce qu'il reste à chaque étape, du CA à la marge après pub, puis après les charges fixes
 // (résultat d'exploitation) et, s'il est connu, le résultat net — la marge après pub n'est pas ce que le shop gagne.
-function MonthCascade({ dataJson, currency, period }: { dataJson: any; currency: string; period: string }) {
-  const steps = [
+// Restaurant : la cascade du métier — matières, personnel, frais d'exploitation, loyer.
+const RESTO_STEPS = [
+  { id: 'ca', label: "Chiffre d'affaires net", hint: 'hors taxes, après remises et offerts' },
+  { id: 'marge_brute', label: 'Après matières', hint: 'nourriture et boissons' },
+  { id: 'marge_personnel', label: 'Après personnel', hint: 'salaires, charges, extras — matières + personnel = prime cost' },
+  { id: 'marge_avant_loyer', label: "Après frais d'exploitation", hint: 'commissions de livraison, frais de paiement, énergie, autres charges' },
+  { id: 'ebitda', label: 'Après loyer', hint: "ton résultat d'exploitation" },
+  { id: 'resultat_net', label: 'Résultat net', hint: 'après amortissements et impôts' },
+];
+function MonthCascade({ dataJson, currency, period, resto = false }: { dataJson: any; currency: string; period: string; resto?: boolean }) {
+  const steps = (resto ? RESTO_STEPS : [
     { id: 'ca', label: "Chiffre d'affaires net", hint: 'ce que tu encaisses, hors taxes, remises et retours' },
     { id: 'cm1', label: 'Après coût des produits', hint: 'CM1' },
     { id: 'cm2', label: 'Après logistique & paiement', hint: 'CM2' },
     { id: 'cm3', label: 'Après pub', hint: 'CM3 — ce que tes ventes rapportent, avant tes charges fixes' },
     { id: 'ebitda', label: 'Après charges fixes', hint: "résultat d'exploitation (EBITDA) : équipe, outils, loyers, comptabilité" },
     { id: 'resultat_net', label: 'Résultat net', hint: 'après amortissements, intérêts et impôts' },
-  ].map((s) => ({ ...s, v: metricById(dataJson, s.id) })).filter((s) => s.v != null) as { id: string; label: string; hint: string; v: number }[];
+  ]).map((s) => ({ ...s, v: metricById(dataJson, s.id) })).filter((s) => s.v != null) as { id: string; label: string; hint: string; v: number }[];
   if (steps.length < 2) return null;
   const max = Math.max(...steps.map((s) => Math.abs(s.v)), 1);
   const money = moneyFmt(currency);
@@ -352,6 +362,8 @@ export default function ClientSpace() {
 
   const dj = dash?.data_json;
   const isEcom = metricById(dj, 'cm3') != null || series.some((s) => s.values.cm3 != null);
+  // Restaurant : secteur du dossier, ou rapport qui porte le prime cost (matières + personnel).
+  const isResto = /^restau/.test((client as any)?.activity_types?.slug ?? '') || metricById(dj, 'prime_cost_rate') != null;
 
   // Indicateurs (marge d'abord) ; le 1er devient le chiffre du bandeau. Repli CA / résultat hors e-commerce.
   const kpis = useMemo<Kpi[]>(() => {
@@ -364,6 +376,19 @@ export default function ClientSpace() {
     const out: Kpi[] = [];
     const cm3 = g('cm3'), cm3r = g('cm3_rate'), mer = g('mer'), be = g('breakeven_roas'), cpo = g('cm3_per_order'), aov = g('aov'), cash = g('cash_end');
     if (cm3 != null) out.push({ key: 'cm3', label: 'Marge après pub', raw: cm3, fmt: money, sub: cm3r != null ? `${num1(cm3r)} % de ton chiffre d'affaires` : undefined, delta: delta('cm3', cm3) });
+    if (isResto) {
+      // Le résultat d'abord, puis ce que le restaurateur pilote (matières + personnel) et son remplissage vs point mort.
+      const eb = g('ebitda'), ebr = g('marge_ebitda'), mal = g('marge_avant_loyer'), pc = g('prime_cost_rate'), fc = g('food_cost_rate'), pr = g('payroll_rate');
+      const cpd = g('covers_per_day'), bec = g('breakeven_covers_day'), tk = g('ticket_moyen');
+      if (eb != null) out.push({ key: 'ebitda', label: "Résultat d'exploitation", raw: eb, fmt: money, sub: ebr != null ? `${num1(ebr)} % de ton chiffre d'affaires, après matières, personnel et loyer` : 'après matières, personnel et loyer', delta: delta('ebitda', eb) });
+      else if (mal != null) out.push({ key: 'marge_avant_loyer', label: 'Résultat avant loyer', raw: mal, fmt: money, sub: 'loyer pas encore renseigné' });
+      if (pc != null) out.push({ key: 'prime_cost', label: 'Matières + personnel', raw: pc, fmt: (v) => `${num1(v)} %`,
+        sub: fc != null && pr != null ? `de ton CA · matières ${num1(fc)} %, personnel ${num1(pr)} %` : "de ton chiffre d'affaires",
+        status: pc <= 65 ? { ok: true, text: 'tenu' } : { ok: false, text: 'au-dessus de 65 %' } });
+      if (cpd != null) out.push({ key: 'covers', label: 'Couverts par jour', raw: cpd, fmt: (v) => Math.round(v).toLocaleString('fr-FR'),
+        sub: [bec != null ? `point mort à ${Math.ceil(bec)} couverts par jour` : '', tk != null ? `ticket moyen ${money(tk)}` : ''].filter(Boolean).join(' · ') || undefined,
+        status: bec != null ? (cpd >= bec ? { ok: true, text: 'au-dessus du point mort' } : { ok: false, text: 'sous le point mort' }) : undefined });
+    }
     const sym = curSymbol(client.currency ?? 'EUR');
     if (mer != null) out.push({ key: 'mer', label: `CA pour 1 ${sym} de pub`, raw: mer, fmt: (v) => `${num1(v)} ${sym}`, sub: be != null ? `point mort à ${num1(be)} ${sym}` : undefined,
       status: be != null ? (mer >= be ? { ok: true, text: 'au-dessus du point mort' } : { ok: false, text: 'sous le point mort' }) : undefined });
@@ -400,7 +425,9 @@ export default function ClientSpace() {
   const advisorName = advisor?.name ?? ADVISOR.name;
   const advisorInitials = advisorName.split(/\s+/).map((w: string) => w[0]).slice(0, 2).join('').toUpperCase();
   const points = ((dj?.points ?? []) as { tone?: string; text: string }[]).filter((p) => p?.text).slice(0, 3);
-  const suggestions = isEcom ? SUGGESTIONS_ECOM : SUGGESTIONS_GENERIC;
+  const suggestions = isEcom ? SUGGESTIONS_ECOM : isResto ? SUGGESTIONS_RESTO : SUGGESTIONS_GENERIC;
+  // Pièces du mois à déposer (catalogue du secteur) : un restaurant n'a pas de boutique en ligne à brancher.
+  const sectorDocs = isResto ? (((client as any)?.activity_types?.config?.documents ?? []) as unknown[]).filter((d): d is string => typeof d === 'string') : [];
   const noReportYet = periodsLoaded && availablePeriods.length === 0;
   const hero = kpis[0], rest = kpis.slice(1);
   const money = moneyFmt(client.currency ?? 'EUR');
@@ -457,15 +484,18 @@ export default function ClientSpace() {
           <div className="relative z-[1] max-w-2xl">
             <span className="inline-flex items-center gap-2 text-xs font-medium px-3 py-1 rounded-full bg-white/10 ring-1 ring-white/15"><Clock className="w-3.5 h-3.5" /> Ton premier rapport est en préparation</span>
             <h1 className="text-3xl sm:text-4xl font-semibold tracking-tight mt-4 text-balance">Bienvenue, {client.name}.</h1>
-            <p className="text-white/70 mt-3 text-[15px] leading-relaxed">Chaque mois, tu verras ici ta vraie marge, ce qu'il te reste après tes charges, si ta pub est rentable et comment évolue ta trésorerie.</p>
+            <p className="text-white/70 mt-3 text-[15px] leading-relaxed">{isResto
+              ? "Chaque mois, tu verras ici ce qu'il te reste après matières, personnel et loyer, ton point mort en couverts par jour, et les échéances qui arrivent sur ta trésorerie."
+              : "Chaque mois, tu verras ici ta vraie marge, ce qu'il te reste après tes charges, si ta pub est rentable et comment évolue ta trésorerie."}</p>
           </div>
         </section>
       </Item>
       <div className="grid gap-4 sm:grid-cols-3">
         {[
-          { t: 'On récupère tes données', d: "Shopify, banque, compta : on s'en occupe, tu n'as rien à faire." },
+          isResto ? { t: 'Tu déposes tes pièces', d: "Rapports de caisse, relevés bancaires, factures fournisseurs, paie : dans l'onglet Documents." }
+            : { t: 'On récupère tes données', d: "Shopify, banque, compta : on s'en occupe, tu n'as rien à faire." },
           { t: 'On analyse', d: `${advisorName} vérifie tout et construit ton rapport.` },
-          { t: 'Tu reçois ton rapport', d: 'Les 3 points du mois, tes marges, ta trésorerie.' },
+          { t: 'Tu reçois ton rapport', d: isResto ? 'Les 3 points du mois, ton prime cost, ton point mort, ta trésorerie à 13 semaines.' : 'Les 3 points du mois, tes marges, ta trésorerie.' },
         ].map((s, i) => (
           <Item key={i}>
             <div className="surface p-5 h-full">
@@ -555,7 +585,7 @@ export default function ClientSpace() {
             <Item>
               {series.filter((s) => s.values.ca != null).length >= 2
                 ? <MonthlyTrend series={series} currency={client.currency} />
-                : <MonthCascade dataJson={dj} currency={client.currency} period={period} />}
+                : <MonthCascade dataJson={dj} currency={client.currency} period={period} resto={isResto} />}
             </Item>
 
             <div className="grid grid-cols-1 lg:grid-cols-5 gap-4">
@@ -616,9 +646,24 @@ export default function ClientSpace() {
 
         {tab === 'documents' && (
           <section className="surface p-6 sm:p-8 max-w-3xl">
-            <span className="eyebrow">Envoyer un document</span>
-            <h1 className="text-xl font-semibold mt-1">Tu n'as rien à déposer</h1>
-            <p className="text-sm text-muted-foreground mt-2 max-w-2xl">On récupère nous-mêmes tes données (Shopify, banque, compta…). Ce dépôt sert seulement si tu veux transmettre un document précis à {advisorName} : contrat, facture, devis…</p>
+            <span className="eyebrow">{isResto ? 'Tes pièces du mois' : 'Envoyer un document'}</span>
+            <h1 className="text-xl font-semibold mt-1">{isResto ? 'Dépose les pièces de ton mois' : "Tu n'as rien à déposer"}</h1>
+            {isResto ? (
+              <>
+                <p className="text-sm text-muted-foreground mt-2 max-w-2xl">Ton rapport se construit à partir de tes pièces. Dépose-les dès qu'elles sont prêtes, dans le format où tu les as (export, PDF, photo) : {advisorName} s'occupe du reste.</p>
+                {sectorDocs.length > 0 && (
+                  <ul className="mt-5 grid gap-2 sm:grid-cols-2">
+                    {sectorDocs.map((d) => (
+                      <li key={d} className="flex items-start gap-2 text-sm rounded-lg border bg-background px-3 py-2.5">
+                        <FileText className="w-4 h-4 mt-0.5 shrink-0 text-muted-foreground" /> <span>{d}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </>
+            ) : (
+              <p className="text-sm text-muted-foreground mt-2 max-w-2xl">On récupère nous-mêmes tes données (Shopify, banque, compta…). Ce dépôt sert seulement si tu veux transmettre un document précis à {advisorName} : contrat, facture, devis…</p>
+            )}
             <div className="flex flex-wrap items-center gap-2 mt-6 mb-3 text-sm">
               <span className="text-muted-foreground">Il concerne</span>
               <select value={docPeriod} onChange={(e) => setDocPeriod(e.target.value)} aria-label="Mois du document" className="h-9 rounded-lg border bg-background px-3 text-sm font-medium capitalize">

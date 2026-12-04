@@ -1,9 +1,10 @@
 // Cartographie des flux d'un dossier — lecture (cockpit et espace client).
 // Sankey « d'où vient l'argent → sur quel compte → où il part », organigramme, comptes, qui on paye et comment.
-import { Fragment, useMemo } from 'react';
+import { Fragment, useContext, useMemo } from 'react';
 import { ResponsiveContainer, Sankey, Tooltip } from 'recharts';
 import { ArrowRight, Building2, CreditCard, HelpCircle, Landmark, User, Wallet, Repeat, Network } from 'lucide-react';
 import { FlowNetwork } from './FlowNetwork';
+import { FlowCurrency, kAmount } from './ecosystem';
 import type { FlowAccount, FlowEntity, FlowMap, OutCategory } from '../../../supabase/functions/_shared/flowMap';
 
 const CAT_LABEL: Record<OutCategory, string> = {
@@ -18,7 +19,6 @@ const IN_COLOR = '#1E7B4F';
 const ACC_COLOR = '#1F2937';
 
 const eur = (x: number, currency = 'EUR') => new Intl.NumberFormat('fr-FR', { style: 'currency', currency, maximumFractionDigits: 0 }).format(x);
-const k = (x: number) => (Math.abs(x) >= 1000 ? `${Math.round(x / 1000).toLocaleString('fr-FR')} k€` : `${Math.round(x)} €`);
 
 function Certainty({ c }: { c: string }) {
   return c === 'confirmé'
@@ -40,13 +40,14 @@ function Section({ icon, title, hint, children }: { icon: React.ReactNode; title
 const short = (s: string) => (s.length > 20 ? `${s.slice(0, 19)}…` : s);
 function SankeyNode(props: any) {
   const { x, y, width, height, payload } = props;
+  const cur = useContext(FlowCurrency);
   const right = (payload.depth ?? 1) > 0;
   return (
     <g>
       <rect x={x} y={y} width={width} height={Math.max(height, 2)} fill={payload.color} rx={2} />
       <text x={right ? x + width + 8 : x - 8} y={y + height / 2} textAnchor={right ? 'start' : 'end'} dominantBaseline="middle" fontSize={12} fill="currentColor">
         <tspan fontWeight={600}>{short(payload.name)}</tspan>
-        <tspan dx={6} fill="#6B7280">{k(payload.value)}</tspan>
+        <tspan dx={6} fill="#6B7280">{kAmount(payload.value, cur)}</tspan>
       </text>
     </g>
   );
@@ -102,6 +103,7 @@ export function FlowMapView({ map, currency = 'EUR' }: { map: FlowMap; currency?
   const totalOut = map.outflows.filter((f) => f.category !== 'interne').reduce((s, f) => s + (f.amount_month ?? 0), 0);
 
   return (
+    <FlowCurrency.Provider value={currency}>
     <div className="space-y-4">
       {map.summary && (
         <section className="surface p-5 sm:p-6">
@@ -234,5 +236,6 @@ export function FlowMapView({ map, currency = 'EUR' }: { map: FlowMap; currency?
         )}
       </div>
     </div>
+    </FlowCurrency.Provider>
   );
 }

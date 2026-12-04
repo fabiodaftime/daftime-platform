@@ -24,6 +24,7 @@ import { bankRows, bankTxsToPennylaneCsv, extractToFacts, readFacts, type Fact }
 import { connectorFactsToExtract } from "../_shared/shopifyql.ts";
 import { forecastCash, type CashForecast } from "../_shared/cashForecast.ts";
 import { leverScenario, paymentLevers, type PaymentLevers } from "../_shared/paymentLevers.ts";
+import { sectorOf } from "../_shared/sector.ts";
 import { applyAdsSpend, applyCostParams, channelMargin, cohortMetrics, completeLogistics, estimatePaymentFees, finalize, guardComponents, mergeParsed, netShippingBilled, returnsByProduct, stockByProduct, type AdsSpend, type CostParams } from "../_shared/standardizeCore.ts";
 import { reliabilityIndex, runControls, type Control } from "../_shared/controls.ts";
 import { sanitizeFlowMap, type FlowMap } from "../_shared/flowMap.ts";
@@ -43,7 +44,7 @@ const WALL_BUDGET_MS = 45_000;
 const ACTIVITY_GUIDE: Record<string, string> = {
   ecommerce: "KPIs : chiffre d'affaires, marge brute, coût d'acquisition (CAC/MER/ROAS), panier moyen, taux de marge. Charges typiques : achats/COGS, publicité, frais de plateforme (Shopify/Stripe), logistique.",
   coach: "KPIs : chiffre d'affaires, nombre de clients/sessions, taux de remplissage, panier moyen. Charges typiques : outils, marketing, sous-traitance.",
-  restaurant: "KPIs : chiffre d'affaires, food cost %, masse salariale %, ticket moyen. Charges typiques : achats matières, personnel, loyer, énergie.",
+  restaurant: "Restaurant. Le CA est le chiffre d'affaires NET hors taxes du rapport de caisse (Z de clôture ou export de la caisse), après remises et offerts, service charge inclus s'il reste à l'établissement — jamais les encaissements bancaires. Les couverts sont ceux servis sur place. Matières = achats de nourriture ET de boissons du mois (corrigés de l'inventaire s'il existe). Personnel = salaires, charges patronales (MPF à Hong Kong), extras, logement. Loyer = loyer, charges, management fee, taxes foncières, part variable sur le CA. Les ventes en livraison s'entendent AVANT commission ; les commissions des plateformes (Foodpanda, Keeta, Deliveroo, Talabat, Uber Eats) sont une charge à part. Ne calcule aucun ratio : ils sont dérivés par le code.",
   holding: "Structure : remontées par filiale, dividendes reçus, frais de holding, consolidation simple. KPIs : résultat consolidé, trésorerie par entité.",
   services: "KPIs : chiffre d'affaires, taux journalier moyen, taux d'occupation/staffing, créances clients. Charges typiques : masse salariale, sous-traitance, frais généraux.",
 };
@@ -408,7 +409,7 @@ Deno.serve(async (req) => {
           type: "object",
           properties: {
             source_type: { type: "string", enum: ["sales_export", "ads_dashboard", "bank_statement", "invoice", "payroll", "pnl", "other"] },
-            currency: { type: "string", description: "Code ISO de la devise principale des montants (EUR, AED, USD, GBP…)" },
+            currency: { type: "string", description: "Code ISO de la devise principale des montants (EUR, AED, HKD, USD, GBP…)" },
             period_covered: { type: "string", description: "Plage de dates couverte par le document, telle qu'affichée (ex. 2026-01-01 → 2026-08-31)" },
             fields: {
               type: "array",
@@ -455,12 +456,13 @@ Deno.serve(async (req) => {
       guardComponents(llmExtracts, merged.values, merged.flags, currency);
       const out = finalize({ tpl, activity, currency, period, entity: (client as { name?: string }).name ?? null,
         merged, llmExtracts, factor, fxSource, skipped,
+        establishment: sectorOf(activity) === "restaurant" ? costParams?.restaurant : null,
         expectedBreakdowns: (at?.config as { expected_breakdowns?: { key: string; label: string }[] })?.expected_breakdowns });
       const bankAccounts = [...new Set(merged.kept.flatMap((e) => (e.aux?.bankAccounts as string[] | undefined) ?? []))];
       // 6) CONTRÔLES CROISÉS + INDICE DE FIABILITÉ (onglet Audit, accueil) — comparés au mois précédent standardisé.
       const { data: prevSd } = await admin.from("standardized_data").select("data").eq("client_id", client_id).eq("period", prevP).eq("is_current", true).maybeSingle();
       const cur = flatValues(out.data);
-      const controls = runControls(cur, prevSd ? flatValues(prevSd.data) : null, merged.kept, currency, { cogsMissing: merged.cogsMissing });
+      const controls = runControls(cur, prevSd ? flatValues(prevSd.data) : null, merged.kept, currency, { cogsMissing: merged.cogsMissing, activity });
       // Transactions brutes des 90 derniers jours (registre) : projection de trésorerie, leviers, contrôle de la carte.
       const [y, mo] = period.slice(0, 7).split("-").map(Number);
       const asOf = new Date(Date.UTC(y, mo, 0)).toISOString().slice(0, 10);
@@ -473,8 +475,13 @@ Deno.serve(async (req) => {
           for (let off = 0; off < 20000; off += 1000) {
             const { data: page } = await admin.from("src_bank_transactions").select("tx_date, amount, counterparty, label, account, currency, source")
               .eq("client_id", client_id).gte("tx_date", since).lte("tx_date", asOf).order("tx_date").range(off, off + 999);
-            // Devise d'origine conservée dans le registre : on ne projette que les flux dans la devise du client.
-            txs.push(...((page ?? []) as RegTx[]).filter((t) => !t.currency || t.currency === currency).map((t) => ({ ...t, amount: Number(t.amount) })));
+            // Devise d'origine conservée dans le registre : un compte tenu dans une autre devise (compte USD d'un
+            // dossier en HKD, par exemple) est converti au taux du mois ; sans taux connu, ses flux restent écartés.
+            txs.push(...((page ?? []) as RegTx[]).flatMap((t) => {
+              const c = (t.currency ?? "").toUpperCase();
+              if (!c || c === currency.toUpperCase()) return [{ ...t, amount: Number(t.amount) }];
+              return typeof factor[c] === "number" ? [{ ...t, amount: Number(t.amount) * factor[c] }] : [];
+            }));
             if (!page || page.length < 1000) break;
           }
           // API Pennylane préférée au relevé déposé (jamais les deux : pas de double comptage).
@@ -496,7 +503,7 @@ Deno.serve(async (req) => {
           : { id: "carte_flux", label: "Carte des flux ↔ classement du relevé", status: "ok", detail: `Les dépenses du mois sont classées comme le décrit la carte des flux (${flowMap.outflows.length} postes de sortie).` };
         controls.push(ctl);
       }
-      const reliability = reliabilityIndex(cur, controls, merged.kept);
+      const reliability = reliabilityIndex(cur, controls, merged.kept, activity);
       // 7) TRÉSORERIE À 13 SEMAINES (registre : flux au jour) — seulement si la trésorerie de fin de mois est connue.
       let cashForecast: unknown = null;
       let paymentLv: PaymentLevers | null = null;

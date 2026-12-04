@@ -8,6 +8,7 @@
 //   - USD (Digit, PCGroup)
 //   - EUR (Prime Circle)
 //   - AED (Nowmade, Labarile, Skalis)
+//   - HKD (clients de Hong Kong, restauration)
 //
 // Règles :
 //   1. Arrondi "bankers' rounding" demi-pair INTERDIT — on utilise
@@ -22,12 +23,13 @@
 //      défini, jamais Infinity).
 // ============================================================================
 
-export type SupportedCurrency = 'USD' | 'EUR' | 'AED';
+export type SupportedCurrency = 'USD' | 'EUR' | 'AED' | 'HKD';
 
 export const CURRENCY_DECIMALS: Record<SupportedCurrency, number> = {
   USD: 2,
   EUR: 2,
   AED: 2,
+  HKD: 2,
 };
 
 /** Arrondit "half away from zero" à `decimals` décimales. */

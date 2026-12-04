@@ -26,7 +26,7 @@ export interface RenderCtx {
   history: { months: string[]; series: Record<string, (number | null)[]>; labels: Record<string, string> };
   breakdowns?: Record<string, Breakdown>;
   targets?: Record<string, number>;
-  fxRate?: number; // taux AED pour 1 EUR (bascule devise) — injecté par renderDashboardWithFx ; repli constant sinon
+  fxRate?: number; // unités de la devise locale (AED, HKD) pour 1 EUR (bascule devise) — injecté par renderDashboardWithFx ; repli constant sinon
   bridge?: Bridge | null;      // pont d'écarts de marge (déterministe) — widget "bridge"
   cashForecast?: CashForecast | null; // trésorerie à 13 semaines — widget "cash_forecast"
   paymentLevers?: PaymentLevers | null; // argent avancé + leviers de décalage — widget "payment_levers"
@@ -44,7 +44,8 @@ export interface Widget {
     | "points"  // les 3 points du mois (doctrine) — lit ctx.points
     | "bridge" // pont d'écarts de marge vs M-1 — lit ctx.bridge
     | "cash_forecast" // trésorerie à 13 semaines (point bas) — lit ctx.cashForecast
-    | "payment_levers"; // argent avancé par poste + leviers de décalage — lit ctx.paymentLevers
+    | "payment_levers" // argent avancé par poste + leviers de décalage — lit ctx.paymentLevers
+    | "scheduled"; // échéances fixes à venir (loyer, salaires, fournisseurs récurrents) — lit ctx.cashForecast.scheduled
   title?: string; metrics?: string[]; items?: { metric: string }[]; breakdown?: string;
   line?: string; // widget "combo" : id de la métrique tracée en courbe (2e axe)
   rows?: { label: string; value: number | null; unit?: string; type?: string; change_pct?: number | null }[];
@@ -86,8 +87,11 @@ function fmt(value: number | null | undefined, unit = "", currency = "EUR"): str
 }
 // Montant en texte BRUT (jeton retiré) — pour les attributs HTML et libellés où on ne peut pas injecter de <span>.
 const fmtPlain = (value: number | null | undefined, unit = "", currency = "EUR"): string => detokMoney(fmt(value, unit, currency));
+// Tuile de chiffre-clé : un grand montant dans une devise à code (« 1 460 000 HKD ») ne tient pas à la taille
+// nominale et serait tronqué — on réduit le corps plutôt que de couper le chiffre.
+const vSize = (text: string): string => (text.length > 12 ? " xl" : text.length > 9 ? " l" : "");
 // Indicateurs où MOINS = MIEUX (coûts, retours, point mort…) : une hausse s'affiche en rouge.
-export const LOWER_IS_BETTER = /^(refunds|discounts|logistics_per_order|variable_costs|fixed_costs|refund_rate|ads_total|ads_meta|ads_google|cogs|shipping_cost|payment_fees|platform_fees|marketplace_fees|payroll|other_opex|total_opex|cac|cpa_order|cpc|cpm|breakeven_roas|stock_days|bfr|bfr_days|payback_cac|commission_rate_global|marketplace_fee_rate|psp_fee_rate)$/;
+export const LOWER_IS_BETTER = /^(refunds|discounts|logistics_per_order|variable_costs|fixed_costs|refund_rate|ads_total|ads_meta|ads_google|cogs|shipping_cost|payment_fees|platform_fees|marketplace_fees|payroll|other_opex|total_opex|cac|cpa_order|cpc|cpm|breakeven_roas|stock_days|bfr|bfr_days|payback_cac|commission_rate_global|marketplace_fee_rate|psp_fee_rate|food_cost|beverage_cost|prime_cost|rent|energy|marketing|delivery_fees|comps|food_cost_rate|kitchen_cost_rate|beverage_cost_rate|payroll_rate|prime_cost_rate|rent_rate|delivery_fee_rate|discount_rate|food_cost_per_cover|payroll_per_cover|breakeven_ca|breakeven_covers_day)$/;
 const changeHtml = (pct?: number | null, id?: string) => {
   if (pct == null) return "";
   const good = id && LOWER_IS_BETTER.test(id) ? pct <= 0 : pct >= 0;
@@ -123,7 +127,7 @@ const toEN = (n: string) => { const t = n.trim(); return ISO2_EN[t.toUpperCase()
 function reportCss(th: ReturnType<typeof resolveTheme>, headFont: string): string {
   const A = safeColor(th.accent, "#C2410C"), AI = safeColor(th.accentInk, "#9A3412");
   const G = safeColor(th.good, "#1E7B4F"), W = safeColor(th.warn, "#B7791F"), B = safeColor(th.bad, "#B42318");
-  return "\nbody.report{background:var(--bg);font-size:15px}\n.report .dash{max-width:1240px}\n.rhead{background:var(--card);margin:0 calc(-1*clamp(16px,4vw,30px)) 0;padding:clamp(18px,3vw,26px) clamp(16px,4vw,30px) 16px;border-bottom:1px solid var(--ink)}\n.rhead-row{display:flex;align-items:center;gap:18px;max-width:1240px;margin:0 auto}\n.rhead-logo{height:42px;max-width:150px;object-fit:contain;border-radius:3px}\n.rhead-id{flex:1;min-width:0}\n.report .eyebrow{font-size:10.5px;letter-spacing:.2em;text-transform:uppercase;color:var(--mut);opacity:1;margin-bottom:4px;font-weight:600}\n.rhead h1{margin:0;font-family:HEADFONT;font-weight:400;font-size:clamp(30px,3.2vw,46px);line-height:.95;letter-spacing:.02em;text-transform:uppercase}\n.rhead-right{text-align:right;flex:0 0 auto}\n.rhead-period{font-family:HEADFONT;font-size:clamp(18px,1.6vw,24px);letter-spacing:.05em;text-transform:uppercase;line-height:1}\n.report .cur-switch{background:var(--bg);border:1px solid var(--bd);margin-top:8px}\n.report .cur-switch button{color:var(--mut);opacity:1}\n.report .cur-switch button.on{background:var(--ink);color:#fff}\n.report .tabs{gap:0;flex-wrap:nowrap;overflow-x:auto;border-bottom:1px solid var(--bd);margin:0 0 26px;scrollbar-width:none}\n.report .tab{border:0;border-radius:0;background:transparent;padding:15px 16px 12px;font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--mut);border-bottom:2px solid transparent;white-space:nowrap;font-weight:600}\n.report .tab:hover{color:var(--ink);border-color:transparent;border-bottom-color:var(--bd)}\n.report .tab.on{background:transparent;color:var(--ink);border-bottom-color:ACCENT;box-shadow:none}\n.report .page-h{border-bottom:0;margin:0 0 16px;padding:0}\n.report .page-h h2{font-family:HEADFONT;font-weight:400;font-size:clamp(26px,2.4vw,34px);letter-spacing:.03em;text-transform:uppercase;line-height:1}\n.report .grid{grid-template-columns:repeat(12,minmax(0,1fr));gap:16px}\n.report .cell.full{grid-column:1/-1}.report .cell.wide,.report .cell.half{grid-column:span 6}\n@media(max-width:900px){.report .cell.wide,.report .cell.half{grid-column:1/-1}}\n.report .card{border-radius:var(--r);box-shadow:none;border:1px solid var(--bd);padding:18px 20px 14px}\n.report .card-t{font-size:11.5px;text-transform:uppercase;letter-spacing:.13em;color:var(--mut);font-weight:600;margin-bottom:12px}\n.report .echart{height:clamp(230px,24vw,270px)}\n.report .kpis{grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:0;border:1px solid var(--bd);border-radius:var(--r);background:var(--card);overflow:hidden}\n.rkpi{padding:16px 18px 8px;border-right:1px solid var(--bd);border-bottom:1px solid var(--bd);margin:0 -1px -1px 0;display:flex;flex-direction:column;min-height:138px;position:relative;min-width:0}\n.rkpi-l{font-size:10.5px;letter-spacing:.13em;text-transform:uppercase;color:var(--mut);font-weight:600;line-height:1.35;min-height:28px}\n.rkpi-v{font-family:HEADFONT;font-size:clamp(28px,2.3vw,38px);line-height:1;letter-spacing:.01em;margin-top:6px;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}\n.rkpi-f{display:flex;align-items:center;gap:6px;margin-top:8px}\n.rkpi-vs{font-size:11px;color:var(--mut)}\n.rkpi-b{font-size:11px;margin-top:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600}\n.report .rkpi .rk-spark{height:26px;width:100%;margin-top:auto}\n.report .kpi-drill:hover{transform:none;background:var(--bg);box-shadow:none}\n.report .kpi-drill::after{top:12px;right:12px}\n.report .chg{border-radius:3px;font-size:11px;padding:1px 6px}\n.report .chg.up{color:GOODC;background:#1E7B4F14}.report .chg.down{color:BADC;background:#B4231812}\n.report .b-good{color:GOODC}.report .b-warn{color:WARNC}.report .b-bad{color:BADC}\n.report .pts{border:1px solid var(--bd);border-left:3px solid ACCENT;background:var(--card);padding:18px 22px 16px}\n.report .pts .card-t{color:var(--ink)}\n.report .pts-l{gap:11px}\n.report .pt{font-size:16px;line-height:1.45}\n.report .pt::before{background:var(--ink);border-radius:2px;width:24px;height:24px;font-family:HEADFONT;font-weight:400;font-size:16px}\n.report .pt.warn::before{background:WARNC}.report .pt.good::before{background:GOODC}\n.report .callout{border:1px solid var(--bd);border-left:3px solid var(--ink);border-radius:var(--r);font-size:14.5px;line-height:1.55;padding:14px 18px}\n.report .callout.warn{border-left-color:WARNC}.report .callout.good{border-left-color:GOODC}\n.report .co-ic{display:none}\n.report .co-t{font-size:11.5px;text-transform:uppercase;letter-spacing:.13em;color:var(--mut);font-weight:600;margin-bottom:5px}\n.report .tbl{font-size:14px}.report .tbl th{letter-spacing:.1em}\n.report .tbl tr.tot td{border-top:1px solid var(--ink)}\n.report .rk-track{height:6px;border-radius:0}.report .rk-bar{border-radius:0}\n.report .foot{letter-spacing:.16em}\n.report a{color:ACCENTINK}\n@media(max-width:640px){.rhead-row{flex-wrap:wrap}.rhead-right{text-align:left}.report .page-h h2{font-size:24px}}\n"
+  return "\nbody.report{background:var(--bg);font-size:15px}\n.report .dash{max-width:1240px}\n.rhead{background:var(--card);margin:0 calc(-1*clamp(16px,4vw,30px)) 0;padding:clamp(18px,3vw,26px) clamp(16px,4vw,30px) 16px;border-bottom:1px solid var(--ink)}\n.rhead-row{display:flex;align-items:center;gap:18px;max-width:1240px;margin:0 auto}\n.rhead-logo{height:42px;max-width:150px;object-fit:contain;border-radius:3px}\n.rhead-id{flex:1;min-width:0}\n.report .eyebrow{font-size:10.5px;letter-spacing:.2em;text-transform:uppercase;color:var(--mut);opacity:1;margin-bottom:4px;font-weight:600}\n.rhead h1{margin:0;font-family:HEADFONT;font-weight:400;font-size:clamp(30px,3.2vw,46px);line-height:.95;letter-spacing:.02em;text-transform:uppercase}\n.rhead-right{text-align:right;flex:0 0 auto}\n.rhead-period{font-family:HEADFONT;font-size:clamp(18px,1.6vw,24px);letter-spacing:.05em;text-transform:uppercase;line-height:1}\n.report .cur-switch{background:var(--bg);border:1px solid var(--bd);margin-top:8px}\n.report .cur-switch button{color:var(--mut);opacity:1}\n.report .cur-switch button.on{background:var(--ink);color:#fff}\n.report .tabs{gap:0;flex-wrap:nowrap;overflow-x:auto;border-bottom:1px solid var(--bd);margin:0 0 26px;scrollbar-width:none}\n.report .tab{border:0;border-radius:0;background:transparent;padding:15px 16px 12px;font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--mut);border-bottom:2px solid transparent;white-space:nowrap;font-weight:600}\n.report .tab:hover{color:var(--ink);border-color:transparent;border-bottom-color:var(--bd)}\n.report .tab.on{background:transparent;color:var(--ink);border-bottom-color:ACCENT;box-shadow:none}\n.report .page-h{border-bottom:0;margin:0 0 16px;padding:0}\n.report .page-h h2{font-family:HEADFONT;font-weight:400;font-size:clamp(26px,2.4vw,34px);letter-spacing:.03em;text-transform:uppercase;line-height:1}\n.report .grid{grid-template-columns:repeat(12,minmax(0,1fr));gap:16px}\n.report .cell.full{grid-column:1/-1}.report .cell.wide,.report .cell.half{grid-column:span 6}\n@media(max-width:900px){.report .cell.wide,.report .cell.half{grid-column:1/-1}}\n.report .card{border-radius:var(--r);box-shadow:none;border:1px solid var(--bd);padding:18px 20px 14px}\n.report .card-t{font-size:11.5px;text-transform:uppercase;letter-spacing:.13em;color:var(--mut);font-weight:600;margin-bottom:12px}\n.report .echart{height:clamp(230px,24vw,270px)}\n.report .kpis{grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:0;border:1px solid var(--bd);border-radius:var(--r);background:var(--card);overflow:hidden}\n.rkpi{padding:16px 18px 8px;border-right:1px solid var(--bd);border-bottom:1px solid var(--bd);margin:0 -1px -1px 0;display:flex;flex-direction:column;min-height:138px;position:relative;min-width:0}\n.rkpi-l{font-size:10.5px;letter-spacing:.13em;text-transform:uppercase;color:var(--mut);font-weight:600;line-height:1.35;min-height:28px}\n.rkpi-v{font-family:HEADFONT;font-size:clamp(28px,2.3vw,38px);line-height:1;letter-spacing:.01em;margin-top:6px;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}\n.rkpi-v.l{font-size:clamp(22px,1.8vw,29px)}\n.rkpi-v.xl{font-size:clamp(18px,1.5vw,24px)}\n.rkpi-f{display:flex;align-items:center;gap:6px;margin-top:8px}\n.rkpi-vs{font-size:11px;color:var(--mut)}\n.rkpi-b{font-size:11px;margin-top:5px;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-weight:600}\n.report .rkpi .rk-spark{height:26px;width:100%;margin-top:auto}\n.report .kpi-drill:hover{transform:none;background:var(--bg);box-shadow:none}\n.report .kpi-drill::after{top:12px;right:12px}\n.report .chg{border-radius:3px;font-size:11px;padding:1px 6px}\n.report .chg.up{color:GOODC;background:#1E7B4F14}.report .chg.down{color:BADC;background:#B4231812}\n.report .b-good{color:GOODC}.report .b-warn{color:WARNC}.report .b-bad{color:BADC}\n.report .pts{border:1px solid var(--bd);border-left:3px solid ACCENT;background:var(--card);padding:18px 22px 16px}\n.report .pts .card-t{color:var(--ink)}\n.report .pts-l{gap:11px}\n.report .pt{font-size:16px;line-height:1.45}\n.report .pt::before{background:var(--ink);border-radius:2px;width:24px;height:24px;font-family:HEADFONT;font-weight:400;font-size:16px}\n.report .pt.warn::before{background:WARNC}.report .pt.good::before{background:GOODC}\n.report .callout{border:1px solid var(--bd);border-left:3px solid var(--ink);border-radius:var(--r);font-size:14.5px;line-height:1.55;padding:14px 18px}\n.report .callout.warn{border-left-color:WARNC}.report .callout.good{border-left-color:GOODC}\n.report .co-ic{display:none}\n.report .co-t{font-size:11.5px;text-transform:uppercase;letter-spacing:.13em;color:var(--mut);font-weight:600;margin-bottom:5px}\n.report .tbl{font-size:14px}.report .tbl th{letter-spacing:.1em}\n.report .tbl tr.tot td{border-top:1px solid var(--ink)}\n.report .rk-track{height:6px;border-radius:0}.report .rk-bar{border-radius:0}\n.kpis-t{font-size:11.5px;text-transform:uppercase;letter-spacing:.13em;color:var(--mut);font-weight:600;margin:6px 0 8px}\n.report .foot{letter-spacing:.16em}\n.report a{color:ACCENTINK}\n@media(max-width:640px){.rhead-row{flex-wrap:wrap}.rhead-right{text-align:left}.report .page-h h2{font-size:24px}}\n"
     .replace(/HEADFONT/g, headFont).replace(/ACCENTINK/g, AI).replace(/ACCENT/g, A)
     .replace(/GOODC/g, G).replace(/WARNC/g, W).replace(/BADC/g, B);
 }
@@ -144,7 +148,7 @@ export function renderDashboard(ctx: RenderCtx, plan: DashPlan): string {
   // "full" = pleine largeur (graphes larges) ; "wide" = 2/3 ; le reste tient en 1/3 pour densifier (4-10 widgets/page).
   // callout = bandeau d'analyse → TOUJOURS pleine largeur (bande fine sur toute la largeur, jamais un bloc 1/3 épais).
   const fullTypes = new Set(["kpi_row", "map", "flow", "calendar", "matrix", "river", "table", "trend_grid", "sankey", "scorecard", "matrix_table", "callout", "points", "payment_levers"]);
-  const wideTypes = new Set(["funnel", "waterfall", "combo", "stacked_area", "stacked", "comparison", "histogram", "scatter", "bridge", "cash_forecast"]);
+  const wideTypes = new Set(["funnel", "waterfall", "combo", "stacked_area", "stacked", "comparison", "histogram", "scatter", "bridge", "cash_forecast", "scheduled"]);
   const cellCls = (t: string) => (fullTypes.has(t) ? "full" : wideTypes.has(t) ? "wide" : "half");
   const col = (i: number) => palette[i % palette.length];
   // Couleur qui se DISTINGUE d'une autre (ex. courbe sur des barres) : accent si assez contrasté, sinon palette.
@@ -196,11 +200,17 @@ export function renderDashboard(ctx: RenderCtx, plan: DashPlan): string {
       const head = M.ads_headroom?.value, v = head != null ? assess("ads_headroom", head, ctx.activity, ctx.benchmarks) : null;
       vb = { level: v?.level ?? "warn", note: `point mort ${fmtPlain(M.breakeven_roas.value, "x")}${head != null ? ` · sécurité ${head >= 0 ? "+" : ""}${Math.round(head)} %` : ""}` };
     }
+    // Restaurant : la fréquentation se juge contre le point mort de l'établissement, jamais contre une norme.
+    if (id === "covers_per_day" && has("breakeven_covers_day")) {
+      const sm = M.safety_margin?.value, v = sm != null ? assess("safety_margin", sm, ctx.activity, ctx.benchmarks) : null;
+      vb = { level: v?.level ?? ((m.value as number) >= (M.breakeven_covers_day.value as number) ? "warn" : "bad"),
+        note: `point mort ${Math.ceil(M.breakeven_covers_day.value as number)} couverts/j${sm != null ? ` · sécurité ${sm >= 0 ? "+" : ""}${Math.round(sm)} %` : ""}` };
+    }
     if (id === "cash_end" && ctx.cashForecast?.low) {
       const f = ctx.cashForecast, d = f.low.date;
       vb = { level: f.below_zero ? "bad" : f.low.balance < f.start.balance * 0.5 ? "warn" : "good", note: `point bas ${fmtPlain(f.low.balance, ctx.currency, ctx.currency)} le ${d.slice(8, 10)}/${d.slice(5, 7)}` };
     }
-    return `<div class="rkpi${dCls}"${dAttr}><div class="rkpi-l">${esc(m.label)}</div><div class="rkpi-v">${esc(fmt(m.value, m.unit, ctx.currency))}</div>` +
+    return `<div class="rkpi${dCls}"${dAttr}><div class="rkpi-l">${esc(m.label)}</div><div class="rkpi-v${vSize(fmtPlain(m.value, m.unit, ctx.currency))}">${esc(fmt(m.value, m.unit, ctx.currency))}</div>` +
       `<div class="rkpi-f">${changeHtml(m.change_pct, id) || '<span class="chg flat">—</span>'}<span class="rkpi-vs">vs M-1</span></div>` +
       (vb ? `<div class="rkpi-b b-${vb.level}" title="${esc(vb.note)}">${esc(vb.note)}</div>` : "") + spHtml + `</div>`;
   };
@@ -227,7 +237,7 @@ export function renderDashboard(ctx: RenderCtx, plan: DashPlan): string {
       case "kpi_row": {
         const ids = (w.items?.map((i) => i.metric) ?? w.metrics ?? []).filter((id) => has(id)).slice(0, 6);
         if (!ids.length) return "";
-        return `<div class="kpis">${ids.map((id, i) => kpiTile(id, i)).join("")}</div>`;
+        return `${w.title ? `<div class="kpis-t">${esc(w.title)}</div>` : ""}<div class="kpis">${ids.map((id, i) => kpiTile(id, i)).join("")}</div>`;
       }
       case "line": {
         const ids = (w.metrics ?? []).filter((id) => ctx.history.series[id]);
@@ -253,10 +263,15 @@ export function renderDashboard(ctx: RenderCtx, plan: DashPlan): string {
         // Doctrine : cascade CA → CM1 → CM2 → CM3 quand elle existe ; sinon l'ancienne chaîne P&L.
         const cmChain = ["ca", "cm1", "cm2", "cm3"].filter(has);
         // Chaîne demandée explicitement (ex. jusqu'à l'EBITDA) si elle ne contient que des paliers de la cascade.
-        const asked = ids[0] === "ca" && ids.length >= 3 && ids.every((x) => ["ca", "cm1", "cm2", "cm3", "ebitda"].includes(x)) ? ids : null;
+        // Restaurant : CA → après matières → après personnel → avant loyer → résultat d'exploitation.
+        const RESTO_CHAIN = ["ca", "marge_brute", "marge_personnel", "marge_avant_loyer", "ebitda"];
+        const restoChain = ids.some((x) => x === "marge_personnel" || x === "marge_avant_loyer") && ids.every((x) => RESTO_CHAIN.includes(x));
+        const asked = ids[0] === "ca" && ids.length >= 3 && (restoChain || ids.every((x) => ["ca", "cm1", "cm2", "cm3", "ebitda"].includes(x))) ? ids : null;
         const chain = asked ?? (cmChain.length >= 3 ? cmChain : ["ca", "marge_brute", "ebitda", "resultat_net"].filter(has));
         const dl: Record<string, string> = { "ca>marge_brute": M["cogs"]?.label ?? "Coût des ventes", "marge_brute>ebitda": M["total_opex"]?.label ?? "Charges", "ebitda>resultat_net": "Impôts & autres",
-          "ca>cm1": "Coût des marchandises", "cm1>cm2": "Logistique & paiement", "cm2>cm3": "Publicité", "cm1>cm3": "Opérations & pub", "cm3>ebitda": "Charges fixes" };
+          "ca>cm1": "Coût des marchandises", "cm1>cm2": "Logistique & paiement", "cm2>cm3": "Publicité", "cm1>cm3": "Opérations & pub", "cm3>ebitda": "Charges fixes",
+          ...(restoChain ? { "ca>marge_brute": "Matières", "marge_brute>marge_personnel": "Personnel", "marge_personnel>marge_avant_loyer": "Frais d'exploitation",
+            "marge_avant_loyer>ebitda": "Loyer", "marge_personnel>ebitda": "Frais & loyer" } : {}) };
         if (ids[0] === "gross_sales" && ids.length >= 2) {
           // Du CA BRUT au CA NET : brut, puis chaque déduction (remises, retours) en barre flottante, puis le net.
           const SH: Record<string, string> = { gross_sales: "CA brut", discounts: "Remises", refunds: "Retours", ca: "CA net" };
@@ -275,7 +290,8 @@ export function renderDashboard(ctx: RenderCtx, plan: DashPlan): string {
               if (change >= 0) push(label, prevV, change, GOOD, change);
               else push(label, v, -change, BAD, change);
             }
-            const SHORT: Record<string, string> = { ca: "CA net", cm1: "CM1", cm2: "CM2", cm3: "CM3", marge_brute: "Marge brute", ebitda: "EBITDA", resultat_net: "Résultat net" };
+            const SHORT: Record<string, string> = { ca: "CA net", cm1: "CM1", cm2: "CM2", cm3: "CM3", marge_brute: "Marge brute", ebitda: "EBITDA", resultat_net: "Résultat net",
+              ...(restoChain ? { marge_brute: "Après matières", marge_personnel: "Après personnel", marge_avant_loyer: "Avant loyer", ebitda: "Résultat" } : {}) };
             push(th.report ? (SHORT[chain[i]] ?? M[chain[i]].label) : M[chain[i]].label, 0, v, i === 0 || i === chain.length - 1 ? primary : SUBTOT, v);
           }
         } else {
@@ -627,21 +643,22 @@ export function renderDashboard(ctx: RenderCtx, plan: DashPlan): string {
         // paiement, pub) → marge du mois. Calcul déterministe (marginBridge) ; somme des effets = variation.
         const b = ctx.bridge;
         if (!b || !b.effects.length) return "";
-        const lv = b.level.toUpperCase();
+        const lv = b.levelShort ?? b.level.toUpperCase();
         const labels: string[] = []; const base: number[] = []; const delta: number[] = []; const colors: string[] = []; const real: number[] = [];
         const push = (l: string, bs: number, d: number, c: string, r: number) => { labels.push(l); base.push(bs); delta.push(d); colors.push(c); real.push(r); };
         push(`${lv} ${b.base}`, Math.min(0, b.from), Math.abs(b.from), primary, b.from);
         let run = b.from;
         for (const e of [...b.effects].sort((x, y) => y.value - x.value)) {
           const next = run + e.value;
-          const SH: Record<string, string> = { volume: "Volume", panier: "Panier", retours: "Retours", marge_produit: "Marge produit", logistique: "Logistique", paiement: "Paiement", pub: "Pub" };
+          const SH: Record<string, string> = { volume: "Volume", panier: "Panier", retours: "Retours", marge_produit: "Marge produit", logistique: "Logistique", paiement: "Paiement", pub: "Pub",
+            couverts: "Couverts", ticket: "Ticket moyen", livraison: "Livraison", activite: "Activité", matieres: "Matières", personnel: "Personnel", exploitation: "Frais", loyer: "Loyer" };
           push(th.report ? (SH[e.key] ?? e.label) : e.label.replace(/ \(.*\)$/, ""), Math.min(run, next), Math.abs(e.value), e.value >= 0 ? GOOD : BAD, e.value);
           run = next;
         }
         push(`${lv} ce mois`, Math.min(0, b.to), Math.abs(b.to), primary, b.to);
         const id = `ch${cid++}`;
         charts.push({ id, kind: "waterfall", labels, base, delta, colors, real });
-        return chCard(id, w.title ?? `Pourquoi la marge a bougé (${lv}, vs ${b.base})`);
+        return chCard(id, w.title ?? (b.levelLabel ? `Pourquoi ton ${b.levelLabel} a bougé (vs ${b.base})`.replace("ton marge", "ta marge") : `Pourquoi la marge a bougé (${lv}, vs ${b.base})`));
       }
       case "cash_forecast": {
         // TRÉSORERIE À 13 SEMAINES : solde projeté fin de semaine (rythme constant) + point bas daté.
@@ -664,6 +681,31 @@ export function renderDashboard(ctx: RenderCtx, plan: DashPlan): string {
         return `<div class="card chartcard"><div class="card-t">${esc(w.title ?? "Trésorerie à 13 semaines")}</div>` +
           `<div class="co-t" style="margin:2px 0 6px;color:${f.below_zero ? "#dc2626" : "inherit"}">${esc(lowTxt)}</div><div class="echart" id="${id}"></div>` +
           `<div style="font-size:11.5px;opacity:.7;margin-top:6px">Projection (hypothèse) : ${esc(notes.join(" "))}</div></div>`;
+      }
+      case "scheduled": {
+        // ÉCHÉANCES FIXES À VENIR : ce qui tombe tous les mois (loyer, salaires, fournisseurs récurrents), repéré sur les
+        // relevés, avec la PROCHAINE date de chaque échéance — « anticiper les frais à venir ».
+        const f = ctx.cashForecast;
+        if (!f?.scheduled?.length) return "";
+        const m = (x: number) => esc(fmt(x, ctx.currency, ctx.currency));
+        const start = f.start.date;
+        const nextDate = (dom: number): string => {
+          const [y, mo, d0] = [Number(start.slice(0, 4)), Number(start.slice(5, 7)) - 1, Number(start.slice(8, 10))];
+          const last = (yy: number, mm: number) => new Date(Date.UTC(yy, mm + 1, 0)).getUTCDate();
+          const inMonth = Math.min(dom, last(y, mo));
+          const dt = inMonth > d0 ? new Date(Date.UTC(y, mo, inMonth)) : new Date(Date.UTC(y, mo + 1, Math.min(dom, last(y, mo + 1))));
+          return dt.toISOString().slice(0, 10);
+        };
+        const rows = f.scheduled.flatMap((x) => x.days.map((dom) => ({ cp: x.counterparty, amount: x.amount, date: nextDate(dom), times: x.days.length })))
+          .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : b.amount - a.amount));
+        const monthly = f.scheduled.reduce((s, x) => s + x.amount * x.days.length, 0);
+        const d = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
+        const shown = rows.slice(0, 12);
+        return `<div class="card"><div class="card-t">${esc(w.title ?? "Tes échéances fixes à venir")}</div>` +
+          `<table class="tbl"><thead><tr><th>Prochaine date</th><th>Échéance</th><th class="num">Montant</th></tr></thead><tbody>` +
+          shown.map((r) => `<tr><td>${d(r.date)}</td><td>${esc(r.cp)}${r.times > 1 ? ` <span style="opacity:.6">(${r.times} fois par mois)</span>` : ""}</td><td class="num">${m(r.amount)}</td></tr>`).join("") +
+          `<tr class="tot"><td>Chaque mois</td><td>${f.scheduled.length} échéance(s) récurrente(s)</td><td class="num">${m(monthly)}</td></tr></tbody></table>` +
+          `<div style="font-size:11.5px;opacity:.7;margin-top:8px">Repérées sur tes relevés : payées 1 à 3 fois par mois, au moins 2 des 3 derniers mois. Montant retenu : le plus élevé entre la médiane et le dernier mois (prudence).${rows.length > shown.length ? ` ${rows.length - shown.length} autre(s) échéance(s) non affichée(s).` : ""}</div></div>`;
       }
       case "payment_levers": {
         // ARGENT AVANCÉ CHAQUE MOIS + LEVIERS DE DÉCALAGE : fait (montants payés dans le mois) / hypothèse (gain à +30 j).
@@ -777,12 +819,13 @@ export function renderDashboard(ctx: RenderCtx, plan: DashPlan): string {
   const nav = rendered.map((p, i) => `<button class="tab ${i === 0 ? "on" : ""}" data-i="${i}">${esc(p.title)}</button>`).join("");
   const main = rendered.map((p, i) =>
     `<section class="page ${i === 0 ? "on" : ""}" data-i="${i}"><div class="page-h"><h2>${esc(p.title)}</h2><span class="page-meta">${esc(periodLabel(ctx.period))}</span></div><div class="grid">${p.cells}</div></section>`).join("");
-  const ACT: Record<string, string> = { ecommerce: "E-commerce", ecommerce_marketplace: "E-commerce multicanal", immobilier: "Immobilier", coaching: "Coaching", formation: "Formation", saas: "SaaS", hotellerie: "Hôtellerie", restauration: "Restauration" };
+  const ACT: Record<string, string> = { ecommerce: "E-commerce", ecommerce_marketplace: "E-commerce multicanal", immobilier: "Immobilier", coaching: "Coaching", formation: "Formation", saas: "SaaS", hotellerie: "Hôtellerie", restauration: "Restauration", restaurant: "Restauration" };
   const eyebrow = ACT[ctx.activity ?? ""] ?? "Rapport financier";
-  // Bascule devise (indicatif) : proposée uniquement pour EUR/AED ; sinon on garde l'affichage simple.
-  const altCur = ctx.currency === "EUR" ? "AED" : ctx.currency === "AED" ? "EUR" : null;
-  const fxRate = typeof ctx.fxRate === "number" && isFinite(ctx.fxRate) && ctx.fxRate > 0 ? ctx.fxRate : 3.9663;
-  const curTitle = `1 EUR ≈ ${fxRate.toLocaleString("fr-FR", { maximumFractionDigits: 3 })} AED — conversion indicative`;
+  // Bascule devise (indicatif) : entre l'euro et la devise locale du dossier (AED, HKD) ; sinon affichage simple.
+  const fxOther = fxPairOf(ctx.currency);
+  const altCur = !fxOther ? null : ctx.currency === "EUR" ? fxOther : "EUR";
+  const fxRate = typeof ctx.fxRate === "number" && isFinite(ctx.fxRate) && ctx.fxRate > 0 ? ctx.fxRate : (FX_FALLBACK[fxOther ?? "AED"] ?? 3.9663);
+  const curTitle = `1 EUR ≈ ${fxRate.toLocaleString("fr-FR", { maximumFractionDigits: 3 })} ${fxOther ?? "AED"} — conversion indicative`;
   const curToggle = altCur
     ? `<div class="cur-switch" title="${esc(curTitle)}"><button data-cur="${esc(ctx.currency)}" class="on">${esc(ctx.currency)}</button><button data-cur="${esc(altCur)}">${esc(altCur)}</button></div>`
     : `<div class="hero-cur">${esc(ctx.currency)}</div>`;
@@ -872,11 +915,11 @@ function closeDrill(){var dr=document.getElementById('drill');if(dr){dr.classLis
 document.addEventListener('click',function(e){var t=e.target;if(!t||!t.closest)return;var k=t.closest('.kpi-drill');if(k&&k.getAttribute('data-drill')){openDrill(k.getAttribute('data-drill'));return;}if(t.closest('.drawer-bg')||t.closest('.drawer-x'))closeDrill();});
 document.addEventListener('keydown',function(e){if(e.key==='Escape')closeDrill();});
 document.querySelectorAll('.tbl').forEach(function(tbl){[].forEach.call(tbl.querySelectorAll('th'),function(th,ci){th.style.cursor='pointer';th.title='Trier';var dir=1;th.addEventListener('click',function(){var tb=tbl.querySelector('tbody');if(!tb)return;var rows=[].slice.call(tb.querySelectorAll('tr')).filter(function(r){return r.className.indexOf('tot')<0;});rows.sort(function(a,b){var A=a.children[ci],B=b.children[ci];if(!A||!B)return 0;var na=parseFloat((A.textContent||'').replace(/[^0-9,.-]/g,'').replace(',','.'));var nb=parseFloat((B.textContent||'').replace(/[^0-9,.-]/g,'').replace(',','.'));if(!isNaN(na)&&!isNaN(nb))return (na-nb)*dir;return ((A.textContent||'')>(B.textContent||'')?1:-1)*dir;});dir*=-1;rows.forEach(function(r){tb.appendChild(r);});});});});
-/* ── Phase 2 : bascule devise EUR ⇄ AED (indicatif — AED arrimé USD, EUR/AED ≈ 3,97) ── */
-var FXR=${typeof ctx.fxRate === "number" && isFinite(ctx.fxRate) && ctx.fxRate > 0 ? ctx.fxRate : 3.9663};
+/* ── Phase 2 : bascule devise EUR ⇄ devise locale (AED, HKD) — indicatif, FXR = unités de FXO pour 1 EUR ── */
+var FXR=${fxRate};var FXO=${JSON.stringify(fxOther ?? "AED")};
 function fmtCur(v,cur){try{return new Intl.NumberFormat('fr-FR',{style:'currency',currency:cur,maximumFractionDigits:0}).format(v);}catch(e){return Math.round(v).toLocaleString('fr-FR')+' '+cur;}}
-function convCur(v,base,target){if(base===target)return v;if(base==='EUR'&&target==='AED')return v*FXR;if(base==='AED'&&target==='EUR')return v/FXR;return v;}
-function setCur(target){[].forEach.call(document.querySelectorAll('.cv'),function(el){var base=el.getAttribute('data-c'),v=parseFloat(el.getAttribute('data-v'));if(isNaN(v))return;if(!((base==='EUR'||base==='AED')&&(target==='EUR'||target==='AED')))return;el.textContent=fmtCur(convCur(v,base,target),target);});[].forEach.call(document.querySelectorAll('.cur-switch button'),function(b){b.classList.toggle('on',b.getAttribute('data-cur')===target);});}
+function convCur(v,base,target){if(base===target)return v;if(base==='EUR'&&target===FXO)return v*FXR;if(base===FXO&&target==='EUR')return v/FXR;return v;}
+function setCur(target){[].forEach.call(document.querySelectorAll('.cv'),function(el){var base=el.getAttribute('data-c'),v=parseFloat(el.getAttribute('data-v'));if(isNaN(v))return;if(!((base==='EUR'||base===FXO)&&(target==='EUR'||target===FXO)))return;el.textContent=fmtCur(convCur(v,base,target),target);});[].forEach.call(document.querySelectorAll('.cur-switch button'),function(b){b.classList.toggle('on',b.getAttribute('data-cur')===target);});}
 document.addEventListener('click',function(e){var b=e.target.closest&&e.target.closest('.cur-switch button');if(b)setCur(b.getAttribute('data-cur'));});
 `;
 
@@ -1004,13 +1047,22 @@ ${th.report ? reportCss(th, headFont) : ""}</style></head><body class="${glass ?
 </body></html>`;
 }
 
-// Variante async : calcule le taux EUR/AED (BCE + parité USD/AED via fx.ts) puis rend.
+// Bascule devise : la paire est toujours (EUR, devise locale). Dossier en euros → AED (historique) ; dossier en
+// AED ou HKD → sa propre devise ; toute autre devise → pas de bascule (null).
+const FX_FALLBACK: Record<string, number> = { AED: 3.9663, HKD: 8.42 }; // unités pour 1 EUR, repli si la BCE ne répond pas
+export function fxPairOf(currency: string): string | null {
+  const c = (currency || "EUR").toUpperCase();
+  return c === "EUR" ? "AED" : c in FX_FALLBACK ? c : null;
+}
+
+// Variante async : calcule le taux EUR / devise locale (BCE + parités USD via fx.ts) puis rend.
 // À utiliser depuis les edge functions (generate-dashboard, restyle-dashboard, dashboard-chat).
 export async function renderDashboardWithFx(ctx: RenderCtx, plan: DashPlan): Promise<string> {
   let fxRate = ctx.fxRate;
-  if (fxRate == null) {
+  const other = fxPairOf(ctx.currency);
+  if (fxRate == null && other) {
     try {
-      const { factor } = await ratesToReporting(ctx.period, "AED"); // factor.EUR = nombre d'AED pour 1 EUR
+      const { factor } = await ratesToReporting(ctx.period, other); // factor.EUR = unités de la devise locale pour 1 EUR
       if (typeof factor.EUR === "number" && isFinite(factor.EUR) && factor.EUR > 0) fxRate = factor.EUR;
     } catch { /* repli : constante embarquée dans le rendu */ }
   }

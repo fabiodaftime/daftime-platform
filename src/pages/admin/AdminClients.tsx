@@ -9,6 +9,7 @@ import { deleteClient } from '@/lib/genericApi';
 import { AppShell } from '@/components/layout/AppShell';
 import { useAuth } from '@/hooks/useAuth';
 import { Shimmer } from '@/components/motion';
+import { CURRENCIES } from '@/lib/currencies';
 
 function slugify(s: string) {
   return s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
@@ -83,7 +84,10 @@ export default function AdminClients() {
             </div>
             <div>
               <label className="text-xs text-muted-foreground">Devise</label>
-              <Input value={currency} onChange={(e) => setCurrency(e.target.value.toUpperCase())} className="w-32" />
+              <select className="w-full h-10 rounded-xl border bg-card px-3 text-sm" aria-label="Devise"
+                value={currency} onChange={(e) => setCurrency(e.target.value)}>
+                {CURRENCIES.map((c) => <option key={c.code} value={c.code}>{c.label}</option>)}
+              </select>
             </div>
             <label className="flex items-center gap-2 mt-6 text-sm">
               <input type="checkbox" checked={requiresSupervision} onChange={(e) => setRequiresSupervision(e.target.checked)} />

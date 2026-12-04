@@ -1,5 +1,6 @@
 // Écosystème d'un dossier, dérivé de la cartographie des flux — commun aux trois vues (organigramme, réseau, cercle).
 // Acteurs rangés par famille + liens (montant mensuel, sens, nature). Aucune donnée en plus de la carte.
+import { createContext } from 'react';
 import type { FlowMap, OutCategory } from '../../../supabase/functions/_shared/flowMap';
 
 export type GroupKey = 'structure' | 'in' | Exclude<OutCategory, 'interne'>;
@@ -26,7 +27,14 @@ export interface Ecosystem {
   edges: EcoEdge[];                          // 'center' = la société au centre
 }
 
-export const kMonth = (x: number) => (x >= 1000 ? `${Math.round(x / 1000).toLocaleString('fr-FR')} k€/mois` : `${Math.round(x)} €/mois`);
+// Devise d'affichage de la carte : posée une fois par FlowMapView, lue par les graphes (évite de la passer à chaque niveau).
+export const FlowCurrency = createContext('EUR');
+/** Montant abrégé dans la devise du dossier : « 12 k€ », « 12 k HKD », « 850 AED ». */
+export const kAmount = (x: number, currency = 'EUR') => {
+  const unit = currency === 'EUR' ? '€' : ` ${currency}`;
+  return Math.abs(x) >= 1000 ? `${Math.round(x / 1000).toLocaleString('fr-FR')} k${unit}` : `${Math.round(x)}${unit === '€' ? ' €' : unit}`;
+};
+export const kMonth = (x: number, currency = 'EUR') => `${kAmount(x, currency)}/mois`;
 export const cut = (s: string, n = 24) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
 export function buildEcosystem(map: FlowMap): Ecosystem {

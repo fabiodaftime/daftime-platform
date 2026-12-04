@@ -37,7 +37,25 @@ const DEFAULT: Record<string, B> = {
   tresorerie_nette: { dir: "high", good: 0,  warn: 0,  ref: "viser > 0" },
 };
 
-const TABLES: Record<string, Record<string, B>> = { ecommerce: ECOM, ecommerce_marketplace: ECOM, default: DEFAULT };
+// Restauration : des REPÈRES, pas des verdicts — ils dépendent du concept (bistrot, gastronomique, bar), de la ville
+// et du bail. Le loyer surtout : 8-12 % est le repère classique, mais 15-20 % est courant dans les centres chers
+// (Hong Kong, Dubaï) et se compense par un prime cost plus serré. Ajustables par client (surcharges).
+// Doctrine : docs/Doctrine_Pilotage_Restauration_Daftime.md.
+const RESTO: Record<string, B> = {
+  food_cost_rate:     { dir: "low",  good: 32, warn: 36, ref: "repère 28-32 %" },
+  kitchen_cost_rate:  { dir: "low",  good: 32, warn: 36, ref: "repère cuisine 28-32 %" },
+  beverage_cost_rate: { dir: "low",  good: 25, warn: 30, ref: "repère boissons 20-25 %" },
+  payroll_rate:       { dir: "low",  good: 33, warn: 38, ref: "repère 28-33 %" },
+  prime_cost_rate:    { dir: "low",  good: 60, warn: 65, ref: "repère ≤ 60-65 %" },
+  rent_rate:          { dir: "low",  good: 12, warn: 20, ref: "repère 8-12 % · jusqu'à 15-20 % en centre cher" },
+  taux_marge_brute:   { dir: "high", good: 68, warn: 64, ref: "repère 68-72 %" },
+  marge_ebitda:       { dir: "high", good: 10, warn: 5,  ref: "viser 10-15 %" },
+  delivery_fee_rate:  { dir: "low",  good: 25, warn: 32, ref: "plateformes 20-30 %" },
+  discount_rate:      { dir: "low",  good: 3,  warn: 6,  ref: "remises et offerts < 3 %" },
+  safety_margin:      { dir: "high", good: 20, warn: 10, ref: "vs ton point mort" },
+};
+
+const TABLES: Record<string, Record<string, B>> = { ecommerce: ECOM, ecommerce_marketplace: ECOM, restaurant: RESTO, restauration: RESTO, default: DEFAULT };
 
 const VERB: Record<"high" | "low", Record<Verdict["level"], string>> = {
   high: { good: "sain", warn: "à surveiller", bad: "sous le seuil" },

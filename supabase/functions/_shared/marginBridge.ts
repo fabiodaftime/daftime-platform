@@ -13,15 +13,22 @@
 //   CM1 = N·A·r ; CM2 = CM1 − N·l − N·p ; CM3 = CM2 − Pub.
 //   ΔCM1 = ΔN·A₀r₀ + N₁·ΔA·r₀ + CA₁·Δr ; ΔL = ΔN·l₀ + N₁·Δl (idem p) → le volume porte ΔN·(A₀r₀ − l₀ − p₀).
 
-export type BridgeKey = "volume" | "panier" | "retours" | "marge_produit" | "logistique" | "paiement" | "pub";
+export type BridgeKey = "volume" | "panier" | "retours" | "marge_produit" | "logistique" | "paiement" | "pub"
+  // Restauration (restaurant.ts) :
+  | "couverts" | "ticket" | "livraison" | "activite" | "matieres" | "personnel" | "exploitation" | "loyer";
 export const BRIDGE_LABELS: Record<BridgeKey, string> = {
   volume: "Volume (nombre de commandes)", panier: "Panier moyen", retours: "Retours / remboursements",
   marge_produit: "Marge produit (mix, prix, remises, coûts d'achat)", logistique: "Logistique par commande",
   paiement: "Frais de paiement / commissions par commande", pub: "Dépense publicitaire",
+  couverts: "Fréquentation (nombre de couverts)", ticket: "Ticket moyen", livraison: "Ventes en livraison",
+  activite: "Activité (chiffre d'affaires)", matieres: "Ratio matières (prix d'achat, portions, pertes, offerts)",
+  personnel: "Personnel", exploitation: "Frais d'exploitation (commissions, énergie, autres charges)", loyer: "Loyer & charges d'occupation",
 };
 export interface BridgeEffect { key: BridgeKey; label: string; value: number; pts: number }
 export interface Bridge {
-  level: "cm1" | "cm2" | "cm3"; base: string;
+  level: "cm1" | "cm2" | "cm3" | "marge_brute" | "marge_avant_loyer" | "ebitda"; base: string;
+  levelLabel?: string;       // nom du palier en clair (« résultat d'exploitation ») — sinon le code du palier en majuscules
+  levelShort?: string;       // libellé court pour l'axe du graphe (« Résultat »)
   from: number; to: number; delta: number;
   effects: BridgeEffect[];   // triés par impact absolu décroissant
   missing?: string;          // pourquoi le niveau est limité (ex. « logistique inconnue »)
@@ -70,10 +77,10 @@ export function marginBridge(cur: V, base: V, baseLabel: string): Bridge | null 
 }
 
 // Base « moyenne des 3 mois précédents » : moyenne poste par poste des mois disponibles (≥ 2).
-export function averageBase(months: V[]): V | null {
-  const ok = months.filter((m) => num(m.ca) != null && num(m.orders) != null);
+const ECOM_KEYS = ["ca", "cogs", "orders", "refunds", "shipping_cost", "payment_fees", "marketplace_fees", "ads_total"];
+export function averageBase(months: V[], keys: string[] = ECOM_KEYS, need: string[] = ["ca", "orders"]): V | null {
+  const ok = months.filter((m) => need.every((k) => num(m[k]) != null));
   if (ok.length < 2) return null;
-  const keys = ["ca", "cogs", "orders", "refunds", "shipping_cost", "payment_fees", "marketplace_fees", "ads_total"];
   const out: V = {};
   for (const k of keys) {
     const xs = ok.map((m) => num(m[k])).filter((x): x is number => x != null);

@@ -141,7 +141,9 @@ export function parseCsvKeep(text: string, keep: Set<number>): string[][] {
 
 export function toNum(s: string | undefined): number | null {
   if (s == null) return null;
-  let t = String(s).trim().replace(/\s/g, "").replace(/[€$£]/g, "");
+  // Symboles et codes de devise retirés avant lecture : « HK$1,234.00 », « 1 234,56 € », « AED 1,234 », « 1,234 HKD ».
+  let t = String(s).trim().replace(/\s/g, "").replace(/(?:HK|US|SG|NT|AU|CA|NZ)?\$|[€£¥]/gi, "")
+    .replace(/^([-+(]?)(?:EUR|USD|GBP|CHF|AED|HKD|SGD|SAR|QAR|CNY|JPY|MOP)(?=[-+\d.,])/i, "$1").replace(/(\d)(?:EUR|USD|GBP|CHF|AED|HKD|SGD|SAR|QAR|CNY|JPY|MOP)$/i, "$1");
   if (!t) return null;
   // gère "1 234,56" (fr) et "1,234.56" (en)
   if (t.includes(",") && t.includes(".")) t = t.lastIndexOf(",") > t.lastIndexOf(".") ? t.replace(/\./g, "").replace(",", ".") : t.replace(/,/g, "");
@@ -181,6 +183,10 @@ const EXPENSE_MAP: Record<string, Record<Canon, string[]>> = {
   ecommerce: { cogs: ["cogs"], ads: ["ads_total"], payroll: ["payroll"], tools: ["platform_fees"], fin: ["financial_result"], other: ["other_opex"] },
   coach: { cogs: ["other_opex"], ads: ["marketing", "ad_spend"], payroll: ["payroll"], tools: ["platform_fees"], fin: ["fin_result"], other: ["other_opex"] },
   default: { cogs: ["cogs"], ads: ["marketing", "ad_spend"], payroll: ["payroll"], tools: ["platform_fees"], fin: ["fin_result"], other: ["other_opex"] },
+  // Restaurant : les achats fournisseurs sont des matières ; outils et frais de change vont aux autres charges
+  // (le catalogue n'a ni poste « outils » ni résultat financier). Loyer, énergie et commissions de livraison se
+  // classent par les règles du dossier (contreparties) : aucun libellé de banque n'est supposé ici.
+  restaurant: { cogs: ["food_cost"], ads: ["marketing"], payroll: ["payroll"], tools: ["other_opex"], fin: ["other_opex"], other: ["other_opex"] },
 };
 
 // ---- parsers par source -------------------------------------------------------
@@ -318,7 +324,7 @@ function bankSigned(rows: string[][], ctx: ParseCtx, name: string): ParsedExtrac
     if (amt > 0) continue; // entrées : règlements Stripe / virements — pas de CA ici
     const exp = -conv; const cat = categorize(desc, ctx.categoryRules);
     const map = EXPENSE_MAP[ctx.activity ?? ""] ?? EXPENSE_MAP.default;
-    for (const id of (map[cat] ?? ["other_opex"])) add(v, id, cat === "fin" ? -exp : exp); // résultat financier en négatif
+    for (const id of (map[cat] ?? ["other_opex"])) add(v, id, /^fin(ancial)?_result$/.test(id) ? -exp : exp); // résultat financier en négatif
   }
   let cash = 0, nAcc = 0;
   for (const { bal, cur } of Object.values(lastBal)) { cash += convert(bal, cur, ctx.factor); nAcc++; }
@@ -712,6 +718,8 @@ function bigblueInbound(_name: string, rows: string[][], ctx: ParseCtx): ParsedE
 // classés « Logiciels », virements fournisseur en « Frais bancaires ») → classement par CONTREPARTIE.
 // Base DÉCAISSEMENTS : sert aux charges hors-exports (pub, outils, frais) et à la trésorerie.
 type DebitCat = "refund" | "ads" | "logistics" | "tools" | "bankfees" | "fx" | "vat" | "social" | "tax" | "payroll" | "stock" | "internal" | "loan" | "ignore" | "other" | "unknown";
+const RESTO_DEBIT: Partial<Record<DebitCat, string>> = { stock: "food_cost", ads: "marketing", payroll: "payroll", social: "payroll",
+  tools: "other_opex", bankfees: "other_opex", fx: "other_opex", logistics: "other_opex", other: "other_opex", tax: "taxes" };
 const AD_PLATFORMS: [RegExp, string][] = [
   [/snap group|snapchat/i, "Snapchat"], [/google ireland|adwords|google\s*ads/i, "Google"],
   [/facebk|facebook|meta platforms/i, "Meta"], [/tiktok|bytedance/i, "TikTok"],
@@ -822,6 +830,10 @@ function pennylaneBank(_name: string, rows: string[][], ctx: ParseCtx): ParsedEx
     const w = [r[iW], iT >= 0 ? r[iT] : "", iCm >= 0 ? r[iCm] : ""].filter(Boolean).join(" ");
     const { cat, platform } = classifyDebit(w, ctx.categoryRules, amt);
     const x = -a; debits += x; if (cat === "vat") vatPaid += x;
+    // Restaurant : les achats fournisseurs SONT les matières du mois (pas d'export de coûts par article comme en
+    // e-commerce) ; pub → marketing ; outils, frais bancaires, change et transport → autres charges.
+    const restoId = /^restau/.test(ctx.activity ?? "") ? RESTO_DEBIT[cat] : undefined;
+    if (restoId) { add(v, restoId, x); continue; }
     switch (cat) {
       case "ads": add(v, "ads_total", x); if (platform === "Meta") add(v, "ads_meta", x); if (platform === "Google") add(v, "ads_google", x); byPlat[platform ?? "Autre"] = (byPlat[platform ?? "Autre"] ?? 0) + x; break;
       case "tools": add(v, "platform_fees", x); break;

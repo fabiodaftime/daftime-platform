@@ -35,13 +35,27 @@ const MAP: Record<string, ConceptMeta> = {
   roas: { source: "derived" }, cac: { source: "derived" },
 };
 
+// Restauration : seul le CA manquant bloque (pas de rapport sans rapport de caisse). Matières, couverts et
+// trésorerie se DEMANDENT au client, avec la pièce nommée — ils ne signalent pas un défaut de lecture.
+const RESTO: Record<string, ConceptMeta> = {
+  ca: { source: "export", ask: "rapport de caisse du mois (Z de clôture mensuel ou export de la caisse : ventes hors taxes, remises, couverts)" },
+  food_cost: { source: "client", ask: "factures fournisseurs matières du mois (nourriture et boissons), ou relevés bancaires du mois pour reconstituer les achats ; inventaire de fin de mois s'il existe" },
+  covers: { source: "client", ask: "nombre de couverts du mois (rapport de caisse ou logiciel de réservation)" },
+  payroll: { source: "client", ask: "journal de paie ou récapitulatif des salaires du mois (charges et MPF compris)" },
+  rent: { source: "client", ask: "bail ou dernier avis de loyer (loyer, charges, part variable sur le CA)" },
+  cash_end: { source: "client", ask: "relevés bancaires du mois avec le solde de fin de mois, pour chaque compte" },
+  cash_start: { source: "client" },
+};
+const BY_SECTOR: Record<string, Record<string, ConceptMeta>> = { restaurant: RESTO, restauration: RESTO };
+
 const STATUS: Record<ConceptSource, GapStatus> = {
   export: "missing_bug", onboarding: "missing_param", client: "missing_obtainable",
   history: "needs_history", derived: "derived",
 };
 
 // Défaut = "export" : un concept inconnu est censé être dans un export → bug s'il manque (prudent).
-export function classifyGap(id: string): { statut: GapStatus; source: ConceptSource; ask?: string } {
-  const m = MAP[id] ?? { source: "export" as ConceptSource };
+// `activity` (slug du secteur) : les pièces à demander ne sont pas les mêmes pour un restaurant et un shop.
+export function classifyGap(id: string, activity?: string): { statut: GapStatus; source: ConceptSource; ask?: string } {
+  const m = BY_SECTOR[activity ?? ""]?.[id] ?? MAP[id] ?? { source: "export" as ConceptSource };
   return { statut: STATUS[m.source], source: m.source, ask: m.ask };
 }

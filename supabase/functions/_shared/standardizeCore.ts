@@ -13,6 +13,24 @@ export interface CostParams {
   fulfillment?: { pick_pack_per_order?: number; shipping_cost_model?: string };
   bank_anchors?: { account: string; date: string; balance: number }[];
   psp_rates?: Record<string, PspRate>; // tarifs réels par prestataire (contrats), saisis par le conseiller
+  restaurant?: EstablishmentParams;    // paramètres stables de l'établissement (restauration)
+}
+/** Paramètres STABLES d'un restaurant, donnés une fois à l'onboarding : ils complètent un mois où le document manque. */
+export interface EstablishmentParams {
+  seats?: number;              // places assises
+  headcount?: number;          // effectif habituel (équivalent temps plein)
+  rent?: number;               // loyer et charges locatives du bail, par mois, dans la devise du dossier
+  open_days_per_week?: number; // contexte (jamais converti en jours d'ouverture du mois : ce serait une estimation)
+  services?: string;           // « déjeuner + dîner », « dîner seul »…
+  service_charge_pct?: number; // service charge facturé au client (ex. 10 % à Hong Kong)
+  concept?: string;
+}
+const ESTABLISHMENT_IDS = ["seats", "headcount", "rent"] as const;
+export const ESTABLISHMENT_SOURCE = "paramètres de l'établissement (saisis à l'onboarding)";
+/** Valeurs de l'établissement à utiliser quand AUCUN document du mois ne les donne (un document prime toujours). */
+export function establishmentFallbacks(values: Record<string, number | undefined>, p?: EstablishmentParams | null): { id: string; value: number }[] {
+  if (!p) return [];
+  return ESTABLISHMENT_IDS.filter((id) => values[id] == null && typeof p[id] === "number" && isFinite(p[id]!) && p[id]! > 0).map((id) => ({ id, value: p[id]! }));
 }
 /** Tarif d'un prestataire de paiement : pourcentage du montant payé + part fixe par transaction. */
 export interface PspRate { pct: number; fixed?: number }
@@ -445,6 +463,7 @@ export interface FinalizeInput {
   merged: Merged; llmExtracts: FileExtract[]; factor: Record<string, number>; fxSource: string;
   skipped: { name: string; reason: string }[];
   expectedBreakdowns?: { key: string; label: string }[];
+  establishment?: EstablishmentParams | null;
 }
 export function finalize(inp: FinalizeInput): { data: Record<string, unknown>; missing: string[]; blocking: string[] } {
   const { tpl, currency, merged: m } = inp;
@@ -460,6 +479,11 @@ export function finalize(inp: FinalizeInput): { data: Record<string, unknown>; m
   const values = { ...recLLM.values, ...m.values };
   const sources = { ...recLLM.sources, ...m.sources };
   const confidence: Record<string, string> = { ...recLLM.confidence, ...m.confidence };
+  // Restauration : places, effectif et loyer du bail sont stables — repris de l'onboarding si le mois ne les documente pas.
+  for (const f of establishmentFallbacks(values, inp.establishment)) {
+    values[f.id] = f.value; sources[f.id] = ESTABLISHMENT_SOURCE; confidence[f.id] = "manual";
+    (m.traces[f.id] ??= []).push({ src: ESTABLISHMENT_SOURCE, value: f.value });
+  }
 
   const built = buildStandardized(tpl, values, sources, currency, m.traces);
   const data = built.data as { sections: { rows: Record<string, unknown>[] }[]; flags: unknown[]; meta?: Record<string, unknown>; breakdowns?: unknown };
@@ -475,11 +499,13 @@ export function finalize(inp: FinalizeInput): { data: Record<string, unknown>; m
   const uniq = (xs: string[]) => xs.filter((x, i, a) => a.indexOf(x) === i).join(", ") || "—";
   const byRole = (role: string) => uniq(m.kept.filter((e) => m.effRoleOf(e) === role && role !== "revenue").map((e) => e.parser));
   flags.push({ id: "_classif", severity: "info", label: `Documents classés — CA : ${uniq(m.revenueDocs.map((e) => `${e.file}`))} · Banque : ${byRole("bank")} · Charges : ${byRole("expense")}.` });
-  if (!m.revenueDocs.length) flags.push({ id: "_no_revenue", severity: "warn", label: "Aucune source de CA (rôle « CA ») — dépose l'export Shopify « Total sales over time » ou classe un document en « CA »." });
+  if (!m.revenueDocs.length) flags.push({ id: "_no_revenue", severity: "warn", label: /^restau/.test(inp.activity)
+    ? "Aucune source de CA (rôle « CA ») — dépose le rapport de caisse du mois (Z de clôture ou export de la caisse) ou classe un document en « CA »."
+    : "Aucune source de CA (rôle « CA ») — dépose l'export Shopify « Total sales over time » ou classe un document en « CA »." });
   flags.push(...m.flags, ...(recLLM.conflicts as Flag[]));
 
   // Tri des absences (doctrine) : seuls les vrais « bugs » bloquent.
-  const gaps = lines.filter((l) => l.core && values[l.id] == null).map((l) => { const g = classifyGap(l.id); return { concept: l.id, label: l.label, statut: g.statut, ask: g.ask ?? null }; });
+  const gaps = lines.filter((l) => l.core && values[l.id] == null).map((l) => { const g = classifyGap(l.id, inp.activity); return { concept: l.id, label: l.label, statut: g.statut, ask: g.ask ?? null }; });
   const errorIssues = flags.filter((f) => f.severity === "error").map((f) => f.label);
   const blocking = [...gaps.filter((g) => g.statut === "missing_bug").map((g) => `Champ clé introuvable : ${g.label}${g.ask ? ` — ${g.ask}` : ""}`), ...errorIssues];
   if (blocking.length) flags.push({ id: "_invalid", severity: "error", label: `Bloquant (à corriger) : ${blocking.join(" · ")}.` });
