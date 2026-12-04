@@ -234,9 +234,27 @@ describe("rapport restaurant (données, plan, rendu)", () => {
     expect(mois[1].items!.map((i) => i.metric)).toEqual(["ebitda", "marge_ebitda", "prime_cost_rate", "covers_per_day", "ca", "cash_end"]);
     expect(mois.find((w) => w.type === "waterfall")!.metrics).toEqual(["ca", "marge_brute", "marge_personnel", "marge_avant_loyer", "ebitda"]);
     expect(mois.some((w) => w.type === "bridge")).toBe(true);
-    expect(plan.pages[3].widgets.map((w) => w.type)).toEqual(expect.arrayContaining(["cash_forecast", "scheduled"]));
+    expect(plan.pages.find((p) => p.key === "tresorerie")!.widgets.map((w) => w.type)).toEqual(expect.arrayContaining(["cash_forecast", "scheduled"]));
     const ids = JSON.stringify(plan);
     for (const bad of ["cm1", "cm3", "mer", "ads_total", "orders", "refund"]) expect(ids).not.toContain(`"${bad}"`);
+  });
+  it("plan : un onglet « Compte de résultat » avec le tableau complet et ce qui a bougé", () => {
+    const page = plan.pages[1];
+    expect(page.title).toBe("Compte de résultat");
+    const pnl = page.widgets[0];
+    expect(pnl.type).toBe("pnl");
+    // Ordre de la cascade : CA, matières, marge, personnel, marge, frais, résultat avant loyer, loyer, résultat.
+    const order = pnl.metrics!.filter((x) => ["ca", "food_cost", "marge_brute", "payroll", "marge_personnel", "marge_avant_loyer", "rent", "ebitda"].includes(x));
+    expect(order).toEqual(["ca", "food_cost", "marge_brute", "payroll", "marge_personnel", "marge_avant_loyer", "rent", "ebitda"]);
+    expect(page.widgets.map((w) => w.type)).toEqual(expect.arrayContaining(["comparison", "ranking", "stacked"]));
+  });
+  it("plan : dès le premier mois (aucun historique), des graphiques sont posés d'office", () => {
+    const p = buildRestaurantPlan(prepareReport({ ...reportInput(false), history: [] }));
+    const types = (key: string) => p.pages.find((pg) => pg.key === key)?.widgets.map((w) => w.type) ?? [];
+    expect(types("resultat")).toEqual(expect.arrayContaining(["pnl", "ranking"]));
+    expect(types("couts").filter((t) => t === "bar").length).toBeGreaterThanOrEqual(2);
+    const graphs = p.pages.filter((pg) => pg.key !== "chiffres").flatMap((pg) => pg.widgets).filter((w) => !["kpi_row", "points", "table", "pnl"].includes(w.type));
+    expect(graphs.length).toBeGreaterThanOrEqual(6);
   });
   it("plan : sans loyer, le palier de tête retombe sur le résultat avant loyer", () => {
     const { rent: _r, ...noRent } = NOV;
@@ -244,6 +262,10 @@ describe("rapport restaurant (données, plan, rendu)", () => {
     const p = buildRestaurantPlan(r);
     expect(p.pages[0].widgets[1].items![0].metric).toBe("marge_avant_loyer");
     expect(p.pages[0].widgets.find((w) => w.type === "waterfall")!.metrics).toEqual(["ca", "marge_brute", "marge_personnel", "marge_avant_loyer"]);
+    const pnl = p.pages[1].widgets[0];
+    expect(pnl.metrics).not.toContain("ebitda");
+    expect(pnl.text).toMatch(/le loyer/);
+    expect(p.pages[0].widgets.some((w) => w.type === "share" && w.metrics?.includes("food_cost"))).toBe(true);
   });
   it("sans matières : pas de rapport restaurant à structure fixe (composition libre)", () => {
     const { food_cost: _f, ...noFood } = NOV;
@@ -262,6 +284,15 @@ describe("rapport restaurant (données, plan, rendu)", () => {
     expect(html).toContain("Landlord — loyer et charges");
     expect(html).toContain("Où part chaque 100 de CA");
     for (const l of ["Après matières", "Après personnel", "Avant loyer", "Frais d'exploitation"]) expect(html, l).toContain(l);
+    // Compte de résultat : tableau dédié, charges en négatif, paliers en gras, mois précédent en regard.
+    expect(html).toContain("Compte de résultat du mois");
+    const pnl = html.slice(html.indexOf('<table class="pnl">'), html.indexOf("</table>", html.indexOf('<table class="pnl">')));
+    expect(pnl).toContain("% du CA");
+    expect(pnl).toContain("Écart");
+    expect(pnl).toMatch(/<tr class="chg-l"><td>Matières consommées[^<]*<\/td><td class="num"><span class="cv" data-c="HKD" data-v="-452000">/);
+    expect(pnl).toMatch(/Personnel[^<]*<\/td>.*?<span class="chg down">\+ /);   // une charge qui monte : en rouge
+    expect(pnl).toMatch(/<tr class="tot fin"><td>Résultat d&#39;exploitation<\/td>/);
+    expect(pnl).toContain("100 %");
     expect(html).not.toMatch(/EBITDA|CM1|CM3|ROAS|n\/d/);
   });
 });

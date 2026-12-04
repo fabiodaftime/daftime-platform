@@ -5,6 +5,7 @@
 // ce qui manque avant même de standardiser.
 
 import { filenameRange, isoOf, parseCsv, parseFile } from "./parsers.ts";
+import { guessKind, isDocKind, KIND_FAMILY, KIND_LABELS, lineSources, type DocKind } from "./docKinds.ts";
 
 export type SourceFamily = "sales" | "cogs" | "orders" | "logistics" | "bank" | "payments" | "ads" | "inventory" | "traffic" | "other";
 export const FAMILY_LABELS: Record<SourceFamily, string> = {
@@ -27,6 +28,23 @@ export interface DetectedSource {
   label: string;             // ex. « Shopify · Total sales over time »
   from?: string;             // plage couverte (ISO), si déterminable
   to?: string;
+  // NATURE du document (docKinds) : pilote la lecture ciblée et le choix de la source qui fait foi.
+  kind?: DocKind;
+  kind_by?: "nom" | "contenu" | "ia" | "manuel";
+  kind_note?: string;        // ce que l'IA a vu pour classer (bouton « Classer les fichiers »)
+}
+
+/** Reporte une nature déjà décidée (à la main ou par l'IA) sur une nouvelle détection : le dépôt ne l'écrase pas. */
+export function keepKind(next: DetectedSource, prev?: DetectedSource | null): DetectedSource {
+  if (!prev || !isDocKind(prev.kind) || (prev.kind_by !== "manuel" && prev.kind_by !== "ia")) return next;
+  return withKind(next, prev.kind, prev.kind_by, prev.kind_note);
+}
+/** Applique une nature à une détection : famille de couverture et libellé suivent. */
+export function withKind(d: DetectedSource, kind: DocKind, by: DetectedSource["kind_by"], note?: string): DetectedSource {
+  const out: DetectedSource = { ...d, kind, kind_by: by, family: d.recognized ? d.family : KIND_FAMILY[kind] };
+  if (note) out.kind_note = note; else delete out.kind_note;
+  if (!d.recognized) out.label = kind === "reference" ? "Document de référence" : kind === "other" ? "Non reconnu → lu par l'IA" : `${KIND_LABELS[kind]} → lu par l'IA`;
+  return out;
 }
 
 const PARSER_LABEL: Record<string, string> = {
@@ -73,11 +91,19 @@ function shopifyFamily(report: string): SourceFamily {
   return "sales";
 }
 
-export function detectSource(name: string, text: string): DetectedSource {
+export function detectSource(name: string, text: string, activity = "ecommerce"): DetectedSource {
+  const d = detectBase(name, text, activity);
+  // Secteurs dotés d'une table « poste → sources » (restauration) : la nature du document est devinée dès le dépôt.
+  if (!lineSources(activity)) return d;
+  const g = d.parser && /bank|ebury/.test(d.parser) ? { kind: "bank" as DocKind, by: "contenu" as const } : guessKind(name, text);
+  return g ? withKind(d, g.kind, g.by) : d;
+}
+
+function detectBase(name: string, text: string, activity: string): DetectedSource {
   const cov = coverage(name, text);
   const ym = (cov.to ?? new Date().toISOString()).slice(0, 7);
   let p = null;
-  try { p = parseFile(name, text, { reporting: "EUR", factor: { EUR: 1 }, period: `${ym}-01`, activity: "ecommerce" }); } catch { p = null; }
+  try { p = parseFile(name, text, { reporting: "EUR", factor: { EUR: 1 }, period: `${ym}-01`, activity }); } catch { p = null; }
   const base = name.replace(/\.[a-z0-9]+$/i, "");
   if (p) {
     if (p.parser === "shopify") {

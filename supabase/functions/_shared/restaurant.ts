@@ -239,7 +239,18 @@ export function caSplit(v: V): Breakdown | null {
 }
 
 // ───────────────────────── PLAN DU RAPPORT ─────────────────────────
-export const RESTAURANT_PAGES = ["Le mois", "Salle & ventes", "Coûts & marges", "Trésorerie", "Les chiffres"] as const;
+export const RESTAURANT_PAGES = ["Le mois", "Compte de résultat", "Salle & ventes", "Coûts & marges", "Trésorerie", "Les chiffres"] as const;
+// Compte de résultat, dans l'ordre de la cascade. `totals` = paliers (en gras) ; `details` = lignes « dont » ;
+// tout le reste est une charge. Un poste absent du mois n'apparaît pas (et il est signalé sous le tableau).
+export const RESTAURANT_PNL = {
+  metrics: ["ca", "food_sales", "beverage_sales", "service_charge", "food_cost", "beverage_cost", "marge_brute", "payroll", "marge_personnel",
+    "delivery_fees", "payment_fees", "energy", "marketing", "other_opex", "marge_avant_loyer", "rent", "ebitda",
+    "da", "resultat_exploitation", "taxes", "resultat_net"],
+  totals: ["ca", "marge_brute", "marge_personnel", "marge_avant_loyer", "ebitda", "resultat_exploitation", "resultat_net"],
+  details: ["food_sales", "beverage_sales", "service_charge", "beverage_cost"],
+};
+const PNL_EXPECTED: [string, string][] = [["payroll", "le personnel"], ["rent", "le loyer"], ["energy", "l'énergie"], ["payment_fees", "les frais de paiement"]];
+const COST_IDS = ["food_cost", "payroll", "rent", "delivery_fees", "payment_fees", "energy", "marketing", "other_opex"];
 export const RESTAURANT_HEAD_KPIS = ["ebitda", "marge_ebitda", "prime_cost_rate", "covers_per_day", "ca", "cash_end"];
 export const RESTAURANT_CHAIN = ["ca", "marge_brute", "marge_personnel", "marge_avant_loyer", "ebitda"];
 
@@ -250,7 +261,10 @@ export function buildRestaurantPlan(d: ReportData, forced: Widget[] = [], tailor
   const has = (id: string) => d.metrics[id]?.value != null;
   const pick = (...ids: string[]) => ids.filter(has);
   const months = d.history.months.length;
-  const trend = (id: string) => months >= 3 && (d.history.series[id] ?? []).filter((x) => x != null).length >= 3;
+  // Une évolution se montre dès deux mois connus (le mois et le précédent) : pas besoin d'attendre un trimestre.
+  const trend = (id: string) => months >= 2 && (d.history.series[id] ?? []).filter((x) => x != null).length >= 2;
+  const span = `${months} derniers mois`;
+  const changed = (id: string) => d.metrics[id]?.value != null && d.metrics[id]?.change_pct != null;
   const bk = (...keys: string[]) => keys.find((k) => d.breakdowns?.[k]?.rows?.length);
   const kpis = (title: string | undefined, ...ids: string[]): Widget | null => { const m = pick(...ids).slice(0, 5); return m.length >= 2 ? { type: "kpi_row", ...(title ? { title } : {}), items: m.map((metric) => ({ metric })) } : null; };
   const W = (w: Widget | null | false | undefined | "" | 0) => (w ? [w] : []);
@@ -261,17 +275,41 @@ export function buildRestaurantPlan(d: ReportData, forced: Widget[] = [], tailor
   const head = [...new Set([...(tailor.kpis ?? []), ...(topLevel && topLevel !== "ebitda" ? [topLevel] : []), ...RESTAURANT_HEAD_KPIS, "food_cost_rate", "payroll_rate"])].filter(has).slice(0, 6);
   const chain = pick(...RESTAURANT_CHAIN);
   const rateOfTop = has("marge_ebitda") ? "marge_ebitda" : has("prime_cost_rate") ? "prime_cost_rate" : "food_cost_rate";
+  const costs = pick(...COST_IDS).filter((k) => (d.metrics[k].value as number) > 0).sort((a, b) => (d.metrics[b].value as number) - (d.metrics[a].value as number));
   pages.push({ key: "mois", title: RESTAURANT_PAGES[0], widgets: [
     { type: "points", title: "Les 3 points du mois" },
     ...W(head.length && { type: "kpi_row", items: head.map((metric) => ({ metric })) }),
     ...W(chain.length >= 3 && { type: "waterfall", title: has("ebitda") ? "Du CA net à ton résultat d'exploitation" : "Du CA net à ce qu'il te reste", metrics: chain }),
     ...W(d.mainBridge && { type: "bridge" }),
     ...W(bk("ca_split") && { type: "share", breakdown: "ca_split" }),
-    ...W(trend("ca") && trend(rateOfTop) && { type: "combo", title: `CA et ${(d.metrics[rateOfTop]?.label ?? "").toLowerCase()} — 6 derniers mois`, metrics: ["ca"], line: rateOfTop }),
-    ...W(trend("ca") && !trend(rateOfTop) && { type: "line", title: "CA — 6 derniers mois", metrics: ["ca"] }),
+    // Résultat d'exploitation inconnu (loyer manquant) : la répartition des charges connues reste montrée.
+    ...W(!bk("ca_split") && costs.length >= 3 && { type: "share", title: "Tes charges du mois : qui pèse combien", metrics: costs }),
+    ...W(trend("ca") && trend(rateOfTop) && { type: "combo", title: `CA et ${(d.metrics[rateOfTop]?.label ?? "").toLowerCase()} — ${span}`, metrics: ["ca"], line: rateOfTop }),
+    ...W(trend("ca") && !trend(rateOfTop) && { type: "line", title: `CA — ${span}`, metrics: ["ca"] }),
+    ...W(topLevel && trend(topLevel) && { type: "line", title: `${d.metrics[topLevel]?.label ?? "Résultat"} — ${span}`, metrics: [topLevel] }),
   ] });
 
-  // 2. SALLE & VENTES — fréquentation, ticket, mix de la carte, canaux.
+  // 2. COMPTE DE RÉSULTAT — le tableau complet du mois (montant, part du CA, mois précédent, écart), puis ce qui a bougé.
+  const pnlIds = pick(...RESTAURANT_PNL.metrics);
+  const missing = PNL_EXPECTED.filter(([k]) => !has(k)).map(([, l]) => l);
+  const pnlNote = [
+    missing.length ? `Postes non lus ce mois : ${missing.join(", ")}. Le résultat affiché ne les compte pas.` : "",
+    !has("ebitda") && !has("rent") ? "Sans le loyer, le résultat d'exploitation n'est pas calculé : le tableau s'arrête au résultat avant loyer." : "",
+  ].filter(Boolean).join(" ");
+  const costTrend = costs.filter(trend).slice(0, 5); // les cinq plus lourdes : au-delà, l'empilement ne se lit plus
+  const compare = ["ca", "food_cost", "payroll", "rent", "energy"].filter(changed);
+  const moved = ["ca", ...costs].filter(changed);
+  const resultat: Widget[] = [
+    ...W(pnlIds.filter((x) => RESTAURANT_PNL.totals.includes(x)).length >= 2 && { type: "pnl", title: "Compte de résultat du mois", metrics: pnlIds,
+      totals: RESTAURANT_PNL.totals, details: RESTAURANT_PNL.details, ...(pnlNote ? { text: pnlNote } : {}) }),
+    ...W(compare.length >= 3 && { type: "comparison", title: "Ce mois face au mois précédent", metrics: compare }),
+    ...W(costs.length >= 3 && { type: "ranking", title: "Tes charges, de la plus lourde à la plus légère", metrics: costs }),
+    ...W(costTrend.length >= 2 && { type: "stacked", title: `Tes charges mois par mois — ${span}`, metrics: costTrend }),
+    ...W(moved.length >= 3 && { type: "diverging", title: "Ce qui a le plus bougé depuis le mois précédent (%)", metrics: moved }),
+  ];
+  if (resultat.some((w) => w.type === "pnl")) pages.push({ key: "resultat", title: RESTAURANT_PAGES[1], widgets: resultat });
+
+  // 3. SALLE & VENTES — fréquentation, ticket, mix de la carte, canaux.
   const catBk = bk("category_performance", "sales_by_category");
   const chanBk = bk("channel_performance", "sales_by_channel");
   const salle: Widget[] = [
@@ -287,38 +325,44 @@ export function buildRestaurantPlan(d: ReportData, forced: Widget[] = [], tailor
       ? { type: "matrix_table", title: "Sur place, à emporter, livraison", breakdown: chanBk, highlight: "both", total_row: true }
       : { type: "share", title: "Sur place, à emporter, livraison", breakdown: chanBk })),
     ...W(kpis("Mix et remises", "beverage_share", "delivery_share", "discount_rate", "gross_sales")),
-    ...W(trend("covers") && trend("ticket_moyen") && { type: "combo", title: "Couverts et ticket moyen — 6 derniers mois", metrics: ["covers"], line: "ticket_moyen" }),
+    ...W(trend("covers") && trend("ticket_moyen") && { type: "combo", title: `Couverts et ticket moyen — ${span}`, metrics: ["covers"], line: "ticket_moyen" }),
+    ...W(trend("ca_par_jour") && { type: "line", title: `CA moyen par jour — ${span}`, metrics: ["ca_par_jour"] }),
     ...W(bk("payments_by_method") && { type: "share", title: "Encaissements par moyen de paiement", breakdown: "payments_by_method" }),
   ];
-  if (salle.length >= 2) pages.push({ key: "salle", title: RESTAURANT_PAGES[1], widgets: salle });
+  if (salle.length >= 2) pages.push({ key: "salle", title: RESTAURANT_PAGES[2], widgets: salle });
 
-  // 3. COÛTS & MARGES — les ratios que le restaurateur pilote, par couvert, le point mort, la livraison.
+  // 4. COÛTS & MARGES — les ratios que le restaurateur pilote, par couvert, le point mort, la livraison.
   const ratioTrend = ["food_cost_rate", "payroll_rate", "rent_rate"].filter(trend);
   const couts: Widget[] = [
     ...W(kpis(undefined, "food_cost_rate", "payroll_rate", "prime_cost_rate", "rent_rate", "marge_ebitda")),
-    ...W(ratioTrend.length >= 2 && { type: "line", title: "Matières, personnel, loyer : part du CA — 6 derniers mois", metrics: ratioTrend }),
+    ...W(ratioTrend.length >= 2 && { type: "line", title: `Matières, personnel, loyer : part du CA — ${span}`, metrics: ratioTrend }),
     ...W(kpis("Ton point mort", "breakeven_covers_day", "covers_per_day", "safety_margin", "breakeven_ca", "fixed_costs")),
+    ...W(pick("covers_per_day", "breakeven_covers_day").length === 2 && { type: "bar", title: "Couverts par jour : ta moyenne face à ton point mort", metrics: ["covers_per_day", "breakeven_covers_day"] }),
+    ...W(pick("ca", "breakeven_ca").length === 2 && { type: "bar", title: "Ton CA face au CA à atteindre pour couvrir tes charges", metrics: ["ca", "breakeven_ca"] }),
     ...W(kpis("Par couvert", "ticket_moyen", "food_cost_per_cover", "payroll_per_cover", "marge_par_couvert")),
+    ...W(pick("ticket_moyen", "food_cost_per_cover", "payroll_per_cover", "marge_par_couvert").length >= 3 && { type: "bar", title: "Ce que rapporte et ce que coûte un couvert",
+      metrics: pick("ticket_moyen", "food_cost_per_cover", "payroll_per_cover", "marge_par_couvert") }),
     ...W(has("delivery_sales") && kpis("Livraison", "delivery_sales", "delivery_fees", "delivery_fee_rate", "delivery_margin", "delivery_share")),
     ...W(kpis("Cuisine, bar et productivité", "kitchen_cost_rate", "beverage_cost_rate", "ca_par_heure", "ca_par_employe")),
     ...W(bk("purchases_by_supplier") && { type: "ranking", title: "Achats par fournisseur", breakdown: "purchases_by_supplier" }),
   ];
-  if (couts.length >= 2) pages.push({ key: "couts", title: RESTAURANT_PAGES[2], widgets: couts });
+  if (couts.length >= 2) pages.push({ key: "couts", title: RESTAURANT_PAGES[3], widgets: couts });
 
-  // 4. TRÉSORERIE — « je tiens ? » : 13 semaines, puis les échéances fixes qui arrivent.
+  // 5. TRÉSORERIE — « je tiens ? » : 13 semaines, puis les échéances fixes qui arrivent.
   const cash: Widget[] = [
     ...W(kpis(undefined, "cash_end", "cash_variation", "cash_start")),
     ...W(d.cashForecast && { type: "cash_forecast" }),
     ...W(d.cashForecast?.scheduled?.length && { type: "scheduled" }),
     ...W(d.paymentLevers?.items?.length && { type: "payment_levers" }),
-    ...W(trend("cash_end") && { type: "line", title: "Trésorerie de fin de mois", metrics: ["cash_end"] }),
+    ...W(trend("cash_end") && { type: "line", title: `Trésorerie de fin de mois — ${span}`, metrics: ["cash_end"] }),
+    ...W(pick("cash_start", "cash_end").length === 2 && { type: "bar", title: "Trésorerie : début et fin de mois", metrics: ["cash_start", "cash_end"] }),
   ];
-  if (cash.length >= 2 || d.cashForecast) pages.push({ key: "tresorerie", title: RESTAURANT_PAGES[3], widgets: cash });
+  if (cash.length >= 2 || d.cashForecast) pages.push({ key: "tresorerie", title: RESTAURANT_PAGES[4], widgets: cash });
 
-  // 5. LES CHIFFRES — une table par section (vérification, export).
+  // 6. LES CHIFFRES — une table par section (vérification, export).
   const tables: Widget[] = d.sections.filter((s) => s.rows.some((r) => typeof r.value === "number"))
     .map((s) => ({ type: "table", title: s.label, metrics: s.rows.map((r) => r.id!).filter(Boolean) }));
-  if (tables.length) pages.push({ key: "chiffres", title: RESTAURANT_PAGES[4], widgets: tables });
+  if (tables.length) pages.push({ key: "chiffres", title: RESTAURANT_PAGES[5], widgets: tables });
 
   // Graphiques OBLIGATOIRES du client : ajoutés à la page qui leur correspond, sans doublon ni graphe vide.
   const sig = (x: Widget) => `${x.type}:${(x.metrics ?? []).join(",")}:${x.breakdown ?? ""}`;
@@ -327,7 +371,8 @@ export function buildRestaurantPlan(d: ReportData, forced: Widget[] = [], tailor
     if (w.breakdown ? !d.breakdowns?.[w.breakdown]?.rows?.length : !ids.some(has)) continue;
     if (pages.some((pg) => pg.widgets.some((x) => sig(x) === sig(w)))) continue;
     const hint = `${ids.join(" ")} ${w.breakdown ?? ""}`;
-    const dest = /cash|treso/i.test(hint) ? pages.find((pg) => pg.key === "tresorerie")
+    const dest = w.type === "pnl" ? pages.find((pg) => pg.key === "resultat")
+      : /cash|treso/i.test(hint) ? pages.find((pg) => pg.key === "tresorerie")
       : /cost|rate|payroll|rent|breakeven|supplier/i.test(hint) ? pages.find((pg) => pg.key === "couts")
       : /cover|ticket|sales|product|channel|service/i.test(hint) ? pages.find((pg) => pg.key === "salle") : undefined;
     (dest ?? pages[0]).widgets.push(w);

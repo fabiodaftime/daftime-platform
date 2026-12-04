@@ -6,7 +6,7 @@ import { AlertTriangle, Info, ShieldCheck, CircleHelp, GitMerge, FileText, Funct
 interface Row {
   id: string; label: string; value: number | string | null; unit?: string;
   derived?: boolean; formula?: string; type?: string; note?: string; source?: string;
-  confidence?: 'parsed' | 'single' | 'corroborated' | 'conflict' | 'manual';
+  confidence?: 'parsed' | 'single' | 'corroborated' | 'arbitrated' | 'conflict' | 'manual';
 }
 interface Section { key: string; label: string; rows: Row[] }
 interface Flag { id: string; label: string; severity: 'error' | 'warn' | 'info' }
@@ -16,6 +16,7 @@ const CONF: Record<string, { label: string; cls: string; Icon: typeof Info }> = 
   parsed: { label: 'fichier (exact)', cls: 'bg-teal-100 text-teal-700', Icon: ShieldCheck },
   corroborated: { label: 'corroboré', cls: 'bg-emerald-100 text-emerald-700', Icon: ShieldCheck },
   single: { label: '1 source', cls: 'bg-muted text-muted-foreground', Icon: Info },
+  arbitrated: { label: 'arbitré', cls: 'bg-amber-100 text-amber-800', Icon: GitMerge },
   conflict: { label: 'conflit', cls: 'bg-red-100 text-red-700', Icon: GitMerge },
   manual: { label: 'manuel', cls: 'bg-blue-100 text-blue-700', Icon: CircleHelp },
 };

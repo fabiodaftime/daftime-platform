@@ -30,11 +30,13 @@ import { reliabilityIndex, runControls, type Control } from "../_shared/controls
 import { sanitizeFlowMap, type FlowMap } from "../_shared/flowMap.ts";
 import { isOutOfTreasury, leverDefsFromMap, mapDiscrepancies, rulesFromMap, treasuryPerimeter } from "../_shared/flowRules.ts";
 import { flatValues } from "../_shared/marginBridge.ts";
+import { DOC_KINDS, KIND_LABELS, KIND_READING_HINT, KIND_TREATMENT, feedsOf, guessKind, isDocKind, lineSources, type DocKind } from "../_shared/docKinds.ts";
+import { withKind, type DetectedSource } from "../_shared/detectSource.ts";
 import { CLASSIFY_SYSTEM, CLASSIFY_TOOL, classifyUserText, mergeRules, sanitizeClassified, splitByConfidence, toClassify,
   CP_CATEGORY_LABELS, type BankRule, type CpCategory, type Proposal } from "../_shared/counterparties.ts";
 
 // Changer cette version invalide tout le cache d'extraction (nouveaux parsers → re-lecture).
-const ENGINE_VERSION = "2026-09-28.10";
+const ENGINE_VERSION = "2026-12-04.1";
 // Temps de lecture+parsing (≈ CPU) par appel : marge confortable sous la limite ~2 s de l'edge.
 const PARSE_BUDGET_MS = 800;
 // Temps RÉEL par appel pour les téléchargements (limite edge ~150 s, agrégation + IA à garder derrière).
@@ -72,14 +74,14 @@ Format attendu (STRICT, structure tabulaire) :
 
 // IA de SECOURS : un fichier NON reconnu par les parsers, pour les postes encore manquants.
 // Le MOIS CIBLE est explicite (avant : absent → l'IA mélangeait août et cumul janv.→août).
-const PERFILE_SYSTEM = (activity: string, lines: CatalogLine[], ctxText: string, period: string) => `Tu analyses UN SEUL fichier d'un client "${activity}". Tu fais partie d'une chaîne qui agrège plusieurs fichiers ensuite : extrais SEULEMENT ce que CE fichier contient, sans déduire le reste.
+const PERFILE_SYSTEM = (activity: string, lines: CatalogLine[], ctxText: string, period: string, nature = "") => `Tu analyses UN SEUL fichier d'un client "${activity}". Tu fais partie d'une chaîne qui agrège plusieurs fichiers ensuite : extrais SEULEMENT ce que CE fichier contient, sans déduire le reste.
 
 MOIS CIBLE : ${period.slice(0, 7)} (du 1er au dernier jour du mois). N'extrais QUE des montants qui concernent CE mois.
 - Si le document couvre PLUSIEURS mois et que tu ne peux pas isoler ce mois (cumul, capture d'un tableau de bord sur une plage de dates, total annuel…) : n'inclus AUCUNE valeur pour ces postes (value=null, provenance = « cumul multi-mois, mois non isolable »). Ne divise JAMAIS un cumul par le nombre de mois.
 - Vérifie la plage de dates affichée (en-tête, filtre, titre) AVANT d'extraire.
 - Si AUCUNE date ni période n'est visible (capture d'écran recadrée, tableau sans en-tête de période) : tu ne peux pas savoir quel mois elle couvre → n'inclus AUCUNE valeur (provenance = « période non visible »).
 
-${ctxText ? `CONTEXTE DU DOSSIER (rôle des sources, montage financier — à respecter) :\n${ctxText}\n` : ""}
+${ctxText ? `CONTEXTE DU DOSSIER (rôle des sources, montage financier — à respecter) :\n${ctxText}\n` : ""}${nature ? `${nature}\n` : ""}
 1) IDENTIFIE le type de source (source_type) parmi : "sales_export", "ads_dashboard", "bank_statement", "invoice", "payroll", "pnl", "other".
 2) DEVISE : "currency" = devise PRINCIPALE des montants (code ISO). Montants bruts DANS CETTE DEVISE, sans conversion.
 3) EXTRAIS uniquement les postes ci-dessous que CE fichier fournit réellement pour LE MOIS CIBLE (valeur numérique brute). N'invente rien.
@@ -106,7 +108,41 @@ async function sha1(s: string): Promise<string> {
   return [...new Uint8Array(h)].map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 16);
 }
 
-type FileRow = { id: string; original_name: string | null; storage_path: string | null; updated_at: string | null; doc_role?: string | null; doc_note?: string | null };
+type FileRow = { id: string; original_name: string | null; storage_path: string | null; updated_at: string | null; doc_role?: string | null; doc_note?: string | null; detected?: DetectedSource | null };
+
+// Contexte transmis à la lecture par fichier : le playbook s'il existe, sinon le résumé et les faits du contexte
+// client (site web compris) — jamais les règles et corrections techniques stockées à côté, qui noyaient le reste.
+function contextText(d: Record<string, unknown> | null | undefined, establishment?: Record<string, unknown> | null): string {
+  const parts: string[] = [];
+  if (d?.playbook) parts.push(JSON.stringify(d.playbook));
+  else if (d) {
+    const pick: Record<string, unknown> = {};
+    for (const k of ["summary", "fields", "reading_rules", "site"]) if (d[k] != null) pick[k] = k === "site" ? { summary: (d.site as { summary?: unknown }).summary, facts: (d.site as { facts?: unknown }).facts } : d[k];
+    if (Object.keys(pick).length) parts.push(JSON.stringify(pick));
+  }
+  if (establishment && Object.keys(establishment).length) parts.push(`PARAMÈTRES DE L'ÉTABLISSEMENT (saisis par le conseiller) : ${JSON.stringify(establishment)}`);
+  return parts.join("\n").slice(0, 6000);
+}
+
+// Classement d'UN document par l'IA (bouton « Classer les fichiers ») quand ni le nom ni le contenu ne tranchent.
+const KIND_TOOL = {
+  name: "emit_kind",
+  description: "Classe le document par nature. Ne lis aucun montant : dis seulement ce qu'est le document.",
+  input_schema: {
+    type: "object",
+    properties: {
+      kind: { type: "string", enum: DOC_KINDS },
+      reason: { type: "string", description: "En une phrase courte : ce que tu as vu qui justifie ce classement (titre, colonnes, émetteur)." },
+    },
+    required: ["kind", "reason"],
+    additionalProperties: false,
+  },
+};
+const KIND_SYSTEM = (activity: string) => `Tu classes UN document déposé par un client "${activity}" pour préparer la lecture de ses chiffres du mois.
+Choisis la nature qui décrit le mieux le document :
+${DOC_KINDS.map((k) => `- ${k} : ${KIND_LABELS[k]} — ${KIND_TREATMENT[k]}`).join("\n")}
+Un document qui ne porte pas les chiffres d'UN mois précis (bail, contrat, prévisionnel, échéancier d'emprunt, fiche de présentation) est "reference".
+Si tu hésites vraiment, réponds "other".`;
 
 // ── REGISTRE (chantier B, étape 1 : double écriture) ───────────────────────────────────────────
 // Jamais bloquant : une erreur d'écriture du registre est journalisée, la standardisation continue.
@@ -150,6 +186,9 @@ async function registerFacts(admin: Admin, client_id: string, period: string, pa
   } catch (e) { console.warn("registre (faits) :", e instanceof Error ? e.message : String(e)); return { error: e instanceof Error ? e.message : String(e) }; }
 }
 type CacheRow = { file_id: string; fingerprint: string; status: "parsed" | "llm" | "skipped"; extract: ParsedExtract | null; reason: string | null };
+// Lecture par l'IA mise en cache sur la ligne « llm » du fichier : mêmes fichier, nature, postes demandés et
+// contexte → même lecture. Une décision prise dans l'Audit ne fait donc pas relire (ni bouger) les autres chiffres.
+type LlmCache = { llm_key?: string; llm?: FileExtract };
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
@@ -177,7 +216,7 @@ Deno.serve(async (req) => {
       .from("contexts").select("data").eq("client_id", client_id).eq("is_current", true).maybeSingle();
 
     const { data: filesRaw } = await admin
-      .from("files").select("id, original_name, storage_path, updated_at, doc_role, doc_note").eq("client_id", client_id).eq("period", filesPeriod);
+      .from("files").select("id, original_name, storage_path, updated_at, doc_role, doc_note, detected").eq("client_id", client_id).eq("period", filesPeriod);
     // Doublons de ligne pour un même objet (anciens ré-uploads du même nom) : une seule lecture,
     // la plus récente — sinon un relevé bancaire déposé deux fois était compté deux fois.
     const byPath = new Map<string, FileRow>();
@@ -191,6 +230,52 @@ Deno.serve(async (req) => {
     const activity = at?.slug ?? "inconnu";
     const currency = (client as { currency?: string }).currency ?? "EUR";
     const tpl = getCatalog(at?.config);
+    // NATURE de chaque document (classement) : décidée à la main ou par le bouton « Classer », sinon devinée par le nom.
+    const sectorTable = lineSources(activity);
+    const kindOf = (f: FileRow): DocKind | null => {
+      if (!sectorTable) return null;
+      if (isDocKind(f.detected?.kind)) return f.detected!.kind!;
+      return guessKind(f.original_name ?? "")?.kind ?? null;
+    };
+
+    // MODE « TRANCHER » (onglet Audit) : le conseiller choisit la valeur d'un poste pour ce mois, ou revient au choix
+    // automatique (value absente). Écrit la correction durable du contexte ; le front relance ensuite la standardisation.
+    if (body.mode === "decide") {
+      const lineId = String(body.id ?? "");
+      if (!tpl || !inputLines(tpl).some((l) => l.id === lineId)) return json({ error: "poste inconnu" }, 400);
+      const cur = { ...((ctx?.data as Record<string, unknown>) ?? {}) } as Record<string, unknown> & { value_overrides?: Record<string, Record<string, { value: number; source: string }>> };
+      const vo = { ...(cur.value_overrides ?? {}) }; const month = { ...(vo[period] ?? {}) };
+      if (typeof body.value === "number" && isFinite(body.value)) month[lineId] = { value: body.value, source: String(body.source ?? "choix du conseiller dans l'Audit").slice(0, 240) };
+      else delete month[lineId];
+      if (Object.keys(month).length) vo[period] = month; else delete vo[period];
+      cur.value_overrides = vo;
+      await insertVersion(admin, "contexts", { client_id }, { data: cur, created_by: user.id });
+      return json({ ok: true, decided: lineId, value: month[lineId]?.value ?? null });
+    }
+
+    // MODE « CLASSER » : l'IA regarde les documents que ni le nom ni le contenu n'ont permis de classer (PDF, images,
+    // noms neutres) et enregistre leur nature. Aucun chiffre n'est lu ici ; un classement manuel n'est jamais écrasé.
+    if (body.mode === "classify") {
+      const only: string[] | null = Array.isArray(body.file_ids) ? body.file_ids : null;
+      const targets = files.filter((f) => (only ? only.includes(f.id) : !isDocKind(f.detected?.kind)) && f.detected?.kind_by !== "manuel");
+      const batch = targets.slice(0, 8);
+      const done = (await mapLimit(batch, 3, async (f) => {
+        try {
+          const r = await readOneFile(admin, f, { allowEdgeXlsx: false });
+          if ("kind" in r || r.item.kind === "skipped") return null;
+          const content: unknown[] = [...filesToContentBlocks([r.item]), { type: "text", text: `Nom du fichier : ${f.original_name ?? ""}. Classe ce document via l'outil.` }];
+          const { input } = await callAnthropicTool<{ kind?: string; reason?: string }>({ model: MODELS.fast, system: KIND_SYSTEM(activity),
+            messages: [{ role: "user", content } as AnthropicMessage], tool: KIND_TOOL, max_tokens: 300, signal: AbortSignal.timeout(60_000) });
+          if (!isDocKind(input?.kind)) return null;
+          const base: DetectedSource = f.detected ?? { recognized: false, family: "other", label: "Non reconnu → lu par l'IA" };
+          const det = withKind(base, input!.kind as DocKind, "ia", (input!.reason ?? "").slice(0, 240));
+          const { error } = await admin.from("files").update({ detected: det }).eq("id", f.id);
+          return error ? null : { id: f.id, kind: det.kind, note: det.kind_note ?? null };
+        } catch (e) { console.warn("classement IA :", e instanceof Error ? e.message : String(e)); return null; }
+      })).filter(Boolean);
+      // Les fichiers du lot que l'IA n'a pas su lire ne sont pas redemandés : le front s'arrête quand rien n'avance.
+      return json({ ok: true, classified: done, remaining: Math.max(0, targets.length - batch.length), unreadable: batch.length - done.length });
+    }
     const manualByName = new Map<string, { role?: string; note?: string }>();
     for (const f of files) if (f.original_name) manualByName.set(f.original_name, { role: f.doc_role ?? undefined, note: f.doc_note ?? undefined });
 
@@ -372,6 +457,7 @@ Deno.serve(async (req) => {
       // Corrections explicites du conseiller pour ce mois (réponses aux pièces manquantes / audit) : priment.
       for (const [id, o] of Object.entries(ctxData.value_overrides?.[period] ?? {})) {
         if (typeof o?.value !== "number" || !isFinite(o.value)) continue;
+        if (merged.values[id] != null) (merged.replaced ??= {})[id] = { value: merged.values[id], source: merged.sources[id] ?? "" };
         merged.values[id] = o.value; merged.sources[id] = `correction du conseiller : ${o.source}`;
         merged.traces[id] = [{ src: merged.sources[id], value: o.value }, ...(merged.traces[id] ?? []).map((t) => ({ ...t, src: `${t.src} (remplacé)` }))];
         merged.confidence[id] = "manual";
@@ -399,16 +485,36 @@ Deno.serve(async (req) => {
       // 4) IA DE SECOURS : fichiers non reconnus, postes encore manquants, MOIS CIBLE explicite.
       const missingLines = lines.filter((l) => merged.values[l.id] == null);
       const missingIds = missingLines.map((l) => l.id);
-      const playbookText = ctx?.data ? JSON.stringify((ctx.data as { playbook?: unknown }).playbook ?? ctx.data).slice(0, 4000) : "";
       const fileNotes = [...manualByName.entries()].filter(([, m]) => m.note).map(([n, m]) => `${n} : ${m.note}`).join(" | ");
-      const ctxText = [playbookText, fileNotes ? `NOTES PAR FICHIER (contexte imposé) : ${fileNotes}` : ""].filter(Boolean).join("\n");
-      const EXTRACT_TOOL = {
+      const ctxText = [contextText(ctx?.data as Record<string, unknown> | null, sectorTable ? (costParams?.restaurant as Record<string, unknown> | undefined) : null),
+        fileNotes ? `NOTES PAR FICHIER (contexte imposé) : ${fileNotes}` : ""].filter(Boolean).join("\n");
+      // Secteur avec table des sources : chaque document est lu pour les postes que SA nature peut renseigner (même déjà
+      // lus ailleurs — c'est ce qui permet de recouper et de retenir la source qui fait foi). Les documents de
+      // référence (bail, prévisionnel, contexte) ne sont pas lus comme des données du mois.
+      const references = sectorTable ? llmFiles.filter((f) => kindOf(f) === "reference") : [];
+      if (references.length) merged.flags.push({ id: "_reference", severity: "info",
+        label: `Documents de référence, non lus comme données du mois (${references.length}) : ${references.map((f) => f.original_name ?? f.id).join(", ")}. Change leur nature dans l'onglet Données s'ils portent des chiffres du mois.` });
+      const readable = llmFiles.filter((f) => !references.includes(f));
+      const linesFor = (f: FileRow): CatalogLine[] => {
+        if (!sectorTable) return missingLines;
+        const feeds = feedsOf(kindOf(f), activity);
+        return feeds ? lines.filter((l) => feeds.includes(l.id)) : lines;
+      };
+      const natureFor = (f: FileRow): string => {
+        if (!sectorTable) return "";
+        const k = kindOf(f);
+        return k && k !== "other"
+          ? `NATURE DU DOCUMENT (classée avant lecture) : ${KIND_LABELS[k]}. ${KIND_READING_HINT[k] ?? ""}`
+          : `NATURE DU DOCUMENT : non classée. Renseigne "doc_kind" parmi : ${DOC_KINDS.filter((x) => x !== "reference").map((x) => `${x} (${KIND_LABELS[x]})`).join(", ")}.`;
+      };
+      const extractTool = (ids: string[], askKind: boolean) => ({
         name: "emit_extraction",
         description: "Renvoie les postes que CE fichier permet de renseigner POUR LE MOIS CIBLE. N'invente jamais : si un poste est introuvable ou seulement disponible en cumul multi-mois, value=null avec la raison.",
         input_schema: {
           type: "object",
           properties: {
             source_type: { type: "string", enum: ["sales_export", "ads_dashboard", "bank_statement", "invoice", "payroll", "pnl", "other"] },
+            ...(askKind ? { doc_kind: { type: "string", enum: DOC_KINDS.filter((x) => x !== "reference"), description: "Nature du document." } } : {}),
             currency: { type: "string", description: "Code ISO de la devise principale des montants (EUR, AED, HKD, USD, GBP…)" },
             period_covered: { type: "string", description: "Plage de dates couverte par le document, telle qu'affichée (ex. 2026-01-01 → 2026-08-31)" },
             fields: {
@@ -416,7 +522,7 @@ Deno.serve(async (req) => {
               items: {
                 type: "object",
                 properties: {
-                  id: { type: "string", enum: missingIds.length ? missingIds : ["_none"] },
+                  id: { type: "string", enum: ids.length ? ids : ["_none"] },
                   value: { type: ["number", "null"], description: "Montant brut DANS la devise du fichier, pour le MOIS CIBLE uniquement, ou null." },
                   provenance: { type: "string", description: "Où trouvé si value≠null ; sinon raison de l'absence." },
                 },
@@ -428,24 +534,33 @@ Deno.serve(async (req) => {
           required: ["currency", "fields"],
           additionalProperties: false,
         },
-      };
-      type ToolOut = { source_type?: string; currency?: string; period_covered?: string; fields?: { id: string; value: number | null; provenance: string }[] };
-      const llmExtracts: FileExtract[] = (llmFiles.length && missingIds.length)
-        ? (await mapLimit(llmFiles, 3, async (f) => {
+      });
+      type ToolOut = { source_type?: string; doc_kind?: string; currency?: string; period_covered?: string; fields?: { id: string; value: number | null; provenance: string }[] };
+      const llmExtracts: FileExtract[] = (readable.length && (sectorTable || missingIds.length))
+        ? (await mapLimit(readable, 3, async (f) => {
+            const want = linesFor(f); const known = kindOf(f);
+            if (!want.length) return null;
+            const llmKey = await sha1(JSON.stringify({ v: 1, ids: want.map((l) => l.id), kind: known, ctx: ctxText, period }));
+            const hit = cache.get(f.id)?.extract as LlmCache | null | undefined;
+            if (body.refresh !== true && hit?.llm_key === llmKey && hit.llm) return hit.llm;
             const r = await readOneFile(admin, f, { allowEdgeXlsx: false });
             if ("kind" in r || r.item.kind === "skipped") return null;
             const doc: FileItem = r.item;
             const content: unknown[] = [...filesToContentBlocks([doc]), { type: "text", text: `Classe ce fichier et renseigne UNIQUEMENT les postes présents pour ${period.slice(0, 7)}, via l'outil.` }];
             try {
-              const { input } = await callAnthropicTool<ToolOut>({ model: MODELS.fast, system: PERFILE_SYSTEM(activity, missingLines, ctxText, period),
-                messages: [{ role: "user", content } as AnthropicMessage], tool: EXTRACT_TOOL, max_tokens: 1500 });
+              const askKind = !!sectorTable && (!known || known === "other");
+              const { input } = await callAnthropicTool<ToolOut>({ model: MODELS.fast, system: PERFILE_SYSTEM(activity, want, ctxText, period, natureFor(f)),
+                messages: [{ role: "user", content } as AnthropicMessage], tool: extractTool(want.map((l) => l.id), askKind), max_tokens: sectorTable ? 3000 : 1500 });
               if (!input) return null;
               const values: Record<string, number> = {}; const sources: Record<string, string> = {};
               for (const x of input.fields ?? []) {
                 if (typeof x.value === "number" && isFinite(x.value) && x.provenance && x.provenance.trim())
-                  { values[x.id] = x.value; sources[x.id] = `${doc.name} — ${x.provenance}`; }
+                  { values[x.id] = x.value; sources[x.id] = x.provenance.trim(); }
               }
-              return { file: doc.name, type: (input.source_type ?? "other") as FileExtract["type"], currency: input.currency, values, sources } as FileExtract;
+              const kind = known && known !== "other" ? known : isDocKind(input.doc_kind) ? input.doc_kind : known;
+              const ex = { file: doc.name, type: (input.source_type ?? "other") as FileExtract["type"], currency: input.currency, values, sources, ...(kind ? { kind } : {}) } as FileExtract;
+              await admin.from("std_file_extracts").update({ extract: { llm_key: llmKey, llm: ex } as LlmCache }).eq("file_id", f.id).eq("period", period).eq("fingerprint", fpOf(f));
+              return ex;
             } catch { return null; }
           })).filter((x): x is FileExtract => !!x)
         : [];
