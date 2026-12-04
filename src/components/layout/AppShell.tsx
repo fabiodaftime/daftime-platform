@@ -104,7 +104,7 @@ export function AppShell({
       </header>
 
       {nav && nav.length ? (
-        <div className={`grid grid-cols-1 lg:grid-cols-[240px_1fr] ${navCompact ? 'xl:grid-cols-[64px_1fr]' : ''} lg:min-h-[calc(100vh-4rem)]`}>
+        <div className={`grid grid-cols-1 lg:grid-cols-[240px_1fr] ${navCompact ? 'xl:grid-cols-[64px_1fr]' : ''} lg:min-h-[calc(100vh-4rem-1px)]`}>
           <aside className="hidden lg:block border-r bg-muted/40">
             <div className="sticky top-16 max-h-[calc(100vh-4rem)] overflow-y-auto no-scrollbar px-3 pt-6 pb-10 space-y-5">
               <nav className="space-y-0.5" aria-label="Sections">

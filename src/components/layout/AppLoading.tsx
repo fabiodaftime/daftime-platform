@@ -38,7 +38,7 @@ export function AppLoading({ nav = false, maxWidth = SHELL_WIDTH }: { nav?: bool
         </div>
       </header>
       {nav ? (
-        <div className="grid grid-cols-1 lg:grid-cols-[240px_1fr] lg:min-h-[calc(100vh-4rem)]">
+        <div className="grid grid-cols-1 lg:grid-cols-[240px_1fr] lg:min-h-[calc(100vh-4rem-1px)]">
           <div className="hidden lg:block border-r bg-muted/40 px-6 pt-8 space-y-4">
             {[70, 55, 62, 48, 58].map((w, i) => <div key={i} className="v2-skel h-5 rounded-md" style={{ width: `${w}%` }} />)}
           </div>

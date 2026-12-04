@@ -675,7 +675,7 @@ export default function ClientSpace() {
               hint={`Le détail de ton mois, préparé par ${advisorName}. Passe en plein écran pour le lire confortablement, ou garde-le en PDF.`}>
               <MonthSwitch />
             </Head>
-            {dash ? <DashboardFrame html={dash.html ?? ''} className={`h-[78vh] min-h-[520px] ${isStaff ? 'lg:h-[calc(100vh-17.5rem)]' : 'lg:h-[calc(100vh-14rem)]'}`} />
+            {dash ? <DashboardFrame html={dash.html ?? ''} className={`h-[78vh] min-h-[520px] ${isStaff ? 'lg:h-[calc(100vh-17.5rem)]' : 'lg:h-[calc(100vh-14rem)]'}`} fit={{ minWidth: 1024 }} />
               : !dashLoaded ? <Shimmer className="h-[70vh]" />
               : <div className="surface p-8 text-sm text-muted-foreground">Pas de rapport publié pour {periodLabel(period)}. Choisis un autre mois ci-dessus.</div>}
           </div>
