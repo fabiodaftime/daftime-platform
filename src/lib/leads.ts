@@ -13,6 +13,8 @@ export type Lead = {
   created_at: string;
   last_event_at: string;
   email: string;
+  /** Autres adresses utilisées par le même prospect (rendez-vous pris avec l'une, documents envoyés avec l'autre). */
+  alt_emails?: string[] | null;
   name: string | null;
   company: string | null;
   phone: string | null;

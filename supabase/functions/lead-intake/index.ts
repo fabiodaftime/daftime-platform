@@ -12,7 +12,9 @@
 //   name, email, phone, video_url, cancel_reason
 //   origin, variant, utm_*   transmis par la landing via cal.com (metadata), facultatifs
 //
-// Règles : un lead par e-mail. Un rendez-vous pris fait passer « nouveau » (ou « perdu ») à « rdv_pris » ;
+// Règles : un lead par prospect, reconnu par son e-mail, une adresse déjà rattachée à sa fiche, ou son
+// téléphone (fonction SQL lead_find, phase 52) : un prospect qui réserve avec une adresse et envoie ses
+// documents avec une autre garde une seule fiche. Un rendez-vous pris fait passer « nouveau » (ou « perdu ») à « rdv_pris » ;
 // une étape plus avancée n'est jamais reculée. Une annulation remet « rdv_pris » à « nouveau » (à relancer).
 // Les rendez-vous « clientèle » (clients existants) sont ignorés.
 // Volontairement autonome (pas d'import _shared) : une fonction, un fichier.
@@ -98,6 +100,14 @@ Deno.serve(async (req) => {
         const { data } = await admin.from("leads").select("*").eq("booking_uid", oldUid).maybeSingle();
         if (data) return data;
       }
+      // Même prospect : même e-mail, adresse déjà rattachée, ou même téléphone.
+      const { data: id, error: findError } = await admin.rpc("lead_find", { p_email: email, p_phone: phone });
+      if (!findError) {
+        if (!id) return null;
+        const { data } = await admin.from("leads").select("*").eq("id", id).maybeSingle();
+        return data;
+      }
+      console.error("lead-intake lead_find:", findError); // repli : reconnaissance par e-mail seul
       const { data } = await admin.from("leads").select("*").ilike("email", email.replace(/[\\%_]/g, "\\$&")).maybeSingle();
       return data;
     };
@@ -117,8 +127,12 @@ Deno.serve(async (req) => {
 
     // Même réservation déjà connue et active : rien à refaire (Make peut rejouer un événement).
     if (!moved && lead.booking_uid === uid && lead.booking_status === "active") return json({ ok: true, lead_id: lead.id, skipped: "déjà enregistrée" });
+    // Réservation faite avec une autre adresse que celle de la fiche : on la rattache et on le note.
+    const known: string[] = Array.isArray(lead.alt_emails) ? lead.alt_emails : [];
+    const otherEmail = String(lead.email ?? "").toLowerCase() !== email && !known.includes(email);
     await admin.from("leads").update({
       ...booking,
+      ...(otherEmail ? { alt_emails: [...known, email] } : {}),
       name: lead.name ?? (name || null),
       phone: lead.phone ?? (phone || null),
       origin: lead.origin ?? origin,
@@ -127,7 +141,10 @@ Deno.serve(async (req) => {
       stage: ["nouveau", "perdu"].includes(lead.stage) ? "rdv_pris" : lead.stage,
       last_event_at: new Date().toISOString(),
     }).eq("id", lead.id);
-    await admin.from("lead_events").insert({ lead_id: lead.id, kind: moved ? "rdv_deplace" : "rdv_pris", detail });
+    await admin.from("lead_events").insert({
+      lead_id: lead.id, kind: moved ? "rdv_deplace" : "rdv_pris",
+      detail: otherEmail ? `${detail} (réservation faite avec une autre adresse : ${email})` : detail,
+    });
     return json({ ok: true, lead_id: lead.id });
   } catch (e) {
     console.error("lead-intake:", e);

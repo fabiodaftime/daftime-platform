@@ -71,7 +71,7 @@ export function LeadPipeline({
     return sortLeads(leads.filter((l) =>
       (filter === 'ouverts' ? !CLOSED.includes(l.stage) : l.stage === filter) &&
       (!origin || l.origin === origin) &&
-      (!needle || [l.name, l.company, l.email, l.phone, l.city].some((v) => v?.toLowerCase().includes(needle))),
+      (!needle || [l.name, l.company, l.email, l.phone, l.city, ...(l.alt_emails ?? [])].some((v) => v?.toLowerCase().includes(needle))),
     ));
   }, [leads, filter, origin, q]);
 
@@ -207,6 +207,9 @@ export function LeadPipeline({
                 <div className="border-t bg-muted/30 p-4 sm:p-5">
                   <div className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
                     <a href={`mailto:${l.email}`} className="inline-flex items-center gap-1.5 text-primary hover:underline"><Mail className="h-4 w-4" /> {l.email}</a>
+                    {(l.alt_emails ?? []).map((alt) => (
+                      <a key={alt} href={`mailto:${alt}`} className="inline-flex items-center gap-1.5 text-primary hover:underline"><Mail className="h-4 w-4" /> {alt}</a>
+                    ))}
                     {l.phone && (
                       <a href={`https://wa.me/${tel}`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 text-primary hover:underline">
                         <Phone className="h-4 w-4" /> {l.phone}
