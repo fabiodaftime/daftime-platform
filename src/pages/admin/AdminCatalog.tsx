@@ -6,7 +6,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Plus, Trash2, Save } from 'lucide-react';
-import { AppShell } from '@/components/layout/AppShell';
+import { StaffShell } from '@/components/layout/StaffShell';
 
 type Line = { id: string; label: string; section: string; unit?: string; formula?: string; total?: boolean; core?: boolean; note?: string };
 type Check = { id: string; label: string; severity: string; expr: string };
@@ -46,7 +46,7 @@ export default function AdminCatalog() {
   if (!at) return <div className="p-8 text-muted-foreground">Chargement…</div>;
 
   return (
-    <AppShell title={`Catalogue — ${at.name}`} maxWidth="max-w-5xl" onBack={() => navigate('/admin/activities')}
+    <StaffShell title={`Catalogue — ${at.name}`} maxWidth="max-w-5xl" onBack={() => navigate('/admin/activities')}
       actions={<><span className="text-xs text-primary-foreground/70 hidden sm:inline">{cat.lines.length} lignes</span>
         <Button variant="ghost" size="sm" onClick={save} disabled={busy} className="text-primary-foreground hover:bg-white/10"><Save className="w-4 h-4 mr-1" /> {busy ? '…' : 'Enregistrer'}</Button>
         {saved && <span className="text-xs text-emerald-300">✓</span>}</>}>
@@ -138,6 +138,6 @@ export default function AdminCatalog() {
           </div>
         </section>
       </div>
-    </AppShell>
+    </StaffShell>
   );
 }

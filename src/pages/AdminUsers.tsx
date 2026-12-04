@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/hooks/useAuth';
+import { StaffShell } from '@/components/layout/StaffShell';
 import { supabase } from '@/integrations/supabase/client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -358,31 +359,12 @@ export default function AdminUsers() {
   }
 
   return (
-    <div className="min-h-screen bg-background">
-      {/* Header */}
-      <header className="bg-primary text-primary-foreground py-4 px-6 sticky top-0 z-10">
-        <div className="max-w-7xl mx-auto flex items-center justify-between">
-          <div className="flex items-center gap-4">
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={() => ((window.history.state?.idx ?? 0) > 0 ? navigate(-1) : navigate('/'))}
-              className="text-primary-foreground hover:bg-primary-foreground/10"
-            >
-              <ArrowLeft className="w-5 h-5" />
-            </Button>
-            <div>
-              <h1 className="text-xl font-bold">Gestion des Utilisateurs</h1>
-              <p className="text-sm text-primary-foreground/70">
-                {users.length} utilisateur{users.length > 1 ? 's' : ''} inscrit{users.length > 1 ? 's' : ''}
-              </p>
-            </div>
-          </div>
+    <StaffShell title="Utilisateurs">
+        <div className="mb-6">
+          <span className="eyebrow">Configuration</span>
+          <h1 className="text-2xl font-semibold tracking-tight mt-1">Utilisateurs</h1>
+          <p className="text-sm text-muted-foreground">{users.length} utilisateur{users.length > 1 ? 's' : ''} inscrit{users.length > 1 ? 's' : ''}</p>
         </div>
-      </header>
-
-      {/* Main content */}
-      <main className="max-w-7xl mx-auto px-6 py-8">
         <PlatformAccessNotice />
         <div className="mb-6 rounded-lg border bg-card p-4 text-sm">
           <div className="font-medium">Équipe Daftime</div>
@@ -628,8 +610,7 @@ export default function AdminUsers() {
             </TableBody>
           </Table>
         </div>
-      </main>
-    </div>
+    </StaffShell>
   );
 }
 

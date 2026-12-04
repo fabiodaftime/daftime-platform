@@ -14,7 +14,7 @@ interface ProtectedRouteProps {
 export function ProtectedRoute({ children, requireSuperAdmin = false, requireStaff = false, requireAllClients = false }: ProtectedRouteProps) {
   const { user, loading, isSuperAdmin, isStaff, seesAllClients } = useAuth();
 
-  if (loading) return <AppLoading />;
+  if (loading) return <AppLoading nav />;
 
   if (!user) {
     return <Navigate to="/auth" replace />;

@@ -557,7 +557,7 @@ export default function AdminClientCockpit() {
   const homeKpis = ['ca', 'ebitda', 'resultat_net', 'cash_end'].map(findRow).filter(Boolean) as any[];
   const fmtV = (r: any) => { const v = r?.value; if (typeof v !== 'number') return '—'; const u = r.unit; if (u === '%') return v.toLocaleString('fr-FR', { maximumFractionDigits: 1 }) + ' %'; if (u === 'x') return v.toLocaleString('fr-FR', { maximumFractionDigits: 1 }) + '×'; return v.toLocaleString('fr-FR', { maximumFractionDigits: 0 }) + (u ? ` ${u}` : ''); };
 
-  if (!client) return <AppLoading nav maxWidth="max-w-7xl" />;
+  if (!client) return <AppLoading nav />;
 
   // Données disponibles pour les graphiques obligatoires : celles du mois STANDARDISÉ (dispo avant toute
   // génération), complétées par celles du dashboard (répartitions dérivées à la génération).
@@ -573,7 +573,6 @@ export default function AdminClientCockpit() {
   return (
     <AppShell
       title={client.name}
-      maxWidth="max-w-7xl"
       nav={shellNav}
       active={tab}
       onNav={(k) => setTab(k as typeof tab)}

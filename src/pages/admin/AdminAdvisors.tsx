@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Plus, Trash2, Save, Headset } from 'lucide-react';
-import { AppShell } from '@/components/layout/AppShell';
+import { StaffShell } from '@/components/layout/StaffShell';
 
 interface Advisor { id?: string; name: string; email: string; whatsapp: string; photo_url: string; booking_url: string; user_id: string; _draft?: boolean }
 interface StaffAccount { id: string; email: string | null; full_name: string | null; roles: string[] }
@@ -85,7 +85,7 @@ export default function AdminAdvisors() {
   };
 
   return (
-    <AppShell title="Conseillers" maxWidth="max-w-4xl" onBack={() => ((window.history.state?.idx ?? 0) > 0 ? navigate(-1) : navigate('/'))}
+    <StaffShell title="Conseillers" maxWidth="max-w-4xl"
       actions={<Button variant="ghost" size="sm" onClick={addDraft} className="text-primary-foreground hover:bg-white/10"><Plus className="w-4 h-4 mr-1" /> Ajouter</Button>}>
       <div className="space-y-4">
         {error && <div className="border border-destructive text-destructive rounded-lg px-4 py-2 text-sm">{error}</div>}
@@ -130,6 +130,6 @@ export default function AdminAdvisors() {
           </section>
         ))}
       </div>
-    </AppShell>
+    </StaffShell>
   );
 }

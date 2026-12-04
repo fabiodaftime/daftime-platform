@@ -29,7 +29,7 @@ const Index = () => {
     return () => { cancelled = true; };
   }, [user]);
 
-  if (loading || (user && checking)) return <AppLoading />;
+  if (loading || (user && checking)) return <AppLoading nav={!!user} />;
 
   if (!user) return <Landing />;
   if (clientId) return <Navigate to={`/client/${clientId}`} replace />;

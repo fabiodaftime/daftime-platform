@@ -1,17 +1,20 @@
-// Plateforme staff Daftime : menu (Accueil / Production / Clients / Configuration)
-// + Accueil performance cabinet + suivi de production mensuelle. Legacy et IA unifiés.
+// Plateforme staff Daftime : accueil (performance du cabinet), production mensuelle, portefeuille clients,
+// suivi commercial et checklists. Legacy et IA unifiés. Le menu de gauche est celui de toute l'équipe
+// (useStaffNav) : il reste le même sur les écrans de configuration.
+//
+// Vue Clients : l'implantation et la catégorie sont deux filtres indépendants. Avant déc. 2026 la vue d'une
+// implantation ne montrait que les dossiers « production » : un dossier de test rangé à Hong Kong affichait
+// « Hong Kong » sur sa carte mais n'apparaissait pas dans Hong Kong.
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
 import { Button } from '@/components/ui/button';
-import {
-  Search, Plus, Users, Upload, Building2, ChevronRight, ChevronDown, Settings,
-  Home, Briefcase, FileCheck2, Clock, Activity as ActivityIcon, ClipboardList, Headset, Boxes, AlertTriangle, Target,
-} from 'lucide-react';
+import { Search, Plus, Building2, ChevronRight, Settings, ClipboardList } from 'lucide-react';
 import { AppShell } from '@/components/layout/AppShell';
-import { CountUp, GrowBar, Item, PageFade, Shimmer, Stagger, motion } from '@/components/motion';
-import { LOCATIONS, legacyDashboardRoute } from '@/lib/staff';
+import { STAFF_VIEWS, useStaffNav, type StaffView } from '@/components/layout/useStaffNav';
+import { CountUp, GrowBar, Item, PageFade, Shimmer, Stagger } from '@/components/motion';
+import { CLIENT_CATEGORIES, LOCATIONS, categoryOf, legacyDashboardRoute } from '@/lib/staff';
 import { currentPeriod, periodLabel, STATUS_LABELS } from '@/lib/genericApi';
 import { DocChecklistPanel } from '@/components/generic/DocChecklistPanel';
 import { LeadPipelineContainer } from '@/components/commercial/LeadPipelineContainer';
@@ -24,13 +27,9 @@ interface Client {
   category?: string; cadence?: string; cadence_months?: number[] | null;
 }
 
-// Filtres de la vue Clients : implantations + catégories transverses.
-const CLIENT_FILTERS = [
-  ...LOCATIONS,
-  { key: 'a_categoriser', label: 'À catégoriser', flag: '🏷️' },
-  { key: 'test', label: 'Test & fictifs', flag: '🧪' },
-  { key: 'ponctuel', label: 'Ponctuel', flag: '📌' },
-];
+const ALL = 'all';
+const CATEGORY_KEYS = CLIENT_CATEGORIES.map((c) => c.key) as string[];
+const LOCATION_KEYS = LOCATIONS.map((l) => l.key) as string[];
 
 const STATUS_STYLE: Record<string, string> = {
   a_produire: 'bg-amber-100 text-amber-700',
@@ -58,7 +57,7 @@ export default function AdminHome() {
   const navigate = useNavigate();
   // Configuration (conseillers, utilisateurs, envois prospects, imports) : super admin seulement.
   // Créer un dossier : équipe qui voit tous les dossiers (un collaborateur ne peut pas, la base le refuse).
-  const { isSuperAdmin, seesAllClients } = useAuth();
+  const { seesAllClients } = useAuth();
   const [clients, setClients] = useState<Client[]>([]);
   const [layoutByCompany, setLayoutByCompany] = useState<Record<string, string>>({});
   const [statusByClient, setStatusByClient] = useState<Record<string, string>>({});
@@ -70,15 +69,20 @@ export default function AdminHome() {
   const [activity, setActivity] = useState<any[]>([]);
   // Onglet actif (view) + filtre (loc) stockés dans l'URL : le bouton « retour » du navigateur
   // restaure ainsi la vue d'où l'on vient (ex. Clients → Test & fictifs) au lieu de repartir à zéro.
+  const { nav, active, onNav } = useStaffNav();
   const [searchParams, setSearchParams] = useSearchParams();
-  const view = (searchParams.get('view') ?? 'accueil') as 'accueil' | 'production' | 'clients' | 'commercial';
-  const loc = searchParams.get('filter') ?? 'dubai';
-  const setView = (v: 'accueil' | 'production' | 'clients' | 'commercial') =>
-    setSearchParams((prev) => { const p = new URLSearchParams(prev); p.set('view', v); return p; }, { replace: true });
-  // Sélection d'un onglet Clients : écrit view + filtre en une seule mise à jour d'URL.
-  const goClients = (filter: string) =>
-    setSearchParams((prev) => { const p = new URLSearchParams(prev); p.set('view', 'clients'); p.set('filter', filter); return p; }, { replace: true });
-  const [open, setOpen] = useState<{ clients: boolean; config: boolean }>(() => ({ clients: view === 'clients', config: false }));
+  const rawView = searchParams.get('view') ?? 'accueil';
+  const view: StaffView = STAFF_VIEWS.includes(rawView as StaffView) ? (rawView as StaffView) : 'accueil';
+  // Vue Clients : `filter` = implantation, `cat` = catégorie ; « all » = pas de filtre. Les anciens liens
+  // (`filter=test`, `filter=ponctuel`, `filter=a_categoriser`) restent compris comme une catégorie.
+  const rawFilter = searchParams.get('filter') ?? ALL;
+  const loc = LOCATION_KEYS.includes(rawFilter) ? rawFilter : ALL;
+  const rawCat = searchParams.get('cat') ?? (CATEGORY_KEYS.includes(rawFilter) ? rawFilter : ALL);
+  const cat = CATEGORY_KEYS.includes(rawCat) ? rawCat : ALL;
+  const setView = (v: StaffView) =>
+    setSearchParams((prev) => { const p = new URLSearchParams(prev); p.set('view', v); return p; });
+  const goClients = (filter: string, category: string) =>
+    setSearchParams((prev) => { const p = new URLSearchParams(prev); p.set('view', 'clients'); p.set('filter', filter); p.set('cat', category); return p; }, { replace: view === 'clients' });
   const [q, setQ] = useState('');
   const [loading, setLoading] = useState(true);
   const [checklistSlug, setChecklistSlug] = useState('ecommerce'); // vue Commercial : activité sélectionnée
@@ -122,17 +126,19 @@ export default function AdminHome() {
   };
 
   const monthNum = Number(currentPeriod().slice(5, 7));
-  const isProd = (c: Client) => (c.category ?? 'production') === 'production';
+  const isProd = (c: Client) => categoryOf(c) === 'production';
+  const locOf = (c: Client) => (LOCATION_KEYS.includes(c.location) ? c.location : 'dubai');
   const dueThisMonth = (c: Client) => isProd(c) && (c.cadence !== 'quarterly' || (c.cadence_months ?? []).includes(monthNum));
-  const matchesFilter = (c: Client, key: string) => {
-    if (key === 'a_categoriser') return c.category === 'a_categoriser';
-    if (key === 'test') return c.category === 'test';
-    if (key === 'ponctuel') return c.category === 'ponctuel';
-    return isProd(c) && (c.location ?? 'dubai') === key;
-  };
-  const countForFilter = (key: string) => clients.filter((c) => matchesFilter(c, key)).length;
-  const currentFilter = CLIENT_FILTERS.find((l) => l.key === loc) ?? CLIENT_FILTERS[0];
-  const group = useMemo(() => clients.filter((c) => matchesFilter(c, currentFilter.key) && c.name.toLowerCase().includes(q.toLowerCase())), [clients, currentFilter.key, q]); // filtre inconnu dans l'URL → même repli que le titre
+  const inLoc = (c: Client, key: string) => key === ALL || locOf(c) === key;
+  const inCat = (c: Client, key: string) => key === ALL || categoryOf(c) === key;
+  // Compteurs croisés : un onglet d'implantation compte les dossiers de la catégorie choisie, et inversement.
+  const countLoc = (key: string) => clients.filter((c) => inLoc(c, key) && inCat(c, cat)).length;
+  const countCat = (key: string) => clients.filter((c) => inLoc(c, loc) && inCat(c, key)).length;
+  const prodInLoc = (key: string) => clients.filter((c) => isProd(c) && locOf(c) === key).length;
+  const group = useMemo(
+    () => clients.filter((c) => inLoc(c, loc) && inCat(c, cat) && c.name.toLowerCase().includes(q.toLowerCase())),
+    [clients, loc, cat, q], // eslint-disable-line react-hooks/exhaustive-deps
+  );
 
   const prodCount = clients.filter(isProd).length;
   const testCount = clients.filter((c) => c.category === 'test').length;
@@ -144,7 +150,6 @@ export default function AdminHome() {
   const dueProd = clients.filter(dueThisMonth);
   const publishedCount = dueProd.filter((c) => statusFor(c) === 'publie').length;
   const missingClients = dueProd.filter((c) => (missingByClient[c.id] ?? 0) > 0).length;
-  const activeLocs = LOCATIONS.filter((l) => countForFilter(l.key) > 0).length;
   const todo = dueProd
     .filter((c) => statusFor(c) !== 'publie')
     .sort((a, b) => PROD_ORDER.indexOf(statusFor(a)) - PROD_ORDER.indexOf(statusFor(b)))
@@ -172,16 +177,6 @@ export default function AdminHome() {
       .sort((a, b) => PROD_ORDER.indexOf(a.status) - PROD_ORDER.indexOf(b.status));
   }, [clients, statusByClient, prodStatusByClient, missingByClient, advisorById, q]);
 
-  const item = (active: boolean, icon: React.ReactNode, label: string, onClick: () => void, right?: React.ReactNode) => (
-    <button onClick={onClick} aria-current={active ? 'page' : undefined}
-      className={`relative w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-sm transition-colors ${active ? 'text-primary font-medium' : 'text-muted-foreground hover:text-foreground hover:bg-muted/70'}`}>
-      {active && <motion.span layoutId="home-nav" className="absolute inset-0 rounded-lg bg-card border shadow-[var(--shadow-card)]" transition={{ type: 'spring', stiffness: 420, damping: 36 }} />}
-      <span className="relative flex items-center gap-2.5 flex-1 text-left">{icon} {label}</span> {right && <span className="relative">{right}</span>}
-    </button>
-  );
-  const subLink = (icon: React.ReactNode, label: string, onClick: () => void) => (
-    <button onClick={onClick} className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-sm text-muted-foreground hover:text-foreground hover:bg-muted/70 transition-colors">{icon} {label}</button>
-  );
   const pill = (s: string) => <span className={`text-[11px] font-medium px-2 py-0.5 rounded-full ${STATUS_STYLE[s] ?? 'bg-muted text-muted-foreground'}`}>{statusLabel(s)}</span>;
   const legacyTag = <span className="ml-2 text-[10px] uppercase tracking-wide px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 align-middle">legacy</span>;
   const initials = (n: string) => n.split(/\s+/).map((w) => w[0]).filter(Boolean).slice(0, 2).join('').toUpperCase();
@@ -194,48 +189,7 @@ export default function AdminHome() {
   const pct = dueProd.length ? Math.round((publishedCount / dueProd.length) * 100) : 0;
 
   return (
-    <AppShell maxWidth="max-w-7xl">
-      <div className="grid grid-cols-1 lg:grid-cols-[228px_1fr] gap-8">
-        {/* Menu */}
-        <aside className="lg:sticky lg:top-24 self-start space-y-4">
-          <nav className="space-y-0.5" aria-label="Sections">
-            {item(view === 'accueil', <Home className="w-4 h-4 shrink-0" />, 'Accueil', () => setView('accueil'))}
-            {item(view === 'production', <ClipboardList className="w-4 h-4 shrink-0" />, 'Production', () => setView('production'))}
-            {item(view === 'clients', <Briefcase className="w-4 h-4 shrink-0" />, 'Clients',
-              () => { setOpen((o) => ({ ...o, clients: !o.clients })); setView('clients'); },
-              <ChevronDown className={`w-4 h-4 transition-transform ${open.clients ? 'rotate-180' : ''}`} />)}
-            {open.clients && (
-              <div className="pl-3 space-y-0.5 border-l ml-5">
-                {CLIENT_FILTERS.map((l) => {
-                  const active = view === 'clients' && loc === l.key;
-                  return (
-                    <button key={l.key} onClick={() => goClients(l.key)}
-                      className={`w-full flex items-center gap-2 px-3 py-1.5 rounded-lg text-sm transition-colors ${active ? 'bg-primary/10 text-primary font-medium' : 'text-muted-foreground hover:text-foreground hover:bg-muted/70'}`}>
-                      <span className="text-base leading-none">{l.flag}</span> {l.label}<span className="ml-auto font-mono text-[11px]">{countForFilter(l.key)}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-            {item(view === 'commercial', <Target className="w-4 h-4 shrink-0" />, 'Commercial', () => setView('commercial'))}
-            {isSuperAdmin && item(false, <Settings className="w-4 h-4 shrink-0" />, 'Configuration',
-              () => setOpen((o) => ({ ...o, config: !o.config })),
-              <ChevronDown className={`w-4 h-4 transition-transform ${open.config ? 'rotate-180' : ''}`} />)}
-            {isSuperAdmin && open.config && (
-              <div className="pl-3 space-y-0.5 border-l ml-5">
-                {subLink(<Headset className="w-4 h-4" />, 'Conseillers', () => navigate('/admin/advisors'))}
-                {subLink(<Boxes className="w-4 h-4" />, 'Activités & templates', () => navigate('/admin/activities'))}
-                {subLink(<Users className="w-4 h-4" />, 'Utilisateurs', () => navigate('/admin/users'))}
-                {subLink(<Upload className="w-4 h-4" />, 'Envois prospects', () => navigate('/admin/prospects'))}
-                {subLink(<Upload className="w-4 h-4" />, 'Imports', () => navigate('/admin/csv-import'))}
-                {subLink(<Settings className="w-4 h-4" />, 'Outils legacy', () => navigate('/admin/data-sources'))}
-              </div>
-            )}
-          </nav>
-          {seesAllClients && <Button className="w-full rounded-xl" onClick={() => navigate('/admin/clients')}><Plus className="w-4 h-4 mr-2" /> Nouveau client</Button>}
-        </aside>
-
-        {/* Contenu */}
+    <AppShell nav={nav} active={active} onNav={onNav}>
         <PageFade id={view} className="space-y-5 min-w-0">
           {/* ───────── ACCUEIL ───────── */}
           {view === 'accueil' && (
@@ -274,6 +228,8 @@ export default function AdminHome() {
                 </section>
               </Item>
 
+              <div className="grid grid-cols-1 2xl:grid-cols-3 gap-5 items-start">
+              <div className="2xl:col-span-2 space-y-5 min-w-0">
               {todo.length > 0 && (
                 <Item>
                   <section className="surface p-5 sm:p-6">
@@ -322,9 +278,9 @@ export default function AdminHome() {
                     <span className="eyebrow">Implantations</span><h2 className="font-semibold mt-0.5 mb-4">Répartition des clients en production</h2>
                     <div className="space-y-3">
                       {LOCATIONS.map((l, i) => {
-                        const n = countForFilter(l.key); const w = prodCount ? (n / prodCount) * 100 : 0;
+                        const n = prodInLoc(l.key); const w = prodCount ? (n / prodCount) * 100 : 0;
                         return (
-                          <button key={l.key} onClick={() => { goClients(l.key); setOpen((o) => ({ ...o, clients: true })); }} className="w-full text-left group">
+                          <button key={l.key} onClick={() => goClients(l.key, 'production')} className="w-full text-left group">
                             <div className="flex justify-between text-sm mb-1"><span>{l.flag} {l.label}</span><span className="num text-muted-foreground">{n}</span></div>
                             <div className="h-1.5 rounded-full bg-muted overflow-hidden"><GrowBar pct={w > 0 ? Math.max(w, 2) : 0} delay={i * 0.06} className="h-full rounded-full bg-primary group-hover:bg-[hsl(var(--accent))] transition-colors" /></div>
                           </button>
@@ -333,6 +289,7 @@ export default function AdminHome() {
                     </div>
                   </section>
                 </Item>
+              </div>
               </div>
 
               <Item>
@@ -351,6 +308,7 @@ export default function AdminHome() {
                   )}
                 </section>
               </Item>
+              </div>
             </Stagger>
           )}
 
@@ -413,23 +371,109 @@ export default function AdminHome() {
               <div className="flex flex-wrap items-end justify-between gap-3">
                 <div>
                   <span className="eyebrow">Clients</span>
-                  <h1 className="text-2xl font-semibold tracking-tight mt-1 flex items-center gap-2"><span>{currentFilter.flag}</span> {currentFilter.label}</h1>
-                  <p className="text-sm text-muted-foreground">{countForFilter(loc)} client{countForFilter(loc) > 1 ? 's' : ''}</p>
+                  <h1 className="text-2xl font-semibold tracking-tight mt-1">Portefeuille</h1>
+                  <p className="text-sm text-muted-foreground">{group.length} dossier{group.length > 1 ? 's' : ''} affiché{group.length > 1 ? 's' : ''} sur {clients.length}</p>
                 </div>
-                {searchBox}
+                <div className="flex flex-wrap items-center gap-2">
+                  {searchBox}
+                  {seesAllClients && <Button className="h-10 rounded-xl" onClick={() => navigate('/admin/clients')}><Plus className="w-4 h-4 mr-1.5" /> Nouveau client</Button>}
+                </div>
               </div>
-              {loading ? (
-                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">{[1, 2, 3, 4, 5, 6].map((i) => <Shimmer key={i} className="h-32 rounded-xl" />)}</div>
-              ) : group.length === 0 ? (
-                <div className="text-center py-16 border border-dashed rounded-2xl"><Building2 className="w-10 h-10 text-muted-foreground mx-auto mb-3" /><p className="text-muted-foreground text-sm">{q ? 'Aucun client ne correspond.' : `Aucun client dans « ${currentFilter.label} ».`}</p></div>
-              ) : (
-                <Stagger className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-                  {group.map((c) => {
-                    const legacy = !!c.legacy_company_id;
-                    const st = statusFor(c);
+
+              {/* Deux filtres indépendants : où est le dossier, et ce qu'il est. */}
+              <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
+                <div className="inline-flex max-w-full overflow-x-auto no-scrollbar rounded-lg border bg-card p-0.5" role="group" aria-label="Implantation">
+                  {[{ key: ALL, label: 'Toutes', flag: '' }, ...LOCATIONS].map((l) => (
+                    <button key={l.key} onClick={() => goClients(l.key, cat)} aria-pressed={loc === l.key}
+                      className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-3 h-8 text-sm transition ${loc === l.key ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}`}>
+                      {l.flag && <span className="text-base leading-none">{l.flag}</span>} {l.label}
+                      <span className={`num text-[11px] ${loc === l.key ? 'opacity-80' : ''}`}>{countLoc(l.key)}</span>
+                    </button>
+                  ))}
+                </div>
+                <div className="flex flex-wrap gap-1.5" role="group" aria-label="Catégorie">
+                  {[{ key: ALL, label: 'Toutes catégories' }, ...CLIENT_CATEGORIES].map((c) => {
+                    const n = countCat(c.key);
+                    const warn = c.key === 'a_categoriser' && n > 0 && cat !== c.key;
                     return (
-                      <Item key={c.id}>
-                        <div className="surface surface-hover p-4 h-full flex flex-col">
+                      <button key={c.key} onClick={() => goClients(loc, c.key)} aria-pressed={cat === c.key}
+                        className={`whitespace-nowrap rounded-full border px-3 py-1 text-[13px] transition ${cat === c.key ? 'border-primary bg-primary text-primary-foreground' : warn ? 'border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100' : 'bg-card hover:bg-muted'}`}>
+                        {c.label} <span className={`ml-1 num ${cat === c.key ? 'opacity-80' : warn ? '' : 'text-muted-foreground'}`}>{n}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {loading ? (
+                <div className="space-y-2">{[1, 2, 3, 4, 5, 6].map((i) => <Shimmer key={i} className="h-14 rounded-xl" />)}</div>
+              ) : group.length === 0 ? (
+                <div className="text-center py-16 border border-dashed rounded-2xl"><Building2 className="w-10 h-10 text-muted-foreground mx-auto mb-3" /><p className="text-muted-foreground text-sm">{q ? 'Aucun client ne correspond.' : 'Aucun dossier pour ces filtres.'}</p></div>
+              ) : (
+                <>
+                  {/* Ordinateur : un tableau, une ligne par dossier */}
+                  <div className="surface overflow-hidden hidden md:block">
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-sm">
+                        <thead><tr className="text-left border-b bg-muted/40">
+                          <th className="px-4 py-2.5 eyebrow font-normal">Client</th>
+                          <th className="px-4 py-2.5 eyebrow font-normal">Implantation</th>
+                          <th className="px-4 py-2.5 eyebrow font-normal">Catégorie</th>
+                          <th className="px-4 py-2.5 eyebrow font-normal hidden lg:table-cell">Modèle</th>
+                          <th className="px-4 py-2.5 eyebrow font-normal hidden xl:table-cell">Conseiller</th>
+                          <th className="px-4 py-2.5 eyebrow font-normal">Mois en cours</th>
+                          <th className="px-4 py-2.5"></th>
+                        </tr></thead>
+                        <tbody>
+                          {group.map((c) => {
+                            const legacy = !!c.legacy_company_id;
+                            const category = categoryOf(c);
+                            return (
+                              <tr key={c.id} className="border-b last:border-0 hover:bg-muted/40 transition-colors">
+                                <td className="px-4 py-2.5">
+                                  <button onClick={() => openClient(c)} className="flex items-center gap-3 text-left min-w-0 group">
+                                    <span className="h-9 w-9 shrink-0 rounded-lg bg-primary text-primary-foreground grid place-items-center text-[11px] font-semibold">{initials(c.name)}</span>
+                                    <span className="min-w-0">
+                                      <span className="block font-medium truncate group-hover:text-primary transition-colors">{c.name}</span>
+                                      <span className="block text-xs text-muted-foreground truncate">{c.activity_types?.name ?? (legacy ? 'Dashboard sur-mesure' : 'Activité non définie')} · {c.currency}{c.cadence === 'quarterly' ? ' · Trimestriel' : ''}</span>
+                                    </span>
+                                  </button>
+                                </td>
+                                <td className="px-4 py-2.5">
+                                  <select value={locOf(c)} onChange={(e) => changeLocation(c.id, e.target.value)} aria-label={`Implantation de ${c.name}`} className="text-xs h-8 rounded-lg border bg-background px-2 outline-none">
+                                    {LOCATIONS.map((l) => <option key={l.key} value={l.key}>{l.flag} {l.label}</option>)}
+                                  </select>
+                                </td>
+                                <td className="px-4 py-2.5">
+                                  <select value={category} onChange={(e) => changeCategory(c.id, e.target.value)} aria-label={`Catégorie de ${c.name}`}
+                                    className={`text-xs h-8 rounded-lg border border-transparent px-2 font-medium outline-none ${CLIENT_CATEGORIES.find((x) => x.key === category)?.tone ?? ''}`}>
+                                    {CLIENT_CATEGORIES.map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}
+                                  </select>
+                                </td>
+                                <td className="px-4 py-2.5 hidden lg:table-cell">
+                                  <span className={`text-[10px] uppercase tracking-wide px-1.5 py-0.5 rounded font-mono ${legacy ? 'bg-amber-100 text-amber-700' : 'bg-primary/10 text-primary'}`}>{legacy ? 'Legacy' : 'IA'}</span>
+                                </td>
+                                <td className="px-4 py-2.5 hidden xl:table-cell text-muted-foreground whitespace-nowrap">{(c.advisor_id && advisorById[c.advisor_id]) || '—'}</td>
+                                <td className="px-4 py-2.5 whitespace-nowrap">{dueThisMonth(c) ? pill(statusFor(c)) : <span className="text-xs text-muted-foreground">{isProd(c) ? 'Pas ce mois' : '—'}</span>}</td>
+                                <td className="px-4 py-2.5 text-right whitespace-nowrap">
+                                  <button onClick={() => navigate(`/admin/clients/${c.id}/settings`)} title="Réglages" aria-label={`Réglages de ${c.name}`} className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted align-middle"><Settings className="w-3.5 h-3.5" /></button>
+                                  <button onClick={() => openClient(c)} className="ml-1 text-xs text-primary inline-flex items-center gap-0.5 hover:underline align-middle">Ouvrir <ChevronRight className="w-3 h-3" /></button>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+
+                  {/* Téléphone : une carte par dossier */}
+                  <div className="md:hidden space-y-2.5">
+                    {group.map((c) => {
+                      const legacy = !!c.legacy_company_id;
+                      const category = categoryOf(c);
+                      return (
+                        <div key={c.id} className="surface p-3.5">
                           <button onClick={() => openClient(c)} className="text-left w-full flex items-start gap-3">
                             <span className="h-10 w-10 shrink-0 rounded-xl bg-primary text-primary-foreground grid place-items-center text-xs font-semibold">{initials(c.name)}</span>
                             <span className="min-w-0 flex-1">
@@ -438,47 +482,37 @@ export default function AdminHome() {
                                 <span className={`shrink-0 text-[10px] uppercase tracking-wide px-1.5 py-0.5 rounded font-mono ${legacy ? 'bg-amber-100 text-amber-700' : 'bg-primary/10 text-primary'}`}>{legacy ? 'Legacy' : 'IA'}</span>
                               </span>
                               <span className="block text-xs text-muted-foreground mt-0.5 truncate">{c.activity_types?.name ?? (legacy ? 'Dashboard sur-mesure' : 'Activité non définie')} · {c.currency}{c.cadence === 'quarterly' ? ' · Trimestriel' : ''}</span>
-                              {isProd(c) && <span className="mt-2 inline-block">{pill(st)}</span>}
+                              {dueThisMonth(c) && <span className="mt-2 inline-block">{pill(statusFor(c))}</span>}
                             </span>
                           </button>
-                          {/* flex-wrap : sur une carte étroite, « Classer… » + « Ouvrir » passent à la ligne au lieu de déborder */}
-                          <div className="mt-auto pt-3 flex flex-wrap items-center justify-between gap-2">
-                            <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-                              <select value={c.location ?? 'dubai'} onChange={(e) => changeLocation(c.id, e.target.value)} className="text-xs h-8 rounded-lg border bg-background px-2 outline-none">
-                                {LOCATIONS.map((l) => <option key={l.key} value={l.key}>{l.flag} {l.label}</option>)}
-                              </select>
-                              {c.category === 'a_categoriser' && (
-                                <select value={c.category} onChange={(e) => changeCategory(c.id, e.target.value)}
-                                  className="text-xs h-8 rounded-lg border border-amber-300 bg-amber-50 text-amber-800 px-2 outline-none">
-                                  <option value="a_categoriser" disabled>🏷️ Classer…</option>
-                                  <option value="production">✅ Production</option>
-                                  <option value="test">🧪 Test</option>
-                                  <option value="ponctuel">📌 Ponctuel</option>
-                                </select>
-                              )}
-                            </div>
-                            <div className="flex items-center gap-1 shrink-0 ml-auto">
-                              <button onClick={() => navigate(`/admin/clients/${c.id}/settings`)} title="Réglages" className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted"><Settings className="w-3.5 h-3.5" /></button>
-                              <button onClick={() => openClient(c)} className="text-xs text-primary inline-flex items-center gap-0.5 hover:underline">Ouvrir <ChevronRight className="w-3 h-3" /></button>
-                            </div>
+                          <div className="mt-3 flex flex-wrap items-center gap-1.5">
+                            <select value={locOf(c)} onChange={(e) => changeLocation(c.id, e.target.value)} aria-label={`Implantation de ${c.name}`} className="text-xs h-8 rounded-lg border bg-background px-2 outline-none">
+                              {LOCATIONS.map((l) => <option key={l.key} value={l.key}>{l.flag} {l.label}</option>)}
+                            </select>
+                            <select value={category} onChange={(e) => changeCategory(c.id, e.target.value)} aria-label={`Catégorie de ${c.name}`}
+                              className={`text-xs h-8 rounded-lg border border-transparent px-2 font-medium outline-none ${CLIENT_CATEGORIES.find((x) => x.key === category)?.tone ?? ''}`}>
+                              {CLIENT_CATEGORIES.map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}
+                            </select>
+                            <button onClick={() => navigate(`/admin/clients/${c.id}/settings`)} title="Réglages" aria-label={`Réglages de ${c.name}`} className="ml-auto p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted"><Settings className="w-3.5 h-3.5" /></button>
                           </div>
                         </div>
-                      </Item>
-                    );
-                  })}
-                </Stagger>
+                      );
+                    })}
+                  </div>
+                </>
               )}
             </>
           )}
 
-          {/* ───────── COMMERCIAL ───────── */}
-          {view === 'commercial' && (
+          {/* ───────── COMMERCIAL : suivi des leads (rendez-vous cal.com, envois de documents, ajouts manuels) ───────── */}
+          {view === 'commercial' && <LeadPipelineContainer />}
+
+          {/* ───────── CHECKLISTS DOCUMENTS ───────── */}
+          {view === 'checklists' && (
             <>
-              {/* Suivi des leads (rendez-vous cal.com, envois de documents, ajouts manuels) — phase 48. */}
-              <LeadPipelineContainer />
-              <div className="pt-4">
-                <span className="eyebrow">Aide-mémoire</span>
-                <h2 className="text-xl font-semibold tracking-tight mt-1">Checklists documents</h2>
+              <div>
+                <span className="eyebrow">Commercial</span>
+                <h1 className="text-2xl font-semibold tracking-tight mt-1">Checklists documents</h1>
                 <p className="text-sm text-muted-foreground">Ce qu'il faut demander au prospect, par activité. Copie-colle pour l'envoyer.</p>
               </div>
               <div className="flex flex-wrap gap-2">
@@ -489,13 +523,12 @@ export default function AdminHome() {
                   </button>
                 ))}
               </div>
-              <div className="surface p-5 sm:p-6">
+              <div className="surface p-5 sm:p-6 max-w-4xl">
                 <DocChecklistPanel activitySlug={checklistSlug} />
               </div>
             </>
           )}
         </PageFade>
-      </div>
     </AppShell>
   );
 }
