@@ -1,7 +1,7 @@
 // Espace client (front v2) : bandeau du mois (marge après pub + les 3 points), indicateurs animés, tendance,
 // rapport complet, flux, questions, envoi de document. Navigation via le shell (menu latéral / onglets mobiles).
 // RLS = isolation + « publié uniquement ». Ton : tutoiement (doctrine Daftime).
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
@@ -10,7 +10,7 @@ import { BookingButton } from '@/components/booking/BookingButton';
 import { Button } from '@/components/ui/button';
 import {
   ChevronLeft, ChevronRight, UploadCloud, Activity, FileText, Clock, LayoutDashboard, FolderOpen,
-  MessageCircle, Send, FileBarChart2, ArrowRight, ArrowUpRight, Mail, Phone, Sunrise, Waypoints, Sparkles, CheckCircle2,
+  MessageCircle, Send, FileBarChart2, ArrowRight, ArrowUpRight, Mail, Phone, Sunrise, Waypoints, Sparkles, CheckCircle2, Eye,
 } from 'lucide-react';
 import { FlowMapView } from '@/components/flows/FlowMapView';
 import type { FlowMap } from '../../supabase/functions/_shared/flowMap';
@@ -68,6 +68,8 @@ const curSymbol = (currency = 'EUR') => {
   try { return new Intl.NumberFormat('fr-FR', { style: 'currency', currency }).formatToParts(0).find((x) => x.type === 'currency')?.value ?? currency; }
   catch { return currency; }
 };
+/** Montant abrégé sous les barres : « 174 k », « 1,5 M ». */
+const compactNum = (v: number) => { try { return new Intl.NumberFormat('fr-FR', { notation: 'compact', maximumFractionDigits: 1 }).format(v); } catch { return String(Math.round(v)); } };
 const num1 = (v: number) => v.toLocaleString('fr-FR', { maximumFractionDigits: 1 });
 const ddmm = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
 const shortMonth = (p: string) => { try { return new Date(p).toLocaleDateString('fr-FR', { month: 'short' }); } catch { return p; } };
@@ -75,6 +77,30 @@ const shortMonth = (p: string) => { try { return new Date(p).toLocaleDateString(
 type Kpi = { key: string; label: string; raw: number; fmt: (v: number) => string; sub?: string; delta?: number | null; status?: { ok: boolean; text: string } };
 
 // ---- Blocs ---------------------------------------------------------------------------------------------
+
+// En-tête commun à tous les onglets : repère, titre, phrase d'explication, et les réglages de la page à droite.
+function Head({ eyebrow, title, hint, children }: { eyebrow: string; title: ReactNode; hint?: ReactNode; children?: ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+      <div className="min-w-0">
+        <span className="eyebrow">{eyebrow}</span>
+        <h1 className="text-xl sm:text-2xl font-semibold tracking-tight mt-1">{title}</h1>
+        {hint && <p className="text-sm text-muted-foreground mt-1 max-w-3xl">{hint}</p>}
+      </div>
+      {children && <div className="flex items-center gap-2 flex-wrap">{children}</div>}
+    </div>
+  );
+}
+
+function Shortcut({ eyebrow, title, text, onClick, disabled }: { eyebrow: string; title: string; text: string; onClick: () => void; disabled?: boolean }) {
+  return (
+    <button onClick={onClick} disabled={disabled} className="surface surface-hover w-full text-left p-5 group disabled:opacity-60">
+      <div className="flex items-center justify-between"><span className="eyebrow">{eyebrow}</span><ArrowUpRight className="w-4 h-4 text-muted-foreground group-hover:text-foreground group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition" /></div>
+      <div className="font-semibold mt-2">{title}</div>
+      <p className="text-sm text-muted-foreground mt-1">{text}</p>
+    </button>
+  );
+}
 
 function Delta({ d }: { d: number }) {
   return <span className={`inline-flex items-center gap-0.5 text-[11px] font-medium ${d >= 0 ? 'text-[hsl(var(--good))]' : 'text-[hsl(var(--bad))]'}`}>{d >= 0 ? '▲' : '▼'} {num1(Math.abs(d))} %</span>;
@@ -100,14 +126,14 @@ function KpiCard({ k }: { k: Kpi }) {
 
 // Évolution mensuelle : CA (clair) et marge (plein) par mois publié.
 function MonthlyTrend({ series, currency }: { series: Array<{ period: string; values: Record<string, number | null> }>; currency: string }) {
-  const pts = series.filter((s) => s.values.ca != null);
+  const pts = series.filter((s) => s.values.ca != null).slice(-12);
   if (pts.length < 2) return null;
   const mKey = pts.some((s) => s.values.cm3 != null) ? 'cm3' : pts.some((s) => s.values.ebitda != null) ? 'ebitda' : 'resultat_net';
   const mLabel = mKey === 'cm3' ? 'Marge après pub' : mKey === 'ebitda' ? "Résultat d'exploitation" : 'Résultat net';
   const max = Math.max(...pts.flatMap((s) => [Math.abs(s.values.ca ?? 0), Math.abs(s.values[mKey] ?? 0)]), 1);
   const money = moneyFmt(currency);
   return (
-    <section className="surface p-5 sm:p-6">
+    <section className="surface p-5 sm:p-6 h-full flex flex-col">
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <div><span className="eyebrow">Tendance</span><h2 className="font-semibold mt-1">Mois après mois</h2></div>
         <div className="flex items-center gap-3 text-xs text-muted-foreground">
@@ -115,16 +141,19 @@ function MonthlyTrend({ series, currency }: { series: Array<{ period: string; va
           <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-sm bg-primary" /> {mLabel}</span>
         </div>
       </div>
-      <div className="flex items-end gap-3 sm:gap-5 h-44 mt-6">
+      <div className="flex items-stretch gap-2 sm:gap-4 flex-1 min-h-52 mt-6">
         {pts.map((s, i) => {
           const m = s.values[mKey] ?? 0;
           return (
             <div key={s.period} className="flex-1 flex flex-col items-center gap-2 min-w-0">
-              <div className="flex-1 w-full flex items-end justify-center gap-1">
-                <motion.div className="w-4 rounded-t-md bg-primary/20" initial={{ height: 0 }} whileInView={{ height: `${Math.max(((s.values.ca ?? 0) / max) * 100, 2)}%` }} viewport={{ once: true }} transition={{ duration: 0.8, delay: i * 0.05 }} title={`CA : ${money(s.values.ca ?? 0)}`} />
-                <motion.div className={`w-4 rounded-t-md ${m >= 0 ? 'bg-primary' : 'bg-[hsl(var(--bad))]'}`} initial={{ height: 0 }} whileInView={{ height: `${Math.max((Math.abs(m) / max) * 100, 2)}%` }} viewport={{ once: true }} transition={{ duration: 0.8, delay: 0.1 + i * 0.05 }} title={`${mLabel} : ${money(m)}`} />
+              <div className="flex-1 min-h-0 w-full flex items-end justify-center gap-1 sm:gap-1.5">
+                <motion.div className="w-full max-w-7 rounded-t-md bg-primary/20" initial={{ height: 0 }} whileInView={{ height: `${Math.max(((s.values.ca ?? 0) / max) * 100, 2)}%` }} viewport={{ once: true }} transition={{ duration: 0.8, delay: i * 0.05 }} title={`CA : ${money(s.values.ca ?? 0)}`} />
+                <motion.div className={`w-full max-w-7 rounded-t-md ${m >= 0 ? 'bg-primary' : 'bg-[hsl(var(--bad))]'}`} initial={{ height: 0 }} whileInView={{ height: `${Math.max((Math.abs(m) / max) * 100, 2)}%` }} viewport={{ once: true }} transition={{ duration: 0.8, delay: 0.1 + i * 0.05 }} title={`${mLabel} : ${money(m)}`} />
               </div>
-              <span className="text-[11px] text-muted-foreground capitalize font-mono">{shortMonth(s.period)}</span>
+              <div className="text-center leading-tight">
+                <div className="text-[11px] text-muted-foreground capitalize font-mono">{shortMonth(s.period)}</div>
+                <div className={`num text-[11px] font-medium mt-0.5 hidden sm:block ${m < 0 ? 'text-[hsl(var(--bad))]' : ''}`}>{compactNum(m)}</div>
+              </div>
             </div>
           );
         })}
@@ -144,6 +173,7 @@ const RESTO_STEPS = [
   { id: 'ebitda', label: 'Après loyer', hint: "ton résultat d'exploitation" },
   { id: 'resultat_net', label: 'Résultat net', hint: 'après amortissements et impôts' },
 ];
+const ECOM_STEP_IDS = ['ca', 'cm1', 'cm2', 'cm3', 'ebitda', 'resultat_net'];
 function MonthCascade({ dataJson, currency, period, resto = false }: { dataJson: any; currency: string; period: string; resto?: boolean }) {
   const steps = (resto ? RESTO_STEPS : [
     { id: 'ca', label: "Chiffre d'affaires net", hint: 'ce que tu encaisses, hors taxes, remises et retours' },
@@ -157,7 +187,7 @@ function MonthCascade({ dataJson, currency, period, resto = false }: { dataJson:
   const max = Math.max(...steps.map((s) => Math.abs(s.v)), 1);
   const money = moneyFmt(currency);
   return (
-    <section className="surface p-5 sm:p-6">
+    <section className="surface p-5 sm:p-6 h-full">
       <span className="eyebrow">La cascade · {periodLabel(period).toLowerCase()}</span>
       <h2 className="font-semibold mt-1">Du chiffre d'affaires à ce qu'il te reste</h2>
       <div className="mt-5 space-y-4">
@@ -184,21 +214,27 @@ function ChatPanel({ chat, input, setInput, busy, onSend, suggestions, compact =
   chat: Array<{ role: 'user' | 'assistant'; content: string }>; input: string; setInput: (v: string) => void;
   busy: boolean; onSend: (q: string) => void; suggestions: string[]; compact?: boolean;
 }) {
+  // Le dernier message reste visible : on fait défiler la zone de discussion, pas la page.
+  const scroller = useRef<HTMLDivElement>(null);
+  useEffect(() => { const el = scroller.current; if (el) el.scrollTop = el.scrollHeight; }, [chat.length, busy]);
+  const chips = suggestions.map((s) => (
+    <button key={s} type="button" onClick={() => onSend(s)}
+      className="group text-[13px] rounded-full border bg-background px-3.5 py-2 hover:border-primary/40 hover:bg-card hover:shadow-[var(--shadow-card)] transition text-left inline-flex items-center gap-1.5">
+      {s} <ArrowUpRight className="w-3.5 h-3.5 shrink-0 opacity-40 group-hover:opacity-100 transition" />
+    </button>
+  ));
   return (
-    <div className="flex flex-col flex-1">
-      <div className={`flex-1 overflow-y-auto space-y-3 mb-3 ${compact ? 'max-h-52' : 'min-h-[260px] max-h-[55vh]'}`}>
-        {chat.length === 0 ? (
-          <div className="flex flex-wrap gap-2">
-            {suggestions.map((s) => (
-              <button key={s} type="button" onClick={() => onSend(s)}
-                className="group text-[13px] rounded-full border bg-background px-3.5 py-2 hover:border-primary/40 hover:bg-card hover:shadow-[var(--shadow-card)] transition text-left inline-flex items-center gap-1.5">
-                {s} <ArrowUpRight className="w-3.5 h-3.5 opacity-40 group-hover:opacity-100 transition" />
-              </button>
-            ))}
+    <div className="flex flex-col flex-1 min-h-0">
+      <div ref={scroller} className={`flex-1 overflow-y-auto space-y-3 mb-3 ${compact ? 'max-h-52' : 'min-h-[240px] max-h-[55vh] lg:max-h-none lg:min-h-0'}`}>
+        {chat.length === 0 ? (compact ? <div className="flex flex-wrap gap-2">{chips}</div> : (
+          <div className="h-full min-h-[240px] grid place-content-center justify-items-center text-center gap-4 px-2">
+            <span className="h-11 w-11 rounded-full bg-primary/10 text-primary grid place-items-center"><MessageCircle className="w-5 h-5" /></span>
+            <div><div className="font-medium">Par quoi veux-tu commencer ?</div><p className="text-sm text-muted-foreground mt-1">Écris ta question en bas, ou pars d'une de ces idées.</p></div>
+            <div className="flex flex-wrap justify-center gap-2 max-w-2xl">{chips}</div>
           </div>
-        ) : chat.map((m, i) => (
+        )) : chat.map((m, i) => (
           <motion.div key={i} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-            <div className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-sm whitespace-pre-wrap ${m.role === 'user' ? 'bg-primary text-primary-foreground rounded-br-md' : 'bg-muted text-foreground rounded-bl-md'}`}>{m.content}</div>
+            <div className={`max-w-[85%] sm:max-w-[min(85%,46rem)] rounded-2xl px-4 py-2.5 text-sm whitespace-pre-wrap ${m.role === 'user' ? 'bg-primary text-primary-foreground rounded-br-md' : 'bg-muted text-foreground rounded-bl-md'}`}>{m.content}</div>
           </motion.div>
         ))}
         {busy && (
@@ -244,6 +280,7 @@ export default function ClientSpace() {
   const [chatInput, setChatInput] = useState('');
   const [chatBusy, setChatBusy] = useState(false);
   const [flowMap, setFlowMap] = useState<FlowMap | null>(null);
+  const [dragOver, setDragOver] = useState(false);
 
   const sendQuestion = async (q: string) => {
     const question = q.trim();
@@ -430,6 +467,9 @@ export default function ClientSpace() {
   const sectorDocs = isResto ? (((client as any)?.activity_types?.config?.documents ?? []) as unknown[]).filter((d): d is string => typeof d === 'string') : [];
   const noReportYet = periodsLoaded && availablePeriods.length === 0;
   const hero = kpis[0], rest = kpis.slice(1);
+  // Accueil : la tendance dès deux mois publiés, et la cascade du mois affiché à côté (seule s'il n'y a qu'un mois).
+  const hasTrend = series.filter((x) => x.values.ca != null).length >= 2;
+  const hasCascade = (isResto ? RESTO_STEPS.map((x) => x.id) : ECOM_STEP_IDS).filter((k) => metricById(dj, k) != null).length >= 2;
   const money = moneyFmt(client.currency ?? 'EUR');
 
   const visibleNav = NAV.filter((n) => (n.key === 'flux' ? !!flowMap : n.key === 'quotidien' ? hasDaily : n.key === 'activity' ? activity.length > 0 : true))
@@ -514,82 +554,92 @@ export default function ClientSpace() {
     .sort((a, b) => (a < b ? 1 : -1));
 
   return (
-    <AppShell title={client.name} nav={visibleNav} active={tab} onNav={go} aside={AdvisorCard} maxWidth={tab === 'dashboard' && dash ? 'max-w-none' : undefined}>
+    <AppShell title={client.name} nav={visibleNav} active={tab} onNav={go} aside={AdvisorCard} maxWidth="max-w-none">
       {isStaff && (
-        <button onClick={() => navigate(-1)} className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition">
-          <ChevronLeft className="w-4 h-4" /> Retour (vue équipe)
-        </button>
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 rounded-lg border border-dashed bg-muted/50 px-3.5 py-2 text-sm">
+          <span className="inline-flex items-center gap-2 text-muted-foreground"><Eye className="w-4 h-4 shrink-0" /> Aperçu : tu vois l'espace tel que {client.name} le voit.</span>
+          <button onClick={() => navigate(`/admin/clients/${id}`)} className="inline-flex items-center gap-1 font-medium hover:underline underline-offset-4">
+            <ChevronLeft className="w-4 h-4" /> Retour au dossier
+          </button>
+        </div>
       )}
       {error && <div className="mb-4 border border-destructive/40 bg-destructive/5 text-destructive rounded-lg px-4 py-2 text-sm">{error}</div>}
 
       <PageFade id={tab}>
         {tab === 'accueil' && (noReportYet ? EmptyFirstReport : !dashLoaded ? (
-          <div className="space-y-4"><Shimmer className="h-64 rounded-2xl" /><div className="grid grid-cols-1 sm:grid-cols-3 gap-4"><Shimmer className="h-36" /><Shimmer className="h-36" /><Shimmer className="h-36" /></div></div>
+          <div className="space-y-5"><Shimmer className="h-64 rounded-2xl" /><div className="grid grid-cols-1 sm:grid-cols-3 gap-5"><Shimmer className="h-36" /><Shimmer className="h-36" /><Shimmer className="h-36" /></div></div>
         ) : (
-          <Stagger className="space-y-5">
-            {/* Bandeau du mois */}
-            <Item>
-              <section className="brand-panel p-6 sm:p-8">
-                <div className="relative z-[1] grid gap-8 lg:grid-cols-[1fr_1.15fr] lg:items-start">
-                  <div>
-                    <div className="flex flex-wrap items-center gap-3">
-                      <MonthSwitch dark />
-                      {hasNew && availablePeriods[0] === period && (
-                        <button onClick={() => go('dashboard')} className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-full bg-[hsl(var(--accent))] text-[hsl(var(--accent-foreground))] hover:brightness-105 transition">
-                          <Sparkles className="w-3.5 h-3.5" /> Nouveau rapport
-                        </button>
-                      )}
-                    </div>
-                    {hero ? (
-                      <div className="mt-6">
-                        <div className="text-white/60 text-sm">{hero.key === 'cm3' ? 'Ta marge après pub' : hero.label}</div>
-                        <CountUp value={hero.raw} format={hero.fmt} duration={1.4} className="num block text-[44px] sm:text-6xl font-semibold tracking-tight mt-1 leading-none" />
-                        <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-white/70">
-                          <span>{hero.key === 'cm3' ? 'avant tes charges fixes' : ''}{hero.sub ? `${hero.key === 'cm3' ? ' · ' : ''}${hero.sub}` : ''}</span>
-                          {hero.delta != null && <span className={`font-medium ${hero.delta >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>{hero.delta >= 0 ? '▲' : '▼'} {num1(Math.abs(hero.delta))} % vs mois précédent</span>}
-                        </div>
-                        {hero.key === 'cm3' && ebitdaNow != null && (
-                          <div className="mt-4 inline-flex flex-wrap items-baseline gap-x-2 gap-y-1 rounded-lg bg-white/[0.07] ring-1 ring-white/10 px-3 py-2 text-sm">
-                            <span className="text-white/65">Après tes charges fixes, il te reste</span>
-                            <span className={`num font-semibold ${ebitdaNow < 0 ? 'text-rose-300' : 'text-emerald-300'}`}>{moneyFmt(client.currency ?? 'EUR')(ebitdaNow)}</span>
-                            <span className="text-white/50 text-xs">résultat d'exploitation</span>
-                          </div>
+          // Très grand écran : le mois à gauche, l'assistant et les raccourcis dans une colonne à droite.
+          <Stagger className="grid gap-5 items-start min-[1900px]:grid-cols-[minmax(0,1fr)_minmax(440px,560px)]">
+            <div className="space-y-5 min-w-0">
+              {/* Bandeau du mois */}
+              <Item>
+                <section className="brand-panel p-6 sm:p-8">
+                  <div className="relative z-[1] grid gap-8 lg:grid-cols-[1fr_1.15fr] lg:items-start">
+                    <div>
+                      <div className="flex flex-wrap items-center gap-3">
+                        <MonthSwitch dark />
+                        {hasNew && availablePeriods[0] === period && (
+                          <button onClick={() => go('dashboard')} className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-full bg-[hsl(var(--accent))] text-[hsl(var(--accent-foreground))] hover:brightness-105 transition">
+                            <Sparkles className="w-3.5 h-3.5" /> Nouveau rapport
+                          </button>
                         )}
                       </div>
-                    ) : <h1 className="mt-8 text-3xl font-semibold">{client.name}</h1>}
-                  </div>
-                  {points.length > 0 && (
-                    <div className="rounded-xl bg-white/[0.06] ring-1 ring-white/10 p-4 sm:p-5 backdrop-blur-sm">
-                      <div className="text-[10.5px] tracking-[0.12em] uppercase text-white/50 font-mono">Les 3 points du mois</div>
-                      <ol className="mt-3 space-y-3">
-                        {points.map((p, i) => (
-                          <li key={i} className="flex gap-3 text-[14.5px] leading-snug text-white/90">
-                            <span className="mt-[3px] relative flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-white/10 text-[11px] font-semibold font-mono">{i + 1}
-                              <span className={`absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full ring-2 ring-[hsl(238_58%_16%)] ${dot(p.tone)}`} /></span>
-                            <span>{p.text}</span>
-                          </li>
-                        ))}
-                      </ol>
+                      {hero ? (
+                        <div className="mt-6">
+                          <div className="text-white/60 text-sm">{hero.key === 'cm3' ? 'Ta marge après pub' : hero.label}</div>
+                          <CountUp value={hero.raw} format={hero.fmt} duration={1.4} className="num block text-[40px] sm:text-6xl font-semibold tracking-tight mt-1 leading-none" />
+                          <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-white/70">
+                            <span>{hero.key === 'cm3' ? 'avant tes charges fixes' : ''}{hero.sub ? `${hero.key === 'cm3' ? ' · ' : ''}${hero.sub}` : ''}</span>
+                            {hero.delta != null && <span className={`font-medium ${hero.delta >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>{hero.delta >= 0 ? '▲' : '▼'} {num1(Math.abs(hero.delta))} % vs mois précédent</span>}
+                          </div>
+                          {hero.key === 'cm3' && ebitdaNow != null && (
+                            <div className="mt-4 inline-flex flex-wrap items-baseline gap-x-2 gap-y-1 rounded-lg bg-white/[0.07] ring-1 ring-white/10 px-3 py-2 text-sm">
+                              <span className="text-white/65">Après tes charges fixes, il te reste</span>
+                              <span className={`num font-semibold ${ebitdaNow < 0 ? 'text-rose-300' : 'text-emerald-300'}`}>{money(ebitdaNow)}</span>
+                              <span className="text-white/50 text-xs">résultat d'exploitation</span>
+                            </div>
+                          )}
+                          <button onClick={() => go('dashboard')} disabled={!dash} className="mt-6 inline-flex items-center gap-1.5 h-10 px-4 rounded-lg bg-white text-[hsl(238_58%_16%)] text-sm font-semibold hover:bg-white/90 transition disabled:opacity-60">
+                            Lire le rapport complet <ArrowRight className="w-4 h-4" />
+                          </button>
+                        </div>
+                      ) : <h1 className="mt-8 text-3xl font-semibold">{client.name}</h1>}
                     </div>
-                  )}
+                    {points.length > 0 && (
+                      <div className="rounded-xl bg-white/[0.06] ring-1 ring-white/10 p-4 sm:p-5 backdrop-blur-sm">
+                        <div className="text-[10.5px] tracking-[0.12em] uppercase text-white/50 font-mono">Les 3 points du mois</div>
+                        <ol className="mt-3 space-y-3">
+                          {points.map((p, i) => (
+                            <li key={i} className="flex gap-3 text-[14.5px] leading-snug text-white/90">
+                              <span className="mt-[3px] relative flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-white/10 text-[11px] font-semibold font-mono">{i + 1}
+                                <span className={`absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full ring-2 ring-[hsl(238_58%_16%)] ${dot(p.tone)}`} /></span>
+                              <span>{p.text}</span>
+                            </li>
+                          ))}
+                        </ol>
+                      </div>
+                    )}
+                  </div>
+                </section>
+              </Item>
+
+              {rest.length > 0 && (
+                <div className={`grid grid-cols-1 sm:grid-cols-2 ${rest.length >= 3 ? 'lg:grid-cols-3' : ''} gap-5`}>
+                  {rest.map((k) => <Item key={k.key}><KpiCard k={k} /></Item>)}
                 </div>
-              </section>
-            </Item>
+              )}
 
-            {rest.length > 0 && (
-              <div className={`grid grid-cols-1 sm:grid-cols-2 ${rest.length >= 3 ? 'lg:grid-cols-3' : ''} gap-4`}>
-                {rest.map((k) => <Item key={k.key}><KpiCard k={k} /></Item>)}
-              </div>
-            )}
+              {(hasTrend || hasCascade) && (
+                <div className={`grid gap-5 ${hasTrend && hasCascade ? 'xl:grid-cols-2' : ''}`}>
+                  {hasTrend && <Item className="h-full"><MonthlyTrend series={series} currency={client.currency} /></Item>}
+                  {hasCascade && <Item className="h-full"><MonthCascade dataJson={dj} currency={client.currency} period={period} resto={isResto} /></Item>}
+                </div>
+              )}
+            </div>
 
-            <Item>
-              {series.filter((s) => s.values.ca != null).length >= 2
-                ? <MonthlyTrend series={series} currency={client.currency} />
-                : <MonthCascade dataJson={dj} currency={client.currency} period={period} resto={isResto} />}
-            </Item>
-
-            <div className="grid grid-cols-1 lg:grid-cols-5 gap-4">
-              <Reveal className="lg:col-span-3">
+            <div className="grid gap-5 min-w-0 lg:grid-cols-5 min-[1900px]:grid-cols-1">
+              <Reveal className="lg:col-span-3 min-[1900px]:col-span-1">
                 <section className="surface p-5 sm:p-6 h-full flex flex-col">
                   <span className="eyebrow">Assistant</span>
                   <h2 className="font-semibold mt-1">Une question sur tes chiffres ?</h2>
@@ -597,19 +647,13 @@ export default function ClientSpace() {
                   <ChatPanel chat={chat} input={chatInput} setInput={setChatInput} busy={chatBusy} onSend={sendQuestion} suggestions={suggestions} compact />
                 </section>
               </Reveal>
-              <Reveal className="lg:col-span-2 space-y-4" delay={0.08}>
-                <button onClick={() => go('dashboard')} disabled={!dash} className="surface surface-hover w-full text-left p-5 group disabled:opacity-60">
-                  <div className="flex items-center justify-between"><span className="eyebrow">Rapport complet</span><ArrowUpRight className="w-4 h-4 text-muted-foreground group-hover:text-foreground group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition" /></div>
-                  <div className="font-semibold mt-2">Le détail de {periodLabel(period).toLowerCase()}</div>
-                  <p className="text-sm text-muted-foreground mt-1">Marges, pub, produits, retours, trésorerie à 13 semaines.</p>
-                </button>
-                {flowMap && (
-                  <button onClick={() => go('flux')} className="surface surface-hover w-full text-left p-5 group">
-                    <div className="flex items-center justify-between"><span className="eyebrow">Mes flux</span><ArrowUpRight className="w-4 h-4 text-muted-foreground group-hover:text-foreground group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition" /></div>
-                    <div className="font-semibold mt-2">La carte de ton argent</div>
-                    <p className="text-sm text-muted-foreground mt-1">Qui te paye, qui tu payes, et depuis quel compte.</p>
-                  </button>
-                )}
+              <Reveal className="lg:col-span-2 min-[1900px]:col-span-1 grid gap-4 content-start" delay={0.08}>
+                <Shortcut onClick={() => go('dashboard')} disabled={!dash} eyebrow="Rapport complet" title={`Le détail de ${periodLabel(period).toLowerCase()}`}
+                  text={isResto ? 'Marges, matières et personnel, point mort, trésorerie à 13 semaines.' : 'Marges, pub, produits, retours, trésorerie à 13 semaines.'} />
+                {flowMap && <Shortcut onClick={() => go('flux')} eyebrow="Mes flux" title="La carte de ton argent" text="Qui te paye, qui tu payes, et depuis quel compte." />}
+                <Shortcut onClick={() => go('documents')} eyebrow={isResto ? 'Tes pièces du mois' : 'Envoyer un document'}
+                  title={isResto ? `Dépose les pièces de ${periodLabel(docPeriod).toLowerCase()}` : `Transmettre un document à ${advisorName}`}
+                  text={isResto ? 'Caisse, relevés, factures, paie : dès qu\'elles sont prêtes.' : 'Contrat, facture, devis : en quelques secondes.'} />
               </Reveal>
             </div>
           </Stagger>
@@ -617,101 +661,146 @@ export default function ClientSpace() {
 
         {tab === 'quotidien' && (
           <ErrorBoundary label="quotidien">
-            <div className="space-y-4">
+            <div className="space-y-5">
+              <Head eyebrow="Au quotidien" title="Tes chiffres, jour après jour" hint="Ce qui s'est passé hier, où tu en es dans le mois, et les indicateurs qu'on suit ensemble." />
               <KpiPins clientId={id!} currency={client.currency} />
-              <DailyView clientId={id!} currency={client.currency} />
+              <DailyView clientId={id!} currency={client.currency} resto={isResto} />
             </div>
           </ErrorBoundary>
         )}
 
         {tab === 'dashboard' && (noReportYet ? EmptyFirstReport : (
           <div className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div><span className="eyebrow">Rapport mensuel</span><h1 className="text-xl font-semibold capitalize mt-0.5">{periodLabel(period)}</h1></div>
+            <Head eyebrow="Rapport mensuel" title={<span className="capitalize">{periodLabel(period)}</span>}
+              hint={`Le détail de ton mois, préparé par ${advisorName}. Passe en plein écran pour le lire confortablement, ou garde-le en PDF.`}>
               <MonthSwitch />
-            </div>
-            {dash ? <div className="surface overflow-hidden p-1 sm:p-2"><DashboardFrame html={dash.html ?? ''} /></div>
+            </Head>
+            {dash ? <DashboardFrame html={dash.html ?? ''} className={`h-[78vh] min-h-[520px] ${isStaff ? 'lg:h-[calc(100vh-17.5rem)]' : 'lg:h-[calc(100vh-14rem)]'}`} />
               : !dashLoaded ? <Shimmer className="h-[70vh]" />
               : <div className="surface p-8 text-sm text-muted-foreground">Pas de rapport publié pour {periodLabel(period)}. Choisis un autre mois ci-dessus.</div>}
           </div>
         ))}
 
         {tab === 'flux' && flowMap && (
-          <div className="space-y-4">
-            <div><span className="eyebrow">Cartographie</span><h1 className="text-xl font-semibold mt-0.5">La carte de tes flux</h1>
-              <p className="text-sm text-muted-foreground mt-1">Qui est qui, où est ton argent, d'où il vient et où il part — préparée avec {advisorName}.</p></div>
+          <div className="space-y-5">
+            <Head eyebrow="Cartographie" title="La carte de tes flux" hint={`Qui est qui, où est ton argent, d'où il vient et où il part. Préparée avec ${advisorName}.`} />
             <FlowMapView map={flowMap} currency={client?.currency} />
           </div>
         )}
 
         {tab === 'documents' && (
-          <section className="surface p-6 sm:p-8 max-w-3xl">
-            <span className="eyebrow">{isResto ? 'Tes pièces du mois' : 'Envoyer un document'}</span>
-            <h1 className="text-xl font-semibold mt-1">{isResto ? 'Dépose les pièces de ton mois' : "Tu n'as rien à déposer"}</h1>
-            {isResto ? (
-              <>
-                <p className="text-sm text-muted-foreground mt-2 max-w-2xl">Ton rapport se construit à partir de tes pièces. Dépose-les dès qu'elles sont prêtes, dans le format où tu les as (export, PDF, photo) : {advisorName} s'occupe du reste.</p>
-                {sectorDocs.length > 0 && (
-                  <ul className="mt-5 grid gap-2 sm:grid-cols-2">
+          <div className="space-y-5">
+            <Head eyebrow={isResto ? 'Tes pièces du mois' : 'Envoyer un document'} title={isResto ? 'Dépose les pièces de ton mois' : "Tu n'as rien à déposer"}
+              hint={isResto
+                ? `Ton rapport se construit à partir de tes pièces. Dépose-les dès qu'elles sont prêtes, dans le format où tu les as (export, PDF, photo) : ${advisorName} s'occupe du reste.`
+                : `On récupère nous-mêmes tes données (Shopify, banque, compta…). Ce dépôt sert seulement si tu veux transmettre un document précis à ${advisorName} : contrat, facture, devis…`}>
+              <label className="inline-flex items-center gap-2 text-sm">
+                <span className="text-muted-foreground">Mois concerné</span>
+                <select value={docPeriod} onChange={(e) => setDocPeriod(e.target.value)} aria-label="Mois du document" className="h-9 rounded-lg border bg-card px-3 text-sm font-medium capitalize">
+                  {docPeriods.map((p) => <option key={p} value={p}>{periodLabel(p)}</option>)}
+                </select>
+              </label>
+            </Head>
+            <div className={`grid gap-5 items-start xl:grid-cols-2 ${sectorDocs.length > 0 ? 'min-[1900px]:grid-cols-3' : 'max-w-[1800px]'}`}>
+              <section className="surface p-5 sm:p-6 min-w-0">
+                <span className="eyebrow">Déposer</span>
+                <h2 className="font-semibold mt-1">Tes fichiers de {periodLabel(docPeriod).toLowerCase()}</h2>
+                <label className="block mt-4" onDragOver={(e) => { e.preventDefault(); setDragOver(true); }} onDragLeave={() => setDragOver(false)}
+                  onDrop={(e) => { e.preventDefault(); setDragOver(false); if (!busy && e.dataTransfer.files?.length) upload(e.dataTransfer.files); }}>
+                  <input type="file" multiple disabled={busy} className="peer sr-only" onChange={(e) => { if (e.target.files?.length) upload(e.target.files); e.currentTarget.value = ''; }} />
+                  <span className={`flex flex-col items-center justify-center gap-2 border-2 border-dashed rounded-xl px-4 py-12 text-center cursor-pointer transition peer-focus-visible:ring-2 peer-focus-visible:ring-primary/40 ${dragOver ? 'border-primary bg-primary/5' : 'hover:border-primary/50 hover:bg-muted/50'}`}>
+                    <UploadCloud className="w-7 h-7 text-muted-foreground" />
+                    <span className="text-sm font-medium">{busy ? 'Envoi en cours…' : <><span className="hidden lg:inline">Glisse tes fichiers ici, ou clique pour les choisir</span><span className="lg:hidden">Choisis tes fichiers ou prends une photo</span></>}</span>
+                    <span className="text-xs text-muted-foreground">PDF, Excel, export de caisse, photo : tous les formats passent. Plusieurs fichiers à la fois, c'est possible.</span>
+                  </span>
+                </label>
+                {sent && <motion.div initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} className="mt-3 text-sm text-[hsl(var(--good))] inline-flex items-center gap-1.5"><CheckCircle2 className="w-4 h-4" /> Envoyé à {advisorName}.</motion.div>}
+              </section>
+
+              {sectorDocs.length > 0 && (
+                <section className="surface p-5 sm:p-6 min-w-0">
+                  <span className="eyebrow">Chaque mois</span>
+                  <h2 className="font-semibold mt-1">Les pièces dont on a besoin</h2>
+                  <ul className="mt-4 space-y-2">
                     {sectorDocs.map((d) => (
-                      <li key={d} className="flex items-start gap-2 text-sm rounded-lg border bg-background px-3 py-2.5">
+                      <li key={d} className="flex items-start gap-2.5 text-sm rounded-lg border bg-background px-3 py-2.5">
                         <FileText className="w-4 h-4 mt-0.5 shrink-0 text-muted-foreground" /> <span>{d}</span>
                       </li>
                     ))}
                   </ul>
-                )}
-              </>
-            ) : (
-              <p className="text-sm text-muted-foreground mt-2 max-w-2xl">On récupère nous-mêmes tes données (Shopify, banque, compta…). Ce dépôt sert seulement si tu veux transmettre un document précis à {advisorName} : contrat, facture, devis…</p>
-            )}
-            <div className="flex flex-wrap items-center gap-2 mt-6 mb-3 text-sm">
-              <span className="text-muted-foreground">Il concerne</span>
-              <select value={docPeriod} onChange={(e) => setDocPeriod(e.target.value)} aria-label="Mois du document" className="h-9 rounded-lg border bg-background px-3 text-sm font-medium capitalize">
-                {docPeriods.map((p) => <option key={p} value={p}>{periodLabel(p)}</option>)}
-              </select>
+                  <p className="text-xs text-muted-foreground mt-3">Il t'en manque une ? Dépose ce que tu as, {advisorName} te dira ce qui reste.</p>
+                </section>
+              )}
+
+              <section className={`surface p-5 sm:p-6 min-w-0 ${sectorDocs.length > 0 ? 'xl:col-span-2 min-[1900px]:col-span-1' : ''}`}>
+                <span className="eyebrow">Déjà envoyés</span>
+                <h2 className="font-semibold mt-1">{files.length > 0 ? `${files.length} fichier${files.length > 1 ? 's' : ''} pour ${periodLabel(docPeriod).toLowerCase()}` : `Rien pour ${periodLabel(docPeriod).toLowerCase()}, pour l'instant`}</h2>
+                {files.length > 0 ? (
+                  <ul className="mt-4 divide-y rounded-lg border">
+                    {files.map((f) => (
+                      <li key={f.id} className="text-sm flex items-center gap-2.5 px-3 py-2.5">
+                        <CheckCircle2 className="w-4 h-4 shrink-0 text-[hsl(var(--good))]" />
+                        <span className="truncate flex-1 min-w-0">{f.original_name}</span>
+                        {f.created_at && <span className="text-xs text-muted-foreground font-mono shrink-0">{new Date(f.created_at).toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' })}</span>}
+                      </li>
+                    ))}
+                  </ul>
+                ) : <p className="text-sm text-muted-foreground mt-2">Les fichiers que tu déposes s'affichent ici, pour que tu saches ce qui est bien arrivé.</p>}
+              </section>
             </div>
-            <label className="block">
-              <input type="file" multiple disabled={busy} className="peer sr-only" onChange={(e) => { if (e.target.files?.length) upload(e.target.files); e.currentTarget.value = ''; }} />
-              <span className="flex flex-col items-center justify-center gap-2 border-2 border-dashed rounded-xl py-12 cursor-pointer hover:border-primary/50 hover:bg-muted/50 transition peer-focus-visible:ring-2 peer-focus-visible:ring-primary/40">
-                <UploadCloud className="w-7 h-7 text-muted-foreground" />
-                <span className="text-sm text-muted-foreground">{busy ? 'Envoi…' : 'Clique pour choisir tes fichiers'}</span>
-              </span>
-            </label>
-            {sent && <motion.div initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} className="mt-3 text-sm text-[hsl(var(--good))] inline-flex items-center gap-1.5"><CheckCircle2 className="w-4 h-4" /> Envoyé à {advisorName}.</motion.div>}
-            {files.length > 0 && (
-              <div className="mt-6">
-                <div className="eyebrow mb-2">Déjà envoyés · {periodLabel(docPeriod).toLowerCase()}</div>
-                <ul className="divide-y rounded-lg border">
-                  {files.map((f) => <li key={f.id} className="text-sm flex items-center gap-2 px-3 py-2"><FileText className="w-3.5 h-3.5 shrink-0 text-muted-foreground" /> <span className="truncate">{f.original_name}</span></li>)}
-                </ul>
-              </div>
-            )}
-          </section>
+          </div>
         )}
 
         {tab === 'assistant' && (
-          <section className="surface p-6 sm:p-8 flex flex-col max-w-3xl">
-            <span className="eyebrow">Assistant</span>
-            <h1 className="text-xl font-semibold mt-1">Pose une question à tes chiffres</h1>
-            <p className="text-sm text-muted-foreground mt-1 mb-5">Réponses factuelles sur tes données (un poste, un indicateur, une évolution). Pour une analyse ou un conseil, écris à {advisorName}.</p>
-            <ChatPanel chat={chat} input={chatInput} setInput={setChatInput} busy={chatBusy} onSend={sendQuestion} suggestions={suggestions} />
-          </section>
+          <div className="space-y-5">
+            <Head eyebrow="Assistant" title="Pose une question à tes chiffres" hint={`Des réponses factuelles, tirées de tes données : un poste, un indicateur, une évolution. Pour une analyse ou un conseil, écris à ${advisorName}.`} />
+            <div className="grid gap-5 items-start xl:grid-cols-[minmax(0,1fr)_360px] min-[1900px]:grid-cols-[minmax(0,1200px)_460px]">
+              <section className={`surface p-5 sm:p-6 flex flex-col min-w-0 lg:min-h-[440px] lg:max-h-[860px] ${isStaff ? 'lg:h-[calc(100vh-19rem)]' : 'lg:h-[calc(100vh-15.5rem)]'}`}>
+                <ChatPanel chat={chat} input={chatInput} setInput={setChatInput} busy={chatBusy} onSend={sendQuestion} suggestions={suggestions} />
+              </section>
+              <div className="space-y-5 min-w-0">
+                <section className="surface p-5">
+                  <span className="eyebrow">Idées de questions</span>
+                  <ul className="mt-3 space-y-1.5">
+                    {[...new Set([...suggestions, ...SUGGESTIONS_GENERIC])].map((s) => (
+                      <li key={s}>
+                        <button type="button" onClick={() => sendQuestion(s)} disabled={chatBusy}
+                          className="group w-full text-left text-sm rounded-lg border bg-background px-3 py-2.5 hover:border-primary/40 hover:bg-card transition flex items-start justify-between gap-2 disabled:opacity-60">
+                          <span>{s}</span><ArrowUpRight className="w-3.5 h-3.5 mt-0.5 shrink-0 opacity-40 group-hover:opacity-100 transition" />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+                <section className="surface p-5 text-sm">
+                  <span className="eyebrow">Bon à savoir</span>
+                  <ul className="mt-3 space-y-2 text-muted-foreground">
+                    <li className="flex gap-2"><CheckCircle2 className="w-4 h-4 mt-0.5 shrink-0 text-[hsl(var(--good))]" /> L'assistant lit tes rapports publiés : il te donne un chiffre, compare deux mois, explique un indicateur.</li>
+                    <li className="flex gap-2"><MessageCircle className="w-4 h-4 mt-0.5 shrink-0" /> Pour une décision (embauche, prix, investissement), parle-en à {advisorName}.</li>
+                  </ul>
+                </section>
+              </div>
+            </div>
+          </div>
         )}
 
         {tab === 'activity' && (
-          <section className="surface p-6 sm:p-8 max-w-3xl">
-            <span className="eyebrow">Historique</span>
-            <h1 className="text-xl font-semibold mt-1 mb-5">Ton activité</h1>
-            <ol className="relative border-l pl-5 space-y-4">
-              {activity.map((a) => (
-                <li key={a.id} className="text-sm">
-                  <span className="absolute -left-[5px] mt-1.5 h-2.5 w-2.5 rounded-full bg-accent ring-4 ring-background" />
-                  <div>{labelActivity(a)}</div>
-                  <div className="text-xs text-muted-foreground font-mono mt-0.5">{new Date(a.created_at).toLocaleString('fr-FR')}</div>
-                </li>
-              ))}
-            </ol>
-          </section>
+          <div className="space-y-5">
+            <Head eyebrow="Historique" title="Ton activité" hint="Tes derniers envois et les rapports publiés dans ton espace." />
+            <section className="surface max-w-4xl">
+              <ol className="divide-y">
+                {activity.map((a) => (
+                  <li key={a.id} className="flex items-center gap-3 px-4 sm:px-5 py-3 text-sm">
+                    <span className={`h-8 w-8 rounded-full grid place-items-center shrink-0 ${a.action === 'dashboard_published' ? 'bg-[hsl(var(--accent)/0.25)] text-foreground' : 'bg-muted text-muted-foreground'}`}>
+                      {a.action === 'dashboard_published' ? <FileBarChart2 className="w-4 h-4" /> : <FileText className="w-4 h-4" />}
+                    </span>
+                    <span className="flex-1 min-w-0 truncate">{labelActivity(a)}</span>
+                    <span className="text-xs text-muted-foreground font-mono shrink-0">{new Date(a.created_at).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' })}</span>
+                  </li>
+                ))}
+              </ol>
+            </section>
+          </div>
         )}
 
         {/* Conseiller en bas sur mobile */}

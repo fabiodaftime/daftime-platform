@@ -28,9 +28,9 @@ function Certainty({ c }: { c: string }) {
 
 function Section({ icon, title, hint, children }: { icon: React.ReactNode; title: string; hint?: string; children: React.ReactNode }) {
   return (
-    <section className="surface p-5 sm:p-6">
+    <section className="surface p-5 sm:p-6 min-w-0">
       <h3 className="font-semibold flex items-center gap-2">{icon}{title}</h3>
-      {hint && <p className="text-xs text-muted-foreground mt-1">{hint}</p>}
+      {hint && <p className="text-xs text-muted-foreground mt-1 max-w-3xl">{hint}</p>}
       <div className="mt-4">{children}</div>
     </section>
   );
@@ -101,13 +101,16 @@ export function FlowMapView({ map, currency = 'EUR' }: { map: FlowMap; currency?
   const accIcon = (a: FlowAccount) => a.kind === 'carte' ? <CreditCard className="w-4 h-4" /> : a.kind === 'prestataire de paiement' ? <Wallet className="w-4 h-4" /> : <Landmark className="w-4 h-4" />;
   const totalIn = map.inflows.reduce((s, f) => s + (f.amount_month ?? 0), 0);
   const totalOut = map.outflows.filter((f) => f.category !== 'interne').reduce((s, f) => s + (f.amount_month ?? 0), 0);
+  // Grand écran : les blocs vont par deux, côte à côte. Un bloc seul garde toute la largeur (son graphique reste plafonné).
+  const showEco = (map.entities.length + map.outflows.length) >= 3;
+  const pair = (a: boolean, b: boolean) => `grid gap-4 items-start ${a && b ? 'min-[1900px]:grid-cols-2' : ''}`;
 
   return (
     <FlowCurrency.Provider value={currency}>
     <div className="space-y-4">
       {map.summary && (
         <section className="surface p-5 sm:p-6">
-          <p className="text-[15px] leading-relaxed">{map.summary}</p>
+          <p className="text-[15px] leading-relaxed max-w-5xl">{map.summary}</p>
           {(totalIn > 0 || totalOut > 0) && (
             <div className="mt-3 flex flex-wrap gap-x-6 gap-y-1 text-sm">
               <span><span className="text-muted-foreground">Entre chaque mois</span> <b>{eur(totalIn, currency)}</b></span>
@@ -118,7 +121,8 @@ export function FlowMapView({ map, currency = 'EUR' }: { map: FlowMap; currency?
         </section>
       )}
 
-      {(map.entities.length + map.outflows.length) >= 3 && (
+      <div className={pair(showEco, !!sankey)}>
+      {showEco && (
         <Section icon={<Network className="w-4 h-4 text-accent" />} title="Tout ton écosystème" hint="Qui gravite autour de ton shop : associés, sociétés, qui te paye, qui tu payes. Plus le trait est épais, plus le montant mensuel est gros ; les pointillés sont des liens sans flux régulier. En vue Réseau ou Cercle, survole un point pour isoler ses liens.">
           <FlowNetwork map={map} />
         </Section>
@@ -127,7 +131,7 @@ export function FlowMapView({ map, currency = 'EUR' }: { map: FlowMap; currency?
       {sankey && (
         <Section icon={<ArrowRight className="w-4 h-4 text-accent" />} title="Comment l'argent circule" hint="De gauche à droite : d'où vient l'argent, sur quel compte il arrive, où il repart (moyenne mensuelle).">
           <div className="w-full overflow-x-auto overflow-y-hidden">
-            <div className="min-w-[680px] h-[500px]">
+            <div className="min-w-[680px] max-w-[1400px] mx-auto h-[500px]">
               <ResponsiveContainer width="100%" height="100%">
                 <Sankey data={sankey} nodePadding={18} nodeWidth={10} margin={{ top: 12, right: 160, bottom: 24, left: 170 }}
                   link={{ stroke: '#94A3B8', strokeOpacity: 0.28 }} node={<SankeyNode />}>
@@ -138,8 +142,9 @@ export function FlowMapView({ map, currency = 'EUR' }: { map: FlowMap; currency?
           </div>
         </Section>
       )}
+      </div>
 
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className={`grid gap-4 items-start ${map.entities.length > 0 && map.accounts.length > 0 ? 'lg:grid-cols-2' : ''}`}>
         {map.entities.length > 0 && (
           <Section icon={<Building2 className="w-4 h-4 text-accent" />} title="Qui est qui">
             <div className="flex flex-wrap gap-4">{roots.map((e) => <Tree key={e.id} e={e} />)}</div>
@@ -147,7 +152,7 @@ export function FlowMapView({ map, currency = 'EUR' }: { map: FlowMap; currency?
         )}
         {map.accounts.length > 0 && (
           <Section icon={<Landmark className="w-4 h-4 text-accent" />} title="Où est ton argent" hint="Les comptes qui voient passer de l'argent, et s'ils sont comptés dans la trésorerie suivie.">
-            <ul className="space-y-2">
+            <ul className="grid gap-2 min-[1900px]:grid-cols-2">
               {map.accounts.map((a) => (
                 <li key={a.id} className="rounded-lg border bg-background p-3">
                   <div className="flex items-center justify-between gap-2">
@@ -163,6 +168,7 @@ export function FlowMapView({ map, currency = 'EUR' }: { map: FlowMap; currency?
         )}
       </div>
 
+      <div className={pair(map.inflows.length > 0, outByCat.length > 0)}>
       {map.inflows.length > 0 && (
         <Section icon={<Wallet className="w-4 h-4 text-accent" />} title="Ce qui rentre, et quand" hint="Le délai entre la vente et l'argent sur ton compte : c'est ce que tu avances.">
           <div className="overflow-x-auto">
@@ -214,8 +220,9 @@ export function FlowMapView({ map, currency = 'EUR' }: { map: FlowMap; currency?
           </div>
         </Section>
       )}
+      </div>
 
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className={`grid gap-4 items-start ${map.interco.length > 0 && map.open_questions.length > 0 ? 'lg:grid-cols-2' : ''}`}>
         {map.interco.length > 0 && (
           <Section icon={<Repeat className="w-4 h-4 text-accent" />} title="Entre tes sociétés" hint="Ces flux restent dans le groupe : ni chiffre d'affaires ni dépense dans la vue d'ensemble.">
             <ul className="space-y-2">
