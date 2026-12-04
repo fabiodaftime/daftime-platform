@@ -3,7 +3,7 @@
 // prévisionnel du client (postes en lignes, mois en colonnes), ou saisir. Le résultat et la trésorerie projetée
 // sont recalculés à chaque frappe ; le réalisé des mois clos s'affiche sous chaque case pour comparer.
 // Le calcul est celui du rapport : supabase/functions/_shared/forecast.ts.
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as XLSX from 'xlsx';
 import { supabase } from '@/integrations/supabase/client';
 import { Button } from '@/components/ui/button';
@@ -12,6 +12,7 @@ import {
   actualResultOf, cleanValues, forecastLines, inputLines, monthKey, monthRange, monthShort, parseForecastSheet, projectCash, resultOf,
   seedFromHistory, shiftMonth, type ByMonth, type ParsedForecast,
 } from '../../../supabase/functions/_shared/forecast';
+import { monthlyEffect, type CashEvent } from '../../../supabase/functions/_shared/cashEvents';
 
 const BUCKET = 'client-files';
 const FORECAST_FILE = /budget|forecast|pr[eé]visionnel|business ?plan|cash ?plan/i;
@@ -45,7 +46,9 @@ function Cell({ value, onChange, onFocus, label }: { value: number | undefined; 
   );
 }
 
-export function ForecastPanel({ clientId, currency, activity, period }: { clientId: string; currency: string; activity?: string | null; period: string }) {
+const NO_EVENTS: CashEvent[] = [];
+
+export function ForecastPanel({ clientId, currency, activity, period, events = NO_EVENTS }: { clientId: string; currency: string; activity?: string | null; period: string; events?: CashEvent[] }) {
   const lines = useMemo(() => forecastLines(activity), [activity]);
   const resId = useMemo(() => lines.find((l) => l.kind === 'result')!.id, [lines]);
   const [fc, setFc] = useState<ByMonth>({});
@@ -108,7 +111,9 @@ export function ForecastPanel({ clientId, currency, activity, period }: { client
   const months = useMemo(() => monthRange(start, 12), [start]);
   const isActual = useCallback((p: string) => typeof actuals[p]?.ca === 'number', [actuals]);
   const lastActual = useMemo(() => Object.keys(actuals).filter(isActual).sort().pop() ?? null, [actuals, isActual]);
-  const cash = useMemo(() => projectCash(lines, months, fc, actuals), [lines, months, fc, actuals]);
+  const cash = useMemo(() => projectCash(lines, months, fc, actuals, events), [lines, months, fc, actuals, events]);
+  // Effet des échéances notées (loyer annuel, impôt, matériel…) sur la trésorerie de chaque mois affiché.
+  const noted = useMemo(() => months.map((p) => monthlyEffect(events, p)), [events, months]);
   const hasAny = useMemo(() => Object.values(fc).some((v) => Object.keys(v).length), [fc]);
 
   const touch = () => { setDirty(true); setSaved(false); };
@@ -208,10 +213,11 @@ export function ForecastPanel({ clientId, currency, activity, period }: { client
   const stickyL = 'sticky left-0 z-[1] bg-card';
   return (
     <div className="space-y-4">
-      <ol className="grid gap-2 text-sm text-muted-foreground sm:grid-cols-3">
+      <ol className="grid gap-2 text-sm text-muted-foreground sm:grid-cols-2 xl:grid-cols-4">
         <li className="rounded-lg border p-3"><b className="text-foreground">1 · Démarre la grille</b><br />Reconduis les derniers mois réalisés, ou lis le fichier de prévisionnel du client.</li>
         <li className="rounded-lg border p-3"><b className="text-foreground">2 · Corrige à la main</b><br />Chaque case est modifiable. Le résultat et la trésorerie se recalculent seuls.</li>
-        <li className="rounded-lg border p-3"><b className="text-foreground">3 · Enregistre, puis régénère</b><br />Le rapport gagne une page « Prévisionnel » et la trésorerie projetée à la prochaine génération.</li>
+        <li className="rounded-lg border p-3"><b className="text-foreground">3 · Note les échéances</b><br />Dans la liste des échéances : ce qui ne tombe pas tous les mois (loyer annuel, impôt, matériel). La trésorerie en tient compte.</li>
+        <li className="rounded-lg border p-3"><b className="text-foreground">4 · Enregistre, puis régénère</b><br />Le rapport gagne une page « Prévisionnel » et la trésorerie projetée à la prochaine génération.</li>
       </ol>
 
       <div className="flex flex-wrap items-center gap-2">
@@ -290,10 +296,24 @@ export function ForecastPanel({ clientId, currency, activity, period }: { client
                 );
               }
               if (l.kind === 'cash') {
-                return (
-                  <tr key={l.id} className="bg-muted/30">
+                return (<Fragment key={l.id}>
+                  {events.length > 0 && (
+                    <tr>
+                      <th scope="row" className={`${stickyL} px-3 py-2 text-left font-normal border-t`}>Échéances notées
+                        <span className="block text-[11px] text-muted-foreground leading-snug max-w-[250px]">Reprises de la liste des échéances : paiements à leur date, moins la part déjà comptée dans les charges.</span>
+                      </th>
+                      {months.map((p, i) => (
+                        <td key={p} className={`px-1.5 py-2 pr-3 text-right tabular-nums border-t ${typeof actuals[p]?.cash_end === 'number' ? 'text-muted-foreground/50' : noted[i] < 0 ? 'text-destructive' : ''}`}
+                          title={typeof actuals[p]?.cash_end === 'number' ? 'Mois clos : déjà dans la trésorerie réalisée' : undefined}>
+                          {noted[i] ? `${noted[i] > 0 ? '+' : '−'}${fmt(Math.abs(noted[i]))}` : '—'}
+                        </td>
+                      ))}
+                      <td className="px-3 py-2 text-right tabular-nums border-t">{(() => { const t = noted.reduce((a, b) => a + b, 0); return t ? `${t > 0 ? '+' : '−'}${fmt(Math.abs(t))}` : '—'; })()}</td>
+                    </tr>
+                  )}
+                  <tr className="bg-muted/30">
                     <th scope="row" className={`sticky left-0 z-[1] bg-muted px-3 py-2 text-left font-semibold ${border}`}>{l.label}
-                      <span className="block text-[11px] font-normal text-muted-foreground">Dernière trésorerie réalisée, puis résultat prévu et autres mouvements.</span>
+                      <span className="block text-[11px] font-normal text-muted-foreground">Dernière trésorerie réalisée, puis résultat prévu, autres mouvements{events.length ? ' et échéances notées' : ''}.</span>
                     </th>
                     {months.map((p, i) => {
                       const real = typeof actuals[p]?.cash_end === 'number';
@@ -304,7 +324,7 @@ export function ForecastPanel({ clientId, currency, activity, period }: { client
                     })}
                     <td className={`px-3 py-2 ${border}`} />
                   </tr>
-                );
+                </Fragment>);
               }
               const tot = total((p) => fc[p]?.[l.id]);
               return (
@@ -334,7 +354,7 @@ export function ForecastPanel({ clientId, currency, activity, period }: { client
       </div>
       <p className="text-[11px] text-muted-foreground">
         Postes saisis : {inputLines(lines).length}. Le résultat ({lines.find((l) => l.id === resId)?.label.toLowerCase()}) est le CA moins les charges saisies. La trésorerie part de la dernière trésorerie réalisée
-        {lastActual ? ` (${monthShort(lastActual)})` : ''} ; les sorties exceptionnelles (impôts, primes, investissements) se saisissent sur la ligne « Autres mouvements de trésorerie », en négatif.
+        {lastActual ? ` (${monthShort(lastActual)})` : ''} ; les sorties qui ne tombent pas tous les mois (loyer annuel, impôt, matériel) se notent une fois dans la liste des échéances ; un mouvement isolé peut aussi se saisir sur la ligne « Autres mouvements de trésorerie », en négatif.
       </p>
     </div>
   );

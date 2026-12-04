@@ -6,7 +6,7 @@ import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
 import { Button } from '@/components/ui/button';
-import { Globe, Search, FileUp, Wand2, LayoutDashboard, BookOpen, Palette, Trash2, Eye, Loader2, Check, CheckCircle2, AlertCircle, ArrowRight, Home, Activity, FileSearch, ChevronLeft, ChevronRight, SlidersHorizontal, Waypoints, KeyRound, CalendarRange, ListOrdered, PanelRight, MessageSquare, LayoutTemplate } from 'lucide-react';
+import { Globe, Search, FileUp, Wand2, LayoutDashboard, BookOpen, Palette, Trash2, Eye, Loader2, Check, CheckCircle2, AlertCircle, ArrowRight, Home, Activity, FileSearch, ChevronLeft, ChevronRight, SlidersHorizontal, Waypoints, KeyRound, CalendarRange, CalendarClock, ListOrdered, PanelRight, MessageSquare, LayoutTemplate } from 'lucide-react';
 import { FlowMapPanel } from '@/components/flows/FlowMapPanel';
 import { RestaurantSetupPanel } from '@/components/generic/RestaurantSetupPanel';
 import { ShopOnboardingPanel } from '@/components/generic/ShopOnboardingPanel';
@@ -21,6 +21,8 @@ import { StandardizedReview } from '@/components/generic/StandardizedReview';
 import { DashboardChat } from '@/components/generic/DashboardChat';
 import { DashboardFrame } from '@/components/generic/DashboardFrame';
 import { ForecastPanel } from '@/components/generic/ForecastPanel';
+import { CashEventsPanel } from '@/components/generic/CashEventsPanel';
+import type { CashEvent } from '../../../supabase/functions/_shared/cashEvents';
 import { ForcedWidgetsPanel } from '@/components/generic/ForcedWidgetsPanel';
 import { AssistantChat } from '@/components/generic/AssistantChat';
 import { MissingItemsTable } from '@/components/generic/MissingItemsTable';
@@ -116,6 +118,18 @@ function TabHead({ title, hint, children }: { title: ReactNode; hint?: ReactNode
 
 const KEEP_NOTICE = '__keep_notice__';
 
+// Onglet Dashboard : le travail sur le rapport, dans l'ordre. Chaque vue montre UN outil, avec le rapport à côté.
+type DashView = 'read' | 'points' | 'layout' | 'settings';
+const DASH_VIEWS: { key: DashView; label: string; step?: number }[] = [
+  { key: 'read', label: 'Relire le rapport', step: 1 },
+  { key: 'points', label: 'Les 3 points du mois', step: 2 },
+  { key: 'layout', label: 'Mise en page', step: 3 },
+  { key: 'settings', label: 'Réglages' },
+];
+// Outil à gauche, rapport à droite (collé en haut quand on descend) ; l'un sous l'autre en dessous de 1280 px.
+const WORK_GRID = 'grid gap-5 items-start xl:grid-cols-[minmax(440px,560px)_minmax(0,1fr)] min-[2200px]:grid-cols-[680px_minmax(0,1fr)]';
+const SIDE_FRAME = 'h-[70vh] xl:h-[calc(100vh-7rem)] min-h-[520px]';
+
 export default function AdminClientCockpit() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
@@ -134,6 +148,9 @@ export default function AdminClientCockpit() {
   const [siteUrl, setSiteUrl] = useState('');
   // Assistant du dashboard : à droite du rapport sur grand écran (on lit les chiffres en posant la question), ou en dessous.
   const [chatDock, setChatDock] = useState(() => { try { return localStorage.getItem('cockpit.chatDock') !== '0'; } catch { return true; } });
+  const [dashView, setDashView] = useState<DashView>('read');
+  const [cashEvents, setCashEvents] = useState<CashEvent[]>([]); // échéances notées au dossier (onglet Prévisionnel)
+  const [previewPage, setPreviewPage] = useState<string | null>(null);
   const toggleChatDock = () => setChatDock((v) => { try { localStorage.setItem('cockpit.chatDock', v ? '0' : '1'); } catch { /* stockage indisponible */ } return !v; });
   const [currentContext, setCurrentContext] = useState<any>(null);
   const [files, setFiles] = useState<any[]>([]);
@@ -639,7 +656,7 @@ export default function AdminClientCockpit() {
 
   // Assistant à droite du rapport, sur très grand écran seulement (2xl) : le menu latéral garde sa largeur sur tous
   // les onglets, donc en dessous de 1536 px l'assistant passe sous le rapport pour lui laisser la place.
-  const docked = tab === 'dashboard' && !!dash && chatDock;
+  const docked = tab === 'dashboard' && !!dash && chatDock && dashView === 'read';
   // Hauteur de la colonne de l'assistant : de là où elle se trouve à l'écran jusqu'au bas de la fenêtre. La zone de
   // saisie reste ainsi visible dès l'arrivée sur l'onglet, sans descendre dans la page (une hauteur fixe la poussait
   // sous l'écran tant que la colonne n'était pas collée en haut).
@@ -682,6 +699,31 @@ export default function AdminClientCockpit() {
       history: { labels: { ...labels, ...((dash?.data_json as any)?.history?.labels ?? {}) } },
     };
   })();
+
+  // Réglages du rapport : la même section avec ou sans rapport généré (vue « Réglages » de l'onglet Dashboard).
+  const reportSettings = (
+    <Section icon={<SlidersHorizontal className="w-4 h-4" />} title="Réglages du rapport" hint="Repris à chaque génération.">
+      <details open={!dash}>
+        <summary className="cursor-pointer text-sm font-medium text-muted-foreground hover:text-foreground">Graphiques obligatoires (toujours inclus)</summary>
+        <div className="mt-2">
+          <ForcedWidgetsPanel
+            clientId={id!}
+            dataJson={forcedData}
+            initial={(client?.forced_widgets ?? []) as never}
+            onChange={(fw) => setClient((c: any) => (c ? { ...c, forced_widgets: fw } : c))}
+          />
+        </div>
+      </details>
+      {history.length > 0 && (
+        <details className="mt-3 text-xs text-muted-foreground">
+          <summary className="cursor-pointer">Historique du workflow ({history.length})</summary>
+          <ul className="mt-2 space-y-1">
+            {history.map((h) => <li key={h.id}>{STATUS_LABELS[h.from_status] ?? '—'} → {STATUS_LABELS[h.to_status]} · {new Date(h.created_at).toLocaleString()}</li>)}
+          </ul>
+        </details>
+      )}
+    </Section>
+  );
 
   return (
     <AppShell
@@ -1195,9 +1237,15 @@ export default function AdminClientCockpit() {
         )}
 
         {tab === 'forecast' && (
-          <Section icon={<CalendarRange className="w-4 h-4" />} title="Prévisionnel">
-            <ForecastPanel clientId={id!} currency={client?.currency ?? 'EUR'} activity={client?.activity_types?.slug} period={period} />
-          </Section>
+          <div className="grid gap-5 items-start min-[2400px]:grid-cols-[minmax(0,1fr)_minmax(640px,780px)]">
+            <Section icon={<CalendarRange className="w-4 h-4" />} title="Prévisionnel">
+              <ForecastPanel clientId={id!} currency={client?.currency ?? 'EUR'} activity={client?.activity_types?.slug} period={period} events={cashEvents} />
+            </Section>
+            <Section icon={<CalendarClock className="w-4 h-4" />} title="Échéances ponctuelles et non mensuelles"
+              hint="Loyer payé à l'année, assurance, impôt, achat de matériel, échéance d'emprunt : notés une fois, repris dans la trésorerie du prévisionnel et du rapport.">
+              <CashEventsPanel clientId={id!} currency={client?.currency ?? 'EUR'} period={period} onChange={setCashEvents} />
+            </Section>
+          </div>
         )}
 
         {tab === 'dashboard' && (
@@ -1227,74 +1275,81 @@ export default function AdminClientCockpit() {
               </div>
             )}
 
-            {/* Le rapport prend toute la largeur ; l'assistant se range à sa droite sur très grand écran, sinon dessous. */}
-            <div className={dash && docked ? '2xl:grid 2xl:grid-cols-[minmax(0,1fr)_400px] min-[2200px]:grid-cols-[minmax(0,1fr)_520px] 2xl:gap-5 2xl:items-start space-y-5 2xl:space-y-0' : 'space-y-5'}>
-              <div className="min-w-0 space-y-5">
-                {dash ? (
-                  <>
-                    <TailoringNote note={(currentContext as any)?.data?.dashboard_tailoring?.[period]} />
-                    <DashboardFrame html={dash.html ?? ''} className={docked ? 'h-[78vh] 2xl:h-[calc(100vh-10rem)] min-h-[520px]' : ''} />
-                  </>
-                ) : (
-                  <div className="surface p-8 text-center text-sm text-muted-foreground">Aucun dashboard généré pour {periodLabel(period)}.</div>
+            {dash ? (
+              <>
+                {/* Le travail sur le rapport, dans l'ordre : une vue à la fois. */}
+                <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Travail sur le rapport">
+                  {DASH_VIEWS.map((v) => (
+                    <button key={v.key} type="button" role="tab" aria-selected={dashView === v.key} onClick={() => setDashView(v.key)}
+                      className={`inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm transition ${v.step ? '' : 'sm:ml-auto'} ${dashView === v.key ? 'border-primary bg-primary text-primary-foreground font-medium' : 'bg-card text-muted-foreground hover:text-foreground hover:bg-muted'}`}>
+                      {v.step
+                        ? <span className={`num grid h-5 w-5 place-items-center rounded-full text-[11px] font-semibold ${dashView === v.key ? 'bg-primary-foreground/20' : 'bg-muted'}`}>{v.step}</span>
+                        : <SlidersHorizontal className="w-4 h-4" />}
+                      {v.label}
+                    </button>
+                  ))}
+                </div>
+
+                {dashView === 'read' && (
+                  /* Le rapport prend toute la largeur ; l'assistant se range à sa droite sur très grand écran, sinon dessous. */
+                  <div className={docked ? '2xl:grid 2xl:grid-cols-[minmax(0,1fr)_400px] min-[2200px]:grid-cols-[minmax(0,1fr)_520px] 2xl:gap-5 2xl:items-start space-y-5 2xl:space-y-0' : 'space-y-5'}>
+                    <div className="min-w-0 space-y-5">
+                      <TailoringNote note={(currentContext as any)?.data?.dashboard_tailoring?.[period]} />
+                      <DashboardFrame html={dash.html ?? ''} className={docked ? 'h-[78vh] 2xl:h-[calc(100vh-20rem)] min-h-[520px]' : ''} />
+                    </div>
+                    {dash && (
+                      <aside ref={chatRef} className={docked ? '2xl:sticky 2xl:top-20' : ''}>
+                        <section className="surface p-4 sm:p-5 flex flex-col" style={docked && chatH ? { height: chatH } : undefined}>
+                          <div className="flex items-center gap-2.5 mb-3">
+                            <span className="h-8 w-8 grid place-items-center rounded-lg bg-muted text-primary shrink-0"><MessageSquare className="w-4 h-4" /></span>
+                            <div className="min-w-0 flex-1">
+                              <h2 className="font-semibold leading-tight">Assistant du dashboard</h2>
+                              <p className="text-[11px] text-muted-foreground">Questions sur les chiffres et ajustements du rapport</p>
+                            </div>
+                            <button onClick={toggleChatDock} title={chatDock ? 'Mettre l\'assistant sous le rapport' : 'Mettre l\'assistant à droite du rapport'}
+                              className="hidden 2xl:grid h-8 w-8 place-items-center rounded-md text-muted-foreground hover:text-foreground hover:bg-muted shrink-0" aria-label="Déplacer l'assistant">
+                              <PanelRight className="w-4 h-4" />
+                            </button>
+                          </div>
+                          <DashboardChat key={dash.id} dashboardId={dash.id} onUpdated={(d) => { setDash(d); loadDashboard(); }}
+                            className={docked ? 'h-80 2xl:h-auto 2xl:flex-1' : 'h-80'}
+                            suggestions={isResto
+                              ? ['Affiche le compte de résultat détaillé', 'Ajoute un graphique du chiffre d\'affaires par jour', 'Pourquoi le résultat d\'exploitation bouge ce mois-ci ?', 'Compare le coût matière au mois dernier']
+                              : ['Quelle est la marge nette ce mois-ci ?', 'Ajoute un graphique des ventes par pays', 'Pourquoi l\'EBITDA bouge ce mois-ci ?']} />
+                        </section>
+                      </aside>
+                    )}
+                  </div>
                 )}
-                <div className={`grid gap-5 items-start ${dash ? 'xl:grid-cols-2' : ''}`}>
-                  {dash && (
-                    <Section icon={<ListOrdered className="w-4 h-4" />} title="Les 3 points du mois" hint="À relire avant l'envoi au client.">
+
+                {dashView === 'points' && (
+                  <div className={WORK_GRID}>
+                    <Section icon={<ListOrdered className="w-4 h-4" />} title="Les 3 points du mois" hint="Ce que le client lit en premier : à relire avant l'envoi.">
                       <PointsEditor dash={dash} onSaved={(d) => { setDash(d); loadDashboard(); }} />
                     </Section>
-                  )}
-                  <Section icon={<SlidersHorizontal className="w-4 h-4" />} title="Réglages du rapport" hint="Repris à chaque génération.">
-                    <details open={!dash}>
-                      <summary className="cursor-pointer text-sm font-medium text-muted-foreground hover:text-foreground">Graphiques obligatoires (toujours inclus)</summary>
-                      <div className="mt-2">
-                        <ForcedWidgetsPanel
-                          clientId={id!}
-                          dataJson={forcedData}
-                          initial={(client?.forced_widgets ?? []) as never}
-                          onChange={(fw) => setClient((c: any) => (c ? { ...c, forced_widgets: fw } : c))}
-                        />
-                      </div>
-                    </details>
-                    {history.length > 0 && (
-                      <details className="mt-3 text-xs text-muted-foreground">
-                        <summary className="cursor-pointer">Historique du workflow ({history.length})</summary>
-                        <ul className="mt-2 space-y-1">
-                          {history.map((h) => <li key={h.id}>{STATUS_LABELS[h.from_status] ?? '—'} → {STATUS_LABELS[h.to_status]} · {new Date(h.created_at).toLocaleString()}</li>)}
-                        </ul>
-                      </details>
-                    )}
-                  </Section>
-                </div>
-                {dash && (
-                  <Section icon={<LayoutTemplate className="w-4 h-4" />} title="Mise en page du rapport" hint="Pages, blocs et titres : modifiables à la main, sans IA, et repris d'un mois sur l'autre si tu le décides.">
-                    <ReportLayoutPanel clientId={id!} dash={dash} onSaved={(d) => { setDash(d); loadDashboard(); }} />
-                  </Section>
+                    <div className="min-w-0 xl:sticky xl:top-20"><DashboardFrame html={dash.html ?? ''} className={SIDE_FRAME} /></div>
+                  </div>
                 )}
-              </div>
-              {dash && (
-                <aside ref={chatRef} className={docked ? '2xl:sticky 2xl:top-20' : ''}>
-                  <section className="surface p-4 sm:p-5 flex flex-col" style={docked && chatH ? { height: chatH } : undefined}>
-                    <div className="flex items-center gap-2.5 mb-3">
-                      <span className="h-8 w-8 grid place-items-center rounded-lg bg-muted text-primary shrink-0"><MessageSquare className="w-4 h-4" /></span>
-                      <div className="min-w-0 flex-1">
-                        <h2 className="font-semibold leading-tight">Assistant du dashboard</h2>
-                        <p className="text-[11px] text-muted-foreground">Questions sur les chiffres et ajustements du rapport</p>
-                      </div>
-                      <button onClick={toggleChatDock} title={chatDock ? 'Mettre l\'assistant sous le rapport' : 'Mettre l\'assistant à droite du rapport'}
-                        className="hidden 2xl:grid h-8 w-8 place-items-center rounded-md text-muted-foreground hover:text-foreground hover:bg-muted shrink-0" aria-label="Déplacer l'assistant">
-                        <PanelRight className="w-4 h-4" />
-                      </button>
-                    </div>
-                    <DashboardChat key={dash.id} dashboardId={dash.id} onUpdated={(d) => { setDash(d); loadDashboard(); }}
-                      className={docked ? 'h-80 2xl:h-auto 2xl:flex-1' : 'h-80'}
-                      suggestions={isResto
-                        ? ['Affiche le compte de résultat détaillé', 'Ajoute un graphique du chiffre d\'affaires par jour', 'Pourquoi le résultat d\'exploitation bouge ce mois-ci ?', 'Compare le coût matière au mois dernier']
-                        : ['Quelle est la marge nette ce mois-ci ?', 'Ajoute un graphique des ventes par pays', 'Pourquoi l\'EBITDA bouge ce mois-ci ?']} />
-                  </section>
-                </aside>
-              )}
-            </div>
+
+                {dashView === 'layout' && (
+                  <div className={WORK_GRID}>
+                    <Section icon={<LayoutTemplate className="w-4 h-4" />} title="Mise en page du rapport" hint="Pages, blocs et titres : à la main, sans IA, et repris d'un mois sur l'autre si tu le décides.">
+                      <ReportLayoutPanel clientId={id!} dash={dash} onSaved={(d) => { setDash(d); loadDashboard(); }} onPage={setPreviewPage} />
+                    </Section>
+                    <div className="min-w-0 xl:sticky xl:top-20"><DashboardFrame html={dash.html ?? ''} className={SIDE_FRAME} page={previewPage} /></div>
+                  </div>
+                )}
+
+                {dashView === 'settings' && (
+                  <div className="max-w-3xl">{reportSettings}</div>
+                )}
+              </>
+            ) : (
+              <>
+                <div className="surface p-8 text-center text-sm text-muted-foreground">Aucun dashboard généré pour {periodLabel(period)}.</div>
+                <div className="max-w-3xl">{reportSettings}</div>
+              </>
+            )}
           </>
         )}
 

@@ -6,6 +6,7 @@
 // Les paliers (résultat, trésorerie projetée) sont RECALCULÉS à partir des postes, jamais saisis.
 
 import { sectorOf, type Sector } from "./sector.ts";
+import { type CashEvent, type CashOccurrence, monthlyEffect, occurrences } from "./cashEvents.ts";
 
 export type FcKind = "driver" | "revenue" | "cost" | "result" | "cash_move" | "cash";
 export interface ForecastLine {
@@ -75,6 +76,7 @@ export const monthRange = (start: string, n: number) => Array.from({ length: n }
 export const monthShort = (p: string) => { try { return new Date(p).toLocaleDateString("fr-FR", { month: "short", year: "2-digit", timeZone: "UTC" }); } catch { return p.slice(0, 7); } };
 
 const num = (x: unknown): x is number => typeof x === "number" && isFinite(x);
+const endOfMonth = (p: string) => new Date(Date.UTC(Number(p.slice(0, 4)), Number(p.slice(5, 7)), 0)).toISOString().slice(0, 10);
 const r0 = (x: number) => Math.round(x);
 const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
 
@@ -214,7 +216,8 @@ export interface ForecastView {
   month: { period: string; rows: FcRow[] } | null;    // le mois du rapport
   cumul: { from: string; to: string; n: number; rows: FcRow[] } | null; // mois à la fois prévus et réalisés
   landing: { ca: { forecast: number; landing: number }; result: { forecast: number; landing: number }; actual_months: number; total_months: number } | null;
-  cash: { labels: string[]; actual: (number | null)[]; projected: (number | null)[]; low: { period: string; value: number } | null } | null;
+  cash: { labels: string[]; actual: (number | null)[]; projected: (number | null)[]; low: { period: string; value: number } | null;
+    events?: CashOccurrence[] } | null;   // échéances notées au dossier, comptées dans la projection
 }
 
 const rowOf = (l: ForecastLine, f: number | null, a: number | null): FcRow => {
@@ -227,7 +230,7 @@ const rowOf = (l: ForecastLine, f: number | null, a: number | null): FcRow => {
 
 /** Construit la vue du rapport. Null si aucun mois n'est prévu. L'exercice affiché commence au mois de l'année où
  *  commence le prévisionnel (avril pour un exercice avril-mars) et contient le mois du rapport quand c'est possible. */
-export function forecastView(inp: { lines: ForecastLine[]; forecast: ByMonth; actuals: ByMonth; period: string }): ForecastView | null {
+export function forecastView(inp: { lines: ForecastLine[]; forecast: ByMonth; actuals: ByMonth; period: string; events?: CashEvent[] }): ForecastView | null {
   const { lines } = inp;
   const period = monthKey(inp.period);
   const fc: ByMonth = {};
@@ -267,7 +270,9 @@ export function forecastView(inp: { lines: ForecastLine[]; forecast: ByMonth; ac
   const lca = land("ca"), lres = land(resId);
   const landing = lca && lres ? { ca: lca, result: lres, actual_months: months.filter(real).length, total_months: months.length } : null;
 
-  // Trésorerie projetée : dernière trésorerie réalisée, puis résultat prévu et autres mouvements, mois après mois.
+  // Trésorerie projetée : dernière trésorerie réalisée, puis résultat prévu, autres mouvements saisis et échéances
+  // notées au dossier (loyer annuel, impôt, matériel…), mois après mois.
+  const events = inp.events ?? [];
   let cash: ForecastView["cash"] = null;
   const base = Object.keys(actuals).filter((p) => num(actuals[p]?.cash_end)).sort().pop();
   // Point de départ : dans l'exercice affiché, ou le mois juste avant son début (prévisionnel qui commence le mois suivant).
@@ -275,29 +280,30 @@ export function forecastView(inp: { lines: ForecastLine[]; forecast: ByMonth; ac
   if (base && from != null) {
     const act = months.map((p) => (num(actuals[p]?.cash_end) ? actuals[p].cash_end : null));
     const proj: (number | null)[] = months.map(() => null);
-    let run = actuals[base].cash_end, low: { period: string; value: number } | null = null, any = false;
+    let run = actuals[base].cash_end, low: { period: string; value: number } | null = null, any = false, lastProj = from;
     if (from >= 0) proj[from] = run;
     for (let i = from + 1; i < months.length; i++) {
       const res = resultOf(lines, fc[months[i]]);
       if (res == null) break;
-      run = r0(run + res + (num(fc[months[i]].cash_other) ? fc[months[i]].cash_other : 0));
-      proj[i] = run; any = true;
+      run = r0(run + res + (num(fc[months[i]].cash_other) ? fc[months[i]].cash_other : 0) + monthlyEffect(events, months[i]));
+      proj[i] = run; any = true; lastProj = i;
       if (!low || run < low.value) low = { period: months[i], value: run };
     }
-    if (any) cash = { labels: months.map(monthShort), actual: act, projected: proj, low };
+    const noted = any && events.length ? occurrences(events, months[from + 1], endOfMonth(months[lastProj])) : [];
+    if (any) cash = { labels: months.map(monthShort), actual: act, projected: proj, low, ...(noted.length ? { events: noted } : {}) };
   }
   return { result_id: resId, months, labels: months.map(monthShort), lines: shown.map(({ id, label, kind }) => ({ id, label, kind })), forecast, actual, month, cumul, landing, cash };
 }
 
 /** Trésorerie projetée de la grille de saisie (cockpit) : même calcul que le rapport, sur les mois affichés. */
-export function projectCash(lines: ForecastLine[], months: string[], fc: ByMonth, actuals: ByMonth): (number | null)[] {
+export function projectCash(lines: ForecastLine[], months: string[], fc: ByMonth, actuals: ByMonth, events: CashEvent[] = []): (number | null)[] {
   const out: (number | null)[] = months.map(() => null);
   let run: number | null = null;
   months.forEach((p, i) => {
     if (num(actuals[p]?.cash_end)) { run = actuals[p].cash_end; out[i] = run; return; }
     const res = resultOf(lines, fc[p]);
     if (run == null || res == null) { run = null; return; }
-    run = r0(run + res + (num(fc[p]?.cash_other) ? fc[p].cash_other : 0));
+    run = r0(run + res + (num(fc[p]?.cash_other) ? fc[p].cash_other : 0) + monthlyEffect(events, p));
     out[i] = run;
   });
   return out;

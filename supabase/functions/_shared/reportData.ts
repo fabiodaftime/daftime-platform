@@ -6,7 +6,7 @@ import type { Breakdown, Metric } from "./dashboardRender.ts";
 import { averageBase, flatValues, marginBridge, type Bridge } from "./marginBridge.ts";
 import { selectMonthPoints, type MonthPoint } from "./monthPoints.ts";
 import { buildStandardized, getCatalog } from "./templates.ts";
-import type { CashForecast } from "./cashForecast.ts";
+import type { CashOutlook } from "./cashOutlook.ts";
 import type { PaymentLevers } from "./paymentLevers.ts";
 import { sectorOf, type Sector } from "./sector.ts";
 import { RESTO_BRIDGE_KEYS, caSplit, restaurantBridge, selectRestaurantPoints } from "./restaurant.ts";
@@ -41,7 +41,7 @@ export interface ReportData {
   breakdowns: Record<string, Bk> | undefined; targets: Record<string, number>;
   curMap: Record<string, number>; prevMap: Record<string, number>;
   bridgePrev: Bridge | null; bridgeAvg: Bridge | null; mainBridge: Bridge | null;
-  pointFacts: MonthPoint[]; cashForecast: CashForecast | null; paymentLevers: PaymentLevers | null;
+  pointFacts: MonthPoint[]; cashForecast: CashOutlook | null; paymentLevers: PaymentLevers | null;
 }
 
 export function prepareReport(inp: ReportInput): ReportData {
@@ -67,7 +67,7 @@ export function prepareReport(inp: ReportInput): ReportData {
   const avg3 = resto ? averageBase(prior3.map((m) => m.map), RESTO_BRIDGE_KEYS, ["ca", "food_cost"]) : averageBase(prior3.map((m) => m.map));
   const bridgeAvg = avg3 ? bridgeOf(curMap, avg3, "moyenne des 3 mois précédents") : null;
   const mainBridge = bridgePrev ?? bridgeAvg;
-  const cashForecast = ((inp.sdData as { cash_forecast?: CashForecast })?.cash_forecast) ?? null;
+  const cashForecast = ((inp.sdData as { cash_forecast?: CashOutlook })?.cash_forecast) ?? null;
   const paymentLevers = ((inp.sdData as { payment_levers?: PaymentLevers })?.payment_levers) ?? null;
   // Signaux e-commerce pour le 3e point (retours, canaux, stock) + mois précédent (tendance du coût d'acquisition).
   // Restaurant : ses propres règles (résultat et prime cost, point mort en couverts par jour, dérives).
