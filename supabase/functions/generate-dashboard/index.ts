@@ -190,7 +190,8 @@ function renders(w: Widget, a: Avail): boolean {
     case "matrix_table": case "scatter":
       return !!w.breakdown && a.brk.has(w.breakdown);
     case "callout": return !!(w.text && w.text.trim());
-    case "points": case "bridge": case "cash_forecast": return true; // insérés par le code seulement s'ils existent (vide sinon)
+    case "points": case "bridge": case "cash_forecast": case "scheduled": case "payment_levers": return true; // insérés par le code seulement s'ils existent (vide sinon)
+    case "pnl": return (w.totals ?? []).filter(id).length >= 2; // compte de résultat : au moins deux paliers connus
     case "scorecard": return true; // s'auto-valide au rendu (vide si < 3 verdicts)
     default: return false;
   }
@@ -369,7 +370,7 @@ Deno.serve(async (req) => {
     if (!sd) return json({ error: "aucune donnée standardisée pour ce client/mois (lance d'abord standardize-data)" }, 404);
 
     const { data: client } = await admin.from("clients")
-      .select("name, currency, brand, dashboard_guidance, benchmarks, forced_widgets, activity_types:activity_type_id(slug, config)").eq("id", client_id).maybeSingle();
+      .select("name, currency, brand, dashboard_guidance, benchmarks, forced_widgets, cost_params, activity_types:activity_type_id(slug, config)").eq("id", client_id).maybeSingle();
     const clientBench = ((client as { benchmarks?: Record<string, unknown> } | null)?.benchmarks ?? {}) as Record<string, import("../_shared/benchmarks.ts").BenchOverride>;
 
     const meta = (sd.data as { meta?: { template?: string; validated?: boolean; validation?: { ok?: boolean; blocking?: string[] } } })?.meta;
@@ -401,9 +402,13 @@ Deno.serve(async (req) => {
     const prevTheme = (prevDash?.data_json as { theme?: unknown } | null)?.theme ?? null;
     const guidance = ((client as { dashboard_guidance?: string } | null)?.dashboard_guidance ?? "").trim();
     // CONTEXTE DU DOSSIER (résumé + champs structurés : objectifs, vigilance, saisonnalité…) — nourrit l'adaptation et les lectures.
-    const ctxD = (ctxRow?.data ?? {}) as { summary?: unknown; fields?: unknown };
+    const ctxD = (ctxRow?.data ?? {}) as { summary?: unknown; fields?: unknown; site?: { summary?: unknown } };
+    // Paramètres de l'établissement saisis par le conseiller (dont ses champs libres) et ce que dit le site du client.
+    const establishment = ((client as { cost_params?: { restaurant?: Record<string, unknown> } } | null)?.cost_params?.restaurant) ?? null;
     const ctxText = [typeof ctxD.summary === "string" ? ctxD.summary.slice(0, 2500) : "",
-      ctxD.fields && typeof ctxD.fields === "object" ? JSON.stringify(ctxD.fields).slice(0, 3500) : ""].filter(Boolean).join("\n");
+      ctxD.fields && typeof ctxD.fields === "object" ? JSON.stringify(ctxD.fields).slice(0, 3500) : "",
+      establishment && Object.keys(establishment).length ? `PARAMÈTRES DE L'ÉTABLISSEMENT (saisis par le conseiller) : ${JSON.stringify(establishment).slice(0, 1500)}` : "",
+      typeof ctxD.site?.summary === "string" ? `SITE DU CLIENT : ${ctxD.site.summary.slice(0, 800)}` : ""].filter(Boolean).join("\n");
 
     // Graphiques OBLIGATOIRES du client (config `forced_widgets`) — nettoyés en Widget[] sûrs.
     const forcedRaw = ((client as { forced_widgets?: unknown } | null)?.forced_widgets ?? []) as Array<Record<string, unknown>>;

@@ -26,7 +26,7 @@ export interface ShellNavItem { key: string; label: string; short?: string; icon
 
 export function AppShell({
   title, onBack, actions, children, maxWidth = SHELL_WIDTH,
-  nav, active, onNav, aside,
+  nav, active, onNav, aside, navCompact = false,
 }: {
   title?: ReactNode;
   onBack?: () => void;
@@ -37,6 +37,7 @@ export function AppShell({
   active?: string;
   onNav?: (key: string) => void;
   aside?: ReactNode;                    // contenu sous le menu latéral (ex. carte du conseiller)
+  navCompact?: boolean;                 // grand écran : menu latéral réduit aux icônes, pour laisser la largeur au contenu
 }) {
   const navigate = useNavigate();
   const { user, signOut, roles } = useAuth();
@@ -102,7 +103,7 @@ export function AppShell({
       </header>
 
       {nav && nav.length ? (
-        <div className="grid grid-cols-1 lg:grid-cols-[240px_1fr] lg:min-h-[calc(100vh-4rem)]">
+        <div className={`grid grid-cols-1 lg:grid-cols-[240px_1fr] ${navCompact ? 'xl:grid-cols-[64px_1fr]' : ''} lg:min-h-[calc(100vh-4rem)]`}>
           <aside className="hidden lg:block border-r bg-muted/40">
             <div className="sticky top-16 max-h-[calc(100vh-4rem)] overflow-y-auto no-scrollbar px-3 pt-6 pb-10 space-y-5">
               <nav className="space-y-0.5" aria-label="Sections">
@@ -111,20 +112,20 @@ export function AppShell({
                   const heading = item.group && item.group !== nav[i - 1]?.group ? item.group : null;
                   return (
                     <div key={item.key}>
-                      {heading && <div className={`eyebrow px-3 pb-1.5 ${i > 0 ? 'pt-5' : ''}`}>{heading}</div>}
-                      <button onClick={() => onNav?.(item.key)} aria-current={on ? 'page' : undefined}
-                        className={`relative w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm text-left transition-colors ${on ? 'text-primary font-medium' : 'text-muted-foreground hover:text-foreground hover:bg-muted/70'}`}>
+                      {heading && <div className={`eyebrow px-3 pb-1.5 ${i > 0 ? 'pt-5' : ''} ${navCompact ? 'xl:hidden' : ''}`}>{heading}</div>}
+                      <button onClick={() => onNav?.(item.key)} aria-current={on ? 'page' : undefined} title={navCompact ? item.label : undefined}
+                        className={`relative w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm text-left transition-colors ${navCompact ? 'xl:justify-center xl:px-0' : ''} ${on ? 'text-primary font-medium' : 'text-muted-foreground hover:text-foreground hover:bg-muted/70'}`}>
                         {on && <motion.span layoutId="nav-pill" className="absolute inset-0 rounded-lg bg-card shadow-[var(--shadow-card)] border" transition={{ type: 'spring', stiffness: 420, damping: 36 }} />}
                         <item.icon className="relative w-4 h-4 shrink-0" />
-                        <span className="relative min-w-0 truncate">{item.label}</span>
-                        {item.count != null && item.count > 0 && <span className="relative ml-auto num text-[11px] text-muted-foreground">{item.count}</span>}
-                        {item.badge && <span className="relative ml-auto h-2 w-2 rounded-full bg-accent shadow-[0_0_0_3px_hsl(var(--accent)/0.25)]" />}
+                        <span className={`relative min-w-0 truncate ${navCompact ? 'xl:hidden' : ''}`}>{item.label}</span>
+                        {item.count != null && item.count > 0 && <span className={`relative ml-auto num text-[11px] text-muted-foreground ${navCompact ? 'xl:hidden' : ''}`}>{item.count}</span>}
+                        {item.badge && <span className={`relative ml-auto h-2 w-2 rounded-full bg-accent shadow-[0_0_0_3px_hsl(var(--accent)/0.25)] ${navCompact ? 'xl:absolute xl:right-1 xl:top-1.5' : ''}`} />}
                       </button>
                     </div>
                   );
                 })}
               </nav>
-              {aside}
+              {aside && <div className={navCompact ? 'xl:hidden' : ''}>{aside}</div>}
             </div>
           </aside>
           <div className="min-w-0 px-4 sm:px-6 lg:px-8 pt-6 pb-28 lg:pb-10">

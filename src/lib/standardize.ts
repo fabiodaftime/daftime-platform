@@ -6,10 +6,11 @@ import * as XLSX from 'xlsx';
 import { supabase } from '@/integrations/supabase/client';
 import { invokeFn } from '@/lib/genericApi';
 import { derivedCsvPath, isExcelName, workbookToText } from '../../supabase/functions/_shared/xlsxText';
-import { detectSource, type DetectedSource } from '../../supabase/functions/_shared/detectSource';
+import { detectSource, keepKind, withKind, type DetectedSource } from '../../supabase/functions/_shared/detectSource';
+import { guessKind, isDocKind, type DocKind } from '../../supabase/functions/_shared/docKinds';
 
 const BUCKET = 'client-files';
-type FileRow = { id: string; original_name: string | null; storage_path: string | null; updated_at: string | null };
+type FileRow = { id: string; original_name: string | null; storage_path: string | null; updated_at: string | null; detected?: DetectedSource | null };
 
 export async function prepareExcelFiles(files: FileRow[]): Promise<number> {
   let n = 0;
@@ -33,13 +34,14 @@ export async function prepareExcelFiles(files: FileRow[]): Promise<number> {
 // Un Excel est converti au passage (CSV préparé) : la standardisation n'aura plus à le faire.
 // Ordre imposé : écrire `detected` AVANT de lire updated_at (le trigger le modifie) puis déposer le CSV.
 const TEXTUAL = /\.(csv|tsv|txt|json)$/i;
-export async function analyzeFile(blob: Blob, row: { id: string; original_name: string | null; storage_path: string | null }): Promise<DetectedSource> {
+export async function analyzeFile(blob: Blob, row: { id: string; original_name: string | null; storage_path: string | null; detected?: DetectedSource | null }, activity?: string): Promise<DetectedSource> {
   const name = row.original_name ?? '';
   let text = '';
   if (isExcelName(name)) text = workbookToText(XLSX, new Uint8Array(await blob.arrayBuffer()));
   else if (TEXTUAL.test(name) && blob.size < 30_000_000) text = await blob.text();
-  const det = detectSource(name, text);
-  if (!text) det.label = /\.pdf$/i.test(name) ? 'PDF → lu par l\'IA' : /\.(png|jpe?g|webp|gif)$/i.test(name) ? 'Image → lue par l\'IA' : det.label;
+  // Une nature déjà décidée à la main ou par l'IA n'est jamais écrasée par une nouvelle détection.
+  const det = keepKind(detectSource(name, text, activity || undefined), row.detected);
+  if (!text && !det.kind) det.label = /\.pdf$/i.test(name) ? 'PDF → lu par l\'IA' : /\.(png|jpe?g|webp|gif)$/i.test(name) ? 'Image → lue par l\'IA' : det.label;
   await supabase.from('files' as any).update({ detected: det } as any).eq('id', row.id);
   if (isExcelName(name) && text) {
     const { data: fresh } = await supabase.from('files' as any).select('id, storage_path, updated_at').eq('id', row.id).maybeSingle();
@@ -50,21 +52,86 @@ export async function analyzeFile(blob: Blob, row: { id: string; original_name: 
 }
 
 // Rattrapage : fichiers déjà déposés sans reconnaissance (téléchargés puis analysés).
-export async function analyzeStoredFiles(rows: FileRow[], onProgress?: (done: number, total: number) => void): Promise<number> {
+export async function analyzeStoredFiles(rows: FileRow[], onProgress?: (done: number, total: number) => void, activity?: string): Promise<number> {
   let n = 0;
   for (const r of rows.filter((x) => x.storage_path)) {
     const { data: blob } = await supabase.storage.from(BUCKET).download(r.storage_path!);
-    if (blob) { await analyzeFile(blob, r); n++; }
+    if (blob) { await analyzeFile(blob, r, activity); n++; }
     onProgress?.(n, rows.length);
   }
   return n;
+}
+
+// ── CLASSEMENT PRÉALABLE (bouton « Classer les fichiers ») ─────────────────────────────────────
+// Donne à chaque fichier sa NATURE (rapport de caisse, inventaire, paie…) avant toute lecture de chiffres :
+//  1) par le nom, sans rien télécharger ; 2) par le contenu, pour les CSV et Excel au nom neutre ;
+//  3) par l'IA, pour ce qui reste (PDF, images). Un classement fait à la main n'est jamais modifié.
+export type ClassifySummary = { total: number; byRule: number; byAi: number; unknown: number };
+const UNRECOGNIZED: DetectedSource = { recognized: false, family: 'other', label: 'Non reconnu → lu par l\'IA' };
+
+export async function classifyFiles(
+  clientId: string, period: string, rows: FileRow[], activity: string | undefined,
+  onProgress?: (step: string) => void,
+): Promise<ClassifySummary> {
+  const todo = rows.filter((f) => f.storage_path && f.detected?.kind_by !== 'manuel' && f.detected?.kind_by !== 'ia');
+  const forAi: FileRow[] = [];
+  let i = 0;
+  for (const f of todo) {
+    onProgress?.(`Classement des fichiers (${++i}/${todo.length})…`);
+    const name = f.original_name ?? '';
+    const byName = guessKind(name);
+    if (byName && f.detected) {
+      if (f.detected.kind !== byName.kind || f.detected.kind_by !== byName.by)
+        await supabase.from('files' as any).update({ detected: withKind(f.detected, byName.kind, byName.by) } as any).eq('id', f.id);
+      continue;
+    }
+    // Pas encore reconnu, ou nom neutre : le contenu est lu dans le navigateur quand c'est du texte ou de l'Excel.
+    if (!f.detected || isExcelName(name) || TEXTUAL.test(name)) {
+      const { data: blob } = await supabase.storage.from(BUCKET).download(f.storage_path!);
+      const det = blob ? await analyzeFile(blob, f, activity) : null;
+      if (det?.kind) continue;
+    }
+    forAi.push(f);
+  }
+  let byAi = 0;
+  if (forAi.length) {
+    // Le classement a pu changer la date de mise à jour des Excel : leur CSV préparé est refait avant l'appel.
+    const { data: fresh } = await supabase.from('files' as any).select('id, original_name, storage_path, updated_at').in('id', forAi.map((f) => f.id));
+    await prepareExcelFiles(((fresh as any[]) ?? []) as FileRow[]);
+    let left = forAi.map((f) => f.id);
+    for (let pass = 0; pass < 12 && left.length; pass++) {
+      onProgress?.(`Classement par l'IA (${forAi.length - left.length}/${forAi.length})…`);
+      const batch = left.slice(0, 8);
+      const res = await invokeFn<any>('standardize-data', { client_id: clientId, period, files_period: period, mode: 'classify', file_ids: batch });
+      byAi += ((res?.classified ?? []) as unknown[]).length;
+      left = left.slice(batch.length);
+    }
+  }
+  const { data: after } = await supabase.from('files' as any).select('id, detected').in('id', todo.map((f) => f.id));
+  const kinds = (((after as any[]) ?? []) as { detected?: DetectedSource | null }[]).map((r) => r.detected);
+  const classed = kinds.filter((d) => isDocKind(d?.kind)).length;
+  return { total: todo.length, byRule: classed - byAi, byAi, unknown: todo.length - classed };
+}
+
+/** Nature imposée par le conseiller (ou retirée : on revient alors à ce que dit le nom du fichier). */
+export async function setFileKind(row: { id: string; original_name: string | null; detected?: DetectedSource | null }, kind: DocKind | null): Promise<void> {
+  const base = row.detected ?? UNRECOGNIZED;
+  let det: DetectedSource;
+  if (kind) det = withKind(base, kind, 'manuel');
+  else {
+    const { kind: _k, kind_by: _b, kind_note: _n, ...rest } = base;
+    const g = guessKind(row.original_name ?? '');
+    det = g ? withKind(rest, g.kind, g.by) : { ...rest, ...(rest.recognized ? {} : { family: 'other' as const, label: UNRECOGNIZED.label }) };
+  }
+  const { error } = await supabase.from('files' as any).update({ detected: det } as any).eq('id', row.id);
+  if (error) throw error;
 }
 
 export type StdProgress = { done: number; total: number; step: string };
 
 export async function runStandardize(
   clientId: string, period: string,
-  opts: { filesPeriod?: string; onProgress?: (p: StdProgress) => void } = {},
+  opts: { filesPeriod?: string; onProgress?: (p: StdProgress) => void; refresh?: boolean } = {},
 ): Promise<{ demoted?: boolean; warning?: string }> {
   const filesPeriod = opts.filesPeriod ?? period;
   const { data: rows } = await supabase.from('files' as any).select('id, original_name, storage_path, updated_at').eq('client_id', clientId).eq('period', filesPeriod);
@@ -75,7 +142,8 @@ export async function runStandardize(
   }
   const prepared = new Set<string>();
   for (let i = 0; i < 60; i++) {
-    const res = await invokeFn<any>('standardize-data', { client_id: clientId, period, files_period: filesPeriod });
+    // refresh : fait relire les fichiers par l'IA au lieu de reprendre sa lecture précédente (même fichier → même lecture).
+    const res = await invokeFn<any>('standardize-data', { client_id: clientId, period, files_period: filesPeriod, ...(opts.refresh ? { refresh: true } : {}) });
     if (!res?.partial) return res ?? {};
     opts.onProgress?.({ done: res.done ?? 0, total: res.total ?? files.length, step: res.step ?? 'Lecture des fichiers' });
     const need = ((res.needs_preparation ?? []) as { id: string; name: string }[]).filter((x) => !prepared.has(x.id));

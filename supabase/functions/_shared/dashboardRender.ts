@@ -41,6 +41,7 @@ export interface Widget {
     | "bullet" | "rings" | "gauge_grid" | "diverging" | "comparison" | "trend_grid" | "scorecard"
     | "matrix_table" // tableau multi-colonnes trié (perf par canal/produit) — lit un breakdown à colonnes
     | "scatter" // nuage de points volume (CA) vs marge % — lit un breakdown à colonnes
+    | "pnl"     // compte de résultat lisible : produits, charges, sous-totaux, % du CA, mois précédent, écart
     | "points"  // les 3 points du mois (doctrine) — lit ctx.points
     | "bridge" // pont d'écarts de marge vs M-1 — lit ctx.bridge
     | "cash_forecast" // trésorerie à 13 semaines (point bas) — lit ctx.cashForecast
@@ -52,6 +53,9 @@ export interface Widget {
   text?: string; tone?: "info" | "warn" | "good";
   // matrix_table :
   sort_by?: string; sort_dir?: "asc" | "desc"; highlight?: "best" | "worst" | "both"; total_row?: boolean;
+  // pnl : `metrics` dans l'ordre du compte de résultat ; `totals` = sous-totaux (en gras) ; `details` = lignes « dont »
+  // (en retrait, non signées). Toute autre ligne est une CHARGE, affichée en négatif.
+  totals?: string[]; details?: string[];
 }
 export interface DashPlan { pages: { key?: string; title: string; widgets: Widget[] }[]; theme?: Theme }
 
@@ -147,7 +151,7 @@ export function renderDashboard(ctx: RenderCtx, plan: DashPlan): string {
   const has = (id: string) => M[id] && M[id].value != null;
   // "full" = pleine largeur (graphes larges) ; "wide" = 2/3 ; le reste tient en 1/3 pour densifier (4-10 widgets/page).
   // callout = bandeau d'analyse → TOUJOURS pleine largeur (bande fine sur toute la largeur, jamais un bloc 1/3 épais).
-  const fullTypes = new Set(["kpi_row", "map", "flow", "calendar", "matrix", "river", "table", "trend_grid", "sankey", "scorecard", "matrix_table", "callout", "points", "payment_levers"]);
+  const fullTypes = new Set(["kpi_row", "map", "flow", "calendar", "matrix", "river", "table", "trend_grid", "sankey", "scorecard", "matrix_table", "callout", "points", "payment_levers", "pnl"]);
   const wideTypes = new Set(["funnel", "waterfall", "combo", "stacked_area", "stacked", "comparison", "histogram", "scatter", "bridge", "cash_forecast", "scheduled"]);
   const cellCls = (t: string) => (fullTypes.has(t) ? "full" : wideTypes.has(t) ? "wide" : "half");
   const col = (i: number) => palette[i % palette.length];
@@ -356,6 +360,31 @@ export function renderDashboard(ctx: RenderCtx, plan: DashPlan): string {
           return `<tr class="${r.type === "total" ? "tot" : ""}"><td>${esc(r.label)}</td><td class="num">${esc(fmt(r.value as number, r.unit, ctx.currency))}</td>${pctCell}${chgCell}</tr>`;
         }).join("");
         return `<div class="card"><div class="card-t">${esc(w.title ?? "Détail")}</div><table class="tbl">${head}<tbody>${body}</tbody></table></div>`;
+      }
+      case "pnl": {
+        // COMPTE DE RÉSULTAT du mois, dans l'ordre de la cascade. Les charges sont affichées en négatif, les
+        // sous-totaux en gras ; en regard : la part du CA, le mois précédent et l'écart (vert = bonne nouvelle).
+        const ids = (w.metrics ?? []).filter(has);
+        const totals = new Set(w.totals ?? []), details = new Set(w.details ?? []);
+        if (ids.filter((x) => totals.has(x)).length < 2) return "";
+        const caVal = has("ca") && (M.ca.value as number) !== 0 ? (M.ca.value as number) : null;
+        const n = ctx.history.months.length;
+        const prevOf = (x: string): number | null => { const v = n >= 2 ? hist(x)?.[n - 2] : null; return typeof v === "number" ? v : null; };
+        const showPrev = ids.some((x) => prevOf(x) != null);
+        const lastTotal = [...ids].reverse().find((x) => totals.has(x));
+        const body = ids.map((x) => {
+          const m = M[x]; const v = m.value as number; const tot = totals.has(x), det = details.has(x), charge = !tot && !det;
+          const shown = (val: number) => fmt(charge ? -val : val, m.unit, ctx.currency);
+          const pv = prevOf(x); const dlt = pv != null ? v - pv : null;
+          const moved = dlt != null && Math.abs(dlt) >= 0.5;
+          // Couleur : une charge qui baisse ou un palier qui monte = bonne nouvelle ; une ligne « dont » reste neutre.
+          const tone = !moved || det ? "flat" : (charge ? dlt! < 0 : dlt! > 0) ? "up" : "down";
+          const pct = caVal != null && !["%", "x", "j"].includes(m.unit) ? `${(Math.round((v / caVal) * 1000) / 10).toLocaleString("fr-FR")} %` : "";
+          const prevCells = showPrev ? `<td class="num prev">${pv != null ? esc(shown(pv)) : ""}</td><td class="num">${moved ? `<span class="chg ${tone}">${dlt! > 0 ? "+" : "−"} ${esc(fmt(Math.abs(dlt!), m.unit, ctx.currency))}</span>` : dlt != null ? '<span class="chg flat">=</span>' : ""}</td>` : "";
+          return `<tr class="${tot ? `tot${x === lastTotal ? " fin" : ""}` : det ? "det" : "chg-l"}"><td>${esc(m.label)}</td><td class="num">${esc(shown(v))}</td><td class="num pct">${pct}</td>${prevCells}</tr>`;
+        }).join("");
+        const head = `<thead><tr><th>Poste</th><th class="num">${esc(n ? ctx.history.months[n - 1] : "Ce mois")}</th><th class="num">% du CA</th>${showPrev ? `<th class="num">${esc(ctx.history.months[n - 2])}</th><th class="num">Écart</th>` : ""}</tr></thead>`;
+        return `<div class="card"><div class="card-t">${esc(w.title ?? "Compte de résultat")}</div><div class="pnl-w"><table class="pnl">${head}<tbody>${body}</tbody></table></div>${w.text ? `<div class="pnl-n">${esc(w.text)}</div>` : ""}</div>`;
       }
       case "funnel": {
         const ids = (w.metrics ?? []).filter(has);
@@ -590,7 +619,9 @@ export function renderDashboard(ctx: RenderCtx, plan: DashPlan): string {
         const ids = (w.metrics ?? []).filter((id) => has(id) && M[id].change_pct != null).slice(0, 10);
         if (ids.length < 2) return "";
         const id = `ch${cid++}`;
-        charts.push({ id, kind: "diverging", labels: ids.map((mid) => M[mid].label), data: ids.map((mid) => Math.round((M[mid].change_pct as number) * 10) / 10) });
+        // Couleur = bonne ou mauvaise nouvelle, pas le signe : une charge qui monte est en rouge.
+        charts.push({ id, kind: "diverging", labels: ids.map((mid) => M[mid].label), data: ids.map((mid) => Math.round((M[mid].change_pct as number) * 10) / 10),
+          good: ids.map((mid) => (LOWER_IS_BETTER.test(mid) ? (M[mid].change_pct as number) <= 0 : (M[mid].change_pct as number) >= 0)) });
         return chCard(id, w.title ?? "Variation vs M-1");
       }
       case "comparison": {
@@ -872,7 +903,7 @@ function opt(e,d){const ax={axisLine:{show:false},axisTick:{show:false},splitLin
  if(d.kind==='pie')return{...BASE,animationDuration:800,tooltip:{...TIP,trigger:'item',formatter:function(p){return p.name+' : <b>'+nf(p.value)+'</b> ('+p.percent+'%)';}},legend:{type:'scroll',bottom:0,left:'center',icon:'circle',itemWidth:9,itemHeight:9,textStyle:{color:MUT,fontSize:11},pageIconColor:MUT,pageTextStyle:{color:MUT}},series:[{type:'pie',radius:['50%','72%'],center:['50%','44%'],avoidLabelOverlap:true,itemStyle:{borderColor:SURF,borderWidth:2,borderRadius:5},label:{show:false},emphasis:{scale:true,scaleSize:8,itemStyle:{shadowBlur:18,shadowColor:'rgba(0,0,0,.22)'},label:{show:true,fontSize:14,fontWeight:'bold',color:INK,formatter:function(p){return p.name+'\\n'+p.percent+'%';}}},data:d.items.map(it=>({name:it.name,value:it.value,itemStyle:{color:it.color}}))}]};
  if(d.kind==='map')return{tooltip:{...TIP,trigger:'item',formatter:function(p){var v=p.data&&p.data.raw!=null?p.data.raw:p.value;return p.name+(v?(': <b>'+nf(v)+'</b>'):'');}},visualMap:{show:false,min:d.min*0.85,max:d.max,left:8,bottom:8,calculable:true,inRange:{color:REPORT?['#C9C5BD',PRIMARY+'B3',PRIMARY]:[PRIMARY+'40',PRIMARY+'80',PRIMARY]},textStyle:{color:MUT}},series:[{type:'map',map:'world',roam:false,...(d.europe?{center:[14,42],zoom:2.6}:{}),emphasis:{label:{show:false},itemStyle:{areaColor:${JSON.stringify(accent)}}},itemStyle:{borderColor:DARK?GRID:'#FFFFFF',borderWidth:0.6,areaColor:DARK?'#1d2236':(REPORT?'#F1EFEA':'#eef0f6')},data:d.items}]};
  if(d.kind==='gauge')return{series:[{type:'gauge',startAngle:215,endAngle:-35,min:0,max:Math.max(d.target,d.value)||1,progress:{show:true,width:13,roundCap:true,itemStyle:{color:d.color}},axisLine:{lineStyle:{width:13,color:[[1,GRID]]}},axisTick:{show:false},splitLine:{show:false},axisLabel:{show:false},pointer:{show:false},anchor:{show:false},title:{offsetCenter:[0,'32%'],color:MUT,fontSize:12},detail:{offsetCenter:[0,'-6%'],fontSize:22,fontWeight:'bold',color:INK,formatter:function(){return d.fmt;}},data:[{value:d.value,name:'objectif '+d.targetFmt+(d.target?(' · '+Math.round(d.value/d.target*100)+'%'):'')}]}]};
- if(d.kind==='stackbar')return{...BASE,animationDuration:800,tooltip:STIP,legend:{bottom:0,icon:'circle',textStyle:{color:MUT}},xAxis:{type:'category',data:d.labels,...ax,splitLine:{show:false}},yAxis:{type:'value',...ax},series:d.series.map(function(s){return{name:s.name,type:'bar',stack:'t',data:s.data,emphasis:{focus:'series'},itemStyle:{color:s.color},barMaxWidth:48};})};
+ if(d.kind==='stackbar')return{...BASE,grid:{left:10,right:18,top:38,bottom:8,containLabel:true},animationDuration:800,tooltip:STIP,legend:{type:'scroll',top:0,left:0,right:0,icon:'roundRect',itemWidth:12,itemHeight:8,textStyle:{color:MUT,fontSize:11},pageIconColor:MUT,pageTextStyle:{color:MUT}},xAxis:{type:'category',data:d.labels,...ax,splitLine:{show:false}},yAxis:{type:'value',...ax},series:d.series.map(function(s){return{name:s.name,type:'bar',stack:'t',data:s.data,emphasis:{focus:'series'},itemStyle:{color:s.color},barMaxWidth:48};})};
  if(d.kind==='sankey')return{...BASE,tooltip:{...TIP,trigger:'item',formatter:function(p){return p.data&&p.data.source?(p.data.source+' → '+p.data.target+' : <b>'+nf(p.value)+'</b>'):(p.name+' : <b>'+nf(p.value)+'</b>');}},series:[{type:'sankey',data:d.nodes,links:d.links,emphasis:{focus:'adjacency',lineStyle:{opacity:.72}},nodeGap:18,nodeWidth:16,label:{color:INK,fontSize:12,fontWeight:600},itemStyle:{borderWidth:0,borderRadius:3},lineStyle:{color:'source',opacity:.48,curveness:.55}}]};
  if(d.kind==='radar')return{...BASE,tooltip:{...TIP,trigger:'item'},legend:{show:d.series.length>1,bottom:0,icon:'circle',textStyle:{color:MUT}},radar:{indicator:d.indicators,splitNumber:4,center:['50%','52%'],radius:'64%',axisName:{color:MUT,fontSize:11},splitLine:{lineStyle:{color:GRID}},splitArea:{show:true,areaStyle:{color:[DARK?'#161a30':'#fbfbfe',SURF]}},axisLine:{lineStyle:{color:GRID}}},series:[{type:'radar',data:d.series.map(function(s){return{value:s.value,name:s.name,symbol:s.dash?'none':'circle',symbolSize:5,lineStyle:{width:s.dash?1.5:2.5,color:s.color,type:s.dash?'dashed':'solid'},itemStyle:{color:s.color},areaStyle:s.dash?undefined:{color:s.color,opacity:.16}};})}]};
  if(d.kind==='funnel')return{...BASE,tooltip:{...TIP,trigger:'item',formatter:function(p){var it=d.items[p.dataIndex];return it.name+' : <b>'+it.real+'</b><br/>'+it.pct+'% du sommet'+(it.conv!=null?'<br/>conversion : '+it.conv+'%':'');}},legend:{show:!REPORT,type:'scroll',bottom:0,icon:'circle',textStyle:{color:MUT}},series:[{type:'funnel',left:'6%',right:REPORT?'34%':'6%',top:12,bottom:REPORT?12:36,minSize:'16%',maxSize:'100%',sort:'descending',gap:3,funnelAlign:'center',label:{show:true,position:REPORT?'right':'inside',color:REPORT?INK:'#fff',fontSize:12,fontWeight:600,formatter:function(p){var it=d.items[p.dataIndex];return REPORT?(p.name+' · '+it.real+(it.conv!=null?' ('+it.conv+' %)':'')):(p.name+'  '+it.pct+'%');}},labelLine:{show:REPORT,lineStyle:{color:GRID}},itemStyle:{borderColor:SURF,borderWidth:1,borderRadius:4},emphasis:{label:{fontSize:13}},data:d.items.map(function(it){return{name:it.name,value:it.value,itemStyle:{color:it.color}};})}]};
@@ -890,8 +921,8 @@ function opt(e,d){const ax={axisLine:{show:false},axisTick:{show:false},splitLin
  if(d.kind==='pictorial')return{...BASE,tooltip:{...TIP,trigger:'item',formatter:function(p){return p.name+' : <b>'+d.fmts[p.dataIndex]+'</b>';}},grid:{left:10,right:36,top:8,bottom:8,containLabel:true},xAxis:{type:'value',show:false,max:d.max},yAxis:{type:'category',data:d.labels,inverse:true,axisLine:{show:false},axisTick:{show:false},axisLabel:{color:MUT,fontSize:12}},series:[{type:'pictorialBar',symbol:'roundRect',symbolRepeat:true,symbolSize:[9,15],symbolMargin:3,symbolClip:false,data:d.data.map(function(v,i){return{value:v,itemStyle:{color:d.colors[i]}};}),label:{show:true,position:'right',color:MUT,fontSize:11,formatter:function(p){return d.fmts[p.dataIndex];}}}]};
  if(d.kind==='lollipop')return{...BASE,tooltip:{...TIP,trigger:'item',formatter:function(p){return d.labels[p.dataIndex]+' : <b>'+d.fmts[p.dataIndex]+'</b>';}},grid:{left:10,right:32,top:8,bottom:8,containLabel:true},xAxis:{type:'value',...ax,max:d.max},yAxis:{type:'category',data:d.labels,inverse:true,axisLine:{show:false},axisTick:{show:false},axisLabel:{color:MUT,fontSize:12}},series:[{type:'bar',data:d.data,barWidth:2,silent:true,z:1,itemStyle:{color:GRID}},{type:'scatter',data:d.data.map(function(v,i){return{value:[v,i],itemStyle:{color:d.colors[i]}};}),symbolSize:15,z:3,emphasis:{scale:true},label:{show:true,position:'right',color:MUT,fontSize:11,formatter:function(p){return d.fmts[p.dataIndex];}}}]};
  if(d.kind==='rings')return{tooltip:{show:false},series:d.rings.map(function(r,i){var rad=92-i*15;return{type:'gauge',startAngle:90,endAngle:-270,min:0,max:100,radius:rad+'%',center:['50%','50%'],pointer:{show:false},progress:{show:true,roundCap:true,width:9,itemStyle:{color:r.color}},axisLine:{lineStyle:{width:9,color:[[1,GRID]]}},axisTick:{show:false},splitLine:{show:false},axisLabel:{show:false},anchor:{show:false},title:{show:false},detail:i===0?{offsetCenter:[0,0],fontSize:17,fontWeight:'bold',color:INK,formatter:function(){return d.center;}}:{show:false},data:[{value:r.pct}]};})};
- if(d.kind==='diverging')return{...BASE,tooltip:{...TIP,trigger:'item',formatter:function(p){return p.name+': <b>'+(p.value>=0?'+':'')+p.value+'%</b>';}},grid:{left:10,right:26,top:8,bottom:8,containLabel:true},xAxis:{type:'value',...ax,axisLabel:{color:MUT,formatter:'{value}%'}},yAxis:{type:'category',data:d.labels,inverse:true,axisLine:{show:false},axisTick:{show:false},axisLabel:{color:MUT,fontSize:12}},series:[{type:'bar',data:d.data.map(function(v){return{value:v,itemStyle:{color:v>=0?'#16a34a':'#e24b4a',borderRadius:v>=0?[0,5,5,0]:[5,0,0,5]}};}),barMaxWidth:18,label:{show:true,color:MUT,fontSize:11,position:'right',formatter:function(p){return(p.value>=0?'+':'')+p.value+'%';}}}]};
- if(d.kind==='group')return{...BASE,animationDuration:800,tooltip:STIP,legend:{bottom:0,icon:'circle',textStyle:{color:MUT}},xAxis:{type:'category',data:d.labels,...ax,splitLine:{show:false},axisLabel:{color:MUT,interval:0,hideOverlap:true}},yAxis:{type:'value',...ax},series:d.series.map(function(s){return{name:s.name,type:'bar',data:s.data,emphasis:{focus:'series'},itemStyle:{color:s.color,borderRadius:[CS.barRadius,CS.barRadius,0,0]},barMaxWidth:24,barGap:'18%'};})};
+ if(d.kind==='diverging')return{...BASE,tooltip:{...TIP,trigger:'item',formatter:function(p){return p.name+': <b>'+(p.value>=0?'+':'')+p.value+'%</b>';}},grid:{left:10,right:26,top:8,bottom:8,containLabel:true},xAxis:{type:'value',...ax,axisLabel:{color:MUT,formatter:'{value}%'}},yAxis:{type:'category',data:d.labels,inverse:true,axisLine:{show:false},axisTick:{show:false},axisLabel:{color:MUT,fontSize:12}},series:[{type:'bar',data:d.data.map(function(v,i){return{value:v,itemStyle:{color:(d.good?d.good[i]:v>=0)?'#16a34a':'#e24b4a',borderRadius:v>=0?[0,5,5,0]:[5,0,0,5]}};}),barMaxWidth:18,label:{show:true,color:MUT,fontSize:11,position:'right',formatter:function(p){return(p.value>=0?'+':'')+p.value+'%';}}}]};
+ if(d.kind==='group')return{...BASE,grid:{left:10,right:18,top:38,bottom:8,containLabel:true},animationDuration:800,tooltip:STIP,legend:{type:'scroll',top:0,right:0,icon:'roundRect',itemWidth:12,itemHeight:8,textStyle:{color:MUT,fontSize:11},pageIconColor:MUT,pageTextStyle:{color:MUT}},xAxis:{type:'category',data:d.labels,...ax,splitLine:{show:false},axisLabel:{color:MUT,interval:0,hideOverlap:true}},yAxis:{type:'value',...ax},series:d.series.map(function(s){return{name:s.name,type:'bar',data:s.data,emphasis:{focus:'series'},itemStyle:{color:s.color,borderRadius:[CS.barRadius,CS.barRadius,0,0]},barMaxWidth:24,barGap:'18%'};})};
  if(d.kind==='waterfall')return{...BASE,animationDuration:800,tooltip:{...TIP,trigger:'axis',formatter:function(p){var x=p[p.length-1];var r=d.real[x.dataIndex];return x.name+' : <b>'+(r<0?'-':'')+nf(Math.abs(r))+'</b>';}},xAxis:{type:'category',data:d.labels,...ax,splitLine:{show:false},axisLabel:{color:MUT,interval:0,hideOverlap:true,fontSize:11}},yAxis:{type:'value',...ax},series:[{type:'bar',stack:'w',stackStrategy:'all',data:d.base,itemStyle:{color:'transparent'},emphasis:{itemStyle:{color:'transparent'}},silent:true},{type:'bar',stack:'w',stackStrategy:'all',data:d.delta.map(function(v,i){return{value:v,itemStyle:{color:d.colors[i],borderRadius:REPORT?1:3}};}),label:{show:REPORT,position:'top',color:INK,fontSize:11,fontFamily:FONT,formatter:function(p){return nk(d.real[p.dataIndex]);}},emphasis:{itemStyle:{shadowBlur:12,shadowColor:'rgba(0,0,0,.2)'}},barMaxWidth:46}]};
  return{};}
 function gbar(e,c){if(REPORT)return c;return new e.graphic.LinearGradient(0,0,0,1,[{offset:0,color:c},{offset:1,color:c+'c2'}]);}
@@ -1006,6 +1037,13 @@ header.hero h1{margin:0;font-size:clamp(21px,1.5vw+1rem,28px);font-weight:700;le
 .tbl th{text-align:left;font-size:10.5px;text-transform:uppercase;letter-spacing:.07em;color:var(--mut);font-weight:600;padding:0 4px 9px;border-bottom:1.5px solid var(--bd)}.tbl th.num{text-align:right}
 .tbl td{padding:9px 4px;border-bottom:1px solid var(--bd)}.tbl td.num{text-align:right;font-variant-numeric:tabular-nums}.tbl td.pct{color:var(--mut);font-size:13px}
 .tbl tbody tr:last-child td{border-bottom:0}.tbl tr.tot td{font-weight:700;color:var(--ink);border-top:2px solid var(--bd)}
+.pnl-w{overflow-x:auto}.pnl{width:100%;border-collapse:collapse;font-size:14.5px;min-width:520px}
+.pnl th{text-align:left;font-size:10.5px;text-transform:uppercase;letter-spacing:.07em;color:var(--mut);font-weight:600;padding:0 6px 9px;border-bottom:1.5px solid var(--bd)}.pnl th.num{text-align:right}
+.pnl td{padding:8px 6px;border-bottom:1px solid var(--bd)}.pnl td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}.pnl td.pct,.pnl td.prev{color:var(--mut);font-size:13px}
+.pnl tr.chg-l td:first-child{padding-left:16px}.pnl tr.det td{color:var(--mut);font-size:13px;padding-top:4px;padding-bottom:4px}.pnl tr.det td:first-child{padding-left:30px}
+.pnl tr.tot td{font-weight:700;color:var(--ink);border-top:1.5px solid var(--ink)}.pnl tr.tot td.pct{color:var(--ink);font-size:14.5px}
+.pnl tr.tot.fin td{font-size:16px;border-top:2px solid var(--ink);border-bottom:0;padding-top:11px}.pnl tr.tot.fin td.pct{font-size:16px}
+.pnl-n{margin-top:10px;font-size:12.5px;color:var(--mut);line-height:1.45}
 .rank{display:flex;flex-direction:column;gap:9px}
 .rk-row{display:grid;grid-template-columns:minmax(70px,34%) 1fr auto;align-items:center;gap:10px;font-size:13px}
 .rk-l{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--ink)}

@@ -915,9 +915,13 @@ export function parseFile(name: string, text: string, ctx: ParseCtx): ParsedExtr
   const nl = text.search(/\r?\n/);
   const head = parseCsv(nl > 0 ? text.slice(0, nl) : text)[0] ?? [];
   const lean = (names: string[]) => parseCsvKeep(text, new Set(names.map((n) => idx(head, n)).filter((i) => i >= 0)));
-  if (has(head, "External Order ID") && has(head, "Number Items Ordered"))
+  // Restauration : les exports e-commerce (Shopify, Bigblue, Stripe, Quaderno, Whop) n'existent pas dans ce métier.
+  // Un export de caisse a souvent les mêmes en-têtes (« Net sales », « Gross sales ») : il ne doit pas être lu
+  // comme un rapport Shopify. Seuls les lecteurs de relevés bancaires restent actifs.
+  const shop = !/^restau/.test(ctx.activity ?? "");
+  if (shop && has(head, "External Order ID") && has(head, "Number Items Ordered"))
     return bigblueOrders(name, lean(["Date", "Order Status", "Total Price", "Number Items Ordered", "Country", "Customer Email"]), ctx); // e-mail : cohortes, jamais stocké
-  if (has(head, "Cost of goods sold") && has(head, "Month") && (has(head, "Order name") || has(head, "Sale ID")))
+  if (shop && has(head, "Cost of goods sold") && has(head, "Month") && (has(head, "Order name") || has(head, "Sale ID")))
     return shopify(name, lean(["Month", "Order name", "Sale ID", "Product title at time of sale", "Product variant title at time of sale", "Cost of goods sold"]), ctx);
 
   const rows = parseCsv(text);
@@ -925,25 +929,25 @@ export function parseFile(name: string, text: string, ctx: ParseCtx): ParsedExtr
   const h = rows[0];
 
   // Bigblue (3PL) et Pennylane : formats stables, reconnus par leurs en-têtes.
-  if (has(h, "Service") && has(h, "UnitPrice") && has(h, "Price")) return bigblueInvoice(name, rows, ctx);
-  if (has(h, "Return reason") && has(h, "Return creation date")) return bigblueReturns(name, rows, ctx);
-  if (has(h, "Inbound Shipment ID")) return bigblueInbound(name, rows, ctx);
+  if (shop && has(h, "Service") && has(h, "UnitPrice") && has(h, "Price")) return bigblueInvoice(name, rows, ctx);
+  if (shop && has(h, "Return reason") && has(h, "Return creation date")) return bigblueReturns(name, rows, ctx);
+  if (shop && has(h, "Inbound Shipment ID")) return bigblueInbound(name, rows, ctx);
   if (has(h, "Wording") && has(h, "Amount") && (has(h, "Bank account") || has(h, "Suivi de trésorerie") || has(h, "Justified")))
     return pennylaneBank(name, rows, ctx);
 
   // Shopify : détecté par les en-têtes caractéristiques de ses rapports.
-  const shopifyHit = has(h, "Net sales") || has(h, "Gross sales") || has(h, "Cost of goods sold") || has(h, "Gross payments") ||
+  const shopifyHit = shop && (has(h, "Net sales") || has(h, "Gross sales") || has(h, "Cost of goods sold") || has(h, "Gross payments") ||
     has(h, "Ending inventory value") || has(h, "Quantity ordered per order") || has(h, "Average order value") ||
     has(h, "Online store visitors") || has(h, "Sessions with cart additions") ||
     has(h, "New or returning customer") || has(h, "Search query") || has(h, "Customer first order date") ||
     has(h, "Checkout conversion rate") || has(h, "Sessions") || (has(h, "Day") && has(h, "Total sales")) ||
-    ((has(h, "Payment gateway") || has(h, "Payment method")) && has(h, "Net payments"));
+    ((has(h, "Payment gateway") || has(h, "Payment method")) && has(h, "Net payments")));
   if (shopifyHit) { const s = shopify(name, rows, ctx); if (s) return s; }
 
-  if (has(h, "Converted Amount") && has(h, "Captured")) return stripePayments(rows, ctx);
-  if (has(h, "Arrival Date (UTC)") || (has(h, "Destination Name") && has(h, "Source Type"))) return stripePayouts(rows, ctx);
-  if (has(h, "document_type") && has(h, "accounting_currency")) return quaderno(rows, ctx);
-  if (has(h, "Payment Amount") && has(h, "Total Amount USD (Including Fees)")) return whopExport(rows, ctx);
+  if (shop && has(h, "Converted Amount") && has(h, "Captured")) return stripePayments(rows, ctx);
+  if (shop && (has(h, "Arrival Date (UTC)") || (has(h, "Destination Name") && has(h, "Source Type")))) return stripePayouts(rows, ctx);
+  if (shop && has(h, "document_type") && has(h, "accounting_currency")) return quaderno(rows, ctx);
+  if (shop && has(h, "Payment Amount") && has(h, "Total Amount USD (Including Fees)")) return whopExport(rows, ctx);
   if (has(h, "Timestamp") && has(h, "Additional Information") && has(h, "Balance")) return ebury(rows, ctx);
   if (has(h, "Paid In") && has(h, "Paid Out")) return bankSigned(rows, ctx, "3S Money");
   if (has(h, "Account IBAN") && has(h, "Transaction type")) return bankSigned(rows, ctx, "Wio");

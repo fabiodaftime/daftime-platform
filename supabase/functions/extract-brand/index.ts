@@ -86,6 +86,13 @@ Deno.serve(async (req) => {
     if (!brand.font && (brand.googleFont || gfHint)) brand.font = `'${brand.googleFont || gfHint}', system-ui, sans-serif`;
     if (!brand.logo && ogHint) brand.logo = ogHint;
     if (brand.logo && url) { try { brand.logo = new URL(brand.logo, url).href; } catch { /* garder tel quel */ } }
+    // Adresse du site gardée avec la charte : l'onglet Contexte la reprend pour lire le site sans la ressaisir.
+    if (url) brand.site_url = url;
+    else {
+      const { data: prev } = await admin.from("clients").select("brand").eq("id", client_id).maybeSingle();
+      const prevUrl = (prev?.brand as { site_url?: string } | null)?.site_url;
+      if (prevUrl) brand.site_url = prevUrl;
+    }
     if (!Array.isArray(brand.palette) || brand.palette.filter(isHex).length < 3) {
       const c = brand.colors ?? {};
       brand.palette = [c.primary, c.accent, c.secondary, c.text, c.background].filter(isHex);
