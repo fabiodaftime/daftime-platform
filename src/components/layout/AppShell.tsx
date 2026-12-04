@@ -11,7 +11,7 @@ import { useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { useAuth } from '@/hooks/useAuth';
 import { Button } from '@/components/ui/button';
-import { ArrowLeft, KeyRound, LogOut, Monitor, Moon, MoreHorizontal, Sun, X } from 'lucide-react';
+import { ArrowLeft, Check, KeyRound, LogOut, Monitor, Moon, MoreHorizontal, Sun, X } from 'lucide-react';
 import daftimeLogo from '@/assets/daftime-logo-trans.png';
 import { StaffCommand } from './StaffCommand';
 import { useV2Theme } from './theme';
@@ -21,8 +21,9 @@ const STAFF_ROLES = ['admin', 'manager', 'collaborateur', 'super_admin'];
 const ENTER = { initial: { opacity: 0, y: 6 }, animate: { opacity: 1, y: 0 }, transition: { duration: 0.28, ease: [0.22, 1, 0.36, 1] } } as const;
 
 export const SHELL_WIDTH = 'max-w-[1600px]';
-// short : libellé de la barre mobile ; group : intertitre affiché au-dessus du premier élément du groupe ; count : compteur à droite.
-export interface ShellNavItem { key: string; label: string; short?: string; icon: ComponentType<{ className?: string }>; badge?: boolean; group?: string; count?: number }
+// short : libellé de la barre mobile ; group : intertitre affiché au-dessus du premier élément du groupe ; count : compteur à droite ;
+// done : étape terminée (coche à droite) ; badge : point d'attention (étape en cours, nouveauté).
+export interface ShellNavItem { key: string; label: string; short?: string; icon: ComponentType<{ className?: string }>; badge?: boolean; group?: string; count?: number; done?: boolean }
 
 export function AppShell({
   title, onBack, actions, children, maxWidth = SHELL_WIDTH,
@@ -119,6 +120,7 @@ export function AppShell({
                         <item.icon className="relative w-4 h-4 shrink-0" />
                         <span className={`relative min-w-0 truncate ${navCompact ? 'xl:hidden' : ''}`}>{item.label}</span>
                         {item.count != null && item.count > 0 && <span className={`relative ml-auto num text-[11px] text-muted-foreground ${navCompact ? 'xl:hidden' : ''}`}>{item.count}</span>}
+                        {item.done && <Check className={`relative ml-auto w-3.5 h-3.5 text-[hsl(var(--good))] ${navCompact ? 'xl:hidden' : ''}`} aria-label="Terminé" />}
                         {item.badge && <span className={`relative ml-auto h-2 w-2 rounded-full bg-accent shadow-[0_0_0_3px_hsl(var(--accent)/0.25)] ${navCompact ? 'xl:absolute xl:right-1 xl:top-1.5' : ''}`} />}
                       </button>
                     </div>
