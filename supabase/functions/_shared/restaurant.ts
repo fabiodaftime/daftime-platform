@@ -351,11 +351,14 @@ export function buildRestaurantPlan(d: ReportData, forced: Widget[] = [], tailor
   // 5. TRÉSORERIE — « je tiens ? » : 13 semaines, puis les échéances fixes qui arrivent.
   const cash: Widget[] = [
     ...W(kpis(undefined, "cash_end", "cash_variation", "cash_start")),
+    ...W(has("cash_end") && has("fixed_costs") && { type: "cash_cover" }),
     ...W(d.cashForecast && { type: "cash_forecast" }),
     ...W(d.cashForecast?.scheduled?.length && { type: "scheduled" }),
     ...W(d.paymentLevers?.items?.length && { type: "payment_levers" }),
     ...W(trend("cash_end") && { type: "line", title: `Trésorerie de fin de mois — ${span}`, metrics: ["cash_end"] }),
     ...W(pick("cash_start", "cash_end").length === 2 && { type: "bar", title: "Trésorerie : début et fin de mois", metrics: ["cash_start", "cash_end"] }),
+    ...W(pick("ebitda", "cash_variation").length === 2 && { type: "bar", title: "Ce que tu as gagné et ce qui est resté en caisse ce mois-ci", metrics: ["ebitda", "cash_variation"] }),
+    ...W(trend("ebitda") && trend("cash_variation") && { type: "line", title: `Résultat d'exploitation et variation de trésorerie — ${span}`, metrics: ["ebitda", "cash_variation"] }),
   ];
   if (cash.length >= 2 || d.cashForecast) pages.push({ key: "tresorerie", title: RESTAURANT_PAGES[4], widgets: cash });
 

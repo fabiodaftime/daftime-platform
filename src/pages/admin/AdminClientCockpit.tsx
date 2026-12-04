@@ -6,7 +6,7 @@ import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
 import { Button } from '@/components/ui/button';
-import { Globe, Search, FileUp, Wand2, LayoutDashboard, BookOpen, Palette, Trash2, Eye, Loader2, CheckCircle2, AlertCircle, Home, Activity, FileSearch, ChevronLeft, ChevronRight, SlidersHorizontal, Waypoints, KeyRound, ListOrdered, PanelRight, MessageSquare } from 'lucide-react';
+import { Globe, Search, FileUp, Wand2, LayoutDashboard, BookOpen, Palette, Trash2, Eye, Loader2, CheckCircle2, AlertCircle, Home, Activity, FileSearch, ChevronLeft, ChevronRight, SlidersHorizontal, Waypoints, KeyRound, CalendarRange, ListOrdered, PanelRight, MessageSquare } from 'lucide-react';
 import { FlowMapPanel } from '@/components/flows/FlowMapPanel';
 import { RestaurantSetupPanel } from '@/components/generic/RestaurantSetupPanel';
 import { ShopOnboardingPanel } from '@/components/generic/ShopOnboardingPanel';
@@ -20,6 +20,7 @@ import { StandardizedTableEditor } from '@/components/generic/StandardizedTableE
 import { StandardizedReview } from '@/components/generic/StandardizedReview';
 import { DashboardChat } from '@/components/generic/DashboardChat';
 import { DashboardFrame } from '@/components/generic/DashboardFrame';
+import { ForecastPanel } from '@/components/generic/ForecastPanel';
 import { ForcedWidgetsPanel } from '@/components/generic/ForcedWidgetsPanel';
 import { AssistantChat } from '@/components/generic/AssistantChat';
 import { MissingItemsTable } from '@/components/generic/MissingItemsTable';
@@ -126,8 +127,8 @@ export default function AdminClientCockpit() {
   // Onglet actif stocké dans l'URL (?tab=…) : le bouton « retour » du navigateur restaure
   // l'onglet où l'on était (ex. Audit) au lieu de repartir sur Home.
   const [searchParams, setSearchParams] = useSearchParams();
-  const tab = (searchParams.get('tab') ?? 'home') as 'home' | 'data' | 'audit' | 'context' | 'flows' | 'custom' | 'dashboard' | 'shop' | 'access';
-  const setTab = (t: 'home' | 'data' | 'audit' | 'context' | 'flows' | 'custom' | 'dashboard' | 'shop' | 'access') =>
+  const tab = (searchParams.get('tab') ?? 'home') as 'home' | 'data' | 'audit' | 'context' | 'flows' | 'custom' | 'forecast' | 'dashboard' | 'shop' | 'access';
+  const setTab = (t: 'home' | 'data' | 'audit' | 'context' | 'flows' | 'custom' | 'forecast' | 'dashboard' | 'shop' | 'access') =>
     setSearchParams((prev) => { const p = new URLSearchParams(prev); p.set('tab', t); return p; }, { replace: true });
 
   // Libellés lisibles des opérations (pour le bandeau d'état).
@@ -580,11 +581,12 @@ export default function AdminClientCockpit() {
     { id: 'flows' as const, label: 'Flux', icon: <Waypoints className="w-4 h-4" /> },
     { id: 'custom' as const, label: 'Personnalisation', icon: <Palette className="w-4 h-4" /> },
     { id: 'shop' as const, label: isResto ? 'Établissement' : 'Paramètres shop', icon: <SlidersHorizontal className="w-4 h-4" /> },
+    { id: 'forecast' as const, label: 'Prévisionnel', icon: <CalendarRange className="w-4 h-4" /> },
     { id: 'dashboard' as const, label: 'Dashboard', icon: <LayoutDashboard className="w-4 h-4" /> },
     { id: 'access' as const, label: 'Accès client', icon: <KeyRound className="w-4 h-4" /> },
   ];
-  const TAB_ICONS: Record<string, ShellNavItem['icon']> = { home: Home, data: Wand2, audit: FileSearch, context: BookOpen, flows: Waypoints, custom: Palette, shop: SlidersHorizontal, dashboard: LayoutDashboard, access: KeyRound };
-  const TAB_SHORT: Record<string, string> = { custom: 'Perso', shop: isResto ? 'Salle' : 'Shop', access: 'Accès' };
+  const TAB_ICONS: Record<string, ShellNavItem['icon']> = { home: Home, data: Wand2, audit: FileSearch, context: BookOpen, flows: Waypoints, custom: Palette, shop: SlidersHorizontal, forecast: CalendarRange, dashboard: LayoutDashboard, access: KeyRound };
+  const TAB_SHORT: Record<string, string> = { forecast: 'Prévu', custom: 'Perso', shop: isResto ? 'Salle' : 'Shop', access: 'Accès' };
   const shellNav: ShellNavItem[] = TABS.map((t) => ({ key: t.id, label: t.label, short: TAB_SHORT[t.id], icon: TAB_ICONS[t.id] }));
   const statuses = DASHBOARD_STATUSES.filter((s) => s !== 'supervision' || client?.requires_supervision);
   const missing: string[] = sd?.missing_items ?? [];
@@ -1050,6 +1052,12 @@ export default function AdminClientCockpit() {
               bankAccounts={((sd as any)?.data?.meta?.bank_accounts ?? []) as string[]}
               onSaved={(sp, cp) => setClient((c: any) => (c ? { ...c, shop_profile: sp, cost_params: cp } : c))}
             />
+          </Section>
+        )}
+
+        {tab === 'forecast' && (
+          <Section icon={<CalendarRange className="w-4 h-4" />} title="Prévisionnel">
+            <ForecastPanel clientId={id!} currency={client?.currency ?? 'EUR'} activity={client?.activity_types?.slug} period={period} />
           </Section>
         )}
 

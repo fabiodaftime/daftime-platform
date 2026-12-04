@@ -9,6 +9,7 @@ import type { Bridge } from "./marginBridge.ts";
 import type { MonthPoint } from "./monthPoints.ts";
 import type { CashForecast } from "./cashForecast.ts";
 import type { PaymentLevers } from "./paymentLevers.ts";
+import { monthShort, type FcRow, type ForecastView } from "./forecast.ts";
 
 export interface Metric { value: number | null; label: string; unit: string; change_pct?: number | null }
 // Colonne d'un breakdown MULTI-COLONNES (ex. perf par canal : CA, commission, marge…).
@@ -31,6 +32,7 @@ export interface RenderCtx {
   cashForecast?: CashForecast | null; // trésorerie à 13 semaines — widget "cash_forecast"
   paymentLevers?: PaymentLevers | null; // argent avancé + leviers de décalage — widget "payment_levers"
   points?: MonthPoint[] | null; // les 3 points du mois — widget "points"
+  forecast?: ForecastView | null; // prévisionnel du dossier (saisi à la main) — widgets "forecast_*"
 }
 export interface Widget {
   type:
@@ -46,7 +48,14 @@ export interface Widget {
     | "bridge" // pont d'écarts de marge vs M-1 — lit ctx.bridge
     | "cash_forecast" // trésorerie à 13 semaines (point bas) — lit ctx.cashForecast
     | "payment_levers" // argent avancé par poste + leviers de décalage — lit ctx.paymentLevers
-    | "scheduled"; // échéances fixes à venir (loyer, salaires, fournisseurs récurrents) — lit ctx.cashForecast.scheduled
+    | "scheduled" // échéances fixes à venir (loyer, salaires, fournisseurs récurrents) — lit ctx.cashForecast.scheduled
+    | "cash_cover" // ce que couvre la trésorerie : charges fixes du mois, mois d'avance, écart résultat / trésorerie
+    // PRÉVISIONNEL du dossier (lit ctx.forecast ; vides sans prévisionnel) :
+    | "forecast_kpis"  // écarts du mois et cumulés, atterrissage, point bas de trésorerie
+    | "forecast_chart" // prévu / réalisé mois par mois ; metrics[0] = id du poste ("result" = palier de résultat)
+    | "forecast_table" // prévu / réalisé / écart, poste par poste (mois + cumul)
+    | "forecast_plan"  // l'exercice mois par mois : réalisé sur les mois clos, prévu ensuite
+    | "forecast_cash"; // trésorerie réalisée puis projetée sur l'exercice
   title?: string; metrics?: string[]; items?: { metric: string }[]; breakdown?: string;
   line?: string; // widget "combo" : id de la métrique tracée en courbe (2e axe)
   rows?: { label: string; value: number | null; unit?: string; type?: string; change_pct?: number | null }[];
@@ -204,8 +213,8 @@ export function renderDashboard(ctx: RenderCtx, plan: DashPlan): string {
   // "full" = toujours pleine largeur (tableaux, bandeaux, tuiles) ; "wide" = graphique qui a besoin de place (2 par rangée
   // au plus) ; les autres se partagent les rangées jusqu'à 3 de front sur grand écran (layoutCells).
   // callout = bandeau d'analyse → TOUJOURS pleine largeur (bande fine sur toute la largeur, jamais un bloc 1/3 épais).
-  const fullTypes = new Set(["kpi_row", "map", "flow", "calendar", "matrix", "river", "table", "trend_grid", "sankey", "scorecard", "matrix_table", "callout", "points", "payment_levers", "pnl", "share"]);
-  const wideTypes = new Set(["funnel", "waterfall", "combo", "stacked_area", "stacked", "comparison", "histogram", "scatter", "bridge", "cash_forecast", "scheduled"]);
+  const fullTypes = new Set(["kpi_row", "map", "flow", "calendar", "matrix", "river", "table", "trend_grid", "sankey", "scorecard", "matrix_table", "callout", "points", "payment_levers", "pnl", "share", "forecast_kpis", "forecast_table", "forecast_plan", "cash_cover"]);
+  const wideTypes = new Set(["funnel", "waterfall", "combo", "stacked_area", "stacked", "comparison", "histogram", "scatter", "bridge", "cash_forecast", "scheduled", "forecast_chart", "forecast_cash"]);
   const cellCls = (t: string) => (fullTypes.has(t) ? "full" : wideTypes.has(t) ? "wide" : "half");
   const col = (i: number) => palette[i % palette.length];
   // Couleur qui se DISTINGUE d'une autre (ex. courbe sur des barres) : accent si assez contrasté, sinon palette.
@@ -288,6 +297,12 @@ export function renderDashboard(ctx: RenderCtx, plan: DashPlan): string {
     if (th.kpi === "plain") return `<div class="kpi k-plain${dCls}"${dAttr}>${main}</div>`;
     return `<div class="kpi k-accent${dCls}"${dAttr}><div class="kpi-bar" style="background:${c}"></div>${main}</div>`;
   };
+
+  // PRÉVISIONNEL — tuile hors catalogue (écart, atterrissage, point bas), au gabarit des tuiles de chiffres.
+  const fcTile = (label: string, value: string, plain: string, sub: string, level?: "good" | "bad" | null): string => th.report
+    ? `<div class="rkpi"><div class="rkpi-l">${esc(label)}</div><div class="rkpi-v${vSize(plain)}">${esc(value)}</div>${sub ? `<div class="rkpi-b ${level ? `b-${level}` : "fc-sub"}">${esc(sub)}</div>` : ""}</div>`
+    : `<div class="kpi k-plain"><div class="kpi-main"><div class="kpi-l">${esc(label)}</div><div class="kpi-v">${esc(value)}</div>${sub ? `<div class="kpi-bench ${level ? `b-${level}` : "fc-sub"}">${esc(sub)}</div>` : ""}</div></div>`;
+  const fcSign = (x: number) => (x > 0 ? "+ " : x < 0 ? "− " : "");
 
   const widgetHtml = (w: Widget): string => {
     switch (w.type) {
@@ -791,6 +806,124 @@ export function renderDashboard(ctx: RenderCtx, plan: DashPlan): string {
           `<tr class="tot"><td>Chaque mois</td><td>${f.scheduled.length} échéance(s) récurrente(s)</td><td class="num">${m(monthly)}</td></tr></tbody></table>` +
           `<div style="font-size:11.5px;opacity:.7;margin-top:8px">Repérées sur tes relevés : payées 1 à 3 fois par mois, au moins 2 des 3 derniers mois. Montant retenu : le plus élevé entre la médiane et le dernier mois (prudence).${rows.length > shown.length ? ` ${rows.length - shown.length} autre(s) échéance(s) non affichée(s).` : ""}</div></div>`;
       }
+      case "cash_cover": {
+        // « EST-CE QUE JE TIENS ? » — la trésorerie de fin de mois face aux charges fixes à payer chaque mois, et l'écart
+        // entre le résultat et ce qui est resté en caisse. Calculé sur les chiffres du mois, aucune norme.
+        const cur = ctx.currency, m = (x: number) => fmt(x, cur, cur), mp = (x: number) => fmtPlain(x, cur, cur);
+        const num = (id: string) => (has(id) ? (M[id].value as number) : null);
+        const cash = num("cash_end"), fixed = num("fixed_costs"), res = num("ebitda"), varc = num("cash_variation");
+        const tiles: string[] = [];
+        if (cash != null && fixed != null && fixed > 0) {
+          const months = cash / fixed, txt = `${(Math.round(months * 10) / 10).toLocaleString("fr-FR")} mois`;
+          tiles.push(fcTile("Charges fixes à payer chaque mois", m(fixed), mp(fixed), "personnel, loyer, énergie et autres charges fixes"));
+          tiles.push(fcTile("Ta trésorerie couvre", txt, txt, months < 1 ? "moins d'un mois de charges fixes d'avance" : "de charges fixes d'avance, sans aucune recette", months < 1 ? "bad" : null));
+        }
+        if (res != null && varc != null) {
+          const d = varc - res;
+          tiles.push(fcTile("Écart entre ton résultat et ta trésorerie", (d ? fcSign(d) : "") + m(Math.abs(d)), fcSign(d) + mp(Math.abs(d)), `résultat ${m(res)} · variation de trésorerie ${m(varc)}`));
+        }
+        if (tiles.length < 2) return "";
+        return `<div class="kpis-t">${esc(w.title ?? "Ce que couvre ta trésorerie")}</div><div class="kpis k${tiles.length}">${tiles.join("")}</div>` +
+          (res != null && varc != null ? `<div class="pnl-n">L'écart entre le résultat et la trésorerie vient des paiements décalés (fournisseurs, plateformes, terminal de paiement), des stocks, des investissements, des remboursements d'emprunt et des impôts.</div>` : "");
+      }
+      case "forecast_kpis": {
+        // PRÉVISIONNEL — où on en est face au plan : écarts du mois, cumul, atterrissage de l'exercice, point bas de trésorerie.
+        const f = ctx.forecast;
+        if (!f) return "";
+        const cur = ctx.currency, m = (x: number | null) => fmt(x, cur, cur), mp = (x: number | null) => fmtPlain(x, cur, cur);
+        const tiles: string[] = [];
+        const gap = (label: string, r: FcRow | undefined, sub: string) => {
+          if (!r || r.gap == null) return;
+          tiles.push(fcTile(label, fcSign(r.gap) + m(Math.abs(r.gap)), fcSign(r.gap) + mp(Math.abs(r.gap)), sub, r.good == null ? null : r.good ? "good" : "bad"));
+        };
+        const vs = (r?: FcRow) => (r ? `prévu ${m(r.forecast)} · réalisé ${m(r.actual)}` : "");
+        const mRow = (id: string) => f.month?.rows.find((r) => r.id === id), cRow = (id: string) => f.cumul?.rows.find((r) => r.id === id);
+        gap("CA du mois : écart au prévu", mRow("ca"), vs(mRow("ca")));
+        gap("Résultat du mois : écart au prévu", mRow(f.result_id), vs(mRow(f.result_id)));
+        if (f.cumul) gap("Résultat cumulé : écart au prévu", cRow(f.result_id), `${f.cumul.n} mois : ${monthShort(f.cumul.from)} à ${monthShort(f.cumul.to)}`);
+        if (f.landing) {
+          const L = f.landing, real = L.actual_months > 0, span = `${f.labels[0]} à ${f.labels[f.labels.length - 1]}`;
+          const land = (label: string, plan: string, x: { forecast: number; landing: number }) => {
+            const d = x.landing - x.forecast;
+            tiles.push(real
+              ? fcTile(label, m(x.landing), mp(x.landing), `prévu ${m(x.forecast)} · ${d ? fcSign(d) + m(Math.abs(d)) : "au plan"}`, d ? (d > 0 ? "good" : "bad") : null)
+              : fcTile(plan, m(x.forecast), mp(x.forecast), span, null));
+          };
+          land("Atterrissage du CA sur l'exercice", "CA prévu sur 12 mois", L.ca);
+          land("Atterrissage du résultat sur l'exercice", "Résultat prévu sur 12 mois", L.result);
+        }
+        if (f.cash?.low) tiles.push(fcTile("Point bas de trésorerie projetée", m(f.cash.low.value), mp(f.cash.low.value), `fin ${monthShort(f.cash.low.period)}${f.cash.low.value < 0 ? " · passage sous zéro" : ""}`, f.cash.low.value < 0 ? "bad" : null));
+        if (!tiles.length) return "";
+        const shown = tiles.slice(0, 6);
+        return `${w.title ? `<div class="kpis-t">${esc(w.title)}</div>` : ""}<div class="kpis k${shown.length}">${shown.join("")}</div>`;
+      }
+      case "forecast_chart": {
+        // PRÉVU / RÉALISÉ mois par mois sur l'exercice, pour un poste (CA par défaut ; "result" = palier de résultat).
+        const f = ctx.forecast;
+        if (!f) return "";
+        const key = w.metrics?.[0] ?? "ca", lid = key === "result" ? f.result_id : key;
+        const fc = f.forecast[lid], ac = f.actual[lid];
+        if (!fc?.some((x) => x != null)) return "";
+        const series = [{ name: "Prévu", color: th.dark ? "#5b6178" : "#C9C5BD", data: fc }]; // le plan en retrait, le réalisé en avant
+        if (ac?.some((x) => x != null)) series.push({ name: "Réalisé", color: primary, data: ac });
+        const id = `ch${cid++}`;
+        charts.push({ id, kind: "group", labels: f.labels, series });
+        return chCard(id, w.title ?? `${f.lines.find((l) => l.id === lid)?.label ?? lid} : ${series.length > 1 ? "prévu et réalisé" : "prévu"}, mois par mois`);
+      }
+      case "forecast_table": {
+        // PRÉVU / RÉALISÉ / ÉCART poste par poste : le mois du rapport, puis le cumul des mois à la fois prévus et réalisés.
+        // Vert = bonne nouvelle (CA au-dessus du prévu, charge en dessous).
+        const f = ctx.forecast;
+        if (!f || (!f.month && !f.cumul)) return "";
+        const cur = ctx.currency;
+        const val = (x: number | null, kind: string) => (x == null ? "" : esc(fmt(x, kind === "driver" ? "" : cur, cur)));
+        const gapHtml = (r: FcRow) => r.gap == null ? "" : r.gap === 0 ? '<span class="chg flat">=</span>'
+          : `<span class="chg ${r.good == null ? "flat" : r.good ? "up" : "down"}">${fcSign(r.gap)}${val(Math.abs(r.gap), r.kind)}${r.gap_pct != null ? ` (${Math.abs(r.gap_pct).toLocaleString("fr-FR")} %)` : ""}</span>`;
+        const cells = (r: FcRow | undefined) => r ? `<td class="num prev">${val(r.forecast, r.kind)}</td><td class="num">${val(r.actual, r.kind)}</td><td class="num">${gapHtml(r)}</td>` : "<td></td><td></td><td></td>";
+        const body = f.lines.filter((l) => l.kind !== "cash_move").map((l) => {
+          const a = f.month?.rows.find((r) => r.id === l.id), b = f.cumul?.rows.find((r) => r.id === l.id);
+          if (!a && !b) return "";
+          const cls = l.kind === "result" ? "tot fin" : l.kind === "revenue" ? "tot" : l.kind === "driver" ? "det" : "chg-l";
+          return `<tr class="${cls}"><td>${esc(l.label)}</td>${f.month ? cells(a) : ""}${f.cumul ? cells(b) : ""}</tr>`;
+        }).join("");
+        const head = `<thead><tr><th>Poste</th>${f.month ? `<th class="num">Prévu ${esc(monthShort(f.month.period))}</th><th class="num">Réalisé</th><th class="num">Écart</th>` : ""}` +
+          `${f.cumul ? `<th class="num">Prévu cumulé</th><th class="num">Réalisé cumulé</th><th class="num">Écart</th>` : ""}</tr></thead>`;
+        const note = f.cumul ? `Cumul sur ${f.cumul.n} mois (${monthShort(f.cumul.from)} à ${monthShort(f.cumul.to)}) : les mois à la fois prévus et réalisés.` : "";
+        return `<div class="card"><div class="card-t">${esc(w.title ?? "Réalisé face au prévisionnel, poste par poste")}</div><div class="pnl-w"><table class="pnl">${head}<tbody>${body}</tbody></table></div>${note || w.text ? `<div class="pnl-n">${esc([note, w.text].filter(Boolean).join(" "))}</div>` : ""}</div>`;
+      }
+      case "forecast_plan": {
+        // L'EXERCICE MOIS PAR MOIS : réalisé sur les mois clos (fond teinté), prévisionnel ensuite ; total = atterrissage.
+        const f = ctx.forecast;
+        if (!f) return "";
+        const cur = ctx.currency;
+        const real = f.months.map((_, i) => f.actual.ca?.[i] != null);
+        const val = (x: number | null, kind: string) => (x == null ? "" : esc(fmt(x, kind === "driver" ? "" : cur, cur)));
+        const line = (label: string, kind: string, cls: string, xs: (number | null)[], total: boolean) => {
+          const t = xs.some((x) => x != null) ? xs.reduce((s: number, x) => s + (x ?? 0), 0) : null;
+          return `<tr class="${cls}"><td>${esc(label)}</td>${xs.map((x, i) => `<td class="num${real[i] ? " real" : ""}">${val(x, kind)}</td>`).join("")}<td class="num sum">${total ? val(t, kind) : ""}</td></tr>`;
+        };
+        const body = f.lines.map((l) => line(l.label, l.kind, l.kind === "result" ? "tot fin" : l.kind === "revenue" ? "tot" : l.kind === "driver" || l.kind === "cash_move" ? "det" : "chg-l",
+          f.months.map((_, i) => (real[i] && l.kind !== "cash_move" ? f.actual[l.id]?.[i] ?? null : f.forecast[l.id]?.[i] ?? null)), true)).join("") +
+          (f.cash ? line("Trésorerie fin de mois", "cash", "tot", f.months.map((_, i) => f.cash!.actual[i] ?? f.cash!.projected[i] ?? null), false) : "");
+        const head = `<thead><tr><th>Poste</th>${f.labels.map((l, i) => `<th class="num${real[i] ? " real" : ""}">${esc(l)}<span>${real[i] ? "réalisé" : "prévu"}</span></th>`).join("")}<th class="num">Total</th></tr></thead>`;
+        return `<div class="card"><div class="card-t">${esc(w.title ?? "L'exercice mois par mois")}</div><div class="pnl-w"><table class="pnl fcplan">${head}<tbody>${body}</tbody></table></div>` +
+          `<div class="pnl-n">Mois clos : chiffres réalisés. Mois suivants : prévisionnel. Le total donne l'atterrissage de l'exercice.${w.text ? ` ${esc(w.text)}` : ""}</div></div>`;
+      }
+      case "forecast_cash": {
+        // TRÉSORERIE DE L'EXERCICE : réalisée fin de mois, puis projetée (résultat prévu + autres mouvements saisis).
+        const c = ctx.forecast?.cash;
+        if (!c) return "";
+        const low = c.low, under = !!low && low.value < 0;
+        const series: { name: string; data: (number | null)[]; color: string; dash?: boolean }[] = [];
+        if (c.actual.some((x) => x != null)) series.push({ name: "Réalisée", data: c.actual, color: primary });
+        series.push({ name: "Projetée (prévisionnel)", data: c.projected, color: under ? BAD : distinctFrom(primary), dash: true });
+        const id = `ch${cid++}`;
+        charts.push({ id, kind: "line", labels: c.labels, series });
+        const lowTxt = low ? `Point bas projeté : ${fmt(low.value, ctx.currency, ctx.currency)} fin ${monthShort(low.period)}${under ? " (passage sous zéro)" : ""}` : "";
+        return `<div class="card chartcard"><div class="card-t">${esc(w.title ?? "Trésorerie projetée sur l'exercice")}</div>` +
+          `${lowTxt ? `<div class="co-t" style="margin:2px 0 6px;color:${under ? "#dc2626" : "inherit"}">${esc(lowTxt)}</div>` : ""}<div class="echart" id="${id}"></div>` +
+          `<div style="font-size:11.5px;opacity:.7;margin-top:6px">Projection (hypothèse) : dernière trésorerie réalisée, à laquelle s'ajoutent chaque mois le résultat prévu et les autres mouvements saisis au prévisionnel (emprunt, investissement, impôt). Les décalages de paiement ne sont pas modélisés.</div></div>`;
+      }
       case "payment_levers": {
         // ARGENT AVANCÉ CHAQUE MOIS + LEVIERS DE DÉCALAGE : fait (montants payés dans le mois) / hypothèse (gain à +30 j).
         const L = ctx.paymentLevers;
@@ -951,7 +1084,7 @@ const EMPH={emphasis:{focus:'series'}};
 function gr(e,c){if(REPORT)return c+'12';return new e.graphic.LinearGradient(0,0,0,1,[{offset:0,color:c+'59'},{offset:1,color:c+'05'}]);}
 function opt(e,d){const ax={axisLine:{show:false},axisTick:{show:false},splitLine:{show:CS.grid,lineStyle:{color:GRID,type:REPORT?'solid':'dashed'}},axisLabel:{color:MUT,formatter:REPORT?function(v){return typeof v==='number'?nk(v):v;}:undefined}};
  if(d.kind==='spark')return{animationDuration:700,grid:{left:0,right:0,top:2,bottom:2},xAxis:{type:'category',show:false,data:d.data.map((_,i)=>i)},yAxis:{type:'value',show:true,scale:true,axisLabel:{show:false},splitLine:{show:false}},series:[{type:'line',data:d.data,smooth:true,symbol:'none',lineStyle:{width:2,color:d.color},areaStyle:{color:gr(e,d.color)}}]};
- if(d.kind==='line')return{...BASE,grid:{...BASE.grid,right:30},animationDuration:850,tooltip:LTIP,legend:REPORT?{show:d.series.length>1,top:0,right:0,icon:'roundRect',itemWidth:12,itemHeight:4,textStyle:{color:MUT,fontSize:11}}:{show:d.series.length>1,bottom:0,icon:'circle',itemWidth:8,textStyle:{color:MUT}},xAxis:{type:'category',boundaryGap:false,data:d.labels,...ax,splitLine:{show:false}},yAxis:{type:'value',...ax},series:d.series.map(s=>({name:s.name,type:'line',data:s.data,smooth:CS.smooth,symbol:'circle',symbolSize:7,showSymbol:false,emphasis:{focus:'series'},lineStyle:{width:CS.lineWidth,color:s.color,shadowBlur:CS.glow?14:6,shadowColor:s.color+'66',shadowOffsetY:3},itemStyle:{color:s.color,borderColor:'#fff',borderWidth:2},areaStyle:(CS.area&&d.series.length===1)?{color:gr(e,s.color)}:undefined}))};
+ if(d.kind==='line')return{...BASE,grid:{...BASE.grid,right:30},animationDuration:850,tooltip:LTIP,legend:REPORT?{show:d.series.length>1,top:0,right:0,icon:'roundRect',itemWidth:12,itemHeight:4,textStyle:{color:MUT,fontSize:11}}:{show:d.series.length>1,bottom:0,icon:'circle',itemWidth:8,textStyle:{color:MUT}},xAxis:{type:'category',boundaryGap:false,data:d.labels,...ax,splitLine:{show:false}},yAxis:{type:'value',...ax},series:d.series.map(s=>({name:s.name,type:'line',data:s.data,smooth:CS.smooth,symbol:'circle',symbolSize:7,showSymbol:false,emphasis:{focus:'series'},lineStyle:{width:CS.lineWidth,color:s.color,type:s.dash?'dashed':'solid',shadowBlur:s.dash?0:(CS.glow?14:6),shadowColor:s.color+'66',shadowOffsetY:3},itemStyle:{color:s.color,borderColor:'#fff',borderWidth:2},areaStyle:(CS.area&&d.series.length===1)?{color:gr(e,s.color)}:undefined}))};
  if(d.kind==='bar')return{...BASE,animationDuration:800,tooltip:STIP,xAxis:{type:'category',data:d.labels,...ax,splitLine:{show:false},axisLabel:{color:MUT,interval:0,hideOverlap:true}},yAxis:{type:'value',...ax},series:[{type:'bar',label:{show:REPORT,position:'top',color:INK,fontSize:11,formatter:function(p){return nk(p.value);}},data:d.data.map((v,i)=>({value:v,itemStyle:{color:gbar(e,d.colors[i]),borderRadius:[CS.barRadius,CS.barRadius,0,0],shadowBlur:CS.glow?10:0,shadowColor:d.colors[i]+'66'}})),emphasis:{itemStyle:{shadowBlur:14,shadowColor:'rgba(0,0,0,.22)'}},barMaxWidth:52}]};
  if(d.kind==='pie')return{baseOption:{...BASE,animationDuration:800,tooltip:{...TIP,trigger:'item',formatter:function(p){return p.name+' : <b>'+nf(p.value)+'</b> ('+p.percent+'%)';}},legend:{type:'scroll',bottom:0,left:'center',icon:'circle',itemWidth:9,itemHeight:9,textStyle:{color:MUT,fontSize:11},pageIconColor:MUT,pageTextStyle:{color:MUT}},series:[{type:'pie',radius:['50%','72%'],center:['50%','44%'],avoidLabelOverlap:true,itemStyle:{borderColor:SURF,borderWidth:2,borderRadius:5},label:{show:false},emphasis:{scale:true,scaleSize:8,itemStyle:{shadowBlur:18,shadowColor:'rgba(0,0,0,.22)'},label:{show:true,fontSize:14,fontWeight:'bold',color:INK,formatter:function(p){return p.name+'\\n'+p.percent+'%';}}},data:d.items.map(it=>({name:it.name,value:it.value,itemStyle:{color:it.color}}))}]},media:[{query:{minWidth:560},option:{legend:{show:false},series:[{center:['50%','50%'],radius:['44%','70%'],label:{show:true,color:INK,fontSize:13,fontFamily:FONT,formatter:function(p){return p.name+'  '+p.percent+'%';}},labelLine:{show:true,length:14,length2:18}}]}},{option:{legend:{show:true},series:[{center:['50%','44%'],radius:['50%','72%'],label:{show:false},labelLine:{show:false}}]}}]};
  if(d.kind==='map')return{tooltip:{...TIP,trigger:'item',formatter:function(p){var v=p.data&&p.data.raw!=null?p.data.raw:p.value;return p.name+(v?(': <b>'+nf(v)+'</b>'):'');}},visualMap:{show:false,min:d.min*0.85,max:d.max,left:8,bottom:8,calculable:true,inRange:{color:REPORT?['#C9C5BD',PRIMARY+'B3',PRIMARY]:[PRIMARY+'40',PRIMARY+'80',PRIMARY]},textStyle:{color:MUT}},series:[{type:'map',map:'world',roam:false,...(d.europe?{center:[14,42],zoom:2.6}:{}),emphasis:{label:{show:false},itemStyle:{areaColor:${JSON.stringify(accent)}}},itemStyle:{borderColor:DARK?GRID:'#FFFFFF',borderWidth:0.6,areaColor:DARK?'#1d2236':(REPORT?'#F1EFEA':'#eef0f6')},data:d.items}]};
@@ -1101,6 +1234,10 @@ header.hero h1{margin:0;font-size:clamp(21px,1.5vw+1rem,28px);font-weight:700;le
 .pnl tr.tot td{font-weight:700;color:var(--ink);border-top:1.5px solid var(--ink)}.pnl tr.tot td.pct{color:var(--ink);font-size:14.5px}
 .pnl tr.tot.fin td{font-size:16px;border-top:2px solid var(--ink);border-bottom:0;padding-top:11px}.pnl tr.tot.fin td.pct{font-size:16px}
 .pnl-n{margin-top:10px;font-size:12.5px;color:var(--mut);line-height:1.45}
+.fc-sub{color:var(--mut);font-weight:500}
+.pnl.fcplan{min-width:1080px;font-size:13px}.pnl.fcplan td{padding:7px 6px}.pnl.fcplan th span{display:block;font-size:9px;letter-spacing:.05em;opacity:.75;margin-top:1px}
+.pnl.fcplan td:first-child,.pnl.fcplan th:first-child{position:sticky;left:0;background:var(--card);white-space:nowrap;padding-right:14px;z-index:1}
+.pnl.fcplan td.real,.pnl.fcplan th.real{background:color-mix(in srgb,var(--ink) 5%,transparent)}.pnl.fcplan td.sum{font-weight:700;border-left:1.5px solid var(--bd)}.pnl.fcplan tr.tot.fin td{font-size:14px}
 .rank{display:flex;flex-direction:column;gap:9px}
 .rk-row{display:grid;grid-template-columns:minmax(70px,34%) 1fr auto;align-items:center;gap:10px;font-size:13px}
 .rk-l{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--ink)}

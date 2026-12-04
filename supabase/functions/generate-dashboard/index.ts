@@ -18,6 +18,7 @@ import { numbersPreserved } from "../_shared/monthPoints.ts";
 import type { CashForecast } from "../_shared/cashForecast.ts";
 import { dejargonFor, doctrineFor, sectorOf, voiceFor } from "../_shared/sector.ts";
 import { buildRestaurantPlan, isRestaurantReport } from "../_shared/restaurant.ts";
+import { actualsFromStandardized, applyForecast, forecastLines, forecastView, monthKey, type ByMonth, type ForecastView } from "../_shared/forecast.ts";
 
 // DOCTRINE : docs/Doctrine_Pilotage_Econamy_Daftime.md (e-commerce) et docs/Doctrine_Pilotage_Restauration_Daftime.md
 // (restauration) — font autorité sur toute convention générale. Le texte injecté dans les prompts, le vocabulaire et
@@ -191,6 +192,8 @@ function renders(w: Widget, a: Avail): boolean {
       return !!w.breakdown && a.brk.has(w.breakdown);
     case "callout": return !!(w.text && w.text.trim());
     case "points": case "bridge": case "cash_forecast": case "scheduled": case "payment_levers": return true; // insérés par le code seulement s'ils existent (vide sinon)
+    case "cash_cover": return id("cash_end") && id("fixed_costs");
+    case "forecast_kpis": case "forecast_chart": case "forecast_table": case "forecast_plan": case "forecast_cash": return true; // posés par applyForecast, retirés sans prévisionnel
     case "pnl": return (w.totals ?? []).filter(id).length >= 2; // compte de résultat : au moins deux paliers connus
     case "scorecard": return true; // s'auto-valide au rendu (vide si < 3 verdicts)
     default: return false;
@@ -392,6 +395,24 @@ Deno.serve(async (req) => {
       activity: (client as { activity_types?: { slug?: string } } | null)?.activity_types?.slug, sdData: sd.data, history: (hist ?? []) as { period: string; data: unknown }[], objectives });
     const { sections, metrics, history, breakdowns, targets, bridgePrev, bridgeAvg, mainBridge, pointFacts, cashForecast, paymentLevers } = rep;
     const series = history.series;
+
+    // PRÉVISIONNEL du dossier (saisi à la main dans le cockpit) : prévu face au réalisé, atterrissage, trésorerie projetée.
+    // Sans prévisionnel (ou sans la table), le rapport sort comme avant.
+    let forecast: ForecastView | null = null;
+    try {
+      const { data: fcRows, error: fcErr } = await admin.from("client_forecasts").select("period, values").eq("client_id", client_id);
+      if (!fcErr && fcRows?.length) {
+        const { data: past } = await admin.from("standardized_data").select("period, data")
+          .eq("client_id", client_id).eq("is_current", true).lte("period", period).order("period", { ascending: false }).limit(36);
+        const actuals = actualsFromStandardized((past ?? []) as { period: string; data: unknown }[]);
+        // Le mois du rapport : exactement les chiffres affichés ailleurs dans le rapport.
+        actuals[monthKey(period!)] = { ...(actuals[monthKey(period!)] ?? {}),
+          ...Object.fromEntries(Object.entries(metrics).filter(([, m]) => typeof m.value === "number" && isFinite(m.value)).map(([k, m]) => [k, m.value as number])) };
+        const fc: ByMonth = {};
+        for (const r of fcRows as { period: string; values: Record<string, number> }[]) fc[monthKey(r.period)] = r.values ?? {};
+        forecast = forecastView({ lines: forecastLines((client as { activity_types?: { slug?: string } } | null)?.activity_types?.slug), forecast: fc, actuals, period: period! });
+      }
+    } catch (e) { console.warn("prévisionnel ignoré", e instanceof Error ? e.message : String(e)); }
     const fmtE = (x: number) => Math.round(x).toLocaleString("fr-FR");
     const bridgeText = (b: Bridge | null) => b ? `${b.levelLabel ?? b.level.toUpperCase()} ${fmtE(b.from)} (${b.base}) → ${fmtE(b.to)} ce mois (${b.delta >= 0 ? "+" : ""}${fmtE(b.delta)}) : ${b.effects.map((e) => `${e.label} ${e.value >= 0 ? "+" : ""}${fmtE(e.value)}`).join(" ; ")}${b.missing ? ` [${b.missing}]` : ""}` : "";
 
@@ -597,12 +618,13 @@ ARGENT AVANCÉ CE MOIS (fait) ET LEVIERS DE DÉCALAGE (hypothèse : +30 j de dé
         if (cashForecast) { const tp = plan.pages.find((p) => /tr[ée]so|cash/i.test(p.title)) ?? plan.pages[0]; const at = tp.widgets.findIndex((x) => x.type === "kpi_row"); tp.widgets.splice(at >= 0 ? at + 1 : 0, 0, { type: "cash_forecast" } as Widget); }
       }
 
+      plan = applyForecast(plan, forecast); // page « Prévisionnel » + trésorerie projetée, pour tous les modèles de rapport
       const html = await renderDashboardWithFx(
-        { client: client?.name ?? "", period, currency: client?.currency ?? "EUR", activity, benchmarks: clientBench, brand: client?.brand as any, theme: theme as any, metrics, history, breakdowns, targets, bridge: mainBridge, points, cashForecast, paymentLevers },
+        { client: client?.name ?? "", period, currency: client?.currency ?? "EUR", activity, benchmarks: clientBench, brand: client?.brand as any, theme: theme as any, metrics, history, breakdowns, targets, bridge: mainBridge, points, cashForecast, paymentLevers, forecast },
         plan,
       );
       const clientData = { client: client?.name ?? "", period, currency: client?.currency ?? "EUR", activity, benchmarks: clientBench, sections, history, plan, theme, breakdowns, targets,
-        points, bridge: { vs_prev: bridgePrev, vs_avg3: bridgeAvg }, cash_forecast: cashForecast, payment_levers: paymentLevers, tailoring: { kpis: tailoring.kpis, extras: tailoring.extras } };
+        points, bridge: { vs_prev: bridgePrev, vs_avg3: bridgeAvg }, cash_forecast: cashForecast, payment_levers: paymentLevers, forecast, tailoring: { kpis: tailoring.kpis, extras: tailoring.extras } };
       const saved = await insertVersion(admin, "dashboards", { client_id, period }, {
         standardized_data_id: sd.id, html, data_json: clientData, status: "draft_ia", created_by: user.id,
       });
