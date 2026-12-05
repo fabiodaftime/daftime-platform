@@ -37,6 +37,7 @@ const MentionsLegales = lazy(() => import("./pages/MentionsLegales"));
 const Confidentialite = lazy(() => import("./pages/Confidentialite"));
 const Depot = lazy(() => import("./pages/Depot")); // dépôt de documents sans compte (phase 59)
 const ShopifyInstall = lazy(() => import("./pages/ShopifyInstall"));
+const ConnectFoodics = lazy(() => import("./pages/ConnectFoodics")); // caisse Foodics en direct (phase 62)
 const Welcome = lazy(load.Welcome);
 const Auth = lazy(load.Auth);
 const ResetPassword = lazy(() => import("./pages/ResetPassword"));
@@ -102,6 +103,8 @@ const App = () => {
             <Route path="/confidentialite" element={<Confidentialite />} />
             <Route path="/depot/:token" element={<Depot />} />
             <Route path="/shopify" element={<ShopifyInstall />} />
+            <Route path="/connect/foodics" element={<ProtectedRoute><ConnectFoodics /></ProtectedRoute>} />
+            <Route path="/connect/foodics/callback" element={<ProtectedRoute><ConnectFoodics callback /></ProtectedRoute>} />
             <Route path="/bienvenue" element={<Welcome />} />
             <Route path="/auth" element={<Auth />} />
             <Route path="/auth/reset-password" element={<ResetPassword />} />

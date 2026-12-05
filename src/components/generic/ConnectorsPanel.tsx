@@ -1,30 +1,35 @@
-// Sources CONNECTÉES d'un dossier (Nango) : état des connexions + bouton pour en brancher une.
-// Le jeton OAuth ne transite jamais par nous : Nango gère le consentement et stocke l'accès ;
-// le webhook nango-webhook enregistre la connexion (src_connections) à la fin du parcours.
+// Sources CONNECTÉES d'un dossier : état des connexions + bouton pour en brancher une.
+// Par Nango (le jeton OAuth ne transite jamais par nous ; le webhook nango-webhook enregistre la connexion
+// à la fin du parcours) ou en DIRECT pour les sources absentes de Nango (Foodics : jeton dans Supabase Vault,
+// parcours sur les pages /connect/foodics).
 import { useCallback, useEffect, useState } from 'react';
 import Nango from '@nangohq/frontend';
 import { supabase } from '@/integrations/supabase/client';
 import { invokeFn } from '@/lib/genericApi';
 import { Button } from '@/components/ui/button';
 import { Loader2 } from 'lucide-react';
+import { startFoodicsConnect } from '@/lib/foodicsConnect';
 
 type Conn = { provider: string; status: string; last_synced_at: string | null; created_at: string; updated_at?: string | null; last_error: string | null };
-// sync : fonction appelée par « Synchroniser » (défaut `${key}-sync`) ; body : champs ajoutés à l'appel.
-type Provider = { key: string; label: string; hint: string; sync?: string; body?: Record<string, unknown> };
+// sync : fonction appelée par « Synchroniser » (défaut `${key}-sync`) ; body : champs ajoutés à l'appel ;
+// direct : branchement hors Nango (page de l'éditeur, puis retour sur /connect/<key>/callback).
+type Provider = { key: string; label: string; hint: string; sync?: string; body?: Record<string, unknown>; direct?: boolean };
 const BANK_VIA_ACCOUNTING = { sync: 'accounting-bank-sync' };
 const PROVIDERS: Provider[] = [
   { key: 'xero', label: 'Xero', hint: 'relevés et soldes de tous les comptes bancaires (Hong Kong : HSBC, Hang Seng, DBS, Airwallex…)', ...BANK_VIA_ACCOUNTING, body: { provider: 'xero' } },
   { key: 'quickbooks', label: 'QuickBooks', hint: 'mouvements et soldes bancaires (Émirats : Emirates NBD, FAB, ADCB, DIB, RAKBANK…)', ...BANK_VIA_ACCOUNTING, body: { provider: 'quickbooks' } },
   { key: 'zoho-books', label: 'Zoho Books', hint: 'relevés et soldes bancaires (Émirats : Mashreq, Wio…), centre de données .ae compris', ...BANK_VIA_ACCOUNTING, body: { provider: 'zoho-books' } },
+  { key: 'foodics', label: 'Foodics', hint: 'caisse : CA net, remises, livraison, couverts et jours d\'ouverture, mois par mois (Émirats, Arabie saoudite)', direct: true },
   { key: 'pennylane', label: 'Pennylane', hint: 'transactions et soldes bancaires (le client colle un jeton API en lecture)' },
   { key: 'shopify', label: 'Shopify', hint: 'ventes, produits, stock, versements Shopify Payments' },
 ];
-// Espace client : le client branche lui-même son logiciel comptable (les autres sources passent par l'équipe).
-const CLIENT_KEYS = new Set(['xero', 'quickbooks', 'zoho-books']);
+// Espace client : le client branche lui-même son logiciel comptable et sa caisse (les autres sources passent par l'équipe).
+const CLIENT_KEYS = new Set(['xero', 'quickbooks', 'zoho-books', 'foodics']);
 const CLIENT_HINT: Record<string, string> = {
   xero: 'ta banque telle qu\'elle est saisie dans Xero : comptes, mouvements, soldes',
   quickbooks: 'ta banque telle qu\'elle est saisie dans QuickBooks : comptes, mouvements, soldes',
   'zoho-books': 'tes comptes bancaires Zoho Books : mouvements et soldes',
+  foodics: 'ta caisse Foodics : ventes, couverts et livraison, mois par mois',
 };
 type Pending = { id: string; provider: string; shop: string | null; nango_connection_id: string; created_at: string };
 const STATUS: Record<string, { label: string; cls: string }> = {
@@ -76,6 +81,12 @@ export function ConnectorsPanel({ clientId, clientMode = false }: { clientId: st
 
   const connect = async (provider: string) => {
     setBusy(provider); setMsg(null);
+    // Hors Nango : on part chez l'éditeur ; le retour se fait sur /connect/<provider>/callback puis ici.
+    if (PROVIDERS.find((x) => x.key === provider)?.direct) {
+      try { await startFoodicsConnect(clientId, window.location.pathname + window.location.search); }
+      catch (e) { setMsg({ kind: 'err', text: e instanceof Error ? e.message : String(e) }); setBusy(null); }
+      return;
+    }
     try {
       const res = await invokeFn<{ token: string }>('nango-connect-session', { client_id: clientId, provider });
       if (!res?.token) throw new Error('Session Nango indisponible.');
@@ -124,7 +135,7 @@ export function ConnectorsPanel({ clientId, clientMode = false }: { clientId: st
       const ms = r?.months ?? [];
       const who = r?.org ? `${r.org} : ` : '';
       setMsg({ kind: 'ok', text: clientMode
-        ? `${who}c'est bon, tes comptes sont reliés${ms.length ? ` (${ms.length} mois récupérés)` : ''}. Ton conseiller s'en sert pour ton prochain rapport.`
+        ? `${who}c'est bon, ${p.direct ? 'ta caisse est reliée' : 'tes comptes sont reliés'}${ms.length ? ` (${ms.length} mois récupérés)` : ''}. Ton conseiller s'en sert pour ton prochain rapport.`
         : who + (ms.length ? `${ms.length} mois synchronisés (${ms[0].slice(0, 7)} → ${ms[ms.length - 1].slice(0, 7)}). Relance la standardisation d'un mois pour l'utiliser.` : 'synchronisé, rien de nouveau sur la période.') });
       await load();
     } catch (e) { setMsg({ kind: 'err', text: e instanceof Error ? e.message : String(e) }); }
@@ -133,7 +144,7 @@ export function ConnectorsPanel({ clientId, clientMode = false }: { clientId: st
 
   return (
     <div>
-      <ul className={`grid gap-3 sm:grid-cols-2 xl:grid-cols-3 ${clientMode ? '' : '2xl:grid-cols-5'}`}>
+      <ul className={`grid gap-3 sm:grid-cols-2 xl:grid-cols-3 ${clientMode ? '' : '2xl:grid-cols-6'}`}>
         {providers.map((p) => {
           const c = conns.find((x) => x.provider === p.key);
           const st = c ? (STATUS[c.status] ?? STATUS.pending) : null;
@@ -188,7 +199,7 @@ export function ConnectorsPanel({ clientId, clientMode = false }: { clientId: st
       {msg && <p className={`text-xs mt-2 ${msg.kind === 'err' ? 'text-destructive' : 'text-emerald-700'}`}>{msg.text}</p>}
       <p className="text-xs text-muted-foreground mt-2">{clientMode
         ? "Tu te connectes directement chez ton logiciel et tu autorises une lecture seule : Daftime ne voit jamais ton mot de passe et ne peut rien modifier. Tu peux couper l'accès à tout moment depuis ton logiciel."
-        : "Le client (ou toi avec ses accès) autorise l'accès en lecture dans la fenêtre Nango. Aucun mot de passe ni jeton ne transite par Daftime."}</p>
+        : "Le client (ou toi avec ses accès) autorise l'accès en lecture dans la fenêtre Nango, ou chez Foodics pour la caisse. Aucun mot de passe ne transite par Daftime ; le jeton Foodics est gardé chiffré côté serveur."}</p>
     </div>
   );
 }

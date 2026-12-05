@@ -62,7 +62,9 @@ export function connectorFactsToExtract(facts: Fact[]) {
   return [...bySrc.values()].map((fs) => {
     const values: Record<string, number> = {}, sources: Record<string, string> = {}, aux: Record<string, unknown> = { connector: true };
     let revenueCandidate: number | undefined;
-    const label = fs[0].source === "shopify_api" ? `API Shopify (${fs[0].source_doc.replace(/^shopify:/, "")}) · rapport ventes ShopifyQL` : `${fs[0].source} (connecteur)`;
+    const label = fs[0].source === "shopify_api" ? `API Shopify (${fs[0].source_doc.replace(/^shopify:/, "")}) · rapport ventes ShopifyQL`
+      : fs[0].source === "foodics_api" ? `Caisse Foodics (${fs[0].source_doc.replace(/^foodics:/, "")}) · rapport ventes par type de commande`
+      : `${fs[0].source} (connecteur)`;
     for (const x of fs) {
       if (x.concept === "_sales_ttc") { aux.salesTTC = x.amount; continue; }
       if (x.concept === "_taxes_collected") { aux.taxesCollected = x.amount; continue; }
