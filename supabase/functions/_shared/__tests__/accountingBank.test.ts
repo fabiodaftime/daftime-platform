@@ -7,7 +7,7 @@ import {
   xeroTransferRows, zohoBalance, zohoBankRows,
 } from "../accountingBank.ts";
 import { bankTxsToPennylaneCsv, isApiBankSource } from "../registry.ts";
-import { parseFile } from "../parsers.ts";
+import { counterparty, parseFile } from "../parsers.ts";
 import * as F from "./fixtures.ts";
 
 const ACC = new Map([
@@ -120,6 +120,16 @@ describe("registre et moteur", () => {
   it("les quatre sources comptables sont des sources bancaires API, pas le relevé déposé", () => {
     for (const s of ["pennylane_api", "xero_api", "quickbooks_api", "zoho_books_api"]) expect(isApiBankSource(s)).toBe(true);
     expect(isApiBankSource("pennylane_file")).toBe(false);
+  });
+  it("contrepartie = nom du contact seul, sans numéro de facture ni mémo", () => {
+    const pay = xeroPaymentRows([{ PaymentID: "p1", PaymentType: "ACCRECPAYMENT", Status: "AUTHORISED", DateString: "2026-11-10", Amount: 3200,
+      Account: { AccountID: "hsbc" }, Invoice: { Type: "ACCREC", InvoiceNumber: "INV-0009", Contact: { Name: "Ridgeway University" } } }], ACC);
+    expect(pay[0].label).toBe("Ridgeway University · INV-0009");
+    expect(counterparty(pay[0].label)).toBe("Ridgeway University");
+    expect(counterparty("Network International · Card settlement · Deposit")).toBe("Network International");
+    expect(counterparty("Talabat · Payout")).toBe("Talabat");
+    // libellé de relevé ordinaire : inchangé
+    expect(counterparty("VIR SEPA DE: ACME SARL MOTIF facture")).toBe("ACME SARL");
   });
   it("des mouvements Zoho relus par le moteur comme un relevé Pennylane", () => {
     const rows = zohoBankRows([

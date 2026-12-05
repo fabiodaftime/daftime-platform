@@ -726,6 +726,9 @@ const AD_PLATFORMS: [RegExp, string][] = [
   [/pinterest/i, "Pinterest"], [/microsoft.{0,12}ads|bing ads/i, "Microsoft"],
 ];
 const counterparty = (w: string): string => {
+  // Libellé composé par un connecteur comptable (Xero, QuickBooks, Zoho Books) : « Contact · référence · mémo ».
+  // La contrepartie est le contact seul : un numéro de facture en ferait une contrepartie différente par facture.
+  const parts = w.split(" · "); if (parts.length > 1 && parts[0].trim()) w = parts[0];
   const s = w.replace(/\s+/g, " ");
   const m = s.match(/POUR:\s*([^0-9]{3,40}?)(?:\s+\d{2}\s+\d{2}|\s+BQ\b|\s+REF\b|\s+DATE\b|$)/i)
     ?? s.match(/\bDE:\s*([^0-9]{3,40}?)(?:\s+ID:|\s+MOTIF|\s+REF\b|$)/i)
