@@ -102,7 +102,7 @@ async function quickbooks(get: Get, cfg: Record<string, any>, from: string, to: 
 }
 
 // ───────────── Zoho Books : lignes du flux bancaire de chaque compte + solde ─────────────
-async function zohoBooks(get: Get, _cfg: Record<string, any>, from: string, to: string): Promise<Got> {
+async function zohoBooks(get: Get, cfg: Record<string, any>, from: string, to: string): Promise<Got> {
   if (!cfg.org) throw new Error("Zoho Books : aucune organisation choisie pour ce dossier.");
   const oid = encodeURIComponent(String(cfg.org));
   const accs = (((await get(`/books/v3/bankaccounts?organization_id=${oid}&filter_by=Status.Active`)).bankaccounts ?? []) as any[])
