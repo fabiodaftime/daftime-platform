@@ -11,6 +11,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { CalendarClock, FileText, KanbanSquare, LayoutDashboard, List, Mail, Phone, Plus, Search, Trash2, TriangleAlert, Video, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { useGmailCompose } from '@/lib/gmail';
 import {
   CLOSED, STAGES, SOURCE_LABEL, adLabel, hasUpcomingBooking, isOverdue, needsAttention, originLabel, relativeDay, sortLeads, stageLabel,
   type Lead, type LeadEvent, type LeadPatch, type LeadStage, type NewLead,
@@ -65,6 +66,7 @@ export function LeadPipeline({
   onOpenClient?: (clientId: string) => void;
 }) {
   const [view, setView] = useState<View>(() => { try { return localStorage.getItem(VIEW_KEY) === 'liste' ? 'liste' : 'tableau'; } catch { return 'tableau'; } });
+  const gmail = useGmailCompose();   // e-mails de l'équipe : rédaction Gmail plutôt qu'Apple Mail
   const [filter, setFilter] = useState<Filter>('ouverts');   // vue Liste
   const [showClosed, setShowClosed] = useState(false);       // vue Tableau : colonnes Gagné / Perdu
   const [onlyIdle, setOnlyIdle] = useState(false);
@@ -395,9 +397,9 @@ export function LeadPipeline({
 
                     <div className="flex-1 space-y-5 overflow-y-auto px-5 py-5">
                       <div className="flex flex-col gap-2 text-sm">
-                        <a href={`mailto:${l.email}`} className="inline-flex items-center gap-2 text-primary hover:underline"><Mail className="h-4 w-4 shrink-0" /> <span className="truncate">{l.email}</span></a>
+                        <a href={gmail({ to: l.email })} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 text-primary hover:underline"><Mail className="h-4 w-4 shrink-0" /> <span className="truncate">{l.email}</span></a>
                         {(l.alt_emails ?? []).map((alt) => (
-                          <a key={alt} href={`mailto:${alt}`} className="inline-flex items-center gap-2 text-primary hover:underline"><Mail className="h-4 w-4 shrink-0" /> <span className="truncate">{alt}</span></a>
+                          <a key={alt} href={gmail({ to: alt })} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 text-primary hover:underline"><Mail className="h-4 w-4 shrink-0" /> <span className="truncate">{alt}</span></a>
                         ))}
                         {l.phone && (
                           <a href={`https://wa.me/${tel}`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 text-primary hover:underline"><Phone className="h-4 w-4 shrink-0" /> {l.phone}</a>
