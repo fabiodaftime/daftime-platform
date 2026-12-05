@@ -432,7 +432,7 @@ Deno.serve(async (req) => {
 
     const rep = prepareReport({ period: period!, currency: (client as { currency?: string } | null)?.currency ?? "EUR",
       activityConfig: (client as { activity_types?: { config?: unknown } } | null)?.activity_types?.config,
-      activity: activitySlug, sdData, history: hist, objectives });
+      activity: activitySlug, sdData, history: hist, objectives, customRatios: (ctxRow?.data as { custom_ratios?: unknown } | null)?.custom_ratios });
     const { sections, metrics, history, breakdowns, targets, bridgePrev, bridgeAvg, mainBridge, pointFacts, cashForecast, paymentLevers } = rep;
     const series = history.series;
 

@@ -6,6 +6,7 @@ import type { Breakdown, Metric } from "./dashboardRender.ts";
 import { averageBase, flatValues, marginBridge, type Bridge } from "./marginBridge.ts";
 import { selectMonthPoints, type MonthPoint } from "./monthPoints.ts";
 import { buildStandardized, getCatalog } from "./templates.ts";
+import { CUSTOM_SECTION, withCustomRatios } from "./customRatios.ts";
 import type { CashOutlook } from "./cashOutlook.ts";
 import type { PaymentLevers } from "./paymentLevers.ts";
 import { sectorOf, type Sector } from "./sector.ts";
@@ -33,6 +34,7 @@ export interface ReportInput {
   sdData: unknown;                                  // standardized_data.data du mois
   history: { period: string; data: unknown }[];     // mois précédents (tous ordres)
   objectives?: Record<string, number>;
+  customRatios?: unknown;                           // ratios du dossier (fiche de contexte, `custom_ratios`)
 }
 export interface ReportData {
   sector: Sector;
@@ -51,7 +53,8 @@ export function prepareReport(inp: ReportInput): ReportData {
   monthsRaw.push({ period, map: idVal(inp.sdData) });
 
   // Dérivés du catalogue COURANT (cascade CM, point mort…) recalculés sur chaque mois (valeurs stockées prioritaires).
-  const cat = getCatalog(inp.activityConfig);
+  // + ratios du dossier : calculés sur chaque mois comme les autres dérivés (courbes et écarts au mois précédent compris).
+  const cat = withCustomRatios(getCatalog(inp.activityConfig), inp.customRatios);
   const sector = sectorOf(inp.activity ?? cat?.slug);
   const resto = sector === "restaurant";
   if (cat) for (const m of monthsRaw) m.map = { ...flatValues(buildStandardized(cat, m.map, {}, "EUR").data), ...m.map };
@@ -102,7 +105,7 @@ export function prepareReport(inp: ReportInput): ReportData {
       return { id: l.id, label: l.label, value: v, unit: l.unit === "CUR" ? currency : (l.unit ?? ""),
         ...(l.total ? { type: "total" } : {}), ...(typeof pv === "number" && pv !== 0 ? { change_pct: Math.round(((v - pv) / Math.abs(pv)) * 1000) / 10 } : {}) };
     };
-    const missing = cat.lines.filter((l) => (l.section === "cascade" || (resto && !!l.formula)) && !have.has(l.id) && typeof curMap[l.id] === "number");
+    const missing = cat.lines.filter((l) => (l.section === "cascade" || l.section === CUSTOM_SECTION.key || (resto && !!l.formula)) && !have.has(l.id) && typeof curMap[l.id] === "number");
     const cascadeLabel = cat.sections.find((s) => s.key === "cascade")?.label ?? "Cascade de marges";
     const add = missing.filter((l) => l.section === "cascade").map(toRow);
     if (add.length) { const ex = sections.find((s) => s.label === cascadeLabel); if (ex) ex.rows.push(...add); else sections.unshift({ label: "Cascade de marges", rows: add }); }

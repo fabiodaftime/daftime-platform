@@ -33,6 +33,7 @@ import { isOutOfTreasury, leverDefsFromMap, mapDiscrepancies, rulesFromMap, trea
 import { flatValues } from "../_shared/marginBridge.ts";
 import { DOC_KINDS, KIND_LABELS, KIND_READING_HINT, KIND_TREATMENT, feedsOf, guessKind, isDocKind, lineSources, type DocKind } from "../_shared/docKinds.ts";
 import { withKind, type DetectedSource } from "../_shared/detectSource.ts";
+import { sanitizeRatios, withCustomRatios } from "../_shared/customRatios.ts";
 import { CLASSIFY_SYSTEM, CLASSIFY_TOOL, classifyUserText, mergeRules, sanitizeClassified, splitByConfidence, toClassify,
   CP_CATEGORY_LABELS, type BankRule, type CpCategory, type Proposal } from "../_shared/counterparties.ts";
 
@@ -261,6 +262,17 @@ Deno.serve(async (req) => {
       await insertVersion(admin, "contexts", { client_id }, { data: cur, created_by: user.id });
       const one = String(raw[0].id);
       return json({ ok: true, decided: one, value: month[one]?.value ?? null, count: raw.length });
+    }
+
+    // MODE « RATIOS » (onglet Personnalisation) : les ratios propres au dossier, rangés dans la fiche de contexte (une
+    // version). Ils sont calculés à la prochaine lecture et à chaque génération du rapport, sans revalider le mois.
+    if (body.mode === "ratios") {
+      const { ratios, errors } = sanitizeRatios(body.ratios);
+      if (errors.length) return json({ error: errors.join(" · ") }, 400);
+      const cur = { ...((ctx?.data as Record<string, unknown>) ?? {}) };
+      cur.custom_ratios = ratios;
+      await insertVersion(admin, "contexts", { client_id }, { data: cur, created_by: user.id });
+      return json({ ok: true, ratios });
     }
 
     // MODE « CLASSER » : l'IA regarde les documents que ni le nom ni le contenu n'ont permis de classer (PDF, images,
@@ -582,7 +594,7 @@ Deno.serve(async (req) => {
       // Garde-fou de cohérence sur les valeurs lues par l'IA : une composante ne dépasse pas son total du mois
       // (ex. une capture Triple Whale non datée, cumul janv.→août, lue comme « pub Meta de juillet »).
       guardComponents(llmExtracts, merged.values, merged.flags, currency);
-      const out = finalize({ tpl, activity, currency, period, entity: (client as { name?: string }).name ?? null,
+      const out = finalize({ tpl: withCustomRatios(tpl, (ctx?.data as { custom_ratios?: unknown } | null)?.custom_ratios)!, activity, currency, period, entity: (client as { name?: string }).name ?? null,
         merged, llmExtracts, factor, fxSource, skipped,
         establishment: sectorOf(activity) === "restaurant" ? costParams?.restaurant : null,
         expectedBreakdowns: (at?.config as { expected_breakdowns?: { key: string; label: string }[] })?.expected_breakdowns });
