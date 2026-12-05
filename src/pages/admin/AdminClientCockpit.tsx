@@ -18,6 +18,8 @@ import { BrandPanel } from '@/components/generic/BrandPanel';
 import { BenchmarksPanel } from '@/components/generic/BenchmarksPanel';
 import { DataAudit } from '@/components/generic/DataAudit';
 import { StandardizedTableEditor } from '@/components/generic/StandardizedTableEditor';
+import { DataGuide, SectorChecklist, goToStep, stepAnchor } from '@/components/generic/DataGuide';
+import { monthGuide, monthKinds, sectorCoverage, type GuideStep } from '../../../supabase/functions/_shared/dataGuide';
 import { StandardizedReview } from '@/components/generic/StandardizedReview';
 import { DashboardChat } from '@/components/generic/DashboardChat';
 import { DashboardFrame } from '@/components/generic/DashboardFrame';
@@ -91,9 +93,9 @@ const DOC_CATEGORIES: Record<string, { value: string; label: string }[]> = {
 
 // Bloc de travail. `step` : numéro d'ordre (remplace l'icône) quand l'onglet se lit comme une suite d'étapes ;
 // `hint` : une ligne qui dit quoi faire dans ce bloc.
-function Section({ icon, title, children, action, step, hint, className = '' }: { icon?: ReactNode; title: string; children: ReactNode; action?: ReactNode; step?: number; hint?: ReactNode; className?: string }) {
+function Section({ icon, title, children, action, step, hint, className = '', id }: { icon?: ReactNode; title: string; children: ReactNode; action?: ReactNode; step?: number; hint?: ReactNode; className?: string; id?: string }) {
   return (
-    <section className={`surface p-5 sm:p-6 min-w-0 ${className}`}>
+    <section id={id} className={`surface p-5 sm:p-6 min-w-0 scroll-mt-24 transition-shadow ${className}`}>
       <div className="flex items-start gap-x-2.5 gap-y-3 mb-4 flex-wrap">
         <span className={`h-8 w-8 grid place-items-center rounded-lg shrink-0 ${step ? 'bg-primary text-primary-foreground text-sm font-semibold num' : 'bg-muted text-primary'}`}>{step ?? icon}</span>
         <div className="flex-1 min-w-[160px]">
@@ -168,6 +170,8 @@ export default function AdminClientCockpit() {
   const [guidanceText, setGuidanceText] = useState('');
   const [auditMsg, setAuditMsg] = useState('');
   const [correctionNote, setCorrectionNote] = useState('');
+  // Demandes de pièces du dossier (Données attendues) : leur réception compte dans l'étape « Rassembler ».
+  const [docReqs, setDocReqs] = useState<{ required: boolean | null; status: string | null; label: string | null }[]>([]);
   // Onglet actif stocké dans l'URL (?tab=…) : le bouton « retour » du navigateur restaure
   // l'onglet où l'on était (ex. Audit) au lieu de repartir sur Home.
   const [searchParams, setSearchParams] = useSearchParams();
@@ -227,6 +231,8 @@ export default function AdminClientCockpit() {
     const { data } = await supabase.from('files' as any).select('*').eq('client_id', id).eq('period', period).order('created_at');
     const rows = (data as any[]) ?? [];
     setFiles(rows);
+    supabase.from('client_doc_requests' as any).select('required, status, label').eq('client_id', id)
+      .then(({ data: reqs }) => setDocReqs(((reqs as any[]) ?? [])));
     const { data: objs } = await supabase.storage.from(BUCKET).list(`${id}/${period}`, { limit: 1000 });
     if (objs) {
       const present = new Set(objs.map((o) => `${id}/${period}/${o.name}`));
@@ -643,6 +649,25 @@ export default function AdminClientCockpit() {
     }
     return out;
   }, [isTemplate, sd, editData]);
+  // Guide du mois : les 4 étapes de la page Données et celle à faire maintenant.
+  const activitySlug = (client as any)?.activity_types?.slug as string | undefined;
+  const sectorRows = useMemo(() => sectorCoverage(activitySlug, monthKinds(files)), [activitySlug, files]);
+  const guideSteps = useMemo(() => monthGuide({
+    activity: activitySlug, files, hasKinds: !!lineSources(activitySlug), requests: docReqs,
+    sd: sd ? { created_at: (sd as any).created_at } : null, missingCount: (sd?.missing_items ?? []).length,
+    isTemplate, validated: !!editData?.meta?.validated, blocking: (sd?.data?.meta?.validation?.blocking ?? []) as string[],
+    gaps: ((sd?.data?.controls ?? []) as { label: string; status: string }[]).filter((c) => c.status === 'ecart').map((c) => c.label),
+    pendingEdits: pendingEdits.length,
+  }), [activitySlug, files, docReqs, sd, isTemplate, editData, pendingEdits]);
+  // Bouton « à faire maintenant » du guide : lance l'action de l'étape quand elle est évidente, sinon y mène.
+  const guideAction = (st: GuideStep) => {
+    goToStep(st.key);
+    if (busy) return;
+    if (st.key === 'classify' && st.state !== 'done' && hasKinds && files.length) return classify();
+    if (st.key === 'read' && files.length && (!sd || st.cta === 'Relancer la lecture')) return standardize();
+    if (st.key === 'review' && pendingEdits.length) return saveCorrections();
+    if (st.key === 'review' && st.state === 'done' && isTemplate) setTab('dashboard');
+  };
   const validated = !!editData?.meta?.validated;
   const published = dash?.status === 'publie';
   // Synthèse pour la page d'accueil de la fiche.
@@ -907,22 +932,18 @@ export default function AdminClientCockpit() {
         {tab === 'data' && (
           <>
             <TabHead title="Données du mois"
-              hint="Trois étapes, dans l'ordre : déposer les fichiers, laisser l'IA les lire et répondre à ses questions, puis relire et valider les chiffres." />
+              hint="Quatre étapes, dans l'ordre : rassembler les pièces, les classer, les faire lire par l'IA, puis vérifier et valider les chiffres. Le guide dit quoi faire maintenant." />
+
+            <DataGuide steps={guideSteps} onAction={guideAction} />
 
             {/* Données attendues du dossier (phase 59) : ce qu'on attend du client, son lien de dépôt, les relances. */}
             <DocRequestsPanel clientId={id!} clientName={client.name} activitySlug={(client as any)?.activity_types?.slug} userId={user?.id ?? null} onChange={loadFiles} />
 
-            {/* 1 colonne, puis 2 (fichiers | lecture + relecture), puis 3 sur très grand écran (une étape par colonne). */}
-            <div className="grid gap-5 items-start xl:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] min-[2200px]:grid-cols-[minmax(0,4fr)_minmax(0,4fr)_minmax(0,5fr)]">
-              <Section step={1} title={`Fichiers du mois (${files.length})`}
-                hint={<>Les exports et pièces du client pour ce mois. Une source branchée dans <button type="button" className="underline text-foreground" onClick={() => setTab('sources')}>Connecteurs</button> remplace l'export correspondant.</>}
+            <div className="grid gap-5 items-start xl:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
+              <div className="min-w-0 space-y-5">
+              <Section id={stepAnchor('gather')} step={1} title="Rassembler les pièces"
+                hint={<>Les exports et pièces du client pour {periodLabel(period)}, à comparer à ce que le secteur et le dossier attendent. Une source branchée dans <button type="button" className="underline text-foreground" onClick={() => setTab('sources')}>Connecteurs</button> remplace l'export correspondant.</>}
                 action={<div className="flex items-center gap-2 flex-wrap">
-                  {hasKinds && files.length > 0 && (
-                    <Button size="sm" variant="outline" onClick={classify} disabled={!!busy}
-                      title="Donne à chaque fichier sa nature (rapport de caisse, inventaire, paie…) avant de lire les chiffres : tu vois d'avance comment chacun sera traité">
-                      {busy === 'classify' ? <><Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />Classement…</> : <><ListOrdered className="w-3.5 h-3.5 mr-1.5" />Classer</>}
-                    </Button>
-                  )}
                   <label>
                     <input type="file" multiple className="hidden" onChange={(e) => { if (e.target.files?.length) uploadFiles(e.target.files); e.currentTarget.value = ''; }} />
                     <span className={`inline-flex items-center h-9 px-3 text-sm font-medium rounded-md cursor-pointer transition-colors ${files.length ? 'border bg-card hover:bg-muted' : 'bg-primary text-primary-foreground hover:bg-primary/90'}`}>
@@ -930,8 +951,29 @@ export default function AdminClientCockpit() {
                     </span>
                   </label>
                 </div>}>
+                {files.length === 0 && <p className="text-sm text-muted-foreground mb-3">Aucune pièce pour {periodLabel(period)}. Dépose les exports du mois : chacun est reconnu dès le dépôt.</p>}
+                {sectorRows && <SectorChecklist rows={sectorRows} sectorLabel={(client as any)?.activity_types?.name ?? 'Restauration'} />}
+                {(() => { const waiting = docReqs.filter((r) => r.required && r.status === 'attendu'); return waiting.length > 0 && (
+                  <p className="mt-3 text-xs text-amber-800">Demandé au client et pas encore reçu : {waiting.map((r) => r.label).join(', ')}. Le lien de dépôt et les relances sont dans « Données attendues », au-dessus.</p>
+                ); })()}
+                <details className="mt-3">
+                  <summary className="cursor-pointer text-xs text-muted-foreground">Couverture des sources sur 6 mois</summary>
+                    <SourceCoverage clientId={id!} period={period} activity={(client as any)?.activity_types?.slug} refreshKey={files} />
+                </details>
+              </Section>
+
+              <Section id={stepAnchor('classify')} step={2} title={`Classer les pièces (${files.length})`}
+                hint="La nature de chaque pièce décide des postes qu'elle renseigne et de celle qui fait foi en cas d'écart."
+                action={<div className="flex items-center gap-2 flex-wrap">
+                  {hasKinds && files.length > 0 && (
+                    <Button size="sm" variant="outline" onClick={classify} disabled={!!busy}
+                      title="Donne à chaque fichier sa nature (rapport de caisse, inventaire, paie…) avant de lire les chiffres : tu vois d'avance comment chacun sera traité">
+                      {busy === 'classify' ? <><Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />Classement…</> : <><ListOrdered className="w-3.5 h-3.5 mr-1.5" />Classer</>}
+                    </Button>
+                  )}
+                </div>}>
                 {hasKinds && <FileKindSummary files={files} />}
-                {files.length === 0 && <p className="text-sm text-muted-foreground">Aucun fichier pour {periodLabel(period)}. Dépose les exports du mois : chacun est reconnu dès le dépôt.</p>}
+                {files.length === 0 && <p className="text-sm text-muted-foreground">Les pièces déposées à l'étape 1 s'afficheront ici, chacune avec sa nature.</p>}
                 {files.length > 0 && (
                   <p className="text-xs text-muted-foreground">{hasKinds
                     ? 'Chaque fichier a une nature, qui décide des postes qu\'il renseigne et de la source qui fait foi en cas d\'écart. Elle est devinée au dépôt ; « Classer » complète avec l\'IA, et tu peux la changer à la main.'
@@ -980,12 +1022,12 @@ export default function AdminClientCockpit() {
                     Reconnaître les fichiers déjà déposés ({files.filter((f: any) => !f.detected && !missingContent.has(f.id)).length})
                   </button>
                 )}
-                <SourceCoverage clientId={id!} period={period} activity={(client as any)?.activity_types?.slug} refreshKey={files} />
               </Section>
+              </div>
 
-              {/* Étapes 2 et 3 : empilées dans la colonne de droite, puis chacune dans sa colonne sur très grand écran. */}
-              <div className="min-w-0 space-y-5 min-[2200px]:space-y-0 min-[2200px]:contents">
-                <Section step={2} title="Lecture par l'IA" hint="L'IA lit les fichiers, reconstitue les chiffres et pose ses questions ici."
+              {/* Étapes 3 et 4 : empilées dans la colonne de droite. */}
+              <div className="min-w-0 space-y-5">
+                <Section id={stepAnchor('read')} step={3} title="Lecture par l'IA" hint="L'IA lit les fichiers, reconstitue les chiffres et pose ses questions ici."
                   action={<div className="flex items-center gap-2 flex-wrap">
                     {hasKinds && sd && (
                       <Button size="sm" variant="ghost" onClick={() => standardize(true)} disabled={!!busy}
@@ -1016,7 +1058,7 @@ export default function AdminClientCockpit() {
                   {!sd && busy !== 'standardize' && (
                     <p className="text-sm text-muted-foreground mb-4">{files.length
                       ? 'Les fichiers sont là : lance la lecture. Les questions de l\'IA (pièces manquantes, soldes, contreparties à qualifier) s\'afficheront ici.'
-                      : 'Dépose d\'abord les fichiers du mois (étape 1), puis lance la lecture.'}</p>
+                      : 'Dépose d\'abord les pièces du mois (étape 1) et classe-les (étape 2), puis lance la lecture.'}</p>
                   )}
                   {sd && missing.length === 0 && (
                     <p className="text-sm text-[hsl(var(--good))] flex items-center gap-1.5 mb-4"><CheckCircle2 className="w-4 h-4" />Lecture faite, aucune pièce manquante signalée.</p>
@@ -1055,7 +1097,7 @@ export default function AdminClientCockpit() {
                   </details>
                 </Section>
 
-                <Section step={3} title="Relecture et validation" hint={isTemplate || !sd ? 'Relis les chiffres, corrige si besoin, puis valide : c\'est ce qui alimente le dashboard.' : 'Relis les chiffres, corrige si besoin, puis enregistre.'}
+                <Section id={stepAnchor('review')} step={4} title="Vérifier et valider" hint={isTemplate || !sd ? 'Relis les chiffres, corrige si besoin, puis valide : c\'est ce qui alimente le dashboard.' : 'Relis les chiffres, corrige si besoin, puis enregistre.'}
                   action={<div className="flex items-center gap-2 flex-wrap">
                     {validated && <span className="text-xs inline-flex items-center gap-1 px-2 py-1 rounded-full bg-emerald-100 text-emerald-700">✓ Validé</span>}
                     {isTemplate && pendingEdits.length > 0 && <>
@@ -1076,7 +1118,7 @@ export default function AdminClientCockpit() {
                         </Button>}
                   </div>}>
                   {!sd
-                    ? <p className="text-sm text-muted-foreground">Les chiffres du mois s'afficheront ici après la lecture (étape 2).</p>
+                    ? <p className="text-sm text-muted-foreground">Les chiffres du mois s'afficheront ici après la lecture (étape 3).</p>
                     : isTemplate
                       ? <>
                           {sd?.data?.meta?.validation?.ok === false && (
