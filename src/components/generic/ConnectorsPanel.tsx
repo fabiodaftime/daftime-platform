@@ -6,7 +6,7 @@ import Nango from '@nangohq/frontend';
 import { supabase } from '@/integrations/supabase/client';
 import { invokeFn } from '@/lib/genericApi';
 import { Button } from '@/components/ui/button';
-import { Loader2, PlugZap } from 'lucide-react';
+import { Loader2 } from 'lucide-react';
 
 type Conn = { provider: string; status: string; last_synced_at: string | null; created_at: string; last_error: string | null };
 const PROVIDERS: { key: string; label: string; hint: string }[] = [
@@ -90,32 +90,36 @@ export function ConnectorsPanel({ clientId }: { clientId: string }) {
   };
 
   return (
-    <div className="mb-4 border rounded-lg bg-background p-3">
-      <div className="text-sm font-medium flex items-center gap-1.5 mb-2"><PlugZap className="w-4 h-4" />Sources connectées</div>
-      <ul className="divide-y">
+    <div>
+      <ul className="grid gap-3 sm:grid-cols-2 2xl:grid-cols-4">
         {PROVIDERS.map((p) => {
           const c = conns.find((x) => x.provider === p.key);
+          const st = c ? (STATUS[c.status] ?? STATUS.pending) : null;
           return (
-            <li key={p.key} className="py-2 flex flex-wrap items-center gap-2 text-sm">
-              <span className="font-medium">{p.label}</span>
+            <li key={p.key} className={`border rounded-lg p-3 flex flex-col gap-1.5 text-sm ${c?.status === 'active' ? 'bg-emerald-50/40 border-emerald-200' : 'bg-background'}`}>
+              <div className="flex items-center gap-2">
+                <span className="font-medium">{p.label}</span>
+                <span className={`text-[11px] px-1.5 py-0.5 rounded ${st ? st.cls : 'bg-muted text-muted-foreground'}`}>{st ? st.label : 'non connectée'}</span>
+              </div>
               <span className="text-xs text-muted-foreground">{p.hint}</span>
-              {c && <span className={`text-[11px] px-1.5 py-0.5 rounded ${(STATUS[c.status] ?? STATUS.pending).cls}`}>{(STATUS[c.status] ?? STATUS.pending).label}</span>}
               {c && <span className="text-xs text-muted-foreground">depuis le {when(c.created_at)} · dernière synchro {when(c.last_synced_at)}</span>}
-              {c?.last_error && <span className="text-xs text-destructive">{c.last_error}</span>}
-              {c?.status === 'active' && (
-                <Button size="sm" className="ml-auto h-7" disabled={!!busy} onClick={() => sync(p.key)}>
-                  {busy === `sync:${p.key}` ? <><Loader2 className="w-3.5 h-3.5 mr-1 animate-spin" />Synchro…</> : 'Synchroniser'}
+              {c?.last_error && <span className="text-xs text-destructive break-words">{c.last_error}</span>}
+              <div className="mt-auto pt-1.5 flex items-center gap-2">
+                {c?.status === 'active' && (
+                  <Button size="sm" className="h-7" disabled={!!busy} onClick={() => sync(p.key)}>
+                    {busy === `sync:${p.key}` ? <><Loader2 className="w-3.5 h-3.5 mr-1 animate-spin" />Synchro…</> : 'Synchroniser'}
+                  </Button>
+                )}
+                <Button size="sm" variant="outline" className="h-7" disabled={!!busy} onClick={() => connect(p.key)}>
+                  {busy === p.key ? <><Loader2 className="w-3.5 h-3.5 mr-1 animate-spin" />Connexion…</> : c ? 'Reconnecter' : 'Connecter'}
                 </Button>
-              )}
-              <Button size="sm" variant="outline" className={`${c?.status === 'active' ? '' : 'ml-auto '}h-7`} disabled={!!busy} onClick={() => connect(p.key)}>
-                {busy === p.key ? <><Loader2 className="w-3.5 h-3.5 mr-1 animate-spin" />Connexion…</> : c ? 'Reconnecter' : 'Connecter'}
-              </Button>
+              </div>
             </li>
           );
         })}
       </ul>
       {pending.length > 0 && (
-        <div className="mt-2 border-t pt-2">
+        <div className="mt-3 border-t pt-2">
           <div className="text-xs font-medium mb-1">Installées depuis Shopify, à rattacher à un dossier</div>
           <ul className="space-y-1">
             {pending.map((p) => (
