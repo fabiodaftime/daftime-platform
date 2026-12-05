@@ -13,6 +13,7 @@ import {
   noteManualReminder, updateLink, updateRequest, type DocRequest, type DocStatus, type LeadContact, type UploadLink,
 } from '@/lib/docRequests';
 import { MAX_REMINDERS, progress, reminderText } from '../../../supabase/functions/_shared/docRequests';
+import { useGmailCompose } from '@/lib/gmail';
 
 const VIA: Record<string, string> = { lien: 'déposé par le lien', auto: 'fichier reconnu', equipe: "coché par l'équipe" };
 const STATUS_TONE: Record<DocStatus, string> = {
@@ -34,6 +35,7 @@ export function DocRequestsPanel({ clientId, clientName, activitySlug, userId, o
   const [newRequired, setNewRequired] = useState(true);
   const [copied, setCopied] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);   // message de relance, modifiable avant envoi
+  const gmail = useGmailCompose();
 
   const reload = useCallback(async () => {
     try {
@@ -186,7 +188,7 @@ export function DocRequestsPanel({ clientId, clientName, activitySlug, userId, o
                     )}
                     {email && (
                       <Button size="sm" variant={phone ? 'outline' : 'default'} asChild onClick={() => noteManualReminder(clientId, 'email', userId).then(reload)}>
-                        <a href={`mailto:${email}?subject=${encodeURIComponent(`Vos documents pour ${clientName}`)}&body=${encodeURIComponent(text)}`}><Mail className="w-3.5 h-3.5 mr-1.5" /> E-mail</a>
+                        <a href={gmail({ to: email, subject: `Vos documents pour ${clientName}`, body: text })} target="_blank" rel="noopener noreferrer"><Mail className="w-3.5 h-3.5 mr-1.5" /> E-mail</a>
                       </Button>
                     )}
                     <Button size="sm" variant="outline" onClick={() => { copy('msg', text); noteManualReminder(clientId, 'copie', userId).then(reload); }}>

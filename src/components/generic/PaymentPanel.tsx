@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input';
 import { leadOf, loadLink, type LeadContact, type UploadLink } from '@/lib/docRequests';
 import { cancelWelcome, loadOffers, loadPayments, notePaymentLinkSent, type ClientPayment, type Offer, type WelcomeMail } from '@/lib/payments';
 import { formatAmount, offerSummary, paymentLinkUrl, paymentMessage } from '../../../supabase/functions/_shared/payments';
+import { useGmailCompose } from '@/lib/gmail';
 
 const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' }) : '');
 const WELCOME_LABEL: Record<WelcomeMail['status'], string> = { a_envoyer: 'part dans le quart d\'heure', envoye: 'envoyé', annule: 'annulé' };
@@ -23,6 +24,7 @@ export function PaymentPanel({ clientId, clientName, userId, canSend }: { client
   const [message, setMessage] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const gmail = useGmailCompose();
 
   const reload = useCallback(async () => {
     try {
@@ -107,7 +109,7 @@ export function PaymentPanel({ clientId, clientName, userId, canSend }: { client
                 )}
                 {payer && (
                   <Button size="sm" variant={phone ? 'outline' : 'default'} asChild onClick={() => notePaymentLinkSent(clientId, offer.label, 'email', userId)}>
-                    <a href={`mailto:${payer}?subject=${encodeURIComponent(`Démarrage du suivi de ${clientName}`)}&body=${encodeURIComponent(text)}`}><Mail className="w-3.5 h-3.5 mr-1.5" /> E-mail</a>
+                    <a href={gmail({ to: payer, subject: `Démarrage du suivi de ${clientName}`, body: text })} target="_blank" rel="noopener noreferrer"><Mail className="w-3.5 h-3.5 mr-1.5" /> E-mail</a>
                   </Button>
                 )}
                 <Button size="sm" variant="outline" onClick={() => { copy('msg', text); notePaymentLinkSent(clientId, offer.label, 'copie', userId); }}>

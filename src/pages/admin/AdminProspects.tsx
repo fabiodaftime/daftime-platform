@@ -13,6 +13,7 @@ import { Button } from '@/components/ui/button';
 import { Check, Download, Mail, Phone, RefreshCw, Trash2 } from 'lucide-react';
 import { StaffShell } from '@/components/layout/StaffShell';
 import { useAuth } from '@/hooks/useAuth';
+import { useGmailCompose } from '@/lib/gmail';
 
 const BUCKET = 'prospect-uploads';
 type FileMeta = { index: number; name: string; size: number; path: string; uploaded: boolean };
@@ -35,6 +36,7 @@ const when = (iso: string) => new Date(iso).toLocaleString('fr-FR', { day: '2-di
 export default function AdminProspects() {
   const navigate = useNavigate();
   const { isSuperAdmin } = useAuth(); // supprimer un envoi : super admin seulement
+  const gmail = useGmailCompose();
   const [rows, setRows] = useState<Row[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -111,7 +113,7 @@ export default function AdminProspects() {
               </div>
 
               <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm">
-                <a href={`mailto:${r.email}`} className="inline-flex items-center gap-1.5 text-primary hover:underline"><Mail className="w-4 h-4" /> {r.email}</a>
+                <a href={gmail({ to: r.email })} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 text-primary hover:underline"><Mail className="w-4 h-4" /> {r.email}</a>
                 {r.whatsapp && (
                   <a href={`https://wa.me/${tel}`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 text-primary hover:underline">
                     <Phone className="w-4 h-4" /> {r.whatsapp}
