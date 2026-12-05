@@ -1,0 +1,115 @@
+// GUIDE DU MOIS (page Données du cockpit) : où en est le collaborateur, et quoi faire maintenant, en 4 étapes :
+// 1. Rassembler les pièces (complètes pour le secteur, demandes du dossier reçues) ; 2. Classer chaque pièce (sa
+// nature décide de ce qu'elle renseigne) ; 3. Lecture par l'IA (à relancer si des pièces sont arrivées depuis,
+// questions à traiter) ; 4. Vérifier et valider. Logique PURE, testée dans __tests__/dataGuide.test.ts.
+import { isDocKind, KIND_LABELS, lineSources, type DocKind } from "./docKinds.ts";
+
+export type StepState = "done" | "todo" | "warn" | "blocked";
+export interface GuideStep { key: "gather" | "classify" | "read" | "review"; title: string; state: StepState; detail: string; cta: string }
+
+type FileLike = { id: string; original_name?: string | null; created_at?: string | null; updated_at?: string | null; doc_role?: string | null;
+  detected?: { kind?: string | null; recognized?: boolean } | null };
+
+/** Ce que le secteur attend pour lire un mois, par grand poste. `lines` : postes du modèle ; le 1er fait foi pour le groupe. */
+const RESTAURANT_GROUPS: { key: string; label: string; lines: string[]; essential: boolean; hint: string }[] = [
+  { key: "sales", label: "Ventes et couverts", lines: ["ca", "covers"], essential: true, hint: "le rapport de caisse du mois (Z de fin de mois)" },
+  { key: "food", label: "Coût matière", lines: ["food_cost"], essential: true, hint: "l'inventaire de fin de mois (à défaut, les factures fournisseurs)" },
+  { key: "staff", label: "Personnel", lines: ["payroll"], essential: true, hint: "le journal de paie du mois" },
+  { key: "cash", label: "Trésorerie", lines: ["cash_end"], essential: true, hint: "les relevés bancaires de tous les comptes" },
+  { key: "rent", label: "Loyer", lines: ["rent"], essential: false, hint: "l'avis de loyer et de charges" },
+  { key: "energy", label: "Énergie et fluides", lines: ["energy"], essential: false, hint: "les factures d'électricité, de gaz et d'eau" },
+  { key: "fees", label: "Frais de paiement", lines: ["payment_fees"], essential: false, hint: "le relevé du terminal de paiement" },
+];
+
+export type CoverState = "ok" | "partial" | "missing";
+export interface CoverRow { key: string; label: string; essential: boolean; state: CoverState; from: string | null; best: string; hint: string }
+
+/** Les natures de pièce du mois (fichiers classés, hors pièces écartées et documents de référence). */
+export function monthKinds(files: FileLike[]): DocKind[] {
+  const out = new Set<DocKind>();
+  for (const f of files) {
+    if (f.doc_role === "ignore") continue;
+    const k = f.detected?.kind;
+    if (isDocKind(k) && k !== "reference" && k !== "other") out.add(k);
+  }
+  return [...out];
+}
+
+/** Complétude des pièces pour le secteur : pour chaque grand poste, la meilleure pièce présente (ou l'absence). */
+export function sectorCoverage(activity: string | null | undefined, kinds: DocKind[]): CoverRow[] | null {
+  const table = lineSources(activity);
+  if (!table) return null;
+  const have = new Set(kinds);
+  return RESTAURANT_GROUPS.map((g) => {
+    const order = table[g.lines[0]] ?? [];
+    const idx = order.findIndex((k) => have.has(k));
+    const best = order[0] ? KIND_LABELS[order[0]] : g.label;
+    return { key: g.key, label: g.label, essential: g.essential, best, hint: g.hint,
+      state: idx === 0 ? "ok" : idx > 0 ? "partial" : "missing", from: idx >= 0 ? KIND_LABELS[order[idx]] : null };
+  });
+}
+
+/** Pièces qui n'ont pas encore de nature (à classer avant la lecture). */
+export function unclassified(files: FileLike[], hasKinds: boolean): FileLike[] {
+  return files.filter((f) => f.doc_role !== "ignore" && (hasKinds ? !isDocKind(f.detected?.kind) : !f.detected?.recognized && !f.doc_role));
+}
+
+/** Pièces déposées ou remplacées après la dernière lecture : la lecture ne les a pas vues. */
+export function filesSinceRead(files: FileLike[], readAt: string | null | undefined): FileLike[] {
+  if (!readAt) return [];
+  return files.filter((f) => f.doc_role !== "ignore" && (f.updated_at ?? f.created_at ?? "") > readAt);
+}
+
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n > 1 ? many : one}`;
+
+export interface GuideInput {
+  activity?: string | null; files: FileLike[]; hasKinds: boolean;
+  requests?: { required?: boolean | null; status?: string | null; label?: string | null }[];
+  sd?: { created_at?: string | null } | null; missingCount: number;
+  isTemplate: boolean; validated: boolean; blocking: string[]; gaps: string[]; pendingEdits: number;
+}
+
+/** Les 4 étapes du mois et leur état. La première étape non faite est « à faire maintenant ». */
+export function monthGuide(i: GuideInput): GuideStep[] {
+  const cov = sectorCoverage(i.activity, monthKinds(i.files));
+  const missEss = (cov ?? []).filter((c) => c.essential && c.state === "missing");
+  const partial = (cov ?? []).filter((c) => c.state === "partial" || (!c.essential && c.state === "missing"));
+  const reqMissing = (i.requests ?? []).filter((r) => r.required && r.status === "attendu");
+  let gather: GuideStep;
+  if (!i.files.length) gather = { key: "gather", title: "Rassembler les pièces", state: "todo", detail: "Aucune pièce pour ce mois.", cta: "Déposer les pièces du mois" };
+  else if (missEss.length || reqMissing.length) gather = { key: "gather", title: "Rassembler les pièces", state: "warn",
+    detail: [missEss.length ? `Manque : ${missEss.map((c) => c.label.toLowerCase()).join(", ")}` : "", reqMissing.length ? `${plural(reqMissing.length, "pièce demandée")} au client pas encore ${reqMissing.length > 1 ? "reçues" : "reçue"}` : ""].filter(Boolean).join(" · ") + ".",
+    cta: "Compléter les pièces" };
+  else gather = { key: "gather", title: "Rassembler les pièces", state: "done",
+    detail: `${plural(i.files.length, "pièce")}${partial.length ? ` · à défaut de mieux pour : ${partial.map((c) => c.label.toLowerCase()).join(", ")}` : cov ? " · tout ce que le secteur attend est là" : ""}.`, cta: "Voir les pièces" };
+
+  const unc = unclassified(i.files, i.hasKinds);
+  const classify: GuideStep = !i.files.length
+    ? { key: "classify", title: "Classer les pièces", state: "todo", detail: "Après le dépôt.", cta: "Classer" }
+    : unc.length
+      ? { key: "classify", title: "Classer les pièces", state: "todo", detail: `${plural(unc.length, "pièce")} sans nature : ${unc.slice(0, 3).map((f) => f.original_name).join(", ")}${unc.length > 3 ? "…" : ""}.`, cta: i.hasKinds ? "Classer avec l'IA" : "Préciser le rôle des pièces" }
+      : { key: "classify", title: "Classer les pièces", state: "done", detail: "Chaque pièce a sa nature : on sait ce qu'elle renseigne.", cta: "Voir le classement" };
+
+  const fresh = filesSinceRead(i.files, i.sd?.created_at);
+  const read: GuideStep = !i.sd
+    ? { key: "read", title: "Lecture par l'IA", state: "todo", detail: i.files.length ? "Les pièces sont là : lance la lecture." : "Après le dépôt et le classement.", cta: "Lancer la lecture" }
+    : fresh.length
+      ? { key: "read", title: "Lecture par l'IA", state: "warn", detail: `${plural(fresh.length, "pièce")} ${fresh.length > 1 ? "arrivées" : "arrivée"} depuis la lecture : relance-la.`, cta: "Relancer la lecture" }
+      : i.missingCount
+        ? { key: "read", title: "Lecture par l'IA", state: "warn", detail: `${plural(i.missingCount, "question")} de l'IA à traiter (pièces manquantes, soldes…).`, cta: "Répondre aux questions" }
+        : { key: "read", title: "Lecture par l'IA", state: "done", detail: "Chiffres lus, aucune question en attente.", cta: "Voir la lecture" };
+
+  let review: GuideStep;
+  if (!i.sd) review = { key: "review", title: "Vérifier et valider", state: "todo", detail: "Après la lecture.", cta: "Relire les chiffres" };
+  else if (!i.isTemplate) review = { key: "review", title: "Vérifier et valider", state: "done", detail: "Chiffres enregistrés (dossier sans modèle).", cta: "Relire les chiffres" };
+  else if (i.validated) review = { key: "review", title: "Vérifier et valider", state: "done", detail: "Chiffres relus et validés : le rapport peut être généré.", cta: "Générer le rapport" };
+  else if (i.pendingEdits) review = { key: "review", title: "Vérifier et valider", state: "warn", detail: `${plural(i.pendingEdits, "correction")} à enregistrer avant de valider.`, cta: "Enregistrer mes corrections" };
+  else if (i.blocking.length) review = { key: "review", title: "Vérifier et valider", state: "blocked", detail: `Bloqué : ${i.blocking[0]}${i.blocking.length > 1 ? ` (+${i.blocking.length - 1})` : ""}`, cta: "Régler les points bloquants" };
+  else review = { key: "review", title: "Vérifier et valider", state: "todo",
+    detail: `Relis chaque chiffre (clic sur la pièce pour vérifier)${i.gaps.length ? `, explique ${i.gaps.length > 1 ? "les écarts" : "l'écart"} : ${i.gaps.join(", ")}` : ""}, puis valide.`, cta: "Relire et valider" };
+
+  return [gather, classify, read, review];
+}
+
+/** L'étape à faire maintenant : la première qui n'est pas faite (sinon aucune). */
+export const currentStep = (steps: GuideStep[]): GuideStep | null => steps.find((s) => s.state !== "done") ?? null;
