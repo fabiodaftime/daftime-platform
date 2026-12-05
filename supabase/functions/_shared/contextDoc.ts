@@ -6,7 +6,8 @@ import { callAnthropic, extractJson, MODELS } from "./anthropic.ts";
 import { insertVersion } from "./versioning.ts";
 
 export const ESTABLISHMENT = `"establishment": { // UNIQUEMENT ce qui est dit explicitement, sinon omets la clé
-    "seats": nombre de places assises, "open_days_per_week": jours d'ouverture par semaine, "services": "déjeuner + dîner"…,
+    "seats": nombre de places assises, "open_days_per_week": jours d'ouverture par semaine,
+    "service_hours_per_day": heures d'ouverture au public par jour d'ouverture (nombre, ex. 12-15 h + 18-22 h = 7), "services": "déjeuner + dîner"…,
     "concept": "bistrot français, 60 places…", "cuisine": string, "address": string, "opening_hours": string,
     "service_charge_pct": pourcentage de service charge, "rent": loyer mensuel (nombre), "headcount": effectif (nombre),
     "average_ticket": "ticket moyen tel que dit", "delivery_platforms": string }`;

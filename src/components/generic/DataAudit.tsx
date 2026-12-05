@@ -13,7 +13,7 @@ interface Trace { src: string; value: number }
 interface Row {
   id: string; label: string; value: number | string | null; unit?: string;
   derived?: boolean; formula?: string; type?: string; note?: string; source?: string; trace?: Trace[];
-  confidence?: 'parsed' | 'single' | 'corroborated' | 'arbitrated' | 'conflict' | 'manual';
+  confidence?: 'parsed' | 'single' | 'corroborated' | 'arbitrated' | 'conflict' | 'manual' | 'estimated';
   candidates?: Candidate[]; why?: string; auto?: number;
 }
 interface Classif { parser?: string; file?: string; role?: string; effRole?: string; manual?: boolean; revenueCandidate?: number | null; note?: string }
@@ -25,6 +25,7 @@ const CONF: Record<string, { label: string; cls: string; Icon: typeof Info }> = 
   arbitrated: { label: 'arbitré', cls: 'bg-amber-100 text-amber-800', Icon: Scale },
   conflict: { label: 'conflit', cls: 'bg-red-100 text-red-700', Icon: GitMerge },
   manual: { label: 'manuel', cls: 'bg-blue-100 text-blue-700', Icon: CircleHelp },
+  estimated: { label: 'estimé', cls: 'bg-amber-50 text-amber-700', Icon: Info },
 };
 const ROLE: Record<string, string> = {
   revenue: 'CA (facturé)', payment: 'Réception', bank: 'Banque', internal: 'Interne',

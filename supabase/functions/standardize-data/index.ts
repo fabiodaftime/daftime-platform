@@ -38,7 +38,7 @@ import { CLASSIFY_SYSTEM, CLASSIFY_TOOL, classifyUserText, mergeRules, sanitizeC
   CP_CATEGORY_LABELS, type BankRule, type CpCategory, type Proposal } from "../_shared/counterparties.ts";
 
 // Changer cette version invalide tout le cache d'extraction (nouveaux parsers → re-lecture).
-const ENGINE_VERSION = "2026-12-06.1"; // relevés « retraits / dépôts / solde » lus par le code ; Sonnet 5.5
+const ENGINE_VERSION = "2026-12-06.2"; // heures de service estimées (jours × heures par jour) ; relevés « retraits / dépôts / solde » lus par le code ; Sonnet 5.5
 // Temps de lecture+parsing (≈ CPU) par appel : marge confortable sous la limite ~2 s de l'edge.
 const PARSE_BUDGET_MS = 800;
 // Temps RÉEL par appel pour les téléchargements (limite edge ~150 s, agrégation + IA à garder derrière).
