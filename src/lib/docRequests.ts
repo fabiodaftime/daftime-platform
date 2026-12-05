@@ -4,10 +4,12 @@
 import { supabase } from '@/integrations/supabase/client';
 import { DOC_CHECKLIST } from '@/lib/docChecklist';
 import { kindsForLabel, nextReminderAt, type DocRequest as BaseRequest, type DocStatus } from '../../supabase/functions/_shared/docRequests';
+import { norm } from '../../supabase/functions/_shared/calls';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const requests = () => supabase.from('client_doc_requests' as any);
 const links = () => supabase.from('client_upload_links' as any);
+const suggestions = () => supabase.from('client_doc_suggestions' as any);
 
 export type { DocStatus };
 /** Une donnée attendue telle que lue en base (avec sa provenance une fois reçue). */
@@ -107,4 +109,62 @@ export async function noteManualReminder(clientId: string, channel: 'whatsapp' |
     await supabase.from('lead_events' as any).insert({ lead_id: l.id, kind: 'relance', detail: `Relance documents manquants (${how})`, author_id: userId });
     await supabase.from('leads' as any).update({ last_event_at: now }).eq('id', l.id);
   }
+}
+
+// ─────────────────────────────────────────── proposées par l'IA d'après un call (phase 61) ──
+export type SuggestionAction = 'ajouter' | 'preciser' | 'pas_dispo';
+export type DocSuggestion = {
+  id: string; call_id: string | null; action: SuggestionAction; request_id: string | null; target_label: string | null;
+  label: string; note: string | null; required: boolean; quote: string | null; at_s: number | null; created_at: string;
+  call?: { title: string | null; started_at: string | null } | null;
+};
+export const SUGGESTED_GROUP = 'Entendu au call';
+
+export async function loadSuggestions(clientId: string): Promise<DocSuggestion[]> {
+  const { data, error } = await suggestions()
+    .select('id, call_id, action, request_id, target_label, label, note, required, quote, at_s, created_at, call:client_calls(title, started_at)')
+    .eq('client_id', clientId).eq('status', 'propose').order('created_at');
+  if (error) throw error;
+  return (data as any[]) ?? [];
+}
+
+/** La donnée de la liste visée par une précision ou un « pas disponible » : par son id, sinon par son libellé. */
+const targetOf = (s: Pick<DocSuggestion, 'request_id' | 'target_label'>, items: DocRequest[]) =>
+  items.find((r) => r.id === s.request_id) ?? (s.target_label ? items.find((r) => norm(r.label) === norm(s.target_label!)) : undefined);
+
+/** Le directeur financier accepte (au besoin après avoir retouché le libellé) : la liste du dossier change.
+ *  Liste encore vide : elle part d'abord de l'aide-mémoire de l'activité, sur lequel l'IA a fait ses propositions. */
+export async function acceptSuggestion(
+  s: DocSuggestion, ctx: { clientId: string; activitySlug?: string | null; userId: string | null },
+  edit?: { label?: string; required?: boolean },
+): Promise<void> {
+  const label = (edit?.label ?? s.label).trim();
+  const required = edit?.required ?? s.required;
+  let items = await loadRequests(ctx.clientId);
+  if (!items.length && ctx.activitySlug) { await initFromTemplate(ctx.clientId, ctx.activitySlug); items = await loadRequests(ctx.clientId); }
+  const target = s.action === 'ajouter' ? undefined : targetOf(s, items);
+  const position = (items.at(-1)?.position ?? items.length) + 1;
+  let requestId: string | null = target?.id ?? null;
+  if (s.action === 'preciser' && target) {
+    const { error } = await requests().update({ label, note: s.note ?? target.note, required: required || target.required, kinds: kindsForLabel(label, s.note ?? target.note ?? '') }).eq('id', target.id);
+    if (error) throw error;
+  } else if (s.action === 'pas_dispo' && target) {
+    const { error } = await requests().update({ status: 'non_dispo' }).eq('id', target.id);
+    if (error) throw error;
+  } else {
+    // Un ajout, ou une cible qui n'est plus dans la liste : la donnée y entre (déjà « pas disponible » si c'est ce qui a été dit).
+    const { data, error } = await requests().insert({
+      client_id: ctx.clientId, position, grp: SUGGESTED_GROUP, label, note: s.note, required: s.action === 'pas_dispo' ? false : required,
+      kinds: kindsForLabel(label, s.note ?? ''), ...(s.action === 'pas_dispo' ? { status: 'non_dispo' } : {}),
+    }).select('id').single();
+    if (error) throw error;
+    requestId = (data as any).id;
+  }
+  const { error } = await suggestions().update({ status: 'accepte', request_id: requestId, label, required, decided_by: ctx.userId, decided_at: new Date().toISOString() }).eq('id', s.id);
+  if (error) throw error;
+}
+
+export async function rejectSuggestion(id: string, userId: string | null): Promise<void> {
+  const { error } = await suggestions().update({ status: 'ecarte', decided_by: userId, decided_at: new Date().toISOString() }).eq('id', id);
+  if (error) throw error;
 }
