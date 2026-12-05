@@ -6,7 +6,7 @@ import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
 import { Button } from '@/components/ui/button';
-import { Globe, Search, FileUp, Wand2, LayoutDashboard, BookOpen, Palette, Trash2, Eye, Loader2, Check, CheckCircle2, AlertCircle, ArrowRight, Home, Activity, FileSearch, ChevronLeft, ChevronRight, SlidersHorizontal, Waypoints, KeyRound, CalendarRange, CalendarClock, ListOrdered, MessageSquare, LayoutTemplate, PlugZap, Mic } from 'lucide-react';
+import { Sigma, Globe, Search, FileUp, Wand2, LayoutDashboard, BookOpen, Palette, Trash2, Eye, Loader2, Check, CheckCircle2, AlertCircle, ArrowRight, Home, Activity, FileSearch, ChevronLeft, ChevronRight, SlidersHorizontal, Waypoints, KeyRound, CalendarRange, CalendarClock, ListOrdered, MessageSquare, LayoutTemplate, PlugZap, Mic } from 'lucide-react';
 import { FlowMapPanel } from '@/components/flows/FlowMapPanel';
 import { RestaurantSetupPanel } from '@/components/generic/RestaurantSetupPanel';
 import { ShopOnboardingPanel } from '@/components/generic/ShopOnboardingPanel';
@@ -40,6 +40,7 @@ import { ConnectorsPanel } from '@/components/generic/ConnectorsPanel';
 import { ClientAccessPanel } from '@/components/generic/ClientAccessPanel';
 import { PointsEditor } from '@/components/generic/PointsEditor';
 import { ReportLayoutPanel } from '@/components/generic/ReportLayoutPanel';
+import { ClientRatiosPanel } from '@/components/generic/ClientRatiosPanel';
 import { invokeFn, currentPeriod, shiftPeriod, periodLabel, DASHBOARD_STATUSES, STATUS_LABELS, logActivity, deleteClient } from '@/lib/genericApi';
 import { CLIENT_CATEGORIES } from '@/lib/staff';
 import { extractTextFromFile } from '@/lib/extractText';
@@ -1225,6 +1226,14 @@ export default function AdminClientCockpit() {
                         {busy === 'guidance' ? <><Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />…</> : 'Enregistrer les consignes'}
                       </Button>
                   </div>
+                </Section>
+                <Section icon={<Sigma className="w-4 h-4" />} title="Ratios du dossier et indicateurs épinglés">
+                  <ClientRatiosPanel clientId={id!} period={period} currency={client.currency ?? 'EUR'}
+                    rows={(((sd?.data?.sections ?? []) as any[]).flatMap((s) => (s.rows ?? []))
+                      .filter((r: any) => r?.id && typeof r.value === 'number')
+                      .map((r: any) => ({ id: r.id as string, label: (r.label as string) ?? r.id, value: r.value as number, unit: r.unit as string | undefined })))}
+                    ratios={(((currentContext as any)?.data?.custom_ratios ?? []) as any[])}
+                    onSaved={loadContext} />
                 </Section>
               </div>
               <Section icon={<Activity className="w-4 h-4" />} title="Repères & verdicts (bon / moyen / alerte)">
