@@ -53,9 +53,9 @@ function Suggestions({ list, busy, onAccept, onReject, templateLabel, listEmpty 
       <ul className="space-y-2">
         {list.map((s) => (
           <li key={s.id} className="rounded-lg border bg-background px-3 py-2.5 text-sm space-y-1.5">
-            <div className="flex items-start gap-2">
+            <div className="flex flex-wrap items-start gap-x-2 gap-y-1.5">
               <span className={`shrink-0 rounded px-1.5 py-0.5 text-[11px] font-medium ${ACTION[s.action].tone}`}>{ACTION[s.action].label}</span>
-              <div className="min-w-0 flex-1">
+              <div className="min-w-[12rem] flex-1">
                 {editing === s.id ? (
                   <div className="flex flex-wrap items-center gap-2">
                     <Input value={draft} onChange={(e) => setDraft(e.target.value)} className="h-8 flex-1 min-w-[180px]" aria-label="Libellé de la donnée" autoFocus />
@@ -70,7 +70,7 @@ function Suggestions({ list, busy, onAccept, onReject, templateLabel, listEmpty 
                   </>
                 )}
               </div>
-              <div className="flex shrink-0 items-center gap-1">
+              <div className="ml-auto flex shrink-0 items-center gap-1">
                 {editing === s.id ? (
                   <>
                     <Button size="sm" className="h-7 px-2 text-xs" disabled={!draft.trim() || !!busy} onClick={() => { onAccept(s, { label: draft, required: req }); setEditing(null); }}><Check className="w-3.5 h-3.5 mr-1" /> Accepter</Button>

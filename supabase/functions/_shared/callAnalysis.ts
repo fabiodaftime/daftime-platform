@@ -169,6 +169,9 @@ async function suggestDocs(admin: SupabaseClient, i: { client_id: string; callId
   return rows.length;
 }
 
+/** Message lisible d'une erreur, y compris celles de la base (objets { message, details }). */
+const errText = (e: unknown) => (e instanceof Error ? e.message : e && typeof e === "object" && "message" in e ? String((e as { message: unknown }).message) : String(e));
+
 const PART = 250_000; // caractères lus par appel ; un call plus long est lu en plusieurs parties, toutes analysées.
 
 /** Analyse un call rattaché : contexte du client + retours sur le rapport. Met à jour le statut du call. */
@@ -252,7 +255,7 @@ export async function analyzeCall(admin: SupabaseClient, callId: string): Promis
       summary: (res.summary ?? "").trim(), items: rows.length, confirmed: (res.confirmed ?? []).filter((id) => knownIds.has(id)).length,
       parts: parts.length, chars: transcript.length,
       context: ctx.status === "fulfilled" ? "ok" : `non mis à jour : ${ctx.reason instanceof Error ? ctx.reason.message : String(ctx.reason)}`,
-      ...(docsWanted ? { docs: docs.status === "fulfilled" ? { proposed: docs.value } : { error: (docs.reason instanceof Error ? docs.reason.message : String(docs.reason)).slice(0, 300) } } : {}),
+      ...(docsWanted ? { docs: docs.status === "fulfilled" ? { proposed: docs.value } : { error: errText(docs.reason).slice(0, 300) } } : {}),
     };
     await admin.from("client_calls").update({ status: "analyse", analysis, analyzed_at: new Date().toISOString(), updated_at: new Date().toISOString() }).eq("id", callId);
     return { items: rows.length, summary: analysis.summary };
