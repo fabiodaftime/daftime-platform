@@ -1,6 +1,7 @@
 // Onboarding RESTAURATION : paramètres STABLES de l'établissement, donnés une fois.
 // Écrit dans clients.cost_params.restaurant (+ soldes bancaires de référence dans cost_params.bank_anchors).
-// Places, effectif et loyer du bail complètent un mois où le document manque (un document prime toujours) :
+// Places, effectif et loyer du bail complètent un mois où le document manque (un document prime toujours) ; les heures
+// de service par jour donnent une estimation des heures de service du mois (jours d'ouverture lus × heures par jour) :
 // voir establishmentFallbacks dans supabase/functions/_shared/standardizeCore.ts.
 // Rien à retaper : ce que le dossier sait déjà (contexte, site, documents du mois, carte des flux) est proposé en tête,
 // et chaque établissement peut porter ses propres champs libres (cost_params.restaurant.custom), transmis à la lecture
@@ -12,7 +13,7 @@ import { Plus, X, Loader2, Save, Check, Sparkles, ArrowDownToLine } from 'lucide
 import { cleanCustom, establishmentSuggestions, type CustomField, type FieldSuggestion, type CustomSuggestion } from '../../../supabase/functions/_shared/establishment';
 
 type Establishment = {
-  seats?: number; headcount?: number; rent?: number; open_days_per_week?: number;
+  seats?: number; headcount?: number; rent?: number; open_days_per_week?: number; service_hours_per_day?: number;
   services?: string; service_charge_pct?: number; concept?: string;
   custom?: CustomField[];
 };
@@ -142,6 +143,7 @@ export function RestaurantSetupPanel({ clientId, currency, initialCosts, bankAcc
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
           <S label="Places assises"><input className={inputCls} type="number" value={e.seats ?? ''} onChange={(ev) => setE({ seats: num(ev.target.value) })} placeholder="ex. 60" /></S>
           <S label="Jours d'ouverture par semaine" hint="Contexte : les jours réels du mois viennent du rapport de caisse."><input className={inputCls} type="number" value={e.open_days_per_week ?? ''} onChange={(ev) => setE({ open_days_per_week: num(ev.target.value) })} placeholder="ex. 6" /></S>
+          <S label="Heures de service par jour" hint="Heures d'ouverture au public par jour d'ouverture (ex. 12-15 h + 18-22 h = 7). Sert à estimer les heures de service du mois quand la caisse ne les donne pas."><input className={inputCls} type="number" step="0.5" value={e.service_hours_per_day ?? ''} onChange={(ev) => setE({ service_hours_per_day: num(ev.target.value) })} placeholder="ex. 7" /></S>
           <S label="Services"><input className={inputCls} value={e.services ?? ''} onChange={(ev) => setE({ services: ev.target.value })} placeholder="ex. déjeuner + dîner" /></S>
           <S label="Concept"><input className={inputCls} value={e.concept ?? ''} onChange={(ev) => setE({ concept: ev.target.value })} placeholder="ex. bistrot français, bar à vin" /></S>
         </div>

@@ -4,10 +4,11 @@
 // Rien n'est écrit tout seul : ce sont des propositions, que le conseiller reprend ou ignore.
 
 export interface CustomField { label: string; value: string; unit?: string }
-export type StandardKey = "seats" | "open_days_per_week" | "services" | "concept" | "rent" | "headcount" | "service_charge_pct";
+export type StandardKey = "seats" | "open_days_per_week" | "service_hours_per_day" | "services" | "concept" | "rent" | "headcount" | "service_charge_pct";
 export const STANDARD_FIELDS: { key: StandardKey; label: string; numeric: boolean }[] = [
   { key: "seats", label: "Places assises", numeric: true },
   { key: "open_days_per_week", label: "Jours d'ouverture par semaine", numeric: true },
+  { key: "service_hours_per_day", label: "Heures de service par jour", numeric: true },
   { key: "services", label: "Services", numeric: false },
   { key: "concept", label: "Concept", numeric: false },
   { key: "rent", label: "Loyer et charges locatives par mois", numeric: true },

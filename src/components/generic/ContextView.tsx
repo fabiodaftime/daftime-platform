@@ -26,7 +26,7 @@ const SECTIONS: Record<string, { label: string; icon: ReactNode }> = {
 };
 const ORDER = ['identity', 'establishment', 'offer', 'figures', 'goals', 'reading_rules', 'watch_points', 'seasonality', 'people', 'open_questions', 'facts', 'signals'];
 const KEY_FR: Record<string, string> = {
-  seats: 'Places assises', open_days_per_week: 'Jours d\'ouverture par semaine', services: 'Services', concept: 'Concept', cuisine: 'Cuisine',
+  seats: 'Places assises', open_days_per_week: 'Jours d\'ouverture par semaine', service_hours_per_day: 'Heures de service par jour', services: 'Services', concept: 'Concept', cuisine: 'Cuisine',
   address: 'Adresse', opening_hours: 'Horaires', service_charge_pct: 'Service charge (%)', rent: 'Loyer mensuel', headcount: 'Effectif',
   average_ticket: 'Ticket moyen', delivery_platforms: 'Plateformes de livraison',
 };

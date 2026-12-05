@@ -22,6 +22,7 @@ export interface EstablishmentParams {
   headcount?: number;          // effectif habituel (équivalent temps plein)
   rent?: number;               // loyer et charges locatives du bail, par mois, dans la devise du dossier
   open_days_per_week?: number; // contexte (jamais converti en jours d'ouverture du mois : ce serait une estimation)
+  service_hours_per_day?: number; // heures d'ouverture au public par jour d'ouverture (ex. 12-15 h + 18-22 h = 7)
   services?: string;           // « déjeuner + dîner », « dîner seul »…
   service_charge_pct?: number; // service charge facturé au client (ex. 10 % à Hong Kong)
   concept?: string;
@@ -29,10 +30,20 @@ export interface EstablishmentParams {
 }
 const ESTABLISHMENT_IDS = ["seats", "headcount", "rent"] as const;
 export const ESTABLISHMENT_SOURCE = "paramètres de l'établissement (saisis à l'onboarding)";
-/** Valeurs de l'établissement à utiliser quand AUCUN document du mois ne les donne (un document prime toujours). */
-export function establishmentFallbacks(values: Record<string, number | undefined>, p?: EstablishmentParams | null): { id: string; value: number }[] {
+const positive = (x: unknown): x is number => typeof x === "number" && isFinite(x) && x > 0;
+/** Valeurs de l'établissement à utiliser quand AUCUN document du mois ne les donne (un document prime toujours).
+ *  Heures de service : jours d'ouverture RÉELS du mois (lus dans la caisse) × heures de service par jour de la fiche
+ *  de l'établissement. C'est une estimation (un jour à horaires réduits n'est pas vu), affichée comme telle. */
+export function establishmentFallbacks(values: Record<string, number | undefined>, p?: EstablishmentParams | null): { id: string; value: number; source?: string; estimated?: boolean }[] {
   if (!p) return [];
-  return ESTABLISHMENT_IDS.filter((id) => values[id] == null && typeof p[id] === "number" && isFinite(p[id]!) && p[id]! > 0).map((id) => ({ id, value: p[id]! }));
+  const out: { id: string; value: number; source?: string; estimated?: boolean }[] =
+    ESTABLISHMENT_IDS.filter((id) => values[id] == null && positive(p[id])).map((id) => ({ id, value: p[id]! }));
+  if (values.service_hours == null && positive(values.open_days) && positive(p.service_hours_per_day)) {
+    const h = p.service_hours_per_day;
+    out.push({ id: "service_hours", value: r2(values.open_days * h), estimated: true,
+      source: `jours d'ouverture du mois (${values.open_days}) × ${String(h).replace(".", ",")} h de service par jour (${ESTABLISHMENT_SOURCE})` });
+  }
+  return out;
 }
 /** Tarif d'un prestataire de paiement : pourcentage du montant payé + part fixe par transaction. */
 export interface PspRate { pct: number; fixed?: number }
@@ -511,8 +522,9 @@ export function finalize(inp: FinalizeInput): { data: Record<string, unknown>; m
   }
   // Restauration : places, effectif et loyer du bail sont stables — repris de l'onboarding si le mois ne les documente pas.
   for (const f of establishmentFallbacks(values, inp.establishment)) {
-    values[f.id] = f.value; sources[f.id] = ESTABLISHMENT_SOURCE; confidence[f.id] = "manual";
-    (m.traces[f.id] ??= []).push({ src: ESTABLISHMENT_SOURCE, value: f.value });
+    const src = f.source ?? ESTABLISHMENT_SOURCE;
+    values[f.id] = f.value; sources[f.id] = src; confidence[f.id] = f.estimated ? "estimated" : "manual";
+    (m.traces[f.id] ??= []).push({ src, value: f.value });
   }
 
   const built = buildStandardized(tpl, values, sources, currency, m.traces);
