@@ -8,7 +8,7 @@ import { invokeFn } from '@/lib/genericApi';
 import { Button } from '@/components/ui/button';
 import { Loader2 } from 'lucide-react';
 
-type Conn = { provider: string; status: string; last_synced_at: string | null; created_at: string; last_error: string | null };
+type Conn = { provider: string; status: string; last_synced_at: string | null; created_at: string; updated_at?: string | null; last_error: string | null };
 // sync : fonction appelée par « Synchroniser » (défaut `${key}-sync`) ; body : champs ajoutés à l'appel.
 type Provider = { key: string; label: string; hint: string; sync?: string; body?: Record<string, unknown> };
 const BANK_VIA_ACCOUNTING = { sync: 'accounting-bank-sync' };
@@ -19,6 +19,13 @@ const PROVIDERS: Provider[] = [
   { key: 'pennylane', label: 'Pennylane', hint: 'transactions et soldes bancaires (le client colle un jeton API en lecture)' },
   { key: 'shopify', label: 'Shopify', hint: 'ventes, produits, stock, versements Shopify Payments' },
 ];
+// Espace client : le client branche lui-même son logiciel comptable (les autres sources passent par l'équipe).
+const CLIENT_KEYS = new Set(['xero', 'quickbooks', 'zoho-books']);
+const CLIENT_HINT: Record<string, string> = {
+  xero: 'ta banque telle qu\'elle est saisie dans Xero : comptes, mouvements, soldes',
+  quickbooks: 'ta banque telle qu\'elle est saisie dans QuickBooks : comptes, mouvements, soldes',
+  'zoho-books': 'tes comptes bancaires Zoho Books : mouvements et soldes',
+};
 type Pending = { id: string; provider: string; shop: string | null; nango_connection_id: string; created_at: string };
 const STATUS: Record<string, { label: string; cls: string }> = {
   active: { label: 'connectée', cls: 'bg-emerald-100 text-emerald-800' },
@@ -28,7 +35,8 @@ const STATUS: Record<string, { label: string; cls: string }> = {
 };
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }) : '—');
 
-export function ConnectorsPanel({ clientId }: { clientId: string }) {
+export function ConnectorsPanel({ clientId, clientMode = false }: { clientId: string; clientMode?: boolean }) {
+  const providers = clientMode ? PROVIDERS.filter((p) => CLIENT_KEYS.has(p.key)) : PROVIDERS;
   const [conns, setConns] = useState<Conn[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
@@ -38,12 +46,15 @@ export function ConnectorsPanel({ clientId }: { clientId: string }) {
   const [pending, setPending] = useState<Pending[]>([]);
   const load = useCallback(async () => {
     const [{ data }, { data: pend }] = await Promise.all([
-      supabase.from('src_connections' as never).select('provider, status, last_synced_at, created_at, last_error').eq('client_id', clientId),
-      supabase.from('src_pending_connections' as never).select('id, provider, shop, nango_connection_id, created_at').order('created_at', { ascending: false }),
+      supabase.from('src_connections' as never).select('provider, status, last_synced_at, created_at, updated_at, last_error').eq('client_id', clientId),
+      clientMode ? Promise.resolve({ data: [] }) // boutiques à rattacher : écran de l'équipe seulement
+        : supabase.from('src_pending_connections' as never).select('id, provider, shop, nango_connection_id, created_at').order('created_at', { ascending: false }),
     ]);
-    setConns((data ?? []) as Conn[]);
+    const list = (data ?? []) as Conn[];
+    setConns(list);
     setPending((pend ?? []) as Pending[]);
-  }, [clientId]);
+    return list;
+  }, [clientId, clientMode]);
 
   // Boutique installée DEPUIS Shopify (sans dossier) → rattachée à ce dossier.
   const attach = async (p: Pending) => {
@@ -72,8 +83,12 @@ export function ConnectorsPanel({ clientId }: { clientId: string }) {
         lang: 'fr',
         onEvent: (e) => {
           if (e.type === 'connect') {
-            setMsg({ kind: 'ok', text: 'Connexion établie. Elle apparaît ici dans quelques secondes.' });
-            window.setTimeout(load, 2500); window.setTimeout(load, 8000);
+            const since = Date.now() - 60_000; // marge pour un écart d'horloge avec la base
+            if (clientMode) { setMsg({ kind: 'ok', text: 'Connexion établie. Récupération de tes comptes…' }); void syncWhenReady(provider, since); }
+            else {
+              setMsg({ kind: 'ok', text: 'Connexion établie. Elle apparaît ici dans quelques secondes.' });
+              window.setTimeout(load, 2500); window.setTimeout(load, 8000);
+            }
           } else if (e.type === 'error') setMsg({ kind: 'err', text: `Connexion refusée : ${e.payload.errorMessage}` });
           else if (e.type === 'close') setBusy(null);
         },
@@ -82,6 +97,19 @@ export function ConnectorsPanel({ clientId }: { clientId: string }) {
     } catch (e) {
       setMsg({ kind: 'err', text: e instanceof Error ? e.message : String(e) }); setBusy(null);
     }
+  };
+
+  // Espace client : la connexion est enregistrée par le webhook Nango quelques secondes après la fenêtre ;
+  // dès qu'elle est là, première lecture des comptes, pour que le client voie tout de suite le résultat.
+  const syncWhenReady = async (provider: string, since: number) => {
+    const p = PROVIDERS.find((x) => x.key === provider);
+    for (let i = 0; i < 10 && p; i++) {
+      await new Promise((ok) => window.setTimeout(ok, 2000));
+      const c = (await load()).find((x) => x.provider === provider);
+      if (c?.status === 'active' && new Date(c.updated_at ?? c.created_at).getTime() >= since) { await sync(p); return; }
+    }
+    setMsg({ kind: 'ok', text: 'Connexion établie. Tes comptes seront lus dans quelques minutes.' });
+    await load();
   };
 
   // Synchronisation (Shopify : ventes mensuelles → registre ; Pennylane, Xero, QuickBooks, Zoho Books : banque → registre).
@@ -95,7 +123,9 @@ export function ConnectorsPanel({ clientId }: { clientId: string }) {
       if (r?.ok === false || r?.error) throw new Error(`${r.error}${r.hint ? ` — ${r.hint}` : ''}`);
       const ms = r?.months ?? [];
       const who = r?.org ? `${r.org} : ` : '';
-      setMsg({ kind: 'ok', text: who + (ms.length ? `${ms.length} mois synchronisés (${ms[0].slice(0, 7)} → ${ms[ms.length - 1].slice(0, 7)}). Relance la standardisation d'un mois pour l'utiliser.` : 'synchronisé, rien de nouveau sur la période.') });
+      setMsg({ kind: 'ok', text: clientMode
+        ? `${who}c'est bon, tes comptes sont reliés${ms.length ? ` (${ms.length} mois récupérés)` : ''}. Ton conseiller s'en sert pour ton prochain rapport.`
+        : who + (ms.length ? `${ms.length} mois synchronisés (${ms[0].slice(0, 7)} → ${ms[ms.length - 1].slice(0, 7)}). Relance la standardisation d'un mois pour l'utiliser.` : 'synchronisé, rien de nouveau sur la période.') });
       await load();
     } catch (e) { setMsg({ kind: 'err', text: e instanceof Error ? e.message : String(e) }); }
     finally { setBusy(null); }
@@ -103,8 +133,8 @@ export function ConnectorsPanel({ clientId }: { clientId: string }) {
 
   return (
     <div>
-      <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-5">
-        {PROVIDERS.map((p) => {
+      <ul className={`grid gap-3 sm:grid-cols-2 xl:grid-cols-3 ${clientMode ? '' : '2xl:grid-cols-5'}`}>
+        {providers.map((p) => {
           const c = conns.find((x) => x.provider === p.key);
           const st = c ? (STATUS[c.status] ?? STATUS.pending) : null;
           return (
@@ -113,20 +143,20 @@ export function ConnectorsPanel({ clientId }: { clientId: string }) {
                 <span className="font-medium">{p.label}</span>
                 <span className={`text-[11px] px-1.5 py-0.5 rounded ${st ? st.cls : 'bg-muted text-muted-foreground'}`}>{st ? st.label : 'non connectée'}</span>
               </div>
-              <span className="text-xs text-muted-foreground">{p.hint}</span>
-              {c && <span className="text-xs text-muted-foreground">depuis le {when(c.created_at)} · dernière synchro {when(c.last_synced_at)}</span>}
-              {c?.last_error && <span className="text-xs text-destructive break-words">{c.last_error}</span>}
+              <span className="text-xs text-muted-foreground">{clientMode ? CLIENT_HINT[p.key] ?? p.hint : p.hint}</span>
+              {c && <span className="text-xs text-muted-foreground">{clientMode ? 'reliée' : 'depuis'} le {when(c.created_at)} · {clientMode ? 'dernière lecture' : 'dernière synchro'} {when(c.last_synced_at)}</span>}
+              {c?.last_error && <span className="text-xs text-destructive break-words">{clientMode ? 'Un souci de lecture : ton conseiller est prévenu.' : c.last_error}</span>}
               {choose?.provider === p.key && (
                 <div className="rounded-md border border-amber-200 bg-amber-50/60 p-2 flex flex-col gap-1.5">
-                  <span className="text-xs">Ce compte donne accès à plusieurs organisations. Laquelle est celle de ce dossier ?</span>
+                  <span className="text-xs">{clientMode ? 'Ton compte donne accès à plusieurs entreprises. Laquelle est la tienne ?' : 'Ce compte donne accès à plusieurs organisations. Laquelle est celle de ce dossier ?'}</span>
                   {choose.orgs.map((o) => (
                     <Button key={o.id} size="sm" variant="outline" className="h-7 justify-start" disabled={!!busy} onClick={() => sync(p, o.id)}>{o.name}</Button>
                   ))}
-                  <span className="text-[11px] text-muted-foreground">Le choix est gardé pour les prochaines synchros. Pour en changer, reconnecte la source.</span>
+                  <span className="text-[11px] text-muted-foreground">{clientMode ? 'Ton choix est gardé. Pour en changer, clique sur Reconnecter.' : 'Le choix est gardé pour les prochaines synchros. Pour en changer, reconnecte la source.'}</span>
                 </div>
               )}
               <div className="mt-auto pt-1.5 flex items-center gap-2">
-                {c?.status === 'active' && (
+                {c?.status === 'active' && !clientMode && (
                   <Button size="sm" className="h-7" disabled={!!busy} onClick={() => sync(p)}>
                     {busy === `sync:${p.key}` ? <><Loader2 className="w-3.5 h-3.5 mr-1 animate-spin" />Synchro…</> : 'Synchroniser'}
                   </Button>
@@ -156,7 +186,9 @@ export function ConnectorsPanel({ clientId }: { clientId: string }) {
         </div>
       )}
       {msg && <p className={`text-xs mt-2 ${msg.kind === 'err' ? 'text-destructive' : 'text-emerald-700'}`}>{msg.text}</p>}
-      <p className="text-xs text-muted-foreground mt-2">Le client (ou toi avec ses accès) autorise l'accès en lecture dans la fenêtre Nango. Aucun mot de passe ni jeton ne transite par Daftime.</p>
+      <p className="text-xs text-muted-foreground mt-2">{clientMode
+        ? "Tu te connectes directement chez ton logiciel et tu autorises une lecture seule : Daftime ne voit jamais ton mot de passe et ne peut rien modifier. Tu peux couper l'accès à tout moment depuis ton logiciel."
+        : "Le client (ou toi avec ses accès) autorise l'accès en lecture dans la fenêtre Nango. Aucun mot de passe ni jeton ne transite par Daftime."}</p>
     </div>
   );
 }

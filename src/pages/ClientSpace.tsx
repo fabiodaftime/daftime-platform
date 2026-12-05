@@ -10,7 +10,7 @@ import { BookingButton } from '@/components/booking/BookingButton';
 import { Button } from '@/components/ui/button';
 import {
   ChevronLeft, ChevronRight, UploadCloud, Activity, FileText, Clock, LayoutDashboard, FolderOpen,
-  MessageCircle, Send, FileBarChart2, ArrowRight, ArrowUpRight, Mail, Phone, Sunrise, Waypoints, Sparkles, CheckCircle2, Eye,
+  MessageCircle, Send, FileBarChart2, ArrowRight, ArrowUpRight, Mail, Phone, Sunrise, Waypoints, Sparkles, CheckCircle2, Eye, PlugZap,
 } from 'lucide-react';
 import { FlowMapView } from '@/components/flows/FlowMapView';
 import type { FlowMap } from '../../supabase/functions/_shared/flowMap';
@@ -18,6 +18,7 @@ import { DashboardFrame } from '@/components/generic/DashboardFrame';
 import { DailyView } from '@/components/generic/DailyView';
 import { KpiPins } from '@/components/generic/KpiPins';
 import { ErrorBoundary } from '@/components/generic/ErrorBoundary';
+import { ConnectorsPanel } from '@/components/generic/ConnectorsPanel';
 import { AppLoading } from '@/components/layout/AppLoading';
 import { CountUp, GrowBar, Item, PageFade, Reveal, Shimmer, Stagger, motion } from '@/components/motion';
 import { currentPeriod, shiftPeriod, periodLabel, logActivity } from '@/lib/genericApi';
@@ -27,7 +28,7 @@ import { ADVISOR } from '@/lib/config';
 const BUCKET = 'client-files';
 const STAFF_ROLES = ['admin', 'manager', 'collaborateur', 'super_admin'];
 
-type TabKey = 'accueil' | 'quotidien' | 'dashboard' | 'flux' | 'documents' | 'assistant' | 'activity';
+type TabKey = 'accueil' | 'quotidien' | 'dashboard' | 'flux' | 'documents' | 'connexions' | 'assistant' | 'activity';
 const NAV: { key: TabKey; label: string; short?: string; icon: ShellNavItem['icon'] }[] = [
   { key: 'accueil', label: 'Accueil', icon: LayoutDashboard },
   { key: 'dashboard', label: 'Rapport', icon: FileBarChart2 },
@@ -35,6 +36,7 @@ const NAV: { key: TabKey; label: string; short?: string; icon: ShellNavItem['ico
   { key: 'assistant', label: 'Questions', icon: MessageCircle },
   { key: 'quotidien', label: 'Au quotidien', short: 'Quotidien', icon: Sunrise },
   { key: 'documents', label: 'Envoyer un document', short: 'Document', icon: FolderOpen },
+  { key: 'connexions', label: 'Mes connexions', short: 'Connexions', icon: PlugZap },
   { key: 'activity', label: 'Activité', icon: Activity },
 ];
 
@@ -748,6 +750,19 @@ export default function ClientSpace() {
                 ) : <p className="text-sm text-muted-foreground mt-2">Les fichiers que tu déposes s'affichent ici, pour que tu saches ce qui est bien arrivé.</p>}
               </section>
             </div>
+          </div>
+        )}
+
+        {tab === 'connexions' && (
+          <div className="space-y-5">
+            <Head eyebrow="Mes connexions" title="Relie ton logiciel comptable"
+              hint={`Une fois relié, ${advisorName} lit directement tes comptes bancaires : plus besoin d'envoyer tes relevés chaque mois. Lecture seule, tu gardes la main.`} />
+            <section className="surface p-5 sm:p-6 min-w-0 max-w-[1800px]">
+              <span className="eyebrow">Ton logiciel</span>
+              <h2 className="font-semibold mt-1">Clique sur celui que tu utilises</h2>
+              <p className="text-sm text-muted-foreground mt-1 mb-4">Une fenêtre s'ouvre : tu te connectes chez ton logiciel, tu choisis ton entreprise et tu acceptes. C'est tout.</p>
+              <ConnectorsPanel clientId={id!} clientMode />
+            </section>
           </div>
         )}
 

@@ -46,3 +46,26 @@ export async function forbidClient(guard: { admin: SupabaseClient; user: User },
   if (!clientId) return json({ error: "client_id requis" }, 400);
   return (await canAccessClient(guard.admin, guard.user.id, clientId)) ? null : json({ error: "Accès refusé à ce dossier" }, 403);
 }
+
+// ---- Accès au dossier par l'équipe OU par le client lui-même ------------------------------------
+// Pour les actions que le client peut faire sur SON dossier (ex. brancher son logiciel comptable).
+// La décision vient de la fonction SQL `has_client_access` (équipe dans son périmètre, ou utilisateur rattaché
+// au dossier dans user_roles), la même que les politiques RLS de lecture.
+export type DossierGuard =
+  | { ok: false; error: string; status: number }
+  | { ok: true; user: User; admin: SupabaseClient; staff: boolean };
+
+export async function requireDossierAccess(req: Request, clientId: string | null | undefined): Promise<DossierGuard> {
+  if (!clientId) return { ok: false, error: "client_id requis", status: 400 };
+  const authHeader = req.headers.get("Authorization") ?? "";
+  if (!authHeader) return { ok: false, error: "Not authenticated", status: 401 };
+  const { data: userData, error } = await userClient(authHeader).auth.getUser();
+  if (error || !userData?.user) return { ok: false, error: "Not authenticated", status: 401 };
+  const admin = serviceClient();
+  const { data: roles } = await admin.from("user_roles").select("role").eq("user_id", userData.user.id);
+  const staff = (roles ?? []).some((r: { role: string }) => STAFF_ROLES.includes(r.role));
+  const { data: allowed, error: rpcErr } = await admin.rpc("has_client_access", { _user_id: userData.user.id, _client_id: clientId });
+  if (rpcErr) { console.error("has_client_access :", rpcErr.message); return { ok: false, error: "Accès refusé à ce dossier", status: 403 }; }
+  if (allowed !== true) return { ok: false, error: "Accès refusé à ce dossier", status: 403 };
+  return { ok: true, user: userData.user, admin, staff };
+}
