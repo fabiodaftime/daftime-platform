@@ -167,8 +167,8 @@ export default function AdminClientCockpit() {
   // Onglet actif stocké dans l'URL (?tab=…) : le bouton « retour » du navigateur restaure
   // l'onglet où l'on était (ex. Audit) au lieu de repartir sur Home.
   const [searchParams, setSearchParams] = useSearchParams();
-  const tab = (searchParams.get('tab') ?? 'home') as 'home' | 'data' | 'audit' | 'context' | 'calls' | 'flows' | 'custom' | 'forecast' | 'dashboard' | 'shop' | 'access';
-  const setTab = (t: 'home' | 'data' | 'audit' | 'context' | 'calls' | 'flows' | 'custom' | 'forecast' | 'dashboard' | 'shop' | 'access') =>
+  const tab = (searchParams.get('tab') ?? 'home') as 'home' | 'data' | 'audit' | 'context' | 'calls' | 'flows' | 'custom' | 'forecast' | 'dashboard' | 'shop' | 'sources' | 'access';
+  const setTab = (t: 'home' | 'data' | 'audit' | 'context' | 'calls' | 'flows' | 'custom' | 'forecast' | 'dashboard' | 'shop' | 'sources' | 'access') =>
     setSearchParams((prev) => { const p = new URLSearchParams(prev); p.set('tab', t); return p; }, { replace: true });
 
   // Libellés lisibles des opérations (pour le bandeau d'état).
@@ -645,6 +645,7 @@ export default function AdminClientCockpit() {
     { key: 'forecast', label: 'Prévisionnel', short: 'Prévu', icon: CalendarRange, group: 'Dossier' },
     { key: 'custom', label: 'Personnalisation', short: 'Perso', icon: Palette, group: 'Dossier' },
     { key: 'shop', label: isResto ? 'Établissement' : 'Paramètres shop', short: isResto ? 'Salle' : 'Shop', icon: SlidersHorizontal, group: 'Dossier' },
+    { key: 'sources', label: 'Connecteurs', short: 'Sources', icon: PlugZap, group: 'Dossier' },
     { key: 'access', label: 'Accès client', short: 'Accès', icon: KeyRound, group: 'Dossier' },
   ];
   const findRow = (id: string) => { for (const sec of editData?.sections ?? []) { const r = (sec.rows ?? []).find((x: any) => x.id === id); if (r) return r; } return null; };
@@ -850,15 +851,10 @@ export default function AdminClientCockpit() {
             <TabHead title="Données du mois"
               hint="Trois étapes, dans l'ordre : déposer les fichiers, laisser l'IA les lire et répondre à ses questions, puis relire et valider les chiffres." />
 
-            {/* Sources branchées en direct : en tête de l'onglet, avant les fichiers — une source connectée évite un dépôt. */}
-            <Section icon={<PlugZap className="w-4 h-4" />} title="Sources connectées"
-              hint="Branchées en direct, en lecture seule : synchronise-les avant de déposer les fichiers, elles remplacent l'export correspondant.">
-              <ConnectorsPanel clientId={id!} />
-            </Section>
-
             {/* 1 colonne, puis 2 (fichiers | lecture + relecture), puis 3 sur très grand écran (une étape par colonne). */}
             <div className="grid gap-5 items-start xl:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] min-[2200px]:grid-cols-[minmax(0,4fr)_minmax(0,4fr)_minmax(0,5fr)]">
-              <Section step={1} title={`Fichiers du mois (${files.length})`} hint="Les exports et pièces du client pour ce mois."
+              <Section step={1} title={`Fichiers du mois (${files.length})`}
+                hint={<>Les exports et pièces du client pour ce mois. Une source branchée dans <button type="button" className="underline text-foreground" onClick={() => setTab('sources')}>Connecteurs</button> remplace l'export correspondant.</>}
                 action={<div className="flex items-center gap-2 flex-wrap">
                   {hasKinds && files.length > 0 && (
                     <Button size="sm" variant="outline" onClick={classify} disabled={!!busy}
@@ -1310,6 +1306,16 @@ export default function AdminClientCockpit() {
               </>
             )}
           </>
+        )}
+
+        {tab === 'sources' && (
+          <div className="space-y-5">
+            <TabHead title="Connecteurs"
+              hint="Les sources du client branchées en direct, en lecture seule : banque via son logiciel comptable (Xero, QuickBooks, Zoho Books, Pennylane), ventes en ligne (Shopify). Une source synchronisée remplace l'export correspondant ; relance ensuite la lecture du mois dans Données." />
+            <Section icon={<PlugZap className="w-4 h-4" />} title="Sources connectées">
+              <ConnectorsPanel clientId={id!} />
+            </Section>
+          </div>
         )}
 
         {tab === 'access' && (
