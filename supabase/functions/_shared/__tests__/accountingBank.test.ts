@@ -3,7 +3,7 @@
 // → mouvements signés (+ entrée, − sortie) et soldes, puis relecture par le moteur comme un relevé Pennylane.
 import { describe, expect, it } from "vitest";
 import {
-  pickOrg, qboLedgerRows, uniqueKeys, xeroBankSummaryBalances, xeroBankTransactionRows, xeroDate, xeroPaymentRows,
+  isOpeningBalance, pickOrg, qboLedgerRows, uniqueKeys, xeroBankSummaryBalances, xeroBankTransactionRows, xeroDate, xeroPaymentRows,
   xeroTransferRows, zohoBalance, zohoBankRows,
 } from "../accountingBank.ts";
 import { bankTxsToPennylaneCsv, isApiBankSource } from "../registry.ts";
@@ -111,6 +111,28 @@ describe("Zoho Books", () => {
     // relevés importés à la main (Wio, Pemo…) : Zoho laisse bank_balance à 0
     expect(zohoBalance({ balance: 9355.44, bank_balance: 0, feed_status: "", feeds_last_refresh_date: "" })).toBe(9355.44);
     expect(zohoBalance({ balance: 871.67 })).toBe(871.67);
+  });
+});
+
+describe("solde d'ouverture", () => {
+  it("n'est pas un encaissement : écarté partout, sans toucher aux libellés qui le mentionnent seulement", () => {
+    expect(isOpeningBalance("Opening Balance")).toBe(true);
+    expect(isOpeningBalance("", "opening balance equity")).toBe(true);
+    expect(isOpeningBalance("Bob's Burger Joint", "Opening balance top-up for new shop")).toBe(false);
+    const col = (key: string) => ({ ColTitle: key, MetaData: [{ Name: "ColKey", Value: key }] });
+    const rep = { Columns: { Column: ["tx_date", "txn_type", "doc_num", "name", "memo", "subt_nat_amount"].map(col) },
+      Rows: { Row: [
+        { type: "Data", ColData: [{ value: "2026-06-26" }, { value: "Deposit", id: "1" }, { value: "" }, { value: "Opening Balance" }, { value: "" }, { value: "5000.00" }] },
+        { type: "Data", ColData: [{ value: "2026-07-02" }, { value: "Expense", id: "2" }, { value: "75" }, { value: "Hicks Hardware" }, { value: "" }, { value: "-228.75" }] },
+      ] } };
+    expect(qboLedgerRows(rep, { id: "35", name: "Checking", currency: "USD" }).map((r) => r.amount)).toEqual([-228.75]);
+    expect(zohoBankRows([
+      { transaction_id: "1", date: "2026-03-05", amount: 1000, debit_or_credit: "debit", transaction_type: "opening_balance" },
+      { transaction_id: "2", date: "2026-03-06", amount: 50, debit_or_credit: "credit", payee: "DEWA" },
+    ], { name: "WIO AED", currency: "AED" }).map((r) => r.amount)).toEqual([-50]);
+    expect(xeroBankTransactionRows([
+      { BankTransactionID: "o", Type: "RECEIVE", Status: "AUTHORISED", DateString: "2026-01-01", Total: 900, BankAccount: { AccountID: "hsbc" }, Reference: "Opening Balance" },
+    ], ACC)).toEqual([]);
   });
 });
 
