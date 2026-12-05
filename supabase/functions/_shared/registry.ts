@@ -6,8 +6,8 @@
 //
 // Deux familles :
 //  - std_facts : un poste d'une source pour un mois (grain mensuel tant que la source n'est que mensuelle) ;
-//  - src_bank_transactions : transactions BRUTES (même table pour fichier Pennylane, API Pennylane,
-//    agrégateur bancaire) — classées À LA LECTURE, donc une règle reclasse tout l'historique.
+//  - src_bank_transactions : transactions BRUTES (même table pour fichier Pennylane, API Pennylane / Xero /
+//    QuickBooks / Zoho Books, agrégateur bancaire) — classées À LA LECTURE, donc une règle reclasse tout l'historique.
 
 import type { ParsedExtract, BankTx } from "./parsers.ts";
 import { classifyDebit } from "./parsers.ts";
@@ -70,6 +70,12 @@ export function readFacts(facts: Fact[]): Record<string, number> {
   for (const k of Object.keys(out)) out[k] = Math.round(out[k] * 100) / 100;
   return out;
 }
+
+// Sources bancaires LUES PAR API (connecteurs comptables) : préférées au relevé déposé, jamais les deux.
+// Chaque connecteur écrit ses transactions brutes sous sa propre source, puis le moteur les relit toutes pareil.
+export const API_BANK_SOURCES = ["pennylane_api", "xero_api", "quickbooks_api", "zoho_books_api"] as const;
+export const API_BANK_LABELS: Record<string, string> = { pennylane_api: "Pennylane", xero_api: "Xero", quickbooks_api: "QuickBooks", zoho_books_api: "Zoho Books" };
+export const isApiBankSource = (s: string | null | undefined): boolean => (API_BANK_SOURCES as readonly string[]).includes(String(s ?? ""));
 
 // Transactions brutes → lignes à écrire (clé stable par client).
 export function bankRows(txs: BankTx[], ctx: { client_id: string; source: string; file_id: string | null }) {

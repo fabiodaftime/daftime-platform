@@ -1,0 +1,181 @@
+// accounting-bank-sync — banque d'un client lue dans SON logiciel comptable (Xero, QuickBooks Online, Zoho Books),
+// via Nango → registre. Staff uniquement. Les jetons OAuth vivent chez Nango, jamais chez nous.
+//  - mouvements bancaires signés → src_bank_transactions (source « xero_api » / « quickbooks_api » / « zoho_books_api »),
+//    relus par le moteur comme ceux de Pennylane (préférés au relevé déposé, jamais les deux) ;
+//  - solde actuel de chaque compte → solde de référence (cost_params.bank_anchors) : la trésorerie de tous les mois
+//    se reconstitue sans saisie.
+// Une écriture comptable se corrige après coup (recatégorisée, supprimée) : chaque synchro REMPLACE la période lue.
+// Body: { client_id, provider: "xero" | "quickbooks" | "zoho-books", from?: "YYYY-MM-01" }  (défaut : 13 mois)
+
+import { corsHeaders, json } from "../_shared/cors.ts";
+import { forbidClient, requireStaff } from "../_shared/guard.ts";
+import { counterparty } from "../_shared/parsers.ts";
+import {
+  type AccBalance, type AccTx, qboLedgerRows, uniqueKeys, xeroBankSummaryBalances, xeroBankTransactionRows,
+  xeroPaymentRows, xeroTransferRows, zohoBalance, zohoBankRows,
+} from "../_shared/accountingBank.ts";
+
+const NANGO_API_URL = Deno.env.get("NANGO_API_URL") ?? "https://api.nango.dev";
+const NANGO_SECRET_KEY = Deno.env.get("NANGO_SECRET_KEY") ?? "";
+const SOURCE: Record<string, string> = { xero: "xero_api", quickbooks: "quickbooks_api", "zoho-books": "zoho_books_api" };
+const LABEL: Record<string, string> = { xero: "Xero", quickbooks: "QuickBooks", "zoho-books": "Zoho Books" };
+
+type Got = { txs: AccTx[]; balances: AccBalance[]; accounts: string[]; warnings: string[] };
+type Get = (path: string, headers?: Record<string, string>) => Promise<any>;
+
+// Appel par le proxy Nango. Nango ne transmet au fournisseur que les en-têtes préfixés « Nango-Proxy- ».
+function nango(connectionId: string, configKey: string, label: string): Get {
+  return async (path, headers = {}) => {
+    const h: Record<string, string> = { Authorization: `Bearer ${NANGO_SECRET_KEY}`, "Connection-Id": connectionId, "Provider-Config-Key": configKey };
+    for (const [k, v] of Object.entries(headers)) h[`Nango-Proxy-${k}`] = v;
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const r = await fetch(`${NANGO_API_URL}/proxy${path}`, { headers: h });
+      if (r.status === 429 && attempt < 3) { await new Promise((ok) => setTimeout(ok, Math.min(Number(r.headers.get("retry-after") ?? 5), 20) * 1000)); continue; }
+      const t = await r.text();
+      if (!r.ok) throw Object.assign(new Error(`${label} ${r.status} : ${t.slice(0, 300)}`), { status: r.status });
+      return t ? JSON.parse(t) : {};
+    }
+    throw new Error(`${label} : trop de requêtes, réessaie dans une minute.`);
+  };
+}
+async function connectionConfig(connectionId: string, configKey: string): Promise<Record<string, any>> {
+  const r = await fetch(`${NANGO_API_URL}/connection/${encodeURIComponent(connectionId)}?provider_config_key=${encodeURIComponent(configKey)}`,
+    { headers: { Authorization: `Bearer ${NANGO_SECRET_KEY}` } });
+  if (!r.ok) return {};
+  const c = await r.json().catch(() => ({}));
+  return (c?.connection_config ?? {}) as Record<string, any>;
+}
+const ymd = (d: string) => d.split("-").map(Number);
+
+// ───────────── Xero : écritures sur les comptes bancaires + solde BankSummary ─────────────
+async function xero(get: Get, cfg: Record<string, any>, from: string, to: string): Promise<Got> {
+  let tenant = String(cfg.tenant_id ?? "");
+  if (!tenant) { const cs = await get("/connections"); tenant = String((cs ?? []).find((c: any) => c.tenantType === "ORGANISATION")?.tenantId ?? cs?.[0]?.tenantId ?? ""); }
+  if (!tenant) throw new Error("Xero : aucune organisation autorisée sur cette connexion.");
+  const H = { "Xero-Tenant-Id": tenant, Accept: "application/json" };
+  const accRes = await get(`/api.xro/2.0/Accounts?where=${encodeURIComponent('Type=="BANK"')}`, H);
+  const accounts = new Map<string, any>((accRes.Accounts ?? []).filter((a: any) => a.Status !== "ARCHIVED").map((a: any) => [String(a.AccountID), a]));
+  if (!accounts.size) throw new Error("Xero : aucun compte bancaire dans cette organisation.");
+  const [y, m, d] = ymd(from);
+  const since = encodeURIComponent(`Date>=DateTime(${y}, ${String(m).padStart(2, "0")}, ${String(d).padStart(2, "0")})`);
+  const paged = async (path: string, key: string) => {
+    const all: any[] = [];
+    for (let page = 1; page <= 200; page++) {
+      const res = await get(`${path}${path.includes("?") ? "&" : "?"}page=${page}`, H);
+      const items = res[key] ?? []; all.push(...items);
+      if (items.length < 100) break;
+    }
+    return all;
+  };
+  const warnings: string[] = [];
+  const txs: AccTx[] = [
+    ...xeroBankTransactionRows(await paged(`/api.xro/2.0/BankTransactions?where=${since}`, "BankTransactions"), accounts),
+    ...xeroPaymentRows(await paged(`/api.xro/2.0/Payments?where=${since}`, "Payments"), accounts),
+  ];
+  try { txs.push(...xeroTransferRows((await get(`/api.xro/2.0/BankTransfers?where=${since}`, H)).BankTransfers ?? [], accounts)); }
+  catch (e) { warnings.push(`virements entre comptes non lus (${e instanceof Error ? e.message.slice(0, 120) : e}) : vérifie l'autorisation « bank transfers » de l'appli Xero`); }
+  let balances: AccBalance[] = [];
+  try { balances = xeroBankSummaryBalances((await get(`/api.xro/2.0/Reports/BankSummary?fromDate=${to}&toDate=${to}`, H)).Reports?.[0], accounts); }
+  catch (e) { warnings.push(`soldes non lus (${e instanceof Error ? e.message.slice(0, 120) : e}) : il faut l'accès aux rapports (rôle de l'utilisateur Xero et autorisation « bank summary »)`); }
+  return { txs: txs.filter((t) => t.date >= from && t.date <= to), balances, accounts: [...accounts.values()].map((a) => String(a.Name)), warnings };
+}
+
+// ───────────── QuickBooks Online : grand livre de chaque compte bancaire + CurrentBalance ─────────────
+async function quickbooks(get: Get, cfg: Record<string, any>, from: string, to: string): Promise<Got> {
+  const realm = String(cfg.realmId ?? "");
+  if (!/^\d+$/.test(realm)) throw new Error("QuickBooks : identifiant de société (realmId) absent de la connexion — reconnecte la source.");
+  const base = `/v3/company/${realm}`;
+  const q = encodeURIComponent("select * from Account where AccountType = 'Bank'");
+  const res = await get(`${base}/query?query=${q}&minorversion=75`, { Accept: "application/json" });
+  const accs = ((res.QueryResponse?.Account ?? []) as any[]).filter((a) => a.Active !== false);
+  if (!accs.length) throw new Error("QuickBooks : aucun compte bancaire dans cette société.");
+  const txs: AccTx[] = [];
+  for (const a of accs) {
+    const rep = await get(`${base}/reports/GeneralLedger?account=${a.Id}&start_date=${from}&end_date=${to}&accounting_method=Cash`
+      + `&columns=tx_date,txn_type,doc_num,name,memo,subt_nat_amount&minorversion=75`, { Accept: "application/json" });
+    txs.push(...qboLedgerRows(rep, { id: String(a.Id), name: String(a.Name), currency: a.CurrencyRef?.value ?? null }));
+  }
+  return { txs, accounts: accs.map((a) => String(a.Name)), warnings: [],
+    balances: accs.filter((a) => isFinite(Number(a.CurrentBalance))).map((a) => ({ account: String(a.Name), balance: Math.round(Number(a.CurrentBalance) * 100) / 100, currency: a.CurrencyRef?.value ?? null })) };
+}
+
+// ───────────── Zoho Books : lignes du flux bancaire de chaque compte + solde ─────────────
+async function zohoBooks(get: Get, _cfg: Record<string, any>, from: string, to: string): Promise<Got> {
+  const orgs = (await get("/books/v3/organizations")).organizations ?? [];
+  const org = orgs.find((o: any) => o.is_default_org) ?? orgs[0];
+  if (!org?.organization_id) throw new Error("Zoho Books : aucune organisation sur ce compte.");
+  const oid = encodeURIComponent(String(org.organization_id));
+  const accs = (((await get(`/books/v3/bankaccounts?organization_id=${oid}&filter_by=Status.Active`)).bankaccounts ?? []) as any[])
+    .filter((a) => String(a.account_type ?? "bank") === "bank");
+  if (!accs.length) throw new Error("Zoho Books : aucun compte bancaire actif dans cette organisation.");
+  const txs: AccTx[] = []; const balances: AccBalance[] = [];
+  for (const a of accs) {
+    const list: any[] = [];
+    for (let page = 1; page <= 300; page++) {
+      const res = await get(`/books/v3/banktransactions?organization_id=${oid}&account_id=${encodeURIComponent(a.account_id)}`
+        + `&date_start=${from}&date_end=${to}&filter_by=Status.All&sort_column=date&page=${page}&per_page=200`);
+      list.push(...(res.banktransactions ?? []));
+      if (!res.page_context?.has_more_page) break;
+    }
+    const acc = { name: String(a.account_name), currency: a.currency_code ?? null };
+    txs.push(...zohoBankRows(list, acc));
+    balances.push({ account: acc.name, balance: zohoBalance(a, list), currency: acc.currency });
+  }
+  return { txs, balances, accounts: accs.map((a) => String(a.account_name)), warnings: [] };
+}
+
+const READERS: Record<string, (get: Get, cfg: Record<string, any>, from: string, to: string) => Promise<Got>> = { xero, quickbooks, "zoho-books": zohoBooks };
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
+  let connId: string | null = null; let adminRef: any = null;
+  try {
+    const guard = await requireStaff(req);
+    if (!guard.ok) return json({ error: guard.error }, guard.status);
+    const { admin } = guard; adminRef = admin;
+    const body = await req.json().catch(() => ({}));
+    const client_id: string | undefined = body.client_id; const provider = String(body.provider ?? "");
+    if (!client_id) return json({ error: "client_id requis" }, 400);
+    if (!READERS[provider]) return json({ error: `provider inconnu : ${provider} (xero, quickbooks ou zoho-books)` }, 400);
+    const forbidden = await forbidClient(guard, client_id); if (forbidden) return forbidden;
+    if (!NANGO_SECRET_KEY) return json({ error: "NANGO_SECRET_KEY manquant côté serveur." }, 500);
+    const now = new Date();
+    const from: string = body.from ?? new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 13, 1)).toISOString().slice(0, 10);
+    const to = now.toISOString().slice(0, 10);
+
+    const { data: conn } = await admin.from("src_connections").select("id, nango_connection_id")
+      .eq("client_id", client_id).eq("provider", provider).eq("status", "active").maybeSingle();
+    if (!conn?.nango_connection_id) return json({ error: `Aucun compte ${LABEL[provider]} connecté pour ce client.` }, 404);
+    connId = conn.id;
+
+    const cfg = await connectionConfig(conn.nango_connection_id, provider);
+    const got = await READERS[provider](nango(conn.nango_connection_id, provider, LABEL[provider]), cfg, from, to);
+    const source = SOURCE[provider];
+    const rows = uniqueKeys(got.txs).map((t) => ({ client_id, source, account: t.account, tx_date: t.date, amount: t.amount, currency: t.currency,
+      label: t.label, counterparty: counterparty(t.label), dedup_key: `${client_id}|${t.key}` }));
+
+    // Remplacement de la période : ce qui a été corrigé ou supprimé dans la compta disparaît aussi ici.
+    const { error: delErr } = await admin.from("src_bank_transactions").delete().eq("client_id", client_id).eq("source", source).gte("tx_date", from);
+    if (delErr) throw delErr;
+    for (let i = 0; i < rows.length; i += 500) {
+      const { error } = await admin.from("src_bank_transactions").upsert(rows.slice(i, i + 500), { onConflict: "dedup_key" });
+      if (error) throw error;
+    }
+    // Soldes de référence : solde actuel de chaque compte, daté d'aujourd'hui.
+    if (got.balances.length) {
+      const { data: cl } = await admin.from("clients").select("cost_params").eq("id", client_id).maybeSingle();
+      const cp = { ...(((cl as { cost_params?: Record<string, unknown> } | null)?.cost_params) ?? {}) } as { bank_anchors?: { account: string; date: string; balance: number; source?: string }[] };
+      const names = new Set(got.balances.map((b) => b.account));
+      cp.bank_anchors = [...(cp.bank_anchors ?? []).filter((a) => !names.has(a.account)), ...got.balances.map((b) => ({ account: b.account, date: to, balance: b.balance, source }))];
+      await admin.from("clients").update({ cost_params: cp }).eq("id", client_id);
+    }
+    await admin.from("src_connections").update({ last_synced_at: new Date().toISOString(), last_error: got.warnings.length ? got.warnings.join(" ; ").slice(0, 500) : null }).eq("id", conn.id);
+    return json({ ok: true, provider, from, transactions: rows.length, accounts: got.accounts, anchors: got.balances.length, warnings: got.warnings,
+      months: [...new Set(rows.map((r) => String(r.tx_date).slice(0, 7)))].sort().map((m) => `${m}-01`) });
+  } catch (e) {
+    console.error("accounting-bank-sync:", e);
+    const msg = e instanceof Error ? e.message : String(e);
+    if (connId && adminRef) await adminRef.from("src_connections").update({ last_error: msg.slice(0, 500) }).eq("id", connId);
+    return json({ error: msg }, 500);
+  }
+});
