@@ -1,0 +1,100 @@
+// foodics-sync — ventes mensuelles de la caisse Foodics d'un dossier → registre de faits (std_facts).
+// Un rapport Foodics « ventes par type de commande » groupé par jour : CA net, remises, annulations, livraison,
+// couverts (sur place), jours d'ouverture, TTC et taxes. Lecture seule ; jeton lu dans Supabase Vault.
+//
+// Body : { client_id, from?: "YYYY-MM-DD" } (défaut : 13 mois à la première synchro, puis les 3 derniers mois).
+// Équipe ou client du dossier (has_client_access).
+
+import { corsHeaders, json } from "../_shared/cors.ts";
+import { requireDossierAccess } from "../_shared/guard.ts";
+import { ratesToReporting } from "../_shared/fx.ts";
+import { aggregateByMonth, foodicsFacts, foodicsHosts, foodicsWindow, type FoodicsEnv, type ReportRow } from "../_shared/foodics.ts";
+
+const ENV: FoodicsEnv = Deno.env.get("FOODICS_ENV") === "sandbox" ? "sandbox" : "production";
+const PER_PAGE = 500, MAX_PAGES = 20;
+
+class FoodicsError extends Error { constructor(public status: number, msg: string) { super(msg); } }
+
+// Appel Foodics avec respect de la limite (429 → attente Retry-After, 20 s au plus, deux fois).
+type FoodicsJson = { data?: unknown; meta?: { last_page?: number }; business_currency?: string };
+async function foodics(url: string, token: string, init: { method?: string; body?: unknown } = {}): Promise<FoodicsJson> {
+  for (let attempt = 0; ; attempt++) {
+    const r = await fetch(url, {
+      method: init.method ?? "GET",
+      headers: { Authorization: `Bearer ${token}`, Accept: "application/json", "Content-Type": "application/json" },
+      ...(init.body ? { body: JSON.stringify(init.body) } : {}),
+    });
+    if (r.status === 429 && attempt < 2) {
+      const wait = Math.min(20, Number(r.headers.get("retry-after")) || 5);
+      await new Promise((ok) => setTimeout(ok, wait * 1000)); continue;
+    }
+    const text = await r.text();
+    if (!r.ok) {
+      let msg = text.slice(0, 300); try { msg = JSON.parse(text)?.message ?? msg; } catch { /* texte brut */ }
+      throw new FoodicsError(r.status, `Foodics ${r.status} : ${msg}`);
+    }
+    return text ? JSON.parse(text) : {};
+  }
+}
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
+  let connId: string | null = null;
+  const body = await req.json().catch(() => ({}));
+  const guard = await requireDossierAccess(req, body.client_id);
+  if (!guard.ok) return json({ error: guard.error }, guard.status);
+  const { admin } = guard;
+  const client_id: string = body.client_id;
+  try {
+    const { data: conn } = await admin.from("src_connections").select("id, external_account_id, last_synced_at")
+      .eq("client_id", client_id).eq("provider", "foodics").eq("status", "active").order("updated_at", { ascending: false }).limit(1).maybeSingle();
+    if (!conn) return json({ error: "Aucune caisse Foodics connectée pour ce dossier." }, 404);
+    connId = conn.id;
+    const { data: token, error: te } = await admin.rpc("connector_token_get", { _connection_id: conn.id });
+    if (te || !token) return json({ error: "Jeton Foodics introuvable : reconnecte la caisse." }, 409);
+
+    const hosts = foodicsHosts(ENV);
+    const { data: client } = await admin.from("clients").select("currency").eq("id", client_id).maybeSingle();
+    const reporting: string = (client as { currency?: string } | null)?.currency ?? "EUR";
+    // Devise de l'établissement (réglages Foodics) ; à défaut, celle du dossier.
+    let currency = reporting;
+    try { const s = await foodics(`${hosts.api}/v5/settings`, token as string); currency = String((s.data as { business_currency?: string } | undefined)?.business_currency ?? s.business_currency ?? reporting).toUpperCase(); }
+    catch (e) { console.warn("foodics settings :", e instanceof Error ? e.message : String(e)); }
+
+    const win = foodicsWindow(new Date(), !conn.last_synced_at, body.from);
+    const rows: ReportRow[] = [];
+    for (let page = 1; page <= MAX_PAGES; page++) {
+      const res = await foodics(`${hosts.reports}/v2/sales-by-order-type`, token as string, {
+        method: "POST", body: { date: `${win.from} - ${win.to}`, group_by: "day_date", page, per_page: PER_PAGE },
+      });
+      const data: ReportRow[] = Array.isArray(res.data) ? (res.data as ReportRow[]) : [];
+      rows.push(...data);
+      const last = Number(res.meta?.last_page);
+      if (data.length < PER_PAGE || (last && page >= last)) break;
+    }
+    const byMonth = aggregateByMonth(rows);
+
+    let factor = 1;
+    if (currency !== reporting) {
+      const months = Object.keys(byMonth).sort();
+      const fx = await ratesToReporting(months[months.length - 1] ?? win.to, reporting);
+      const f = fx.factor[currency];
+      if (!f) throw new Error(`Pas de taux de change ${currency} → ${reporting} : chiffres non enregistrés.`);
+      factor = f;
+    }
+    const facts = foodicsFacts(byMonth, { client_id, business: conn.external_account_id ?? "foodics", factor });
+    if (facts.length) { const { error } = await admin.from("std_facts").upsert(facts, { onConflict: "dedup_key" }); if (error) throw error; }
+    await admin.from("src_connections").update({ last_synced_at: new Date().toISOString(), last_error: null }).eq("id", conn.id);
+    const months = [...new Set(facts.map((f) => f.period))].sort();
+    return json({ ok: true, months, facts: facts.length, rows: rows.length, currency, factor, from: win.from, to: win.to });
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    console.error("foodics-sync:", msg);
+    if (connId) {
+      // 401 : l'établissement a retiré l'accès depuis Foodics → connexion révoquée, à rebrancher.
+      const revoked = e instanceof FoodicsError && e.status === 401;
+      await admin.from("src_connections").update({ last_error: (revoked ? "Accès retiré depuis Foodics : reconnecte la caisse. " : "") + msg.slice(0, 400), ...(revoked ? { status: "revoked" } : {}) }).eq("id", connId);
+    }
+    return json({ error: msg }, e instanceof FoodicsError && e.status === 429 ? 429 : 500);
+  }
+});

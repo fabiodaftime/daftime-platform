@@ -261,7 +261,8 @@ export default function ClientSpace() {
   const navigate = useNavigate();
   const [, setLegacyRedirecting] = useState(false);
 
-  const [tab, setTab] = useState<TabKey>('accueil');
+  // ?tab=connexions : retour d'une connexion faite hors de la page (caisse Foodics).
+  const [tab, setTab] = useState<TabKey>(() => (new URLSearchParams(window.location.search).get('tab') === 'connexions' ? 'connexions' : 'accueil'));
   const [client, setClient] = useState<any>(null);
   const [clientMissing, setClientMissing] = useState(false);
   const [period, setPeriod] = useState(currentPeriod());
@@ -755,12 +756,12 @@ export default function ClientSpace() {
 
         {tab === 'connexions' && (
           <div className="space-y-5">
-            <Head eyebrow="Mes connexions" title="Relie ton logiciel comptable"
-              hint={`Une fois relié, ${advisorName} lit directement tes comptes bancaires : plus besoin d'envoyer tes relevés chaque mois. Lecture seule, tu gardes la main.`} />
+            <Head eyebrow="Mes connexions" title="Relie ton logiciel comptable et ta caisse"
+              hint={`Une fois relié, ${advisorName} lit directement tes comptes bancaires et tes ventes : plus besoin d'envoyer tes relevés ni tes rapports de caisse chaque mois. Lecture seule, tu gardes la main.`} />
             <section className="surface p-5 sm:p-6 min-w-0 max-w-[1800px]">
-              <span className="eyebrow">Ton logiciel</span>
-              <h2 className="font-semibold mt-1">Clique sur celui que tu utilises</h2>
-              <p className="text-sm text-muted-foreground mt-1 mb-4">Une fenêtre s'ouvre : tu te connectes chez ton logiciel, tu choisis ton entreprise et tu acceptes. C'est tout.</p>
+              <span className="eyebrow">Tes logiciels</span>
+              <h2 className="font-semibold mt-1">Clique sur ceux que tu utilises</h2>
+              <p className="text-sm text-muted-foreground mt-1 mb-4">Tu te connectes chez ton logiciel (ou ta caisse), tu choisis ton entreprise et tu acceptes. C'est tout.</p>
               <ConnectorsPanel clientId={id!} clientMode />
             </section>
           </div>

@@ -36,6 +36,7 @@ const PLATFORM = {
   "prospect-trial": true, // « Préparer le dashboard test » depuis la fiche d'un prospect (équipe connectée) : phase 58
   "client-upload": false, // page publique /depot/<jeton> : dépôt de documents sans compte, jeton du lien vérifié dans le code (phase 59)
   "doc-reminders": false, // relances des documents manquants et e-mails de bienvenue, appelée par Make : jeton d'intégration vérifié dans le code (phases 59-60)
+  "foodics-connect": true, "foodics-sync": true, // caisse Foodics branchée en direct (hors Nango), jeton dans Supabase Vault : phase 62
   "stripe-advisory-webhook": false, // paiements Stripe du compte Daftime Advisory : signature Stripe-Signature vérifiée dans le code (phase 60)
 };
 const FORBIDDEN = new Set(["sync-gsheet-to-inputs"]);

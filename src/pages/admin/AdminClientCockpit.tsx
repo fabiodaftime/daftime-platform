@@ -1351,7 +1351,7 @@ export default function AdminClientCockpit() {
         {tab === 'sources' && (
           <div className="space-y-5">
             <TabHead title="Connecteurs"
-              hint="Les sources du client branchées en direct, en lecture seule : banque via son logiciel comptable (Xero, QuickBooks, Zoho Books, Pennylane), ventes en ligne (Shopify). Une source synchronisée remplace l'export correspondant ; relance ensuite la lecture du mois dans Données." />
+              hint="Les sources du client branchées en direct, en lecture seule : banque via son logiciel comptable (Xero, QuickBooks, Zoho Books, Pennylane), ventes en ligne (Shopify), caisse (Foodics). Une source synchronisée remplace l'export correspondant ; relance ensuite la lecture du mois dans Données." />
             <Section icon={<PlugZap className="w-4 h-4" />} title="Sources connectées">
               <ConnectorsPanel clientId={id!} />
             </Section>

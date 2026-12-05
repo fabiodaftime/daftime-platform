@@ -8,6 +8,8 @@ const PEG_USD_AED = 3.6725;
 // Le dollar de Hong Kong est arrimé au dollar US dans une bande 7,75 – 7,85 : le milieu sert de repli
 // (jamais de cours officiel : la BCE fait foi dès qu'elle répond).
 export const PEG_USD_HKD = 7.8;
+// Le riyal saoudien est arrimé au dollar US (1 USD = 3,75 SAR) ; la BCE ne le publie pas (caisses Foodics).
+const PEG_USD_SAR = 3.75;
 // 1 EUR = X (repli si BCE indispo). AED et HKD sont déduits de l'USD par leur parité.
 const FALLBACK_EUR: Record<string, number> = { EUR: 1, USD: 1.08, GBP: 0.85 };
 
@@ -38,6 +40,7 @@ export async function ratesToReporting(
   if (!eur) eur = { ...FALLBACK_EUR };
   if (eur.AED == null && eur.USD != null) eur.AED = eur.USD * PEG_USD_AED; // AED via parité USD
   if (eur.HKD == null && eur.USD != null) eur.HKD = eur.USD * PEG_USD_HKD; // HKD via parité USD (repli)
+  if (eur.SAR == null && eur.USD != null) eur.SAR = eur.USD * PEG_USD_SAR; // SAR via parité USD
 
   // Devise de reporting sans taux : on ne convertit RIEN (un facteur 1 par défaut traiterait la devise comme
   // de l'euro et fausserait tous les montants sans le dire). Les autres devises restent telles quelles, signalées.
