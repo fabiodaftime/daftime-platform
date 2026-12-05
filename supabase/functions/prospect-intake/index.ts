@@ -14,9 +14,12 @@
 //
 // Notification : si le secret PROSPECT_NOTIFY_WEBHOOK est défini, un résumé JSON (sans fichier) y est
 // POSTé quand la demande est complète (ex. un webhook Make qui envoie un e-mail ou un WhatsApp).
-// Volontairement autonome (pas d'import _shared) : une fonction, un fichier, déployable seule.
+// Dossier essai (phase 58) : une demande close avec au moins un fichier crée tout de suite le dossier du prospect,
+// avec ses fichiers, pour préparer son dashboard test (_shared/trial.ts). En tâche de fond : le prospect n'attend pas,
+// et un échec n'empêche jamais son envoi (l'équipe peut relancer depuis sa fiche).
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
+import { ensureTrialForSubmission } from "../_shared/trial.ts";
 
 const BUCKET = "prospect-uploads";
 const MAX_FILES = 10;
@@ -30,6 +33,12 @@ const cors = {
   "Access-Control-Allow-Headers": "content-type",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
+/** Travail après la réponse (le runtime attend sa fin) ; ses erreurs sont journalisées, jamais renvoyées. */
+function background(job: Promise<unknown>) {
+  const p = job.catch((e) => console.error("prospect-intake (dossier essai) :", e instanceof Error ? e.message : e));
+  const ER = (globalThis as { EdgeRuntime?: { waitUntil?: (p: Promise<unknown>) => void } }).EdgeRuntime;
+  if (ER && typeof ER.waitUntil === "function") ER.waitUntil(p);
+}
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json" } });
 
@@ -97,7 +106,10 @@ Deno.serve(async (req) => {
       const { data: closed } = await admin.from("prospect_submissions")
         .update({ status: "received", completed_at: new Date().toISOString(), files })
         .eq("id", id).eq("status", "pending").select("id");
-      if (closed?.length) await notify(row, files);
+      if (closed?.length) {
+        await notify(row, files);
+        if (files.some((f) => f.uploaded)) background(ensureTrialForSubmission(admin, id));
+      }
       return json({ ok: true });
     }
 

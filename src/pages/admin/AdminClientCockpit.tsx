@@ -40,6 +40,7 @@ import { ClientAccessPanel } from '@/components/generic/ClientAccessPanel';
 import { PointsEditor } from '@/components/generic/PointsEditor';
 import { ReportLayoutPanel } from '@/components/generic/ReportLayoutPanel';
 import { invokeFn, currentPeriod, shiftPeriod, periodLabel, DASHBOARD_STATUSES, STATUS_LABELS, logActivity, deleteClient } from '@/lib/genericApi';
+import { CLIENT_CATEGORIES } from '@/lib/staff';
 import { extractTextFromFile } from '@/lib/extractText';
 
 const BUCKET = 'client-files';
@@ -291,12 +292,14 @@ export default function AdminClientCockpit() {
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const [{ data: dRows }, { data: sRows }] = await Promise.all([
+      // Les mois où des fichiers attendent comptent aussi : un dossier essai s'ouvre sur le mois de ses documents.
+      const [{ data: dRows }, { data: sRows }, { data: fRows }] = await Promise.all([
         supabase.from('dashboards' as any).select('period').eq('client_id', id),
         supabase.from('standardized_data' as any).select('period').eq('client_id', id),
+        supabase.from('files' as any).select('period').eq('client_id', id),
       ]);
       if (cancelled) return;
-      const periods = [...new Set([...((dRows as any[]) ?? []), ...((sRows as any[]) ?? [])].map((r) => r.period))]
+      const periods = [...new Set([...((dRows as any[]) ?? []), ...((sRows as any[]) ?? []), ...((fRows as any[]) ?? [])].map((r) => r.period).filter(Boolean))]
         .sort((a, b) => (a < b ? 1 : -1)); // décroissant (plus récent d'abord)
       setAvailablePeriods(periods);
       if (periods.length) setPeriod(periods[0]);
@@ -596,6 +599,21 @@ export default function AdminClientCockpit() {
     await loadClient();
   });
 
+  // Dossier essai (phase 58) : le prospect signe → le dossier passe en production, et son lead en « gagné ».
+  const markSigned = () => run('essai', async () => {
+    if (!confirm(`${client.name} a signé ? Le dossier passe en production (suivi mensuel) et le prospect en « gagné ».`)) return;
+    const { data: ld } = await supabase.from('leads' as any).select('id, stage').eq('client_id', id);
+    for (const l of (ld as any[]) ?? []) {
+      if (l.stage === 'gagne') continue;
+      await supabase.from('leads' as any).update({ stage: 'gagne', last_event_at: new Date().toISOString() }).eq('id', l.id);
+      await supabase.from('lead_events' as any).insert({ lead_id: l.id, kind: 'etape', detail: 'Étape : → Gagné (depuis le dossier)', author_id: user?.id ?? null });
+    }
+    const { error: e } = await supabase.from('clients' as any).update({ category: 'production' }).eq('id', id);
+    if (e) throw e;
+    await loadClient();
+    return 'Dossier passé en production.';
+  });
+
   const removeClient = async () => {
     if (!confirm(`Supprimer définitivement « ${client.name} » et tout son contenu ? Action irréversible.`)) return;
     try { await deleteClient(id!); navigate('/admin/clients'); }
@@ -738,6 +756,23 @@ export default function AdminClientCockpit() {
       }
     >
       <div className="space-y-5">
+        {(client.category === 'essai' || client.category === 'perdu') && (
+          <div className={`surface px-4 sm:px-5 py-3 flex flex-wrap items-center gap-x-4 gap-y-2 border-l-4 ${client.category === 'essai' ? 'border-l-sky-500' : 'border-l-muted-foreground/40'}`}>
+            <div className="flex-1 min-w-0 text-sm">
+              <span className="font-medium">{client.category === 'essai' ? 'Dossier essai' : 'Prospect perdu'}</span>
+              <span className="text-muted-foreground">
+                {client.category === 'essai'
+                  ? ' : dashboard test d\'un prospect, ouvert à toute l\'équipe et hors du suivi mensuel. Ses fichiers et ses calls arrivent ici seuls.'
+                  : ' : ce dossier essai ne compte plus nulle part. Il redevient un essai si le prospect est rouvert dans le suivi commercial.'}
+              </span>
+            </div>
+            {client.category === 'essai' && (
+              <Button size="sm" variant="outline" className="rounded-xl" disabled={busy === 'essai'} onClick={markSigned}>
+                <CheckCircle2 className="w-4 h-4 mr-1.5" /> Le prospect a signé
+              </Button>
+            )}
+          </div>
+        )}
         {/* Fil du mois : où on en est, et l'étape où reprendre. Présent sur tous les onglets. */}
         <div className="surface px-4 sm:px-5 py-3 flex items-center gap-x-5 gap-y-3 flex-wrap">
           <div className="shrink-0" title="Tout est enregistré automatiquement. Tu peux fermer et revenir plus tard pour finaliser : pense à sélectionner le bon mois.">
@@ -792,7 +827,7 @@ export default function AdminClientCockpit() {
         {tab === 'home' && (
           <>
             <TabHead title={client.name}
-              hint={`${client.activity_types?.name ?? 'Activité non renseignée'} · ${client.currency ?? 'EUR'}${client.category ? ` · ${client.category}` : ''}`} />
+              hint={`${client.activity_types?.name ?? 'Activité non renseignée'} · ${client.currency ?? 'EUR'}${client.category ? ` · ${CLIENT_CATEGORIES.find((c) => c.key === client.category)?.label ?? client.category}` : ''}`} />
 
             {homeKpis.length > 0 && (
               <div className={`grid grid-cols-2 gap-3 ${{ 1: 'md:grid-cols-1', 2: 'md:grid-cols-2', 3: 'md:grid-cols-3', 4: 'md:grid-cols-4' }[homeKpis.length] ?? 'md:grid-cols-4'}`}>
