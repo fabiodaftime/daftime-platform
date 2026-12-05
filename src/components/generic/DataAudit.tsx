@@ -4,6 +4,8 @@
 import { useMemo, useState } from 'react';
 import { FileText, ShieldCheck, Info, CircleHelp, GitMerge, FunctionSquare, Copy, Check, AlertTriangle, Scale } from 'lucide-react';
 import { ControlsPanel } from './ControlsPanel';
+import { SourceRefChips } from './SourceDocViewer';
+import type { FileLite } from '../../../supabase/functions/_shared/provenance';
 import { SourceDecisions, type Candidate, type Decide } from './SourceDecisions';
 import { KIND_LABELS, isDocKind, type DocKind } from '../../../supabase/functions/_shared/docKinds';
 
@@ -39,7 +41,7 @@ const fmt = (v: number | string | null, unit?: string) => {
 const expand = (formula: string, valById: Record<string, number>) =>
   formula.replace(/[a-zA-Z_][a-zA-Z0-9_]*/g, (t) => (FUNCS.has(t) ? t : (typeof valById[t] === 'number' && Number.isFinite(valById[t]) ? nf(valById[t]) : t)));
 
-export function DataAudit({ data, activity, busy, onDecide }: { data: any; activity?: string; busy?: boolean; onDecide?: Decide }) {
+export function DataAudit({ data, activity, busy, onDecide, files = [] }: { data: any; activity?: string; busy?: boolean; onDecide?: Decide; files?: FileLite[] }) {
   const [q, setQ] = useState('');
   const [copied, setCopied] = useState(false);
 
@@ -188,6 +190,7 @@ export function DataAudit({ data, activity, busy, onDecide }: { data: any; activ
                       </span>
                     ) : r.trace?.length ? (
                       <span>
+                        <SourceRefChips row={r} files={files} className="mb-1" />
                         {r.trace.length > 1 && <span className="text-[10px] uppercase tracking-wide text-muted-foreground/70">Cumul · {r.trace.length} docs</span>}
                         {r.trace.map((t, j) => <span key={j} className="block text-[11px]">{t.src} <b className="text-foreground tabular-nums">{nf(t.value)}</b></span>)}
                       </span>

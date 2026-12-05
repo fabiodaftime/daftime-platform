@@ -11,6 +11,7 @@
 //   files_period (optionnel) : mois où sont déposés les fichiers, si différent du mois standardisé
 //   (ex. exports janv.→août déposés sur août, standardisation de juillet).
 
+import { attachRefs } from "../_shared/provenance.ts";
 import { corsHeaders, json } from "../_shared/cors.ts";
 import { forbidClient, requireStaff } from "../_shared/guard.ts";
 import { callAnthropic, callAnthropicTool, extractJson, MODELS, type AnthropicMessage } from "../_shared/anthropic.ts";
@@ -88,7 +89,7 @@ ${ctxText ? `CONTEXTE DU DOSSIER (rôle des sources, montage financier — à re
    - RELEVÉ BANCAIRE : catégorise les transactions du mois et additionne par poste. Les encaissements ne sont PAS du CA.
    - EXPORT DE PAIEMENTS : seulement les paiements réussis ; exclus échecs, en attente, remboursements.
    - ANTI-DOUBLE-COMPTAGE : les mouvements internes (virements entre comptes, payouts PSP) vont dans "note", pas dans "values".
-4) Pour chaque valeur, indique OÙ tu l'as trouvée (page / ligne / feuille / zone de l'écran) dans "provenance".
+4) Pour chaque valeur, indique OÙ tu l'as trouvée dans "provenance", en commençant par l'emplacement exact pour que le conseiller retrouve la pièce : « page N » pour un PDF (numéro de page du fichier, 1 = première page), « feuille X, ligne N » pour un tableur, « zone … » pour une capture d'écran ; puis le libellé lu (ex. « page 2, ligne « Total des ventes HT » »).
 
 POSTES POSSIBLES :
 ${lines.map((l) => `- ${l.id} : ${l.label}${l.hint ? ` (${l.hint})` : ""}`).join("\n")}`;
@@ -238,19 +239,28 @@ Deno.serve(async (req) => {
       return guessKind(f.original_name ?? "")?.kind ?? null;
     };
 
-    // MODE « TRANCHER » (onglet Audit) : le conseiller choisit la valeur d'un poste pour ce mois, ou revient au choix
-    // automatique (value absente). Écrit la correction durable du contexte ; le front relance ensuite la standardisation.
+    // MODE « TRANCHER » (onglet Audit, ou « Enregistrer mes corrections » de l'onglet Données) : le conseiller fixe la
+    // valeur d'un ou plusieurs postes pour ce mois, ou revient au choix automatique (value absente). Écrit la correction
+    // durable du contexte (une seule version pour tout le lot) ; le front relance ensuite la standardisation, qui garde
+    // contrôles, traces et origines.
     if (body.mode === "decide") {
-      const lineId = String(body.id ?? "");
-      if (!tpl || !inputLines(tpl).some((l) => l.id === lineId)) return json({ error: "poste inconnu" }, 400);
+      const raw: { id?: unknown; value?: unknown; source?: unknown }[] = Array.isArray(body.decisions)
+        ? body.decisions.slice(0, 200) : [{ id: body.id, value: body.value, source: body.source }];
+      const known = new Set(tpl ? inputLines(tpl).map((l) => l.id) : []);
+      const bad = raw.map((d) => String(d.id ?? "")).filter((lid) => !known.has(lid));
+      if (!raw.length || bad.length) return json({ error: `poste inconnu : ${bad.join(", ") || "aucun"}` }, 400);
       const cur = { ...((ctx?.data as Record<string, unknown>) ?? {}) } as Record<string, unknown> & { value_overrides?: Record<string, Record<string, { value: number; source: string }>> };
       const vo = { ...(cur.value_overrides ?? {}) }; const month = { ...(vo[period] ?? {}) };
-      if (typeof body.value === "number" && isFinite(body.value)) month[lineId] = { value: body.value, source: String(body.source ?? "choix du conseiller dans l'Audit").slice(0, 240) };
-      else delete month[lineId];
+      for (const d of raw) {
+        const lineId = String(d.id);
+        if (typeof d.value === "number" && isFinite(d.value)) month[lineId] = { value: d.value, source: String(d.source ?? "choix du conseiller dans l'Audit").slice(0, 240) };
+        else delete month[lineId];
+      }
       if (Object.keys(month).length) vo[period] = month; else delete vo[period];
       cur.value_overrides = vo;
       await insertVersion(admin, "contexts", { client_id }, { data: cur, created_by: user.id });
-      return json({ ok: true, decided: lineId, value: month[lineId]?.value ?? null });
+      const one = String(raw[0].id);
+      return json({ ok: true, decided: one, value: month[one]?.value ?? null, count: raw.length });
     }
 
     // MODE « CLASSER » : l'IA regarde les documents que ni le nom ni le contenu n'ont permis de classer (PDF, images,
@@ -575,6 +585,8 @@ Deno.serve(async (req) => {
         merged, llmExtracts, factor, fxSource, skipped,
         establishment: sectorOf(activity) === "restaurant" ? costParams?.restaurant : null,
         expectedBreakdowns: (at?.config as { expected_breakdowns?: { key: string; label: string }[] })?.expected_breakdowns });
+      // Origine des chiffres : chaque ligne garde le fichier (identifiant), la page, la feuille ou la ligne qui l'ont donnée.
+      attachRefs(out.data as Parameters<typeof attachRefs>[0], files.map((f) => ({ id: f.id, original_name: f.original_name })));
       const bankAccounts = [...new Set(merged.kept.flatMap((e) => (e.aux?.bankAccounts as string[] | undefined) ?? []))];
       // 6) CONTRÔLES CROISÉS + INDICE DE FIABILITÉ (onglet Audit, accueil) — comparés au mois précédent standardisé.
       const { data: prevSd } = await admin.from("standardized_data").select("data").eq("client_id", client_id).eq("period", prevP).eq("is_current", true).maybeSingle();

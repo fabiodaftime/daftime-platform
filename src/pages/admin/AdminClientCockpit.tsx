@@ -1,7 +1,7 @@
 // Cockpit d'un client générique : contexte → fichiers → charte → standardisation →
 // génération dashboard → workflow de statut → chat d'itération (Phase 3, jalon de preuve).
 import { AppLoading } from '@/components/layout/AppLoading';
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
@@ -167,6 +167,7 @@ export default function AdminClientCockpit() {
   const [history, setHistory] = useState<any[]>([]);
   const [guidanceText, setGuidanceText] = useState('');
   const [auditMsg, setAuditMsg] = useState('');
+  const [correctionNote, setCorrectionNote] = useState('');
   // Onglet actif stocké dans l'URL (?tab=…) : le bouton « retour » du navigateur restaure
   // l'onglet où l'on était (ex. Audit) au lieu de repartir sur Home.
   const [searchParams, setSearchParams] = useSearchParams();
@@ -177,7 +178,7 @@ export default function AdminClientCockpit() {
   // Libellés lisibles des opérations (pour le bandeau d'état).
   const OP_LABELS: Record<string, string> = {
     standardize: 'Standardisation des données', generate: 'Génération du dashboard', validate: 'Validation',
-    'save-sd': 'Enregistrement', recompute: 'Recalcul', status: 'Changement de statut',
+    'save-sd': 'Enregistrement', 'save-corrections': 'Enregistrement des corrections', status: 'Changement de statut',
     files: 'Mise à jour des fichiers', classify: 'Classement des fichiers', decide: 'Enregistrement de ta décision', 'answer-missing': 'Mise à jour des données', counterparties: 'Qualification des contreparties', structured: 'Enregistrement des réponses',
     guidance: 'Enregistrement des consignes', ingest: 'Analyse de la transcription',
     'extract-file': 'Extraction du fichier', context: 'Lecture du contexte', 'context-site': 'Lecture du site du client', 'context-web': 'Recherche sur le web',
@@ -524,30 +525,30 @@ export default function AdminClientCockpit() {
     return summary;
   });
 
-  // Recalcule les dérivés + rejoue les vérifications côté serveur (formules = source unique).
-  const recompute = () => run('recompute', async () => {
-    const activity = editData?.meta?.template;
-    const inputs: Record<string, number> = {};
-    for (const s of editData?.sections ?? []) for (const r of s.rows ?? []) if (!r.derived && typeof r.value === 'number') inputs[r.id] = r.value;
-    const res = await invokeFn<{ data: any }>('template-recompute', { activity, inputs, currency: client?.currency ?? 'EUR' });
-    const oldRows: Record<string, any> = {};
-    for (const s of editData?.sections ?? []) for (const r of s.rows ?? []) oldRows[r.id] = r;
-    const newData = res.data;
-    for (const s of newData.sections ?? []) for (const r of s.rows ?? []) {
-      if (!r.derived) {
-        const old = oldRows[r.id];
-        if (old && old.value === r.value && old.confidence && old.confidence !== 'manual') { r.confidence = old.confidence; r.source = old.source; }
-        else { r.confidence = 'manual'; r.source = old?.source ?? 'saisie manuelle'; }
-      }
-    }
-    setEditData(newData);
+  // Corrections saisies dans « Relecture » : enregistrées comme corrections du mois (contexte du dossier), puis le mois
+  // est relu. Elles survivent donc à toute relecture ultérieure, et le mois garde contrôles, traces et origines (ce que
+  // l'ancien « Recalculer » perdait). Vider une case = revenir à la valeur lue dans les pièces.
+  const saveCorrections = () => run('save-corrections', async () => {
+    if (!pendingEdits.length) return 'Aucune correction à enregistrer.';
+    const why = correctionNote.trim();
+    const decisions = pendingEdits.map((e) => ({ id: e.id, value: e.value, source: why || 'saisie dans la relecture' }));
+    await invokeFn('standardize-data', { client_id: id, period, files_period: stdFilesPeriod(), mode: 'decide', decisions });
+    try { await runStandardize(id!, period, { filesPeriod: stdFilesPeriod(), onProgress: onStdProgress('Mise à jour — ') }); } finally { setStdProgress(null); }
+    await Promise.all([loadStandardized(), loadContext()]);
+    setCorrectionNote('');
+    return `${decisions.length} correction${decisions.length > 1 ? 's' : ''} enregistrée${decisions.length > 1 ? 's' : ''} : ratios recalculés, à revalider.`;
   });
 
   // Valider = porte de confiance : enregistre une version marquée "validée".
   // Insert D'ABORD (is_current), désactivation des autres ENSUITE → jamais de perte de données.
   const validate = () => run('validate', async () => {
     if (!sd || !(editData?.sections?.length)) throw new Error("Aucune donnée standardisée à valider — clique d'abord sur « Standardiser ».");
-    const validated = { ...editData, meta: { ...(editData?.meta ?? {}), validated: true, validated_at: new Date().toISOString() } };
+    if (pendingEdits.length) throw new Error(`${pendingEdits.length} correction${pendingEdits.length > 1 ? 's' : ''} non enregistrée${pendingEdits.length > 1 ? 's' : ''} : clique d'abord sur « Enregistrer mes corrections » (les ratios seront recalculés).`);
+    const v = sd?.data?.meta?.validation;
+    if (v && v.ok === false) throw new Error(`Validation impossible, il reste des points bloquants : ${(v.blocking ?? []).join(' · ')}`);
+    const gaps = ((sd?.data?.controls ?? []) as { label: string; status: string }[]).filter((c) => c.status === 'ecart');
+    if (gaps.length && !window.confirm(`Contrôles en écart : ${gaps.map((c) => c.label).join(', ')}.\n\nValider quand même ? (l'écart doit être expliqué ou corrigé)`)) return KEEP_NOTICE;
+    const validated = { ...(sd.data ?? editData), meta: { ...(editData?.meta ?? {}), validated: true, validated_at: new Date().toISOString() } };
     const { data: last } = await supabase.from('standardized_data' as any).select('version').eq('client_id', id).eq('period', period).order('version', { ascending: false }).limit(1).maybeSingle();
     const version = (((last as any)?.version) ?? 0) + 1;
     const { data: inserted, error: insErr } = await supabase.from('standardized_data' as any).insert({
@@ -629,6 +630,19 @@ export default function AdminClientCockpit() {
   const statuses = DASHBOARD_STATUSES.filter((s) => s !== 'supervision' || client?.requires_supervision);
   const missing: string[] = sd?.missing_items ?? [];
   const isTemplate = !!editData?.meta?.template;
+  // Corrections saisies mais pas encore enregistrées (postes saisis dont la valeur diffère de la version en base).
+  const pendingEdits = useMemo(() => {
+    if (!isTemplate || !sd?.data) return [] as { id: string; label: string; value: number | null }[];
+    const saved: Record<string, unknown> = {};
+    for (const s0 of sd.data.sections ?? []) for (const r of s0.rows ?? []) saved[r.id] = r.value;
+    const out: { id: string; label: string; value: number | null }[] = [];
+    for (const s0 of editData?.sections ?? []) for (const r of s0.rows ?? []) {
+      if (r.derived || !(r.id in saved)) continue;
+      const v = typeof r.value === 'number' && Number.isFinite(r.value) ? r.value : null;
+      if (v !== (typeof saved[r.id] === 'number' ? saved[r.id] : null)) out.push({ id: r.id, label: r.label, value: v });
+    }
+    return out;
+  }, [isTemplate, sd, editData]);
   const validated = !!editData?.meta?.validated;
   const published = dash?.status === 'publie';
   // Synthèse pour la page d'accueil de la fiche.
@@ -1044,11 +1058,17 @@ export default function AdminClientCockpit() {
                 <Section step={3} title="Relecture et validation" hint={isTemplate || !sd ? 'Relis les chiffres, corrige si besoin, puis valide : c\'est ce qui alimente le dashboard.' : 'Relis les chiffres, corrige si besoin, puis enregistre.'}
                   action={<div className="flex items-center gap-2 flex-wrap">
                     {validated && <span className="text-xs inline-flex items-center gap-1 px-2 py-1 rounded-full bg-emerald-100 text-emerald-700">✓ Validé</span>}
-                    {isTemplate && <Button size="sm" variant="outline" onClick={recompute} disabled={!!busy || !sd}>
-                      {busy === 'recompute' ? <><Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />Calcul…</> : 'Recalculer'}
-                    </Button>}
+                    {isTemplate && pendingEdits.length > 0 && <>
+                      <input value={correctionNote} onChange={(e) => setCorrectionNote(e.target.value)} maxLength={200}
+                        placeholder="Pourquoi ? (ex. facture Jebsen oubliée)" title="Motif gardé avec la correction, visible dans l'origine du chiffre"
+                        className="h-8 w-56 bg-background border rounded-md px-2 text-xs outline-none focus:ring-2 focus:ring-primary/30" />
+                      <Button size="sm" variant="outline" onClick={saveCorrections} disabled={!!busy}>
+                        {busy === 'save-corrections' ? <><Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />Enregistrement…</> : `Enregistrer mes corrections (${pendingEdits.length})`}
+                      </Button>
+                    </>}
                     {isTemplate
-                      ? <Button size="sm" onClick={validate} disabled={!!busy || !sd}>
+                      ? <Button size="sm" onClick={validate} disabled={!!busy || !sd || pendingEdits.length > 0 || sd?.data?.meta?.validation?.ok === false}
+                          title={pendingEdits.length ? 'Enregistre d\'abord tes corrections' : sd?.data?.meta?.validation?.ok === false ? `Points bloquants : ${(sd.data.meta.validation.blocking ?? []).join(' · ')}` : undefined}>
                           {busy === 'validate' ? <><Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />…</> : 'Valider'}
                         </Button>
                       : <Button size="sm" onClick={saveStandardized} disabled={!!busy || !sd}>
@@ -1058,7 +1078,18 @@ export default function AdminClientCockpit() {
                   {!sd
                     ? <p className="text-sm text-muted-foreground">Les chiffres du mois s'afficheront ici après la lecture (étape 2).</p>
                     : isTemplate
-                      ? <StandardizedReview data={editData} onInputChange={setInputValue} />
+                      ? <>
+                          {sd?.data?.meta?.validation?.ok === false && (
+                            <p className="mb-3 text-xs rounded-md border border-red-200 bg-red-50 text-red-800 px-3 py-2">
+                              Validation bloquée tant que ces points ne sont pas réglés : {(sd.data.meta.validation.blocking ?? []).join(' · ')}
+                            </p>)}
+                          {pendingEdits.length > 0 && (
+                            <p className="mb-3 text-xs rounded-md border border-amber-200 bg-amber-50 text-amber-900 px-3 py-2">
+                              {pendingEdits.length} correction{pendingEdits.length > 1 ? 's' : ''} en cours ({pendingEdits.map((e) => e.label).join(', ')}).
+                              Enregistre-les : elles seront gardées pour ce mois même si les pièces sont relues, et les ratios recalculés.
+                            </p>)}
+                          <StandardizedReview data={editData} onInputChange={setInputValue} files={files} />
+                        </>
                       : <StandardizedTableEditor value={editData} onChange={setEditData} />}
                   {dataDone && (
                     <div className="mt-4 pt-4 border-t flex items-center gap-2 flex-wrap text-sm">
@@ -1080,7 +1111,7 @@ export default function AdminClientCockpit() {
             <div className="grid gap-5 items-start xl:grid-cols-[minmax(0,1fr)_380px]">
               <Section icon={<FileSearch className="w-4 h-4" />} title="Chiffres et provenance" hint="Chaque indicateur, sa source, sa fiabilité et le détail du calcul.">
                 {sd?.data
-                  ? <DataAudit data={sd.data} activity={client?.activity_types?.slug} busy={!!busy} onDecide={decideValue} />
+                  ? <DataAudit data={sd.data} activity={client?.activity_types?.slug} busy={!!busy} onDecide={decideValue} files={files} />
                   : (
                     <div className="text-sm text-muted-foreground flex items-center gap-3 flex-wrap">
                       <span>Rien à auditer pour ce mois : les données ne sont pas encore standardisées.</span>
@@ -1097,7 +1128,7 @@ export default function AdminClientCockpit() {
                   <Button size="sm" className="mt-2 w-full" onClick={correctData} disabled={!!busy || !auditMsg.trim() || !sd?.data}>
                     {busy === 'audit-correct' ? <><Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />Correction…</> : 'Corriger'}
                   </Button>
-                  {isTemplate && <p className="text-[11px] text-muted-foreground mt-2">Après une correction de valeur, « Recalculer » dans Données remet les ratios dérivés à jour.</p>}
+                  {isTemplate && <p className="text-[11px] text-muted-foreground mt-2">Une valeur corrigée à la main dans Données se garde avec « Enregistrer mes corrections » : les ratios sont recalculés.</p>}
                 </Section>
                 <Section icon={<ArrowRight className="w-4 h-4" />} title="Ensuite">
                   <div className="space-y-2">
