@@ -19,6 +19,12 @@ describe("rattachement d'un call à son dossier", () => {
     expect(matchByTitle("Réunion : devis mensuel et déclaration de TVA", CLIENTS).id).toBeNull();
     expect(nameTokens("Le Pavillon Démo")).toEqual(["pavillon"]);
   });
+  it("reconnaît un dossier par son premier mot distinctif", () => {
+    const all = [...CLIENTS, { id: "skalis", name: "Skalis Middle East" }, { id: "cw", name: "CW Partners" }];
+    expect(matchByTitle("Dashboard Skalis Dubaï - Présentation mensuelle", all).id).toBe("skalis");
+    expect(matchByTitle("Intro Call - Daftime Group (Yann Bourrel)", all).id).toBeNull();
+    expect(matchByTitle("Daftime X Mango SSL : Catch-up projet JV HK", all).id).toBeNull();
+  });
   it("laisse à classer quand deux dossiers se valent", () => {
     const r = matchByTitle("Prime Circle", [...CLIENTS, { id: "prime2", name: "Prime Circle Ventures" }]);
     expect(r.id).toBeNull();
@@ -36,6 +42,7 @@ describe("type de call", () => {
     expect(guessKind("12-03 Flo Prime Circle", { priorCalls: 4, hasPublished: true })).toBe("mensuel");
     expect(guessKind("Point mensuel Le Colvert", { priorCalls: 0, hasPublished: false })).toBe("mensuel");
     expect(guessKind("Le Colvert", { priorCalls: 2, hasPublished: false })).toBe("autre");
+    expect(guessKind("Dashboard Skalis Dubaï - Présentation mensuelle", { priorCalls: 0, hasPublished: false })).toBe("mensuel");
   });
 });
 
@@ -102,6 +109,9 @@ describe("notes Gemini (Google Meet)", () => {
       .toEqual({ title: "Intro Call - Daftime Portugal (20min) between Fabio VIEIRA and Niamke rose Miezan", started_at: "2026-11-27T13:30:00.000Z" });
     expect(parseGeminiTitle("Point mensuel Le Colvert - 2026/12/03 10:00 GMT+08:00 - Notes by Gemini").started_at).toBe("2026-12-03T02:00:00.000Z");
     expect(parseGeminiTitle("Weekly sync - 2026/12/03 10:00 GMT - Notes by Gemini")).toEqual({ title: "Weekly sync", started_at: "2026-12-03T10:00:00.000Z" });
+    expect(parseGeminiTitle("Intro Call - Daftime Group (Gérald Ghislain) - 2026/11/18 08:57 CET - Notes de Gemini"))
+      .toEqual({ title: "Intro Call - Daftime Group (Gérald Ghislain)", started_at: "2026-11-18T07:57:00.000Z" });
+    expect(parseGeminiTitle("Daftime X Mango SSL : Catch-up projet JV HK - 2026/11/06 16:00 WET - Notes de Gemini").started_at).toBe("2026-11-06T16:00:00.000Z");
     expect(peopleInTitle(parseGeminiTitle("Intro Call - Daftime Hong Kong (20min) between Fabio VIEIRA and Mohand Touazi - 2026/12/03 13:01 GMT+04:00 - Notes par Gemini").title))
       .toEqual(["Fabio VIEIRA", "Mohand Touazi"]);
   });

@@ -83,8 +83,22 @@ Deno.serve(async (req) => {
     }
 
     // Un même call déjà reçu : on ne le recrée pas (le script repasse sur les documents récents, Zapier peut renvoyer).
+    // S'il attend encore d'être classé, on profite du nouvel envoi (script plus récent : e-mails des invités, heure
+    // mieux lue) pour corriger ses informations et chercher à nouveau son dossier.
     if (external_id) {
-      const { data: dup } = await admin.from("client_calls").select("id, status").eq("source", source).eq("external_id", external_id).maybeSingle();
+      const { data: dup } = await admin.from("client_calls").select("id, status, analysis").eq("source", source).eq("external_id", external_id).maybeSingle();
+      if (dup && dup.status === "a_classer") {
+        const m = await matchCall(admin, { title, started_at, recorded_by, emails });
+        const prev = (dup.analysis ?? {}) as Record<string, unknown>;
+        const upd: Record<string, unknown> = {
+          title, started_at, duration_s, summary, lead_id: m.lead_id, match_by: m.match_by, updated_at: new Date().toISOString(),
+          analysis: { ...prev, ...(m.candidates.length ? { candidates: m.candidates } : {}), ...(emails.length ? { emails } : {}) },
+        };
+        if (m.client_id) Object.assign(upd, { client_id: m.client_id, kind: await kindFor(admin, m.client_id, title ?? "", dup.id), status: "en_attente" });
+        await admin.from("client_calls").update(upd).eq("id", dup.id);
+        if (m.client_id) analyzeInBackground(admin, dup.id);
+        return json({ ok: true, call_id: dup.id, status: m.client_id ? "en_attente" : dup.status, duplicate: true, rematched: !!m.client_id });
+      }
       if (dup) return json({ ok: true, call_id: dup.id, status: dup.status, duplicate: true });
     }
 

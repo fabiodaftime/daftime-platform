@@ -20,6 +20,8 @@ const STOP = new Set([
   "call", "intro", "introduction", "meeting", "reunion", "rendez", "vous", "rdv", "consultation", "client", "clients", "suivi",
   "mensuel", "mensuelle", "point", "dashboard", "rapport", "daftime", "advisory", "hong", "kong", "dubai", "paris", "lisbonne",
   "portugal", "emirats", "between", "and", "with", "avec", "entre", "pour", "demo", "test", "min", "minutes",
+  "partners", "partner", "services", "service", "agency", "consulting", "real", "estate", "middle", "east", "international",
+  "global", "fictif", "consolide", "presentation", "mensuelle", "catch",
 ]);
 
 /** Mots qui identifient un nom (client, prospect) : 3 lettres et plus, hors mots génériques. */
@@ -30,14 +32,15 @@ export function nameTokens(name: string): string[] {
 export interface NamedRow { id: string; name: string }
 
 /** Dossier dont le nom apparaît dans le titre du call. Un seul gagnant franc, sinon aucun (le call part « à classer »
- *  avec les candidats). Un nom d'un seul mot doit être présent tel quel ; un nom de plusieurs mots, au moins à moitié. */
+ *  avec les candidats). Un nom d'un seul mot doit être présent tel quel ; un nom de plusieurs mots, au moins à moitié,
+ *  ou par son premier mot distinctif (« Dashboard Skalis Dubaï » pour « Skalis Middle East »). */
 export function matchByTitle(title: string, rows: NamedRow[]): { id: string | null; candidates: string[] } {
   const words = new Set(norm(title).split(" "));
   const scored = rows.map((r) => {
     const toks = nameTokens(r.name);
     if (!toks.length) return { id: r.id, score: 0 };
     const hit = toks.filter((t) => words.has(t)).length;
-    const ok = toks.length === 1 ? hit === 1 : hit >= Math.ceil(toks.length / 2);
+    const ok = toks.length === 1 ? hit === 1 : hit >= Math.ceil(toks.length / 2) || (toks[0].length >= 4 && words.has(toks[0]));
     return { id: r.id, score: ok ? hit / toks.length + hit * 0.01 : 0 };
   }).filter((x) => x.score > 0).sort((a, b) => b.score - a.score);
   if (!scored.length) return { id: null, candidates: [] };
@@ -55,8 +58,9 @@ export function peopleInTitle(title: string): string[] {
  *  d'un dossier qui a déjà un rapport publié est un call mensuel de rendu. L'équipe corrige au besoin. */
 export function guessKind(title: string, opts: { priorCalls: number; hasPublished: boolean }): CallKind {
   const t = norm(title);
-  if (/\b(intro|introduction|decouverte|onboarding|presentation|premier|consultation)\b/.test(t)) return "onboarding";
+  // Le rendu mensuel d'abord : « Dashboard Skalis - Présentation mensuelle » n'est pas un premier call.
   if (/\b(mensuel|mensuelle|rendu|restitution|review|revue|bilan|point mensuel)\b/.test(t)) return "mensuel";
+  if (/\b(intro|introduction|decouverte|onboarding|presentation|premier|consultation)\b/.test(t)) return "onboarding";
   if (opts.hasPublished) return "mensuel";
   if (opts.priorCalls === 0) return "onboarding";
   return "autre";
@@ -150,16 +154,24 @@ export function feedbackGuidance(rows: FeedbackRow[], max = 40): string {
 // document « <réunion> - 2026/11/27 17:30 GMT+04:00 - Notes par Gemini » à deux onglets : les notes (résumé, décisions,
 // étapes suivantes, détails) et la TRANSCRIPTION complète, réplique par réplique. C'est la transcription qu'on analyse.
 
-/** Intitulé de la réunion et début du call, lus dans le nom du document Gemini. */
+// Fuseaux écrits en lettres par Google selon le réglage du compte (« 2026/11/18 14:31 CET »), en heures depuis UTC.
+const ZONES: Record<string, number> = {
+  GMT: 0, UTC: 0, WET: 0, WEST: 1, BST: 1, CET: 1, CEST: 2, EET: 2, EEST: 3, MSK: 3, GST: 4, PKT: 5, IST: 5.5,
+  ICT: 7, WIB: 7, HKT: 8, SGT: 8, AWST: 8, CST: 8, JST: 9, KST: 9, AEST: 10, AEDT: 11,
+};
+
+/** Intitulé de la réunion et début du call, lus dans le nom du document Gemini :
+ *  « <réunion> - 2026/11/27 17:30 GMT+04:00 - Notes par Gemini », ou « … - 2026/11/18 14:31 CET - Notes de Gemini ». */
 export function parseGeminiTitle(name: string): { title: string; started_at: string | null } {
-  const m = name.match(/^(.*?)\s*-\s*(\d{4})\/(\d{2})\/(\d{2})\s+(\d{1,2}):(\d{2})\s*(?:GMT|UTC)?\s*([+-]\d{1,2}(?::?\d{2})?)?\s*-\s*(?:Notes|Transcript|Transcription|Enregistrement|Recording)\b.*$/i);
+  const m = name.match(/^(.*?)\s*-\s*(\d{4})\/(\d{2})\/(\d{2})\s+(\d{1,2}):(\d{2})\s*([A-Z]{2,5})?\s*([+-]\d{1,2}(?::?\d{2})?)?\s*-\s*(?:Notes|Transcript|Transcription|Enregistrement|Recording)\b.*$/i);
   if (!m) return { title: name.replace(/\s*-\s*(?:Notes (?:par|by|de) Gemini|Transcript(?:ion)?)\s*$/i, "").trim(), started_at: null };
-  const [, title, y, mo, d, h, mi, tz] = m;
-  let off = "Z";
+  const [, title, y, mo, d, h, mi, zone, tz] = m;
+  let hours = zone ? ZONES[zone.toUpperCase()] ?? null : 0;
   const t = tz?.match(/^([+-])(\d{1,2})(?::?(\d{2}))?$/);
-  if (t) off = `${t[1]}${t[2].padStart(2, "0")}:${t[3] ?? "00"}`;
-  const date = new Date(`${y}-${mo}-${d}T${h.padStart(2, "0")}:${mi}:00${off}`);
-  return { title: title.trim(), started_at: Number.isNaN(date.getTime()) ? null : date.toISOString() };
+  if (t) hours = (hours ?? 0) + (t[1] === "-" ? -1 : 1) * (Number(t[2]) + Number(t[3] ?? 0) / 60);
+  if (hours == null) return { title: title.trim(), started_at: null }; // fuseau inconnu : l'heure du document fera foi
+  const utc = Date.UTC(Number(y), Number(mo) - 1, Number(d), Number(h), Number(mi)) - hours * 3_600_000;
+  return { title: title.trim(), started_at: new Date(utc).toISOString() };
 }
 
 const NOTE_SECTIONS = /^\W*(r[ée]sum[ée]|summary|d[ée]cisions?|[ée]tapes suivantes|next steps|suggested next steps|d[ée]tails|details)\W*$/i;
