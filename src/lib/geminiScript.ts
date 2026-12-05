@@ -4,14 +4,20 @@
 // complète. Rien ne passe par un outil tiers ; un document n'est envoyé qu'une fois (la plateforme ignore aussi les
 // doublons). Les e-mails des invités, souvent en lien dans les notes, sont joints : ils désignent le dossier.
 
-/** Le script, prêt à coller, avec l'adresse personnelle d'envoi de la personne. */
+/** Le script, prêt à coller, avec l'adresse personnelle d'envoi de la personne. La clé part dans un en-tête, pas dans
+ *  l'adresse : elle n'apparaît pas dans les journaux des requêtes. */
 export function geminiScript(url: string): string {
+  const u = new URL(url);
+  const key = u.searchParams.get('token') ?? '';
+  u.search = '';
   return `/**
  * Daftime : envoie à la plateforme les notes Gemini de tes calls Google Meet, avec la transcription complète.
- * Installation : colle ce script dans un nouveau projet sur script.google.com, choisis la fonction « installer »
- * dans la barre du haut, clique sur Exécuter et autorise l'accès. Ensuite il tourne seul, toutes les 15 minutes.
+ * Installation : colle ce script dans un nouveau projet sur script.google.com, À LA PLACE de tout le code existant,
+ * enregistre, choisis la fonction « installer » dans la barre du haut, clique sur Exécuter et autorise l'accès.
+ * Ensuite il tourne seul, toutes les 15 minutes. Version 2.
  */
-const ADRESSE = '${url}';
+const ADRESSE = '${u.toString()}';
+const CLE = '${key}';                             // personnelle : ne la partage pas
 const JOURS_A_REPRENDRE = 30;                    // à l'installation : les calls des 30 derniers jours
 const IGNORER = ['hebdo', 'weekly', 'interne'];  // réunions d'équipe (mots du titre) : jamais envoyées
 
@@ -44,6 +50,9 @@ function envoyerNotesGemini() {
         if (/transcri/i.test(o.getTitle())) transcription.push(corps.getText());
         else {
           notes.push(corps.getText());
+          // Invités affichés en « puces personne » : leur e-mail désigne le dossier du client.
+          let puce = corps.findElement(DocumentApp.ElementType.PERSON);
+          while (puce) { emails.push(puce.getElement().asPerson().getEmail()); puce = corps.findElement(DocumentApp.ElementType.PERSON, puce); }
           const texte = corps.editAsText();
           texte.getTextAttributeIndices().forEach(function (i) {
             const lien = texte.getLinkUrl(i);
@@ -55,7 +64,7 @@ function envoyerNotesGemini() {
     };
     lire(DocumentApp.openById(id).getTabs());
     const r = UrlFetchApp.fetch(ADRESSE, {
-      method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+      method: 'post', contentType: 'application/json', muteHttpExceptions: true, headers: { 'x-call-token': CLE },
       payload: JSON.stringify({ source: 'gemini', id: id, title: nom, created_at: f.getDateCreated().toISOString(),
         notes: notes.join('\\n\\n'), transcript: transcription.join('\\n\\n'), emails: emails }),
     });

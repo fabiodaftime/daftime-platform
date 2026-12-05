@@ -33,7 +33,12 @@ export function CallsInbox() {
   const pending = calls.some(isPending);
   useEffect(() => { if (!pending) return; const t = setInterval(load, 8000); return () => clearInterval(t); }, [pending, load]);
 
-  const toSort = calls.filter((c) => c.status === 'a_classer');
+  const unsorted = calls.filter((c) => c.status === 'a_classer');
+  // Un call non reconnu qui ressemble à un call client (dossiers suggérés, prospect connu, rendu de rapport) passe
+  // devant ; les premiers échanges commerciaux et les réunions restent à part, repliés : ils servent le jour où le
+  // prospect devient client (son premier call nourrit alors le contexte du dossier).
+  const toSort = unsorted.filter(looksLikeClientCall);
+  const others = unsorted.filter((c) => !looksLikeClientCall(c));
   const recent = calls.filter((c) => c.status !== 'a_classer').slice(0, 40);
   const clientName = useMemo(() => Object.fromEntries(clients.map((c) => [c.id, c.name])), [clients]);
 
@@ -55,12 +60,23 @@ export function CallsInbox() {
               <span className="h-8 w-8 grid place-items-center rounded-lg bg-amber-100 text-amber-800 shrink-0"><Inbox className="w-4 h-4" /></span>
               <div className="flex-1">
                 <h2 className="font-semibold leading-8">À classer <span className="num text-muted-foreground font-normal">({toSort.length})</span></h2>
-                <p className="text-xs text-muted-foreground">Calls dont le dossier n'a pas été reconnu : choisis-le, l'analyse part aussitôt.</p>
+                <p className="text-xs text-muted-foreground">Calls clients dont le dossier n'a pas été reconnu : choisis-le, l'analyse part aussitôt.</p>
               </div>
             </div>
             {!loaded ? <p className="text-sm text-muted-foreground">Chargement…</p>
               : !toSort.length ? <p className="text-sm text-muted-foreground">Rien à classer.</p>
               : <ul className="divide-y">{toSort.map((c) => <SortLine key={c.id} c={c} by={c.recorded_by ? names[c.recorded_by] : undefined} clients={clients} clientName={clientName} onDone={load} />)}</ul>}
+            {others.length > 0 && (
+              <details className="mt-4 border-t pt-3">
+                <summary className="text-sm font-medium cursor-pointer select-none">
+                  Premiers échanges et autres calls <span className="num text-muted-foreground font-normal">({others.length})</span>
+                </summary>
+                <p className="text-xs text-muted-foreground mt-1">
+                  Prospects pas encore clients, réunions. Rattache le premier échange quand le prospect devient client : il nourrit le contexte de son dossier.
+                </p>
+                <ul className="divide-y">{others.map((c) => <SortLine key={c.id} c={c} by={c.recorded_by ? names[c.recorded_by] : undefined} clients={clients} clientName={clientName} onDone={load} />)}</ul>
+              </details>
+            )}
           </section>
 
           <section className="surface p-5 sm:p-6">
@@ -100,6 +116,10 @@ export function CallsInbox() {
     </div>
   );
 }
+
+const CLIENT_CALL_WORDS = /dashboard|rapport|reporting|mensuel|restitution|bilan|review|revue|tableau de bord/i;
+const looksLikeClientCall = (c: CallRow) =>
+  (c.analysis?.candidates?.length ?? 0) > 0 || !!c.lead_id || CLIENT_CALL_WORDS.test(c.title ?? '');
 
 function SortLine({ c, by, clients, clientName, onDone }: {
   c: CallRow; by?: string; clients: { id: string; name: string }[]; clientName: Record<string, string>; onDone: () => void;
