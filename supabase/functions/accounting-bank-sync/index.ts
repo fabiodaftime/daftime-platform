@@ -10,7 +10,7 @@
 // le choix (org) est ensuite gardé dans src_connections.external_account_id.
 
 import { corsHeaders, json } from "../_shared/cors.ts";
-import { forbidClient, requireStaff } from "../_shared/guard.ts";
+import { requireDossierAccess } from "../_shared/guard.ts";
 import { counterparty } from "../_shared/parsers.ts";
 import {
   type AccBalance, type AccTx, qboLedgerRows, uniqueKeys, xeroBankSummaryBalances, xeroBankTransactionRows,
@@ -140,14 +140,14 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
   let connId: string | null = null; let adminRef: any = null;
   try {
-    const guard = await requireStaff(req);
-    if (!guard.ok) return json({ error: guard.error }, guard.status);
-    const { admin } = guard; adminRef = admin;
     const body = await req.json().catch(() => ({}));
     const client_id: string | undefined = body.client_id; const provider = String(body.provider ?? "");
-    if (!client_id) return json({ error: "client_id requis" }, 400);
     if (!READERS[provider]) return json({ error: `provider inconnu : ${provider} (xero, quickbooks ou zoho-books)` }, 400);
-    const forbidden = await forbidClient(guard, client_id); if (forbidden) return forbidden;
+    // Équipe dans son périmètre, ou le client sur SON dossier (juste après avoir branché son logiciel).
+    const guard = await requireDossierAccess(req, client_id);
+    if (!guard.ok) return json({ error: guard.error }, guard.status);
+    const { admin } = guard; adminRef = admin;
+    if (!client_id) return json({ error: "client_id requis" }, 400);
     if (!NANGO_SECRET_KEY) return json({ error: "NANGO_SECRET_KEY manquant côté serveur." }, 500);
     const now = new Date();
     const from: string = body.from ?? new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 13, 1)).toISOString().slice(0, 10);
