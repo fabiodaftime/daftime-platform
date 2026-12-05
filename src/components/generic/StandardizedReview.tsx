@@ -2,6 +2,8 @@
 // analysés (rôle + source), détail des calculs (formule + substitution), inputs éditables.
 // Le recalcul des dérivés + la validation sont gérés par le parent (édition → nouvelle version → régénération).
 import { AlertTriangle, Info, ShieldCheck, CircleHelp, GitMerge, FileText, FunctionSquare } from 'lucide-react';
+import { SourceRefChips } from './SourceDocViewer';
+import type { FileLite } from '../../../supabase/functions/_shared/provenance';
 
 interface Row {
   id: string; label: string; value: number | string | null; unit?: string;
@@ -47,9 +49,12 @@ function expand(formula: string, valById: Record<string, number>): string {
 export function StandardizedReview({
   data,
   onInputChange,
+  files = [],
 }: {
   data: any;
   onInputChange: (id: string, value: number | null) => void;
+  /** Pièces du mois : rendent l'origine de chaque chiffre cliquable (ouverture de la pièce à la bonne page). */
+  files?: FileLite[];
 }) {
   const sections: Section[] = Array.isArray(data?.sections) ? data.sections : [];
   const flags: Flag[] = Array.isArray(data?.flags) ? data.flags : [];
@@ -169,7 +174,10 @@ export function StandardizedReview({
                           </span>
                         </span>
                       ) : (
-                        <span title={row.source ?? ''}>{row.source ?? '—'}</span>
+                        <span className="block space-y-1">
+                          <SourceRefChips row={row} files={files} />
+                          <span className="block" title={row.source ?? ''}>{row.source ?? '—'}</span>
+                        </span>
                       )}
                     </td>
                   </tr>
