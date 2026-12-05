@@ -54,11 +54,11 @@ export function formatAmount(cents: number | null | undefined, currency: string)
   return `${n} ${currency.toUpperCase()}`;
 }
 
-/** « 1 500 USD de mise en place, puis 300 USD par mois ». */
+/** « 1 500 USD HT de mise en place, puis 300 USD HT par mois » (prix hors taxes : la TVA éventuelle est calculée par Stripe). */
 export function offerSummary(o: Pick<Offer, "currency" | "setup_amount" | "monthly_amount">): string {
   const parts: string[] = [];
-  if (o.setup_amount) parts.push(`${formatAmount(o.setup_amount, o.currency)} de mise en place`);
-  if (o.monthly_amount) parts.push(`${parts.length ? "puis " : ""}${formatAmount(o.monthly_amount, o.currency)} par mois`);
+  if (o.setup_amount) parts.push(`${formatAmount(o.setup_amount, o.currency)} HT de mise en place`);
+  if (o.monthly_amount) parts.push(`${parts.length ? "puis " : ""}${formatAmount(o.monthly_amount, o.currency)} HT par mois`);
   return parts.join(", ");
 }
 

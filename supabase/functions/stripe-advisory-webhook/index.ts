@@ -9,7 +9,7 @@
 //   3. accès client créé (invitation 7 jours) et e-mail de bienvenue mis en file (client_welcome_mails), envoyé par le
 //      scénario Make qui appelle doc-reminders.
 // Sans numéro de dossier, on tente l'e-mail du payeur (prospect lié à un seul dossier) ; sinon le paiement attend
-// d'être rattaché à la main.
+// d'être rattaché à la main. Les ventes du compte qui ne passent pas par une offre de la plateforme sont ignorées.
 
 import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { InviteError, inviteClient } from "../_shared/clientInvite.ts";
@@ -43,10 +43,13 @@ async function handle(db: SupabaseClient, event: Obj): Promise<"ok" | "ignored" 
   const p = paymentFromSession(session, typeof event.created === "number" ? event.created : undefined);
   if (!p) return "ignored"; // pas encore payée (moyen de paiement différé) : on attendra async_payment_succeeded
 
-  const client_id = await resolveClient(db, p);
   const { data: offer } = p.payment_link_id
     ? await db.from("payment_offers").select("id, label").eq("payment_link_id", p.payment_link_id).maybeSingle()
     : { data: null };
+  // Le compte sert aussi à d'autres ventes (packages e-commerce) : sans numéro de dossier ni lien d'une offre de la
+  // plateforme, ce paiement ne nous concerne pas.
+  if (!p.client_id && !offer) return "ignored";
+  const client_id = await resolveClient(db, p);
   const { data: pay, error: payErr } = await db.from("client_payments")
     .upsert({ ...p, client_id, offer_id: (offer as Obj | null)?.id ?? null }, { onConflict: "checkout_session_id" })
     .select("id").single();

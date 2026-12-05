@@ -27,6 +27,13 @@ create policy payment_offers_admin_write on public.payment_offers for all to aut
   using (public.is_staff_unscoped(auth.uid())) with check (public.is_staff_unscoped(auth.uid()));
 revoke all on public.payment_offers from anon;
 
+-- Offres de départ (compte Stripe Daftime Advisory, produit prod_VktblYIRTF7Ug5, prix mensuels hors taxes, 5 déc. 2026).
+insert into public.payment_offers (label, currency, setup_amount, monthly_amount, payment_link_id, url, position) values
+  ('Mensuel 700 USD', 'usd', null, 70000, 'plink_1UjNoLPeRrIOvNe6kJILqdmE', 'https://buy.stripe.com/5kQbJ3gh39V2g04gzX1sQ04', 0),
+  ('Mensuel 1 000 USD', 'usd', null, 100000, 'plink_1UjNoTPeRrIOvNe6jV24Kyr6', 'https://buy.stripe.com/14A00l6Gtd7e9BG1F31sQ05', 1),
+  ('Mensuel 1 200 USD (plusieurs entités)', 'usd', null, 120000, 'plink_1UjNoUPeRrIOvNe6ghpiJRJe', 'https://buy.stripe.com/fZu4gB3uhffm9BGerP1sQ06', 2)
+on conflict (payment_link_id) do nothing;
+
 -- Paiements reçus (une ligne par session Stripe payée). client_id vide : paiement sans numéro de dossier, à rattacher.
 create table if not exists public.client_payments (
   id uuid primary key default gen_random_uuid(),

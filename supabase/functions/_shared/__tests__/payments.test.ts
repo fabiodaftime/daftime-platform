@@ -13,8 +13,8 @@ describe("paiement Stripe d'un dossier essai", () => {
   it("montants et résumé d'offre", () => {
     expect(formatAmount(150000, "usd")).toBe("1 500 USD");
     expect(formatAmount(29950, "hkd")).toBe("299,50 HKD");
-    expect(offerSummary({ currency: "usd", setup_amount: 150000, monthly_amount: 30000 })).toBe("1 500 USD de mise en place, puis 300 USD par mois");
-    expect(offerSummary({ currency: "aed", setup_amount: null, monthly_amount: 110000 })).toBe("1 100 AED par mois");
+    expect(offerSummary({ currency: "usd", setup_amount: 150000, monthly_amount: 30000 })).toBe("1 500 USD HT de mise en place, puis 300 USD HT par mois");
+    expect(offerSummary({ currency: "aed", setup_amount: null, monthly_amount: 110000 })).toBe("1 100 AED HT par mois");
   });
 
   it("signature des webhooks", async () => {
@@ -42,7 +42,7 @@ describe("paiement Stripe d'un dossier essai", () => {
   it("messages sans tiret long", () => {
     const m = paymentMessage({ firstName: "Guillaume Sejourne", establishment: "Le Colvert", offer: { currency: "usd", setup_amount: 150000, monthly_amount: 30000 }, link: "https://buy.stripe.com/abc" });
     expect(m).toContain("Bonjour Guillaume,");
-    expect(m).toContain("1 500 USD de mise en place, puis 300 USD par mois");
+    expect(m).toContain("1 500 USD HT de mise en place, puis 300 USD HT par mois");
     const w = welcomeEmail({ firstName: "Guillaume", establishment: "Le <Colvert>", link: "https://x.test/bienvenue?invite=a&b" });
     expect(w.subject).toBe("Bienvenue chez Daftime : votre accès au tableau de bord de Le <Colvert>");
     expect(w.html).toContain("Le &lt;Colvert&gt;");
