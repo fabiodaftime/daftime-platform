@@ -10,7 +10,7 @@ import { Globe, Search, FileUp, Wand2, LayoutDashboard, BookOpen, Palette, Trash
 import { FlowMapPanel } from '@/components/flows/FlowMapPanel';
 import { RestaurantSetupPanel } from '@/components/generic/RestaurantSetupPanel';
 import { ShopOnboardingPanel } from '@/components/generic/ShopOnboardingPanel';
-import { DocChecklistPanel } from '@/components/generic/DocChecklistPanel';
+import { DocRequestsPanel } from '@/components/generic/DocRequestsPanel';
 import { AppShell, type ShellNavItem } from '@/components/layout/AppShell';
 import { PageFade } from '@/components/motion';
 import { BrandPanel } from '@/components/generic/BrandPanel';
@@ -767,6 +767,9 @@ export default function AdminClientCockpit() {
               </span>
             </div>
             {client.category === 'essai' && (
+              <Button size="sm" variant="outline" className="rounded-xl" onClick={() => setTab('data')}>Données attendues</Button>
+            )}
+            {client.category === 'essai' && (
               <Button size="sm" variant="outline" className="rounded-xl" disabled={busy === 'essai'} onClick={markSigned}>
                 <CheckCircle2 className="w-4 h-4 mr-1.5" /> Le prospect a signé
               </Button>
@@ -886,6 +889,9 @@ export default function AdminClientCockpit() {
             <TabHead title="Données du mois"
               hint="Trois étapes, dans l'ordre : déposer les fichiers, laisser l'IA les lire et répondre à ses questions, puis relire et valider les chiffres." />
 
+            {/* Données attendues du dossier (phase 59) : ce qu'on attend du client, son lien de dépôt, les relances. */}
+            <DocRequestsPanel clientId={id!} clientName={client.name} activitySlug={(client as any)?.activity_types?.slug} userId={user?.id ?? null} onChange={loadFiles} />
+
             {/* 1 colonne, puis 2 (fichiers | lecture + relecture), puis 3 sur très grand écran (une étape par colonne). */}
             <div className="grid gap-5 items-start xl:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] min-[2200px]:grid-cols-[minmax(0,4fr)_minmax(0,4fr)_minmax(0,5fr)]">
               <Section step={1} title={`Fichiers du mois (${files.length})`}
@@ -955,13 +961,6 @@ export default function AdminClientCockpit() {
                   </button>
                 )}
                 <SourceCoverage clientId={id!} period={period} activity={(client as any)?.activity_types?.slug} refreshKey={files} />
-                {/* Liste des pièces à réclamer au client. */}
-                <div className="mt-5 pt-4 border-t space-y-3">
-                  <details className="border rounded-lg p-3 bg-muted/30">
-                    <summary className="cursor-pointer text-sm font-medium">Documents à demander au client (aide-mémoire)</summary>
-                    <div className="mt-3"><DocChecklistPanel activitySlug={(client as any)?.activity_types?.slug} /></div>
-                  </details>
-                </div>
               </Section>
 
               {/* Étapes 2 et 3 : empilées dans la colonne de droite, puis chacune dans sa colonne sur très grand écran. */}
