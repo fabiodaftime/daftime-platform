@@ -6,12 +6,12 @@
 // tous les dossiers. Une entrée absente du menu reste de toute façon refusée par la page.
 import { useMemo } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Boxes, Briefcase, ClipboardList, FileText, Headset, Home, ListChecks, Settings, Target, Upload, Users } from 'lucide-react';
+import { Boxes, Briefcase, ClipboardList, FileText, Headset, Home, ListChecks, Megaphone, Settings, Target, Upload, Users } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import type { ShellNavItem } from './AppShell';
 
-export type StaffView = 'accueil' | 'production' | 'clients' | 'commercial' | 'checklists';
-export const STAFF_VIEWS: StaffView[] = ['accueil', 'production', 'clients', 'commercial', 'checklists'];
+export type StaffView = 'accueil' | 'production' | 'clients' | 'commercial' | 'publicites' | 'checklists';
+export const STAFF_VIEWS: StaffView[] = ['accueil', 'production', 'clients', 'commercial', 'publicites', 'checklists'];
 
 type Entry = ShellNavItem & { path: string; match?: (pathname: string) => boolean; need?: 'super' | 'all' };
 
@@ -20,6 +20,7 @@ const ENTRIES: Entry[] = [
   { key: 'production', label: 'Production', icon: ClipboardList, path: '/?view=production', group: 'Pilotage' },
   { key: 'clients', label: 'Clients', icon: Briefcase, path: '/?view=clients', group: 'Pilotage', match: (p) => p.startsWith('/admin/clients') },
   { key: 'commercial', label: 'Suivi des leads', short: 'Leads', icon: Target, path: '/?view=commercial', group: 'Commercial' },
+  { key: 'publicites', label: 'Publicités', short: 'Pubs', icon: Megaphone, path: '/?view=publicites', group: 'Commercial' },
   { key: 'prospects', label: 'Envois de documents', short: 'Envois', icon: FileText, path: '/admin/prospects', group: 'Commercial', need: 'all' },
   { key: 'checklists', label: 'Checklists documents', short: 'Checklists', icon: ListChecks, path: '/?view=checklists', group: 'Commercial' },
   { key: 'users', label: 'Utilisateurs', icon: Users, path: '/admin/users', group: 'Configuration', need: 'super' },
