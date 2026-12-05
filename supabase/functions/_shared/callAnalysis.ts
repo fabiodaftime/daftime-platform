@@ -6,10 +6,14 @@
 //      ce qu'il ajouterait, une donnée qu'il voudrait voir, un chiffre qu'il conteste… Chacun devient une consigne
 //      « active » appliquée à chaque génération suivante (voir feedbackGuidance), tant que l'équipe ne l'écarte pas.
 //      Un nouveau retour qui contredit ou précise un ancien le remplace.
+//   3. (dossier essai ou call d'onboarding, phase 61) les données dont le prospect a parlé sont comparées à la liste des
+//      données attendues : l'IA PROPOSE des ajouts, précisions et « pas disponible » (client_doc_suggestions), le
+//      directeur financier tranche dans le cockpit. Un échec de cette lecture n'empêche pas le reste de l'analyse.
 
 import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { callAnthropicTool, MODELS } from "./anthropic.ts";
 import { updateContextFromText } from "./contextDoc.ts";
+import { baselineFor, baselineText, cleanSuggestions, DOC_SUGGEST_SYSTEM, DOC_SUGGEST_TOOL, wantsDocSuggestions, type RawSuggestion } from "./docSuggestions.ts";
 import { chunks, FEEDBACK_CATEGORIES, guessKind, matchByTitle, nameTokens, norm, peopleInTitle, toSeconds, type CallKind } from "./calls.ts";
 
 type Row = Record<string, unknown>;
@@ -135,6 +139,36 @@ const FEEDBACK_TOOL = {
 
 interface Extracted { summary?: string; items?: { category?: string; request?: string; quote?: string; at?: string; replaces?: string[] }[]; confirmed?: string[] }
 
+/** Données attendues proposées à partir du call (phase 61) : comparées à la liste du dossier ou à l'aide-mémoire. */
+async function suggestDocs(admin: SupabaseClient, i: { client_id: string; callId: string; activitySlug: string | null; head: string; parts: string[] }): Promise<number> {
+  const { data: reqs } = await admin.from("client_doc_requests").select("id, label, note, required, status").eq("client_id", i.client_id).order("position").order("created_at");
+  const baseline = baselineFor((reqs ?? []) as { id: string; label: string; note: string | null; required: boolean; status: string }[], i.activitySlug);
+  // Ce que l'équipe a déjà tranché (dans ce call ou un autre) ne se repropose pas ; les propositions encore en attente
+  // des AUTRES calls non plus. Celles de ce call sont refaites.
+  const { data: prev } = await admin.from("client_doc_suggestions").select("action, label, status, call_id").eq("client_id", i.client_id);
+  const prevRows = (prev ?? []) as Row[];
+  const rejected = prevRows.filter((p) => p.status === "ecarte").map((p) => `- ${p.label}`).join("\n");
+  const decided = prevRows.filter((p) => p.status !== "propose" || p.call_id !== i.callId).map((p) => ({ action: String(p.action), label: String(p.label) }));
+
+  const raw: RawSuggestion[] = [];
+  for (let k = 0; k < i.parts.length; k++) {
+    const head = `${i.head}\n\nLISTE DE RÉFÉRENCE (${baseline.source === "liste" ? "données attendues du dossier" : baseline.source === "modele" ? "aide-mémoire de l'activité, la liste du dossier n'est pas encore faite" : "aucune"}) :\n${baselineText(baseline)}`
+      + `\n\nDÉJÀ ÉCARTÉ PAR LE DIRECTEUR FINANCIER :\n${rejected || "rien"}`
+      + (i.parts.length > 1 ? `\n\nTRANSCRIPTION, partie ${k + 1} sur ${i.parts.length} :` : "\n\nTRANSCRIPTION COMPLÈTE :");
+    const { input } = await callAnthropicTool<{ items?: RawSuggestion[] }>({ model: MODELS.quality, system: DOC_SUGGEST_SYSTEM, tool: DOC_SUGGEST_TOOL, max_tokens: 6_000,
+      messages: [{ role: "user", content: `${head}\n\n${i.parts[k]}` }], signal: AbortSignal.timeout(300_000) });
+    if (!input) throw new Error("l'IA n'a pas rendu de propositions");
+    raw.push(...(input.items ?? []));
+  }
+  const rows = cleanSuggestions(raw, baseline.items, decided);
+  await admin.from("client_doc_suggestions").delete().eq("call_id", i.callId).eq("status", "propose");
+  if (rows.length) {
+    const { error } = await admin.from("client_doc_suggestions").insert(rows.map((r) => ({ ...r, client_id: i.client_id, call_id: i.callId })));
+    if (error) throw error;
+  }
+  return rows.length;
+}
+
 const PART = 250_000; // caractères lus par appel ; un call plus long est lu en plusieurs parties, toutes analysées.
 
 /** Analyse un call rattaché : contexte du client + retours sur le rapport. Met à jour le statut du call. */
@@ -146,7 +180,8 @@ export async function analyzeCall(admin: SupabaseClient, callId: string): Promis
   await admin.from("client_calls").update({ status: "en_cours", error: null, updated_at: new Date().toISOString() }).eq("id", callId);
 
   try {
-    const { data: client } = await admin.from("clients").select("name").eq("id", client_id).maybeSingle();
+    const { data: client } = await admin.from("clients").select("name, category, activity_types(slug)").eq("id", client_id).maybeSingle();
+    const activitySlug = ((client as Row | null)?.activity_types as { slug?: string } | null)?.slug ?? null;
     // Le rapport dont le client a parlé (le plus récent à la date du call) : pour comprendre « ce graphique-là ».
     let dq = admin.from("dashboards").select("period, data_json").eq("client_id", client_id).eq("is_current", true).order("period", { ascending: false }).limit(1);
     if (call.period) dq = dq.lte("period", call.period);
@@ -182,9 +217,12 @@ export async function analyzeCall(admin: SupabaseClient, callId: string): Promis
       return out;
     };
     const label = `Call du ${when || "—"}${call.title ? ` · ${String(call.title).slice(0, 80)}` : ""}`;
-    const [fb, ctx] = await Promise.allSettled([
+    const docsHead = `Client : ${client?.name ?? ""}${activitySlug ? `\nActivité : ${activitySlug}` : ""}\nType : ${kindLabel}${when ? ` du ${when}` : ""}${call.title ? `\nIntitulé : ${call.title}` : ""}`;
+    const docsWanted = wantsDocSuggestions((client as Row | null)?.category as string | null, call.kind as string | null);
+    const [fb, ctx, docs] = await Promise.allSettled([
       readFeedback(),
       updateContextFromText(admin, { client_id, text: transcript, label, userId: call.recorded_by ?? null, source: { type: "call", extra: { call_id: callId } } }),
+      docsWanted ? suggestDocs(admin, { client_id, callId, activitySlug, head: docsHead, parts }) : Promise.resolve(null),
     ]);
     if (fb.status === "rejected") throw fb.reason;
     const res = fb.value;
@@ -214,6 +252,7 @@ export async function analyzeCall(admin: SupabaseClient, callId: string): Promis
       summary: (res.summary ?? "").trim(), items: rows.length, confirmed: (res.confirmed ?? []).filter((id) => knownIds.has(id)).length,
       parts: parts.length, chars: transcript.length,
       context: ctx.status === "fulfilled" ? "ok" : `non mis à jour : ${ctx.reason instanceof Error ? ctx.reason.message : String(ctx.reason)}`,
+      ...(docsWanted ? { docs: docs.status === "fulfilled" ? { proposed: docs.value } : { error: (docs.reason instanceof Error ? docs.reason.message : String(docs.reason)).slice(0, 300) } } : {}),
     };
     await admin.from("client_calls").update({ status: "analyse", analysis, analyzed_at: new Date().toISOString(), updated_at: new Date().toISOString() }).eq("id", callId);
     return { items: rows.length, summary: analysis.summary };

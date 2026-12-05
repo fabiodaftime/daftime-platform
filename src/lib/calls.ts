@@ -10,7 +10,7 @@ export type FeedbackStatus = 'actif' | 'ecarte' | 'remplace' | 'fait';
 export interface CallRow {
   id: string; created_at: string; source: string; recorded_by: string | null; title: string | null; started_at: string | null;
   duration_s: number | null; summary: string | null; client_id: string | null; lead_id: string | null; match_by: string | null;
-  kind: CallKind | null; period: string | null; status: CallStatus; analysis: { summary?: string; items?: number; confirmed?: number; context?: string; candidates?: string[]; parts?: number; chars?: number; emails?: string[]; notes_only?: boolean };
+  kind: CallKind | null; period: string | null; status: CallStatus; analysis: { summary?: string; items?: number; confirmed?: number; context?: string; candidates?: string[]; parts?: number; chars?: number; emails?: string[]; notes_only?: boolean; docs?: { proposed?: number; error?: string } };
   analyzed_at: string | null; error: string | null;
   clients?: { name: string } | null; leads?: { name: string | null; company: string | null } | null;
 }

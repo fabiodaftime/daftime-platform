@@ -2,15 +2,18 @@
 // sans compte et les relances. La liste part de l'aide-mémoire de l'activité, puis le directeur financier la règle
 // librement (ajouter, retirer, rendre obligatoire). Un élément passe « reçu » quand le prospect le dépose par son lien,
 // quand un fichier reconnu de même nature arrive au dossier, ou quand l'équipe le coche.
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Check, Copy, ExternalLink, Link2, Mail, MessageCircle, Plus, RefreshCw, Star, Trash2 } from 'lucide-react';
+// Phase 61 : après un call, l'IA propose ce qu'elle a entendu (ajouter, préciser, pas disponible), avec la phrase du
+// prospect ; rien ne bouge dans la liste tant que le directeur financier n'a pas accepté.
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Check, Copy, ExternalLink, Link2, Mail, MessageCircle, Pencil, Plus, RefreshCw, Sparkles, Star, Trash2, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { DOC_CHECKLIST } from '@/lib/docChecklist';
 import {
-  STATUS_LABEL, addRequest, autoRemindPatch, createLink, deleteRequest, depotUrl, initFromTemplate, leadOf, loadLink, loadRequests,
-  noteManualReminder, updateLink, updateRequest, type DocRequest, type DocStatus, type LeadContact, type UploadLink,
+  STATUS_LABEL, acceptSuggestion, addRequest, autoRemindPatch, createLink, deleteRequest, depotUrl, initFromTemplate, leadOf, loadLink, loadRequests,
+  loadSuggestions, noteManualReminder, rejectSuggestion, updateLink, updateRequest, type DocRequest, type DocStatus, type DocSuggestion, type LeadContact,
+  type UploadLink,
 } from '@/lib/docRequests';
 import { MAX_REMINDERS, progress, reminderText } from '../../../supabase/functions/_shared/docRequests';
 import { useGmailCompose } from '@/lib/gmail';
@@ -21,12 +24,90 @@ const STATUS_TONE: Record<DocStatus, string> = {
   recu: 'border-emerald-300 bg-emerald-50 text-emerald-800',
   non_dispo: 'border-border bg-muted text-muted-foreground',
 };
+const ACTION: Record<DocSuggestion['action'], { label: string; tone: string }> = {
+  ajouter: { label: 'Ajouter', tone: 'bg-sky-100 text-sky-800' },
+  preciser: { label: 'Préciser', tone: 'bg-violet-100 text-violet-800' },
+  pas_dispo: { label: 'Pas disponible', tone: 'bg-muted text-muted-foreground' },
+};
+const mmss = (s: number | null) => (s == null ? '' : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`);
+const callDay = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }) : '');
+
+/** Propositions de l'IA d'après les calls : le directeur financier accepte (au besoin après retouche) ou écarte. */
+function Suggestions({ list, busy, onAccept, onReject, templateLabel, listEmpty }: {
+  list: DocSuggestion[]; busy: string | null; templateLabel?: string; listEmpty: boolean;
+  onAccept: (s: DocSuggestion, edit?: { label?: string; required?: boolean }) => void; onReject: (s: DocSuggestion) => void;
+}) {
+  const [editing, setEditing] = useState<string | null>(null);
+  const [draft, setDraft] = useState('');
+  const [req, setReq] = useState(false);
+  if (!list.length) return null;
+  return (
+    <div className="rounded-xl border border-violet-200 bg-violet-50/40 p-3 sm:p-4 space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2 text-sm font-medium"><Sparkles className="w-4 h-4 text-violet-600" /> Proposé par l'IA d'après le call <span className="text-muted-foreground font-normal">({list.length})</span></div>
+        {list.length > 1 && <Button size="sm" variant="outline" className="h-7 text-xs" disabled={!!busy} onClick={() => list.forEach((s) => onAccept(s))}>Tout accepter</Button>}
+      </div>
+      <p className="text-xs text-muted-foreground">
+        Rien ne change dans la liste tant que tu n'as pas accepté.{listEmpty && templateLabel ? ` Accepter part de l'aide-mémoire ${templateLabel}, puis applique la proposition.` : ''}
+      </p>
+      <ul className="space-y-2">
+        {list.map((s) => (
+          <li key={s.id} className="rounded-lg border bg-background px-3 py-2.5 text-sm space-y-1.5">
+            <div className="flex items-start gap-2">
+              <span className={`shrink-0 rounded px-1.5 py-0.5 text-[11px] font-medium ${ACTION[s.action].tone}`}>{ACTION[s.action].label}</span>
+              <div className="min-w-0 flex-1">
+                {editing === s.id ? (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Input value={draft} onChange={(e) => setDraft(e.target.value)} className="h-8 flex-1 min-w-[180px]" aria-label="Libellé de la donnée" autoFocus />
+                    {s.action !== 'pas_dispo' && <label className="flex items-center gap-1 text-xs text-muted-foreground"><input type="checkbox" checked={req} onChange={(e) => setReq(e.target.checked)} /> Obligatoire</label>}
+                  </div>
+                ) : (
+                  <>
+                    {s.action === 'preciser' && s.target_label && <span className="text-muted-foreground line-through mr-1.5">{s.target_label}</span>}
+                    <span className="font-medium">{s.action === 'pas_dispo' ? (s.target_label ?? s.label) : s.label}</span>
+                    {s.required && s.action !== 'pas_dispo' && <Star className="inline w-3.5 h-3.5 ml-1 -mt-0.5 fill-primary text-primary" aria-label="obligatoire" />}
+                    {s.note && s.action !== 'pas_dispo' && <span className="block text-xs text-muted-foreground">{s.note}</span>}
+                  </>
+                )}
+              </div>
+              <div className="flex shrink-0 items-center gap-1">
+                {editing === s.id ? (
+                  <>
+                    <Button size="sm" className="h-7 px-2 text-xs" disabled={!draft.trim() || !!busy} onClick={() => { onAccept(s, { label: draft, required: req }); setEditing(null); }}><Check className="w-3.5 h-3.5 mr-1" /> Accepter</Button>
+                    <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => setEditing(null)}>Annuler</Button>
+                  </>
+                ) : (
+                  <>
+                    <Button size="sm" className="h-7 px-2 text-xs" disabled={!!busy} onClick={() => onAccept(s)}><Check className="w-3.5 h-3.5 mr-1" /> Accepter</Button>
+                    {s.action !== 'pas_dispo' && (
+                      <button className="p-1 text-muted-foreground hover:text-foreground" aria-label={`Retoucher ${s.label}`} title="Retoucher avant d'accepter"
+                        onClick={() => { setEditing(s.id); setDraft(s.label); setReq(s.required); }}><Pencil className="w-3.5 h-3.5" /></button>
+                    )}
+                    <button className="p-1 text-muted-foreground hover:text-destructive" aria-label={`Écarter ${s.label}`} title="Écarter" disabled={!!busy} onClick={() => onReject(s)}><X className="w-4 h-4" /></button>
+                  </>
+                )}
+              </div>
+            </div>
+            {s.quote && (
+              <p className="text-xs text-muted-foreground italic border-l-2 border-violet-200 pl-2">
+                « {s.quote} »<span className="not-italic"> · call{s.call?.started_at ? ` du ${callDay(s.call.started_at)}` : ''}{s.at_s != null ? ` à ${mmss(s.at_s)}` : ''}</span>
+              </p>
+            )}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' }) : '');
 
 export function DocRequestsPanel({ clientId, clientName, activitySlug, userId, onChange }: {
   clientId: string; clientName: string; activitySlug?: string | null; userId: string | null; onChange?: () => void;
 }) {
   const [items, setItems] = useState<DocRequest[] | null>(null);
+  const [sugg, setSugg] = useState<DocSuggestion[]>([]);
+  const [deciding, setDeciding] = useState<string | null>(null);
   const [link, setLink] = useState<UploadLink | null>(null);
   const [lead, setLead] = useState<LeadContact | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -39,14 +120,23 @@ export function DocRequestsPanel({ clientId, clientName, activitySlug, userId, o
 
   const reload = useCallback(async () => {
     try {
-      const [r, l, ld] = await Promise.all([loadRequests(clientId), loadLink(clientId), leadOf(clientId)]);
-      setItems(r); setLink(l); setLead(ld); setError(null);
+      const [r, l, ld, sg] = await Promise.all([loadRequests(clientId), loadLink(clientId), leadOf(clientId), loadSuggestions(clientId).catch(() => [] as DocSuggestion[])]);
+      setItems(r); setLink(l); setLead(ld); setSugg(sg); setError(null);
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
   }, [clientId]);
   useEffect(() => { reload(); }, [reload]);
 
   const act = async (fn: () => Promise<unknown>) => {
     try { await fn(); await reload(); onChange?.(); } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+  };
+  // Décisions une à une (« Tout accepter » les enchaîne) : la liste est relue entre deux, une précision vise la bonne ligne.
+  const queue = useRef(Promise.resolve());
+  const decide = (s: DocSuggestion, fn: () => Promise<unknown>) => {
+    queue.current = queue.current.then(async () => {
+      setDeciding(s.id);
+      try { await fn(); } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+      await reload(); onChange?.(); setDeciding(null);
+    });
   };
   const copy = async (key: string, text: string) => {
     try { await navigator.clipboard.writeText(text); setCopied(key); setTimeout(() => setCopied(null), 2000); } catch { /* presse-papiers indisponible */ }
@@ -87,6 +177,9 @@ export function DocRequestsPanel({ clientId, clientName, activitySlug, userId, o
       <div className="grid gap-6 xl:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] items-start">
         {/* ── La liste ── */}
         <div className="min-w-0 space-y-4">
+          <Suggestions list={sugg} busy={deciding} templateLabel={template?.label} listEmpty={items.length === 0}
+            onAccept={(s, edit) => decide(s, () => acceptSuggestion(s, { clientId, activitySlug, userId }, edit))}
+            onReject={(s) => decide(s, () => rejectSuggestion(s.id, userId))} />
           {items.length === 0 ? (
             <div className="rounded-xl border border-dashed p-5 text-sm">
               <p className="text-muted-foreground mb-3">Aucune donnée attendue pour ce dossier.</p>

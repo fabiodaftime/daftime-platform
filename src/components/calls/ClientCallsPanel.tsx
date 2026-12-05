@@ -188,6 +188,10 @@ function CallLine({ c, by, open, count, onToggle, onChanged }: { c: CallRow; by?
           {c.status === 'erreur' && <p className="text-red-700 text-xs">{c.error}</p>}
           {c.analysis?.summary && <p className="text-muted-foreground leading-relaxed">{c.analysis.summary}</p>}
           {c.analysis?.context && c.analysis.context !== 'ok' && <p className="text-xs text-amber-700">Contexte du client {c.analysis.context}</p>}
+          {c.analysis?.docs?.error && <p className="text-xs text-amber-700">Données attendues non relevées : {c.analysis.docs.error}</p>}
+          {!!c.analysis?.docs?.proposed && (
+            <p className="text-xs text-violet-700">{c.analysis.docs.proposed} donnée{c.analysis.docs.proposed > 1 ? 's' : ''} proposée{c.analysis.docs.proposed > 1 ? 's' : ''} d'après ce call : à accepter ou écarter dans l'onglet Données.</p>
+          )}
           {c.status === 'analyse' && (
             <p className="text-xs text-muted-foreground">
               {c.analysis.notes_only ? 'Notes Gemini seules, la transcription n\'était pas activée sur ce call' : 'Transcription lue en entier'} ({(c.analysis.chars ?? 0).toLocaleString('fr-FR')} caractères{(c.analysis.parts ?? 1) > 1 ? `, en ${c.analysis.parts} parties` : ''}) ·
