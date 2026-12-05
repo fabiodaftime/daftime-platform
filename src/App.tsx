@@ -35,6 +35,7 @@ function usePrefetchPages() {
 const Index = lazy(load.Index);
 const MentionsLegales = lazy(() => import("./pages/MentionsLegales"));
 const Confidentialite = lazy(() => import("./pages/Confidentialite"));
+const Depot = lazy(() => import("./pages/Depot")); // dépôt de documents sans compte (phase 59)
 const ShopifyInstall = lazy(() => import("./pages/ShopifyInstall"));
 const Welcome = lazy(load.Welcome);
 const Auth = lazy(load.Auth);
@@ -99,6 +100,7 @@ const App = () => {
             <Route path="/ecommerce-2-f" element={<LandingEcommerce2 advisor="fred" />} />
             <Route path="/mentions-legales" element={<MentionsLegales />} />
             <Route path="/confidentialite" element={<Confidentialite />} />
+            <Route path="/depot/:token" element={<Depot />} />
             <Route path="/shopify" element={<ShopifyInstall />} />
             <Route path="/bienvenue" element={<Welcome />} />
             <Route path="/auth" element={<Auth />} />

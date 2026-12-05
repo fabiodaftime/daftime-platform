@@ -34,6 +34,8 @@ const PLATFORM = {
   "calls": true, // actions de l'équipe sur les calls clients (phase 57)
   "prospect-intake": false, // formulaire public de la landing /restauration (prospect sans compte) : validation, limite d'envois et jeton par envoi dans le code
   "prospect-trial": true, // « Préparer le dashboard test » depuis la fiche d'un prospect (équipe connectée) : phase 58
+  "client-upload": false, // page publique /depot/<jeton> : dépôt de documents sans compte, jeton du lien vérifié dans le code (phase 59)
+  "doc-reminders": false, // relances automatiques des documents manquants, appelée par Make : jeton d'intégration vérifié dans le code (phase 59)
 };
 const FORBIDDEN = new Set(["sync-gsheet-to-inputs"]);
 
