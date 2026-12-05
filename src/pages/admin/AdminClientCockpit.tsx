@@ -657,14 +657,12 @@ export default function AdminClientCockpit() {
   const homeKpis = ['ca', 'ebitda', 'resultat_net', 'cash_end'].map(findRow).filter(Boolean) as any[];
   const fmtV = (r: any) => { const v = r?.value; if (typeof v !== 'number') return '—'; const u = r.unit; if (u === '%') return v.toLocaleString('fr-FR', { maximumFractionDigits: 1 }) + ' %'; if (u === 'x') return v.toLocaleString('fr-FR', { maximumFractionDigits: 1 }) + '×'; return v.toLocaleString('fr-FR', { maximumFractionDigits: 0 }) + (u ? ` ${u}` : ''); };
 
-  // Assistant à droite du rapport dès 1280 px (vue « Relire le rapport »), comme l'outil des autres vues ; dessous en
-  // dessous de cette largeur.
-  const docked = tab === 'dashboard' && !!dash && dashView === 'read';
-  // Hauteur de la colonne de l'assistant : de là où elle se trouve à l'écran jusqu'au bas de la fenêtre. La zone de
-  // saisie reste ainsi visible dès l'arrivée sur l'onglet, sans descendre dans la page (une hauteur fixe la poussait
-  // sous l'écran tant que la colonne n'était pas collée en haut).
-  const chatRef = useRef<HTMLElement>(null);
-  const chatH = useFitHeight(chatRef, { enabled: docked, minWidth: 1280, stickyTop: STICK_TOP, min: 280 });
+  // Colonne de l'outil (assistant, 3 points, mise en page, réglages), à droite du rapport dès 1280 px : elle a la
+  // hauteur du rapport et défile À L'INTÉRIEUR d'elle-même. La page ne s'allonge donc jamais quand on change de vue :
+  // pas de barre de défilement qui apparaît, donc pas de rapport qui rétrécit de 15 px et dont les mots se décalent.
+  // Sa propre barre de défilement a toujours sa place réservée (scrollbar-gutter) : son contenu ne bouge pas non plus.
+  const toolRef = useRef<HTMLDivElement>(null);
+  const toolH = useFitHeight(toolRef, { enabled: tab === 'dashboard' && !!dash, minWidth: 1280, stickyTop: STICK_TOP });
 
   if (!client) return <AppLoading nav />;
 
@@ -1279,10 +1277,10 @@ export default function AdminClientCockpit() {
                     <DashboardFrame html={dash.html ?? ''} className={SIDE_FRAME} page={dashView === 'layout' ? previewPage : null} fit={FIT_SIDE} />
                   </div>
 
-                  <div className="min-w-0">
+                  <div ref={toolRef} className="min-w-0 xl:sticky xl:top-20 xl:overflow-y-auto xl:[scrollbar-gutter:stable]" style={toolH ? { height: toolH } : undefined}>
                     {/* L'assistant reste monté quand on change de vue : la conversation en cours n'est pas perdue. */}
-                    <aside ref={chatRef} className={dashView === 'read' ? 'xl:sticky xl:top-20' : 'hidden'}>
-                      <section className="surface p-4 sm:p-5 flex flex-col" style={chatH ? { height: chatH } : undefined}>
+                    <aside className={dashView === 'read' ? 'xl:h-full' : 'hidden'}>
+                      <section className="surface p-4 sm:p-5 flex flex-col xl:h-full">
                         <div className="flex items-center gap-2.5 mb-3">
                           <span className="h-8 w-8 grid place-items-center rounded-lg bg-muted text-primary shrink-0"><MessageSquare className="w-4 h-4" /></span>
                           <div className="min-w-0 flex-1">
