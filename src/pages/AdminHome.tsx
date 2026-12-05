@@ -1,5 +1,5 @@
 // Plateforme staff Daftime : accueil (performance du cabinet), production mensuelle, portefeuille clients,
-// suivi commercial et checklists. Legacy et IA unifiés. Le menu de gauche est celui de toute l'équipe
+// suivi commercial, publicités et checklists. Legacy et IA unifiés. Le menu de gauche est celui de toute l'équipe
 // (useStaffNav) : il reste le même sur les écrans de configuration.
 //
 // Vue Clients : l'implantation et la catégorie sont deux filtres indépendants. Avant déc. 2026 la vue d'une
@@ -18,6 +18,7 @@ import { CLIENT_CATEGORIES, LOCATIONS, categoryOf, legacyDashboardRoute } from '
 import { currentPeriod, periodLabel, STATUS_LABELS } from '@/lib/genericApi';
 import { DocChecklistPanel } from '@/components/generic/DocChecklistPanel';
 import { LeadPipelineContainer } from '@/components/commercial/LeadPipelineContainer';
+import { AdsPanel } from '@/components/ads/AdsPanel';
 import { reliabilityTone } from '@/components/generic/ControlsPanel';
 import { DOC_CHECKLIST } from '@/lib/docChecklist';
 
@@ -506,6 +507,9 @@ export default function AdminHome() {
 
           {/* ───────── COMMERCIAL : suivi des leads (rendez-vous cal.com, envois de documents, ajouts manuels) ───────── */}
           {view === 'commercial' && <LeadPipelineContainer />}
+
+          {/* ───────── PUBLICITÉS : campagnes Meta « dashboard » et leads qu'elles ont amenés (phase 56) ───────── */}
+          {view === 'publicites' && <AdsPanel />}
 
           {/* ───────── CHECKLISTS DOCUMENTS ───────── */}
           {view === 'checklists' && (
