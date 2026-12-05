@@ -6,7 +6,7 @@ import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
 import { Button } from '@/components/ui/button';
-import { Globe, Search, FileUp, Wand2, LayoutDashboard, BookOpen, Palette, Trash2, Eye, Loader2, Check, CheckCircle2, AlertCircle, ArrowRight, Home, Activity, FileSearch, ChevronLeft, ChevronRight, SlidersHorizontal, Waypoints, KeyRound, CalendarRange, CalendarClock, ListOrdered, MessageSquare, LayoutTemplate } from 'lucide-react';
+import { Globe, Search, FileUp, Wand2, LayoutDashboard, BookOpen, Palette, Trash2, Eye, Loader2, Check, CheckCircle2, AlertCircle, ArrowRight, Home, Activity, FileSearch, ChevronLeft, ChevronRight, SlidersHorizontal, Waypoints, KeyRound, CalendarRange, CalendarClock, ListOrdered, MessageSquare, LayoutTemplate, PlugZap } from 'lucide-react';
 import { FlowMapPanel } from '@/components/flows/FlowMapPanel';
 import { RestaurantSetupPanel } from '@/components/generic/RestaurantSetupPanel';
 import { ShopOnboardingPanel } from '@/components/generic/ShopOnboardingPanel';
@@ -856,6 +856,12 @@ export default function AdminClientCockpit() {
             <TabHead title="Données du mois"
               hint="Trois étapes, dans l'ordre : déposer les fichiers, laisser l'IA les lire et répondre à ses questions, puis relire et valider les chiffres." />
 
+            {/* Sources branchées en direct : en tête de l'onglet, avant les fichiers — une source connectée évite un dépôt. */}
+            <Section icon={<PlugZap className="w-4 h-4" />} title="Sources connectées"
+              hint="Branchées en direct, en lecture seule : synchronise-les avant de déposer les fichiers, elles remplacent l'export correspondant.">
+              <ConnectorsPanel clientId={id!} />
+            </Section>
+
             {/* 1 colonne, puis 2 (fichiers | lecture + relecture), puis 3 sur très grand écran (une étape par colonne). */}
             <div className="grid gap-5 items-start xl:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] min-[2200px]:grid-cols-[minmax(0,4fr)_minmax(0,4fr)_minmax(0,5fr)]">
               <Section step={1} title={`Fichiers du mois (${files.length})`} hint="Les exports et pièces du client pour ce mois."
@@ -924,9 +930,8 @@ export default function AdminClientCockpit() {
                   </button>
                 )}
                 <SourceCoverage clientId={id!} period={period} activity={(client as any)?.activity_types?.slug} refreshKey={files} />
-                {/* Autres façons d'alimenter le mois : sources branchées en direct, et liste des pièces à réclamer. */}
+                {/* Liste des pièces à réclamer au client. */}
                 <div className="mt-5 pt-4 border-t space-y-3">
-                  <ConnectorsPanel clientId={id!} />
                   <details className="border rounded-lg p-3 bg-muted/30">
                     <summary className="cursor-pointer text-sm font-medium">Documents à demander au client (aide-mémoire)</summary>
                     <div className="mt-3"><DocChecklistPanel activitySlug={(client as any)?.activity_types?.slug} /></div>
