@@ -14,6 +14,7 @@
 // Réponse: { ok: true, rows: SkuCost[], seeded: boolean, usage }
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
+import { callAnthropicTool, MODELS } from "../_shared/anthropic.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": Deno.env.get("ALLOWED_ORIGIN") ?? "*",
@@ -48,7 +49,7 @@ interface SkuCost { sku: string; name?: string; product_cost?: number; packaging
 const COST_KEYS = ["product_cost", "packaging", "inbound_transport", "duties"] as const;
 
 const ANTHROPIC_API_KEY = Deno.env.get("ANTHROPIC_API_KEY");
-const MODEL = "claude-sonnet-5"; // réflexion coupée ci-dessous : latence inchangée, appel d'outil forcé autorisé
+const MODEL = MODELS.fast; // réglages du modèle (réflexion, appel d'outil) : ceux de _shared/anthropic.ts
 const MAX_ROWS = 5000;
 
 const pickDelim = (line: string): string => {
@@ -74,21 +75,8 @@ const num = (v: unknown): number | undefined => {
 };
 
 async function anthropicTool(system: string, content: unknown[], tool: Record<string, unknown>, maxTokens: number) {
-  const resp = await fetch("https://api.anthropic.com/v1/messages", {
-    method: "POST",
-    headers: { "x-api-key": ANTHROPIC_API_KEY!, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-    body: JSON.stringify({
-      model: MODEL, max_tokens: maxTokens, thinking: { type: "disabled" }, system,
-      messages: [{ role: "user", content }],
-      tools: [tool], tool_choice: { type: "tool", name: (tool as { name: string }).name },
-    }),
-  });
-  const raw = await resp.text();
-  if (!resp.ok) throw new Error(`Anthropic ${resp.status}: ${raw}`);
-  const data = JSON.parse(raw);
-  if (data.stop_reason === "refusal") throw new Error("Anthropic refus");
-  const block = (data.content ?? []).find((b: { type: string; name?: string }) => b.type === "tool_use" && b.name === (tool as { name: string }).name);
-  return { input: block?.input ?? null, usage: data.usage };
+  return await callAnthropicTool<Record<string, unknown>>({ model: MODEL, system, messages: [{ role: "user", content }],
+    tool: tool as { name: string; description: string; input_schema: Record<string, unknown> }, max_tokens: maxTokens });
 }
 
 // ---- MODE TABULAIRE : l'IA mappe les colonnes, le code applique/joint localement ----

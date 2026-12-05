@@ -5,7 +5,7 @@ const ANTHROPIC_API_KEY = Deno.env.get("ANTHROPIC_API_KEY");
 // Paliers de modèle : Sonnet pour l'extraction/standardisation (éco, rapide), Opus pour la
 // génération de dashboard / chat / analyse de charte (qualité).
 export const MODELS = {
-  fast: "claude-sonnet-5",
+  fast: "claude-sonnet-5-5",
   quality: "claude-opus-5-5",
 } as const;
 
@@ -15,13 +15,22 @@ export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
 //  - Opus 5.5 réfléchit TOUJOURS (thinking non désactivable) : on règle la profondeur par l'effort (défaut
 //    « medium ») et on ajoute une MARGE à max_tokens, car la réflexion est décomptée du même plafond — sinon
 //    une réponse courte (900 jetons) serait tronquée. Il refuse aussi l'appel d'outil forcé (tool_choice « tool »).
-//  - Sonnet 5 : réflexion coupée (latence d'extraction inchangée, et compatible avec l'appel d'outil forcé).
+//  - Sonnet 5.5 : « disabled » est refusé (400) ; la réflexion se coupe avec « between_tools » (aucun autre champ,
+//    effort « high » au plus). Au-delà (xhigh, max) : réflexion adaptative, avec la même marge que l'Opus.
+//    Il refuse aussi l'appel d'outil forcé.
+//  - Sonnet 5 : réflexion coupée (« disabled »), appel d'outil forcé accepté.
 const THINKING_HEADROOM: Record<Effort, number> = { low: 2000, medium: 6000, high: 12000, xhigh: 20000, max: 32000 };
 const alwaysThinks = (model: string) => /^claude-(opus-5-5|fable-5)/.test(model);
-function modelParams(model: string, maxTokens: number, effort?: Effort): Record<string, unknown> {
+/** Modèles qui refusent tool_choice « tool » / « any » : on demande l'outil par la consigne (tool_choice « auto »). */
+export const refusesForcedTool = (model: string) => /^claude-(opus-5-5|fable-5|sonnet-5-5)/.test(model);
+export function modelParams(model: string, maxTokens: number, effort?: Effort): Record<string, unknown> {
   if (alwaysThinks(model)) {
     const e = effort ?? "medium";
     return { max_tokens: maxTokens + THINKING_HEADROOM[e], output_config: { effort: e } };
+  }
+  if (/^claude-sonnet-5-5/.test(model)) {
+    if (effort === "xhigh" || effort === "max") return { max_tokens: maxTokens + THINKING_HEADROOM[effort], thinking: { type: "adaptive" }, output_config: { effort } };
+    return { max_tokens: maxTokens, thinking: { type: "between_tools" }, ...(effort ? { output_config: { effort } } : {}) };
   }
   if (/^claude-sonnet-5/.test(model)) return { max_tokens: maxTokens, thinking: { type: "disabled" } };
   return { max_tokens: maxTokens };
@@ -89,7 +98,7 @@ export async function callAnthropicTool<T = Record<string, unknown>>(opts: {
   signal?: AbortSignal;
 }): Promise<{ input: T | null; usage: unknown }> {
   if (!ANTHROPIC_API_KEY) throw new Error("ANTHROPIC_API_KEY manquante");
-  const forced = !alwaysThinks(opts.model);
+  const forced = !refusesForcedTool(opts.model);
   const resp = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
     headers: { "x-api-key": ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01", "content-type": "application/json" },

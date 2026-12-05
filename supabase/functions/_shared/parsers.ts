@@ -904,6 +904,59 @@ function pennylaneBank(_name: string, rows: string[][], ctx: ParseCtx): ParsedEx
     note: notes.join(" ") };
 }
 
+// ---- relevé « retraits / dépôts / solde » (banques de Hong Kong, des Émirats…) ----------------------------
+// Export CSV d'une banque de détail : quelques lignes d'en-tête (banque, titulaire, n° de compte, période, solde
+// d'ouverture), puis une ligne par mouvement avec deux colonnes de montant (débit, crédit) et le solde. Lu EXACTEMENT
+// pour la trésorerie (début, fin, flux net du mois) ; les charges ne sont PAS lues ici : un libellé bancaire ne dit
+// pas la nature d'une dépense, ce sont les pièces (paie, factures, inventaire) qui la donnent.
+const DC_DEBIT = /^(withdrawals?|debits?|débits?|money out|paid out|retraits?)\b/i;
+const DC_CREDIT = /^(deposits?|credits?|crédits?|money in|paid in|dépôts?)\b/i;
+const colOf = (h: string[], re: RegExp) => h.findIndex((c) => re.test(c.trim()));
+// Virement entre comptes du client (courant ↔ épargne) : compté dans le flux net, pas dans les encaissements.
+const DC_INTERNAL = /\b(transfer (from|to)\b.*\ba\/?c\b|internal transfer|own account|virement (interne|entre comptes))/i;
+export function debitCreditStatement(text: string, ctx: ParseCtx): ParsedExtract | null {
+  const rows = parseCsv(text);
+  const hi = rows.slice(0, 25).findIndex((r) => colOf(r, /^(value |transaction |posting )?date\b/i) >= 0 && colOf(r, DC_DEBIT) >= 0 && colOf(r, DC_CREDIT) >= 0 && colOf(r, /^(running )?balance\b/i) >= 0);
+  if (hi < 0) return null;
+  const h = rows[hi];
+  const iDate = colOf(h, /^(value |transaction |posting )?date\b/i), iDeb = colOf(h, DC_DEBIT), iCre = colOf(h, DC_CREDIT), iBal = colOf(h, /^(running )?balance\b/i);
+  const iDesc = colOf(h, /^(transaction )?(details?|description|narrative|particulars|libellé)/i);
+  const pre = rows.slice(0, hi);
+  const preVal = (re: RegExp) => { const r = pre.find((x) => re.test((x[0] ?? "").trim())); return r ? (r.slice(1).find((c) => c.trim()) ?? "").trim() : ""; };
+  const curOf = (s: string) => (s.match(/\(([A-Z]{3})\)/) ?? [])[1];
+  const cur = (curOf(h[iBal] ?? "") ?? curOf(h[iDeb] ?? "") ?? curOf(preVal(/^account (number|no)/i)) ?? ctx.reporting).toUpperCase();
+  const account = (preVal(/^account (number|no\.?)/i).replace(/\s*\(.*\)\s*$/, "") || preVal(/^account name/i) || "compte").trim();
+  const openingRow = pre.find((x) => /^opening balance/i.test((x[0] ?? "").trim()));
+  const opening = openingRow ? toNum(openingRow.slice(1).find((c) => toNum(c) != null)) : null;
+  const ym = ctx.period.slice(0, 7);
+  let first: { bal: number; amt: number } | null = null, last: number | null = null, inflow = 0, outflow = 0, net = 0, internal = 0, used = 0, before = false;
+  for (const r of rows.slice(hi + 1)) {
+    const d = isoOf(r[iDate]);
+    if (!d) continue;                       // solde de clôture, mentions de bas de page
+    if (d.slice(0, 7) < ym) { before = true; const b = toNum(r[iBal]); if (b != null) last = b; continue; }
+    if (d.slice(0, 7) > ym) continue;
+    const deb = Math.abs(toNum(r[iDeb]) ?? 0), cre = Math.abs(toNum(r[iCre]) ?? 0), bal = toNum(r[iBal]);
+    const amt = cre - deb;
+    if (!first && bal != null) first = { bal, amt };
+    if (bal != null) last = bal;
+    net += amt; used++;
+    if (iDesc >= 0 && DC_INTERNAL.test(r[iDesc] ?? "")) { internal += cre + deb; continue; }
+    inflow += cre; outflow += deb;
+  }
+  if (!used && last == null) return null;
+  const conv = (x: number) => r2(convert(x, cur, ctx.factor));
+  const v: Record<string, number> = {};
+  const sources: Record<string, string> = {};
+  // Début du mois : le solde d'ouverture si le relevé commence avec le mois, sinon le solde juste avant le 1er mouvement.
+  const fromOpening = !before && opening != null;
+  const start = fromOpening ? opening : first ? first.bal - first.amt : before ? last : null;
+  if (start != null) { v.cash_start = conv(start); sources.cash_start = fromOpening ? `« Opening balance » du relevé (${account})` : `solde avant le premier mouvement du mois (${account})`; }
+  if (last != null) { v.cash_end = conv(last); sources.cash_end = `dernier solde du mois, colonne « ${h[iBal]} » (${account})`; }
+  return { parser: "bank_debit_credit", role: "bank", source_type: "bank_statement", currency: ctx.reporting, values: v, sources, count: used,
+    aux: { bankAccounts: [account], inflow: conv(inflow), totalDebits: conv(outflow), netFlow: conv(net) },
+    note: `Relevé ${account} (${cur}) : ${used} mouvement(s) du mois, encaissements ${fmtE(conv(inflow))}, sorties ${fmtE(conv(outflow))}${internal ? `, virements entre comptes ${fmtE(conv(internal))} (hors encaissements)` : ""}. Les charges se lisent dans les pièces, pas dans les libellés bancaires.` };
+}
+
 // ---- routeur ------------------------------------------------------------------
 
 // Renvoie un ParsedExtract si un parser déterministe reconnaît le fichier, sinon null (→ IA).
@@ -930,6 +983,8 @@ export function parseFile(name: string, text: string, ctx: ParseCtx): ParsedExtr
   const rows = parseCsv(text);
   if (rows.length < 2) return null;
   const h = rows[0];
+  // Relevé « retraits / dépôts / solde » à en-tête décalé (banques HK, EAU) : avant les autres lecteurs bancaires.
+  if (!has(h, "Wording")) { const dc = debitCreditStatement(text, ctx); if (dc) return dc; }
 
   // Bigblue (3PL) et Pennylane : formats stables, reconnus par leurs en-têtes.
   if (shop && has(h, "Service") && has(h, "UnitPrice") && has(h, "Price")) return bigblueInvoice(name, rows, ctx);
