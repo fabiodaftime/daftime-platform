@@ -144,10 +144,22 @@ export function zohoBankRows(list: Record<string, any>[], account: { name: strin
   return out;
 }
 // Le compte a-t-il un flux bancaire ? (lignes importées vues) → solde de la banque, sinon solde comptable.
-export function zohoBalance(acc: Record<string, any>, list: Record<string, any>[]): number {
-  const fed = (list ?? []).some((t) => t.imported_transaction_id || String(t.status ?? "").toLowerCase() === "uncategorized") || Number(acc.uncategorized_transactions ?? 0) > 0;
-  const v = num(fed ? acc.bank_balance : acc.balance);
-  return isFinite(v) ? r2(v) : r2(num(acc.balance));
+export function zohoBalance(acc: Record<string, any>): number {
+  // bank_balance = solde transmis par un flux bancaire connecté à Zoho. Sans flux (relevés importés à la main, cas courant
+  // aux Émirats), Zoho le laisse à 0 : le solde du compte est alors le solde comptable (balance).
+  const feed = !!(acc.feed_status || acc.feeds_last_refresh_date);
+  const bank = num(acc.bank_balance), book = num(acc.balance);
+  return r2(feed && isFinite(bank) ? bank : isFinite(book) ? book : 0);
+}
+
+// Organisation lue : celle choisie pour le dossier, la seule autorisée, ou bien il faut choisir.
+// Un compte de cabinet voit souvent plusieurs organisations (Zoho : toutes celles de l'utilisateur ; Xero : toutes celles cochées).
+export type Org = { id: string; name: string };
+export function pickOrg(orgs: Org[], wanted?: string | null): { org?: Org; choose?: Org[] } {
+  const w = wanted ? orgs.find((o) => o.id === wanted) : undefined;
+  if (w) return { org: w };
+  if (orgs.length === 1) return { org: orgs[0] };
+  return orgs.length ? { choose: orgs } : {};
 }
 
 // Clés uniques dans un même lot (une même écriture peut toucher deux fois un compte).
