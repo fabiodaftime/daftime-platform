@@ -20,18 +20,20 @@ const CLIENT_SECRET = Deno.env.get("FOODICS_CLIENT_SECRET") ?? "";
 const ENV: FoodicsEnv = Deno.env.get("FOODICS_ENV") === "sandbox" ? "sandbox" : "production";
 const REDIRECT_URI = Deno.env.get("FOODICS_REDIRECT_URI") ?? "https://www.daftime-advisory-platform.com/connect/foodics/callback";
 const STATE_TTL_MS = 15 * 60_000;
+// Identifiants absents : 409 (pas 5xx, réservé aux pannes de démarrage par le script de déploiement), après l'auth.
+const NOT_CONFIGURED = "Foodics n'est pas encore configuré (identifiants de l'appli manquants).";
 
 const randomState = () => Array.from(crypto.getRandomValues(new Uint8Array(24)), (b) => b.toString(16).padStart(2, "0")).join("");
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
   try {
-    if (!CLIENT_ID || !CLIENT_SECRET) return json({ error: "Foodics n'est pas encore configuré (identifiants de l'appli manquants)." }, 503);
     const body = await req.json().catch(() => ({}));
 
     if (body.action === "start") {
       const guard = await requireDossierAccess(req, body.client_id);
       if (!guard.ok) return json({ error: guard.error }, guard.status);
+      if (!CLIENT_ID || !CLIENT_SECRET) return json({ error: NOT_CONFIGURED }, 409);
       const state = randomState();
       // Ménage : parcours abandonnés de plus de 15 minutes.
       await guard.admin.from("src_oauth_states").delete().lt("created_at", new Date(Date.now() - STATE_TTL_MS).toISOString());
@@ -46,6 +48,7 @@ Deno.serve(async (req) => {
       const authHeader = req.headers.get("Authorization") ?? "";
       const { data: u } = authHeader ? await userClient(authHeader).auth.getUser() : { data: { user: null } };
       if (!u?.user) return json({ error: "Connecte-toi à la plateforme, puis relance la connexion Foodics." }, 401);
+      if (!CLIENT_ID || !CLIENT_SECRET) return json({ error: NOT_CONFIGURED }, 409);
       const admin = serviceClient();
 
       const { data: st } = await admin.from("src_oauth_states").select("*").eq("state", state).maybeSingle();
