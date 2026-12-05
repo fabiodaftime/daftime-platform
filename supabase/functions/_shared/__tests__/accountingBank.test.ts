@@ -3,7 +3,7 @@
 // → mouvements signés (+ entrée, − sortie) et soldes, puis relecture par le moteur comme un relevé Pennylane.
 import { describe, expect, it } from "vitest";
 import {
-  qboLedgerRows, uniqueKeys, xeroBankSummaryBalances, xeroBankTransactionRows, xeroDate, xeroPaymentRows,
+  pickOrg, qboLedgerRows, uniqueKeys, xeroBankSummaryBalances, xeroBankTransactionRows, xeroDate, xeroPaymentRows,
   xeroTransferRows, zohoBalance, zohoBankRows,
 } from "../accountingBank.ts";
 import { bankTxsToPennylaneCsv, isApiBankSource } from "../registry.ts";
@@ -107,8 +107,21 @@ describe("Zoho Books", () => {
     expect(rows.map((r) => [r.amount, r.label])).toEqual([[2000, "Talabat · Payout"], [-750, "SALIK"]]);
   });
   it("solde de la banque si le compte a un flux, solde comptable sinon", () => {
-    expect(zohoBalance({ balance: 100, bank_balance: 250 }, list)).toBe(250);
-    expect(zohoBalance({ balance: 100, bank_balance: 0 }, [{ transaction_id: "9", status: "manually_added" }])).toBe(100);
+    expect(zohoBalance({ balance: 100, bank_balance: 250, feed_status: "active", feeds_last_refresh_date: "2026-12-05" })).toBe(250);
+    // relevés importés à la main (Wio, Pemo…) : Zoho laisse bank_balance à 0
+    expect(zohoBalance({ balance: 9355.44, bank_balance: 0, feed_status: "", feeds_last_refresh_date: "" })).toBe(9355.44);
+    expect(zohoBalance({ balance: 871.67 })).toBe(871.67);
+  });
+});
+
+describe("organisation", () => {
+  const orgs = [{ id: "1", name: "Daftime" }, { id: "2", name: "Client A" }];
+  it("garde celle retenue pour le dossier, prend la seule autorisée, sinon demande", () => {
+    expect(pickOrg(orgs, "2")).toEqual({ org: orgs[1] });
+    expect(pickOrg([orgs[0]], null)).toEqual({ org: orgs[0] });
+    expect(pickOrg(orgs, null)).toEqual({ choose: orgs });
+    expect(pickOrg(orgs, "disparue")).toEqual({ choose: orgs });
+    expect(pickOrg([], null)).toEqual({});
   });
 });
 

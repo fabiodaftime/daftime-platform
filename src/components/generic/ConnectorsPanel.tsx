@@ -32,6 +32,8 @@ export function ConnectorsPanel({ clientId }: { clientId: string }) {
   const [conns, setConns] = useState<Conn[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+  // Plusieurs organisations sur la connexion (compte de cabinet) : on demande laquelle correspond à ce dossier.
+  const [choose, setChoose] = useState<{ provider: string; orgs: { id: string; name: string }[] } | null>(null);
 
   const [pending, setPending] = useState<Pending[]>([]);
   const load = useCallback(async () => {
@@ -83,14 +85,17 @@ export function ConnectorsPanel({ clientId }: { clientId: string }) {
   };
 
   // Synchronisation (Shopify : ventes mensuelles → registre ; Pennylane, Xero, QuickBooks, Zoho Books : banque → registre).
-  const sync = async (p: Provider) => {
+  const sync = async (p: Provider, org?: string) => {
     const provider = p.key;
-    setBusy(`sync:${provider}`); setMsg(null);
+    setBusy(`sync:${provider}`); setMsg(null); setChoose(null);
     try {
-      const r = await invokeFn<{ ok?: boolean; months?: string[]; facts?: number; error?: string; hint?: string }>(p.sync ?? `${provider}-sync`, { client_id: clientId, ...(p.body ?? {}) });
+      const r = await invokeFn<{ ok?: boolean; months?: string[]; facts?: number; error?: string; hint?: string; org?: string | null; choose?: { id: string; name: string }[] }>(
+        p.sync ?? `${provider}-sync`, { client_id: clientId, ...(p.body ?? {}), ...(org ? { org } : {}) });
+      if (r?.choose?.length) { setChoose({ provider, orgs: r.choose }); return; }
       if (r?.ok === false || r?.error) throw new Error(`${r.error}${r.hint ? ` — ${r.hint}` : ''}`);
       const ms = r?.months ?? [];
-      setMsg({ kind: 'ok', text: ms.length ? `${ms.length} mois synchronisés (${ms[0].slice(0, 7)} → ${ms[ms.length - 1].slice(0, 7)}). Relance la standardisation d'un mois pour l'utiliser.` : 'Synchronisé : rien de nouveau sur la période.' });
+      const who = r?.org ? `${r.org} : ` : '';
+      setMsg({ kind: 'ok', text: who + (ms.length ? `${ms.length} mois synchronisés (${ms[0].slice(0, 7)} → ${ms[ms.length - 1].slice(0, 7)}). Relance la standardisation d'un mois pour l'utiliser.` : 'synchronisé, rien de nouveau sur la période.') });
       await load();
     } catch (e) { setMsg({ kind: 'err', text: e instanceof Error ? e.message : String(e) }); }
     finally { setBusy(null); }
@@ -111,6 +116,15 @@ export function ConnectorsPanel({ clientId }: { clientId: string }) {
               <span className="text-xs text-muted-foreground">{p.hint}</span>
               {c && <span className="text-xs text-muted-foreground">depuis le {when(c.created_at)} · dernière synchro {when(c.last_synced_at)}</span>}
               {c?.last_error && <span className="text-xs text-destructive break-words">{c.last_error}</span>}
+              {choose?.provider === p.key && (
+                <div className="rounded-md border border-amber-200 bg-amber-50/60 p-2 flex flex-col gap-1.5">
+                  <span className="text-xs">Ce compte donne accès à plusieurs organisations. Laquelle est celle de ce dossier ?</span>
+                  {choose.orgs.map((o) => (
+                    <Button key={o.id} size="sm" variant="outline" className="h-7 justify-start" disabled={!!busy} onClick={() => sync(p, o.id)}>{o.name}</Button>
+                  ))}
+                  <span className="text-[11px] text-muted-foreground">Le choix est gardé pour les prochaines synchros. Pour en changer, reconnecte la source.</span>
+                </div>
+              )}
               <div className="mt-auto pt-1.5 flex items-center gap-2">
                 {c?.status === 'active' && (
                   <Button size="sm" className="h-7" disabled={!!busy} onClick={() => sync(p)}>

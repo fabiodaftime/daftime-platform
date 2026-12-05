@@ -99,6 +99,8 @@ Deno.serve(async (req) => {
     nango_connection_id: nangoConnectionId,
     status: "active",
     last_error: null,
+    // Logiciel comptable : une (re)connexion remet à zéro l'organisation retenue ; elle est redemandée à la synchro.
+    ...(["xero", "quickbooks", "zoho-books"].includes(provider) ? { external_account_id: null } : {}),
   };
 
   const q = existing
