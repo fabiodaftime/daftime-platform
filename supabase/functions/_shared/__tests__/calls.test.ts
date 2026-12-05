@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chunks, feedbackGuidance, guessKind, matchByTitle, nameTokens, peopleInTitle, toSeconds, transcriptText } from "../calls";
+import { chunks, feedbackGuidance, geminiParts, guessKind, matchByTitle, nameTokens, parseGeminiTitle, peopleInTitle, toSeconds, transcriptText } from "../calls";
 
 const CLIENTS = [
   { id: "prime", name: "Digit - Prime Circle Group" },
@@ -78,5 +78,62 @@ describe("retours du client dans la génération", () => {
     expect(g).toContain("[donnée à obtenir] Afficher le CA par serveur (call du 02/11/2026)");
     expect(g.indexOf("coût matière")).toBeLessThan(g.indexOf("CA par serveur"));
     expect(feedbackGuidance([])).toBe("");
+  });
+});
+
+describe("notes Gemini (Google Meet)", () => {
+  const NOTES = [
+    "📝 Notes", "nov. 27, 2026", "Intro Call - Daftime Portugal (20min) between Fabio VIEIRA and Niamke rose Miezan",
+    "Invité <mniamke54@gmail.com> Fabio VIEIRA", "Pièces jointes Intro Call - Daftime Portugal (20min)", "Enregistrements de réunions Transcription",
+    "Résumé", "Demande d'accompagnement artistique et gestion comptable discutée.", "", "Demande d'accompagnement au Portugal",
+    "Services de gestion demandés pour artiste établi au Portugal.", "Décisions", "En accord", "Étapes suivantes", "[Le groupe] Planifier réunion",
+    "Détails", "Demande d'accompagnement pour artiste au Portugal : Niamke contacte Fabio (00:00:38).",
+    "Nous vous conseillons d’examiner les notes de Gemini pour vérifier qu'elles ne contiennent pas d'erreur.",
+  ].join("\n");
+  const TRANSCRIPT = [
+    "📖 Transcription", "nov. 27, 2026", "Intro Call - Transcription", "00:00:38",
+    "Fabio VIEIRA: Bonjour Niamke, vous allez bien ?", "Niamke rose Miezan: Oui, merci.",
+    "Fabio VIEIRA: Dites-moi comment je peux vous aider.", "00:03:49", "Niamke rose Miezan: Moi je suis une artiste, je chante.",
+    "Transcription terminée après 00:07:26", "Cette transcription modifiable a été générée par ordinateur et peut contenir des erreurs.",
+  ].join("\n");
+
+  it("lit l'intitulé et l'heure du call dans le nom du document", () => {
+    expect(parseGeminiTitle("Intro Call - Daftime Portugal (20min) between Fabio VIEIRA and Niamke rose Miezan - 2026/11/27 17:30 GMT+04:00 - Notes par Gemini"))
+      .toEqual({ title: "Intro Call - Daftime Portugal (20min) between Fabio VIEIRA and Niamke rose Miezan", started_at: "2026-11-27T13:30:00.000Z" });
+    expect(parseGeminiTitle("Point mensuel Le Colvert - 2026/12/03 10:00 GMT+08:00 - Notes by Gemini").started_at).toBe("2026-12-03T02:00:00.000Z");
+    expect(parseGeminiTitle("Weekly sync - 2026/12/03 10:00 GMT - Notes by Gemini")).toEqual({ title: "Weekly sync", started_at: "2026-12-03T10:00:00.000Z" });
+    expect(peopleInTitle(parseGeminiTitle("Intro Call - Daftime Hong Kong (20min) between Fabio VIEIRA and Mohand Touazi - 2026/12/03 13:01 GMT+04:00 - Notes par Gemini").title))
+      .toEqual(["Fabio VIEIRA", "Mohand Touazi"]);
+  });
+
+  it("garde la transcription complète, le résumé, la durée et les e-mails des invités", () => {
+    const g = geminiParts(NOTES, TRANSCRIPT);
+    expect(g.notesOnly).toBe(false);
+    expect(g.transcript).toContain("Niamke rose Miezan: Moi je suis une artiste, je chante.");
+    expect(g.transcript).not.toContain("Cette transcription modifiable");
+    expect(g.transcript).not.toContain("terminée après");
+    expect(g.duration_s).toBe(446);
+    expect(g.summary).toContain("Services de gestion demandés");
+    expect(g.summary).not.toContain("En accord");
+    expect(g.emails).toEqual(["mniamke54@gmail.com"]);
+  });
+
+  it("accepte le document en un seul texte", () => {
+    const g = geminiParts(`${NOTES}\n${TRANSCRIPT}`);
+    expect(g.notesOnly).toBe(false);
+    expect(g.transcript.startsWith("📖 Transcription")).toBe(true);
+    expect(g.summary).toContain("artiste");
+  });
+
+  it("sans transcription, les notes ; sans rien d'utile, rien", () => {
+    const notesOnly = geminiParts(NOTES + "\n" + "Détail supplémentaire sur la situation du client. ".repeat(10));
+    expect(notesOnly.notesOnly).toBe(true);
+    expect(notesOnly.transcript).toContain("Services de gestion");
+    const vide = geminiParts([
+      "📝 Notes", "Résumé", "Aucun résumé n’a été généré pour cette réunion, car la conversation n'a pas été suffisamment longue.",
+      "Détails", "Aucun détail n'a été généré pour cette réunion.",
+    ].join("\n"));
+    expect(vide.summary).toBeNull();
+    expect(vide.transcript).toBe("");
   });
 });

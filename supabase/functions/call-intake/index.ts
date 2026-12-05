@@ -1,6 +1,9 @@
 // call-intake — fait entrer une transcription de call dans la plateforme (phase 57), sans personne devant l'écran.
-// Appelée par Zapier (déclencheur Plaud « transcription prête » → Webhooks by Zapier), ou par tout outil capable
-// d'envoyer un POST. Publique côté réseau (verify_jwt = false) mais protégée par le jeton PERSONNEL du membre de
+// Deux sources :
+//   - Google Meet (la plupart des calls) : le script Google Apps installé par chaque membre de l'équipe (voir
+//     src/lib/geminiScript.ts) envoie chaque document « Notes par Gemini » avec ses deux onglets, notes et transcription ;
+//   - Plaud, via Zapier (déclencheur « transcription prête » → Webhooks by Zapier), ou tout outil capable d'un POST.
+// La fonction est publique côté réseau (verify_jwt = false) mais protégée par le jeton PERSONNEL du membre de
 // l'équipe qui a fait le call (en-tête `x-call-token` ou paramètre `?token=`), comparé à son SHA-256
 // (staff_intake_tokens). Le jeton dit qui a fait le call.
 //
@@ -12,18 +15,22 @@
 //   transcript | transcription | content | text  la transcription : texte, ou liste de répliques {speaker, content, start_time}
 //   summary | ai_summary                         résumé de la source (gardé à titre indicatif)
 //   client_id                                    facultatif : dossier imposé
+//   source                                       gemini | plaud (défaut) | autre
+//   notes                                        Gemini : texte de l'onglet des notes (résumé, invités…)
+//   emails                                       Gemini : e-mails des invités (liens des notes)
 //
-// Le call est rattaché au dossier (rendez-vous cal.com, prospect nommé, nom du dossier dans le titre), puis analysé
+// Le call est rattaché au dossier (e-mail d'un invité, rendez-vous cal.com, prospect nommé, nom du dossier dans le titre), puis analysé
 // en tâche de fond. Sinon il attend dans « Calls à classer ».
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { analyzeInBackground, kindFor, matchCall } from "../_shared/callAnalysis.ts";
-import { toSeconds, transcriptText } from "../_shared/calls.ts";
+import { geminiParts, parseGeminiTitle, toSeconds, transcriptText } from "../_shared/calls.ts";
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 const sha256 = async (s: string) =>
   [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)))].map((b) => b.toString(16).padStart(2, "0")).join("");
+// eslint-disable-next-line no-control-regex -- on retire justement les caractères de contrôle
 const str = (v: unknown, max: number) => (typeof v === "string" || typeof v === "number" ? String(v).replace(/[\u0000-\u0008\u000b-\u001f\u007f]+/g, " ").trim().slice(0, max) : "");
 const first = (o: Record<string, unknown>, keys: string[]) => keys.map((k) => o[k]).find((v) => v != null && v !== "");
 
@@ -48,21 +55,36 @@ Deno.serve(async (req) => {
     else raw = Object.fromEntries(new URLSearchParams(await req.text()));
     if (raw.data && typeof raw.data === "object" && !Array.isArray(raw.data)) raw = { ...(raw.data as Record<string, unknown>), ...raw };
 
-    const transcript = transcriptText(first(raw, ["transcript", "transcription", "utterances", "segments", "content", "text"]));
-    if (transcript.length < 200) return json({ error: "Transcription absente ou trop courte : rien n'est enregistré." }, 400);
-
-    const external_id = str(first(raw, ["id", "file_id", "recording_id", "fileId"]), 200) || null;
-    const title = str(first(raw, ["title", "name", "file_name", "filename"]), 300) || null;
+    const source = ["gemini", "plaud", "autre"].includes(String(raw.source)) ? String(raw.source) : "plaud";
+    const external_id = str(first(raw, ["id", "file_id", "recording_id", "fileId", "document_id"]), 200) || null;
+    let title = str(first(raw, ["title", "name", "file_name", "filename"]), 300) || null;
     const startRaw = str(first(raw, ["start_time", "started_at", "start_at", "startTime", "created_at", "date"]), 60);
     const startD = startRaw ? new Date(/^\d{10,13}$/.test(startRaw) ? Number(startRaw) * (startRaw.length === 10 ? 1000 : 1) : startRaw) : null;
-    const started_at = startD && !Number.isNaN(startD.getTime()) ? startD.toISOString() : null;
+    let started_at = startD && !Number.isNaN(startD.getTime()) ? startD.toISOString() : null;
     const durRaw = first(raw, ["duration", "duration_ms", "duration_s"]);
-    const duration_s = durRaw != null ? toSeconds(typeof durRaw === "string" && /^\d+$/.test(durRaw) ? Number(durRaw) : durRaw) : null;
-    const summary = str(first(raw, ["summary", "ai_summary", "note"]), 20_000) || null;
+    let duration_s = durRaw != null ? toSeconds(typeof durRaw === "string" && /^\d+$/.test(durRaw) ? Number(durRaw) : durRaw) : null;
+    let summary = str(first(raw, ["summary", "ai_summary"]), 20_000) || null;
+    let transcript = "", emails: string[] = [], notesOnly = false;
 
-    // Un même call déjà reçu : on ne le recrée pas (Zapier peut renvoyer, Plaud peut retranscrire).
+    if (source === "gemini") {
+      // Nom du document : « <réunion> - 2026/11/27 17:30 GMT+04:00 - Notes par Gemini » → intitulé et heure exacte du call.
+      if (title) { const g = parseGeminiTitle(title); title = g.title || title; started_at = g.started_at ?? started_at; }
+      const parts = geminiParts(typeof raw.notes === "string" ? raw.notes : "", typeof raw.transcript === "string" ? raw.transcript : "");
+      // E-mails des invités : ceux écrits dans les notes, et ceux des liens « mailto » relevés par le script.
+      const linked = (Array.isArray(raw.emails) ? raw.emails : []).map((e) => str(e, 200).toLowerCase())
+        .filter((e) => /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/.test(e) && !/@daftime\./.test(e));
+      transcript = parts.transcript; emails = [...new Set([...parts.emails, ...linked])].slice(0, 20); notesOnly = parts.notesOnly;
+      summary = parts.summary ?? summary; duration_s = parts.duration_s ?? duration_s;
+      // Réunion trop courte, ou ni transcription ni notes : rien à analyser. 422 dit au script de ne plus la renvoyer.
+      if (transcript.length < 200) return json({ ok: false, skipped: "Ni transcription ni notes exploitables dans ce document." }, 422);
+    } else {
+      transcript = transcriptText(first(raw, ["transcript", "transcription", "utterances", "segments", "content", "text"]));
+      if (transcript.length < 200) return json({ error: "Transcription absente ou trop courte : rien n'est enregistré." }, 400);
+    }
+
+    // Un même call déjà reçu : on ne le recrée pas (le script repasse sur les documents récents, Zapier peut renvoyer).
     if (external_id) {
-      const { data: dup } = await admin.from("client_calls").select("id, status").eq("source", "plaud").eq("external_id", external_id).maybeSingle();
+      const { data: dup } = await admin.from("client_calls").select("id, status").eq("source", source).eq("external_id", external_id).maybeSingle();
       if (dup) return json({ ok: true, call_id: dup.id, status: dup.status, duplicate: true });
     }
 
@@ -74,15 +96,19 @@ Deno.serve(async (req) => {
       if (c) { client_id = forced; match_by = "manuel"; }
     }
     let candidates: string[] = [];
-    if (!client_id) ({ client_id, lead_id, match_by, candidates } = await matchCall(admin, { title, started_at, recorded_by }));
+    if (!client_id) ({ client_id, lead_id, match_by, candidates } = await matchCall(admin, { title, started_at, recorded_by, emails }));
     const kind = client_id ? await kindFor(admin, client_id, title ?? "") : null;
 
     const { data: call, error } = await admin.from("client_calls").insert({
-      source: "plaud", external_id, recorded_by, title, started_at, duration_s, transcript, summary,
+      source, external_id, recorded_by, title, started_at, duration_s, transcript, summary,
       client_id, lead_id, match_by, kind, status: client_id ? "en_attente" : "a_classer",
-      analysis: candidates.length ? { candidates } : {},
+      analysis: { ...(candidates.length ? { candidates } : {}), ...(emails.length ? { emails } : {}), ...(notesOnly ? { notes_only: true } : {}) },
     }).select("id, status").single();
-    if (error) throw error;
+    if (error) {
+      // Deux envois simultanés du même document : le second tombe sur l'index unique, ce n'est pas une erreur.
+      if (error.code === "23505") return json({ ok: true, duplicate: true });
+      throw error;
+    }
 
     if (client_id) analyzeInBackground(admin, call.id);
     return json({ ok: true, call_id: call.id, status: call.status, client_id, kind });

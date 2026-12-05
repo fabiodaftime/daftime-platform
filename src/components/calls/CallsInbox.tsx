@@ -1,4 +1,4 @@
-// Calls clients (phase 57), vue d'équipe : brancher son Plaud, classer les calls que la plateforme n'a pas su rattacher
+// Calls clients (phase 57), vue d'équipe : brancher ses calls (Google Meet / Gemini, ou Plaud), classer les calls que la plateforme n'a pas su rattacher
 // seule, et voir les derniers calls reçus. Le détail (retours du client, analyse) vit dans l'onglet « Calls » du dossier.
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -7,6 +7,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { invokeFn } from '@/lib/genericApi';
 import { Button } from '@/components/ui/button';
 import { Copy, Inbox, KeyRound, Loader2, Mic } from 'lucide-react';
+import { geminiScript } from '@/lib/geminiScript';
 import { CALL_COLUMNS, KIND_LABELS, KIND_SHORT, MATCH_LABELS, STATUS_INFO, fmtDateTime, fmtDuration, isPending, staffNames, type CallKind, type CallRow } from '@/lib/calls';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- tables de la phase 57, absentes des types générés
@@ -94,7 +95,7 @@ export function CallsInbox() {
           </section>
         </div>
 
-        <PlaudSetup />
+        <CallsSetup />
       </div>
     </div>
   );
@@ -122,6 +123,7 @@ function SortLine({ c, by, clients, clientName, onDone }: {
           {c.leads ? ` · prospect reconnu (${MATCH_LABELS[c.match_by ?? ''] ?? 'lead'}) : ${[c.leads.name, c.leads.company].filter(Boolean).join(', ')}` : ''}
           {cands.length > 1 ? ` · dossiers possibles : ${cands.map((id) => clientName[id]).filter(Boolean).join(', ')}` : ''}
         </div>
+        {c.summary && <p className="text-xs text-muted-foreground mt-1 line-clamp-2 max-w-3xl">{c.summary}</p>}
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <select value={clientId} onChange={(e) => setClientId(e.target.value)} className="border rounded-md bg-background px-2 py-1.5 text-sm min-w-[220px]">
@@ -142,56 +144,75 @@ function SortLine({ c, by, clients, clientName, onDone }: {
   );
 }
 
-function PlaudSetup() {
+function CallsSetup() {
   const [link, setLink] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const create = async () => {
-    if (link === null && !window.confirm('Créer ton adresse personnelle ? Si tu en avais déjà une, elle cessera de fonctionner : il faudra mettre la nouvelle dans Zapier.')) return;
+    if (!window.confirm('Créer ton adresse personnelle d\'envoi ? Si tu en avais déjà une, elle cessera de fonctionner : il faudra réinstaller le script (et changer l\'adresse dans Zapier si tu utilises Plaud).')) return;
     setBusy(true);
     try { const r = await invokeFn<{ url: string }>('calls', { action: 'token' }); setLink(r.url); }
     catch (e) { toast.error(e instanceof Error ? e.message : String(e)); }
     finally { setBusy(false); }
   };
+  const copy = (text: string, ok: string) => { navigator.clipboard.writeText(text); toast.success(ok); };
   return (
     <section className="surface p-5 sm:p-6 xl:sticky xl:top-20">
       <div className="flex items-start gap-2.5 mb-3">
         <span className="h-8 w-8 grid place-items-center rounded-lg bg-muted text-primary shrink-0"><Mic className="w-4 h-4" /></span>
         <div>
-          <h2 className="font-semibold leading-8">Brancher ton Plaud</h2>
+          <h2 className="font-semibold leading-8">Brancher tes calls</h2>
           <p className="text-xs text-muted-foreground">Une fois, pour chaque membre de l'équipe qui fait des calls. Ensuite, plus rien à faire.</p>
         </div>
       </div>
-      <ol className="text-sm space-y-2.5 list-decimal pl-5">
+
+      <h3 className="text-sm font-medium">Google Meet, notes Gemini</h3>
+      <ol className="mt-2 text-sm space-y-2.5 list-decimal pl-5">
         <li>
-          Crée ton adresse personnelle d'envoi. Elle dit à la plateforme que les calls viennent de toi.
+          Dans Meet, active <strong>« Prendre des notes avec Gemini »</strong> avec la <strong>transcription</strong> : c'est
+          la transcription complète qui est analysée, pas le résumé.
+        </li>
+        <li>
+          Crée ton adresse personnelle d'envoi : elle dit à la plateforme que les calls viennent de toi.
           <div className="mt-2">
             <Button size="sm" variant="outline" onClick={create} disabled={busy}>{busy ? <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" /> : <KeyRound className="w-3.5 h-3.5 mr-1.5" />}Créer mon adresse</Button>
           </div>
-          {link && (
-            <div className="mt-2 rounded-md border bg-muted/40 p-2">
-              <code className="block text-[11px] break-all">{link}</code>
-              <Button size="sm" variant="ghost" className="h-7 mt-1 text-xs" onClick={() => { navigator.clipboard.writeText(link); toast.success('Adresse copiée.'); }}><Copy className="w-3.5 h-3.5 mr-1" />Copier</Button>
-              <p className="text-[11px] text-amber-700 mt-1">Elle ne sera plus affichée : colle-la maintenant dans Zapier. Garde-la pour toi.</p>
-            </div>
-          )}
         </li>
-        <li>Dans Zapier, crée un Zap : déclencheur <strong>Plaud → Transcript &amp; Summary Ready</strong>, avec ton compte Plaud.</li>
         <li>
-          Action : <strong>Webhooks by Zapier → POST</strong>, l'adresse ci-dessus, type <em>JSON</em>, et ces champs :
-          <ul className="mt-1 text-xs text-muted-foreground space-y-0.5 list-disc pl-4">
-            <li><code>transcript</code> : la transcription complète (pas le résumé)</li>
-            <li><code>title</code> : le titre de l'enregistrement</li>
-            <li><code>start_time</code> : le début de l'enregistrement</li>
-            <li><code>id</code> : l'identifiant du fichier Plaud</li>
-            <li><code>summary</code>, <code>duration</code> : facultatifs</li>
-          </ul>
+          Copie ton script, puis sur <a className="underline" href="https://script.google.com/home/projects/create" target="_blank" rel="noreferrer">script.google.com</a>,
+          dans un nouveau projet, remplace tout le code par le script.
+          <div className="mt-2">
+            <Button size="sm" variant="outline" disabled={!link} onClick={() => link && copy(geminiScript(link), 'Script copié : colle-le dans le nouveau projet.')}><Copy className="w-3.5 h-3.5 mr-1.5" />Copier mon script</Button>
+            {!link && <p className="text-[11px] text-muted-foreground mt-1">Crée d'abord ton adresse : le script la contient.</p>}
+            {link && <p className="text-[11px] text-amber-700 mt-1">Ton adresse est dans le script et ne sera plus affichée : copie-le maintenant, et garde-le pour toi.</p>}
+          </div>
         </li>
-        <li>Teste le Zap avec un vrai call, puis publie-le. Le call doit apparaître à gauche en moins d'une minute.</li>
+        <li>
+          Choisis la fonction <code>installer</code> dans la barre du haut, clique sur <strong>Exécuter</strong> et autorise l'accès
+          (Drive et Docs en lecture, envoi vers la plateforme). Tes calls des 30 derniers jours arrivent à gauche, puis chaque
+          nouveau call 5 à 20 minutes après sa fin.
+        </li>
       </ol>
       <p className="mt-3 text-xs text-muted-foreground">
-        Le dossier est reconnu par le rendez-vous cal.com à la même heure, le nom du prospect, ou le nom du client dans le titre
-        (« Point mensuel Le Colvert »). Sinon le call attend dans « À classer ».
+        Le dossier est reconnu par l'e-mail d'un invité (compte ou invitation du client, prospect), le rendez-vous cal.com à la
+        même heure, le nom du prospect, ou le nom du client dans le titre (« Point mensuel Le Colvert »). Sinon le call attend
+        dans « À classer ». Les réunions dont le titre contient « hebdo », « weekly » ou « interne » ne sont pas envoyées.
       </p>
+
+      <details className="mt-4 border-t pt-3 group">
+        <summary className="text-sm font-medium cursor-pointer select-none">Plaud, par Zapier</summary>
+        <ol className="mt-2 text-sm space-y-2 list-decimal pl-5">
+          <li>
+            Crée ton adresse (ci-dessus) et garde-la.
+            {link && <Button size="sm" variant="ghost" className="h-7 ml-1 text-xs" onClick={() => copy(link, 'Adresse copiée.')}><Copy className="w-3.5 h-3.5 mr-1" />Copier l'adresse</Button>}
+          </li>
+          <li>Dans Zapier : déclencheur <strong>Plaud → Transcript &amp; Summary Ready</strong>.</li>
+          <li>
+            Action <strong>Webhooks by Zapier → POST</strong> vers ton adresse, type <em>JSON</em>, avec <code>transcript</code> (la
+            transcription complète), <code>title</code>, <code>start_time</code>, <code>id</code> ; <code>summary</code> et
+            <code> duration</code> sont facultatifs.
+          </li>
+        </ol>
+      </details>
     </section>
   );
 }

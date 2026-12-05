@@ -10,7 +10,7 @@ export type FeedbackStatus = 'actif' | 'ecarte' | 'remplace' | 'fait';
 export interface CallRow {
   id: string; created_at: string; source: string; recorded_by: string | null; title: string | null; started_at: string | null;
   duration_s: number | null; summary: string | null; client_id: string | null; lead_id: string | null; match_by: string | null;
-  kind: CallKind | null; period: string | null; status: CallStatus; analysis: { summary?: string; items?: number; confirmed?: number; context?: string; candidates?: string[]; parts?: number; chars?: number };
+  kind: CallKind | null; period: string | null; status: CallStatus; analysis: { summary?: string; items?: number; confirmed?: number; context?: string; candidates?: string[]; parts?: number; chars?: number; emails?: string[]; notes_only?: boolean };
   analyzed_at: string | null; error: string | null;
   clients?: { name: string } | null; leads?: { name: string | null; company: string | null } | null;
 }
@@ -19,6 +19,7 @@ export interface FeedbackItem {
   at_s: number | null; status: FeedbackStatus; status_note: string | null;
 }
 
+export const SOURCE_LABELS: Record<string, string> = { gemini: 'Google Meet (Gemini)', plaud: 'Plaud', manuel: 'Ajouté à la main', autre: 'Autre' };
 export const CALL_COLUMNS = 'id, created_at, source, recorded_by, title, started_at, duration_s, summary, client_id, lead_id, match_by, kind, period, status, analysis, analyzed_at, error';
 
 export const KIND_LABELS: Record<CallKind, string> = { onboarding: 'Premier call / onboarding', mensuel: 'Call mensuel de rendu', autre: 'Autre call' };
@@ -35,7 +36,7 @@ export const CATEGORY_LABELS: Record<string, string> = {
   ajouter: 'À ajouter', retirer: 'À retirer', modifier: 'À modifier', presentation: 'Présentation', analyse: 'Analyse attendue',
   donnee: 'Donnée à obtenir', correction: 'Chiffre contesté', autre: 'Autre',
 };
-export const MATCH_LABELS: Record<string, string> = { rdv: 'rendez-vous cal.com', lead: 'nom du prospect', titre: 'nom du dossier dans le titre', manuel: 'rattaché à la main' };
+export const MATCH_LABELS: Record<string, string> = { email: 'e-mail d\'un invité', rdv: 'rendez-vous cal.com', lead: 'nom du prospect', titre: 'nom du dossier dans le titre', manuel: 'rattaché à la main' };
 
 /** Un call encore en analyse : la page se rafraîchit seule tant qu'il y en a. */
 export const isPending = (c: Pick<CallRow, 'status'>) => c.status === 'en_attente' || c.status === 'en_cours';

@@ -16,15 +16,35 @@ type Row = Record<string, unknown>;
 
 // ───────────────────────────────────────────────────────────── rattachement ──
 
-/** Trouve le dossier (ou à défaut le lead) d'un call : rendez-vous cal.com à la même heure, prospect nommé dans
- *  l'intitulé, puis nom du dossier dans le titre. Rien de sûr : le call reste « à classer ». */
-export async function matchCall(admin: SupabaseClient, call: { title?: string | null; started_at?: string | null; recorded_by?: string | null }):
+/** Trouve le dossier (ou à défaut le lead) d'un call : e-mail d'un invité (compte client, invitation, prospect),
+ *  rendez-vous cal.com à la même heure, prospect nommé dans l'intitulé, puis nom du dossier dans le titre.
+ *  Rien de sûr : le call reste « à classer ». */
+export async function matchCall(admin: SupabaseClient, call: { title?: string | null; started_at?: string | null; recorded_by?: string | null; emails?: string[] }):
   Promise<{ client_id: string | null; lead_id: string | null; match_by: string | null; candidates: string[] }> {
   const title = call.title ?? "";
   let lead: Row | null = null, by: string | null = null;
 
+  // 0. Un invité du call est un utilisateur du portail client, a reçu une invitation, ou est un prospect connu.
+  const emails = (call.emails ?? []).map((e) => e.toLowerCase()).slice(0, 20);
+  if (emails.length) {
+    const ids = new Set<string>();
+    const { data: profs } = await admin.from("profiles").select("id").in("email", emails);
+    const uids = ((profs ?? []) as Row[]).map((p) => String(p.id));
+    if (uids.length) {
+      const { data: roles } = await admin.from("user_roles").select("client_id").in("user_id", uids).not("client_id", "is", null);
+      for (const r of (roles ?? []) as Row[]) ids.add(String(r.client_id));
+    }
+    const { data: inv } = await admin.from("client_invitations").select("client_id").in("email", emails);
+    for (const r of (inv ?? []) as Row[]) if (r.client_id) ids.add(String(r.client_id));
+    if (ids.size === 1) return { client_id: [...ids][0], lead_id: null, match_by: "email", candidates: [] };
+    const { data: leads } = await admin.from("leads").select("id, name, client_id").in("email", emails).limit(5);
+    const lr = (leads ?? []) as Row[];
+    if (lr.length === 1) { lead = lr[0]; by = "email"; }
+    if (ids.size > 1 && !lead?.client_id) return { client_id: null, lead_id: lead ? String(lead.id) : null, match_by: lead ? by : null, candidates: [...ids].slice(0, 5) };
+  }
+
   // 1. Rendez-vous cal.com qui commence à moins de 45 minutes du début de l'enregistrement.
-  if (call.started_at) {
+  if (!lead && call.started_at) {
     const t = new Date(call.started_at).getTime();
     if (isFinite(t)) {
       const { data } = await admin.from("leads").select("id, name, client_id, booking_start")
@@ -183,7 +203,9 @@ export async function analyzeCall(admin: SupabaseClient, callId: string): Promis
       if (rep.length) await admin.from("client_call_feedback").update({ status: "remplace", replaced_by: ins.id, updated_at: new Date().toISOString() }).in("id", rep).eq("status", "actif");
     }
 
+    const prev = (call.analysis ?? {}) as Row; // ce que la réception a noté (e-mails des invités, notes seules)
     const analysis = {
+      ...(prev.emails ? { emails: prev.emails } : {}), ...(prev.notes_only ? { notes_only: true } : {}),
       summary: (res.summary ?? "").trim(), items: rows.length, confirmed: (res.confirmed ?? []).filter((id) => knownIds.has(id)).length,
       parts: parts.length, chars: transcript.length,
       context: ctx.status === "fulfilled" ? "ok" : `non mis à jour : ${ctx.reason instanceof Error ? ctx.reason.message : String(ctx.reason)}`,

@@ -13,7 +13,7 @@ create table if not exists public.client_calls (
   id uuid primary key default gen_random_uuid(),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
-  source text not null default 'manuel' check (source in ('plaud', 'manuel', 'autre')),
+  source text not null default 'manuel' check (source in ('gemini', 'plaud', 'manuel', 'autre')),
   external_id text,                                   -- identifiant chez la source : un même call n'entre qu'une fois
   recorded_by uuid references auth.users (id) on delete set null,   -- qui, dans l'équipe, a fait le call
   title text,

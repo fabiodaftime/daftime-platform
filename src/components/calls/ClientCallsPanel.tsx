@@ -190,7 +190,7 @@ function CallLine({ c, by, open, count, onToggle, onChanged }: { c: CallRow; by?
           {c.analysis?.context && c.analysis.context !== 'ok' && <p className="text-xs text-amber-700">Contexte du client {c.analysis.context}</p>}
           {c.status === 'analyse' && (
             <p className="text-xs text-muted-foreground">
-              Transcription lue en entier ({(c.analysis.chars ?? 0).toLocaleString('fr-FR')} caractères{(c.analysis.parts ?? 1) > 1 ? `, en ${c.analysis.parts} parties` : ''}) ·
+              {c.analysis.notes_only ? 'Notes Gemini seules, la transcription n\'était pas activée sur ce call' : 'Transcription lue en entier'} ({(c.analysis.chars ?? 0).toLocaleString('fr-FR')} caractères{(c.analysis.parts ?? 1) > 1 ? `, en ${c.analysis.parts} parties` : ''}) ·
               {' '}{c.analysis.items ?? 0} retour{(c.analysis.items ?? 0) > 1 ? 's' : ''} relevé{(c.analysis.items ?? 0) > 1 ? 's' : ''}{c.analysis.confirmed ? `, ${c.analysis.confirmed} déjà connu${c.analysis.confirmed > 1 ? 's' : ''} confirmé${c.analysis.confirmed > 1 ? 's' : ''}` : ''} · contexte du client mis à jour.
             </p>
           )}

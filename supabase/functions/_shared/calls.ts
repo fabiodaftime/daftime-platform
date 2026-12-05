@@ -144,3 +144,61 @@ export function feedbackGuidance(rows: FeedbackRow[], max = 40): string {
     "Une « donnée à obtenir » absente des chiffres ne s'invente pas : le rapport le dit simplement. Un « chiffre contesté » se vérifie avant d'être commenté.",
   ].join("\n");
 }
+
+// ──────────────────────────────────────────────────────── notes Gemini (Google Meet) ──
+// La plupart des calls sont transcrits par Gemini dans Google Meet. Gemini crée dans le Drive de l'organisateur un
+// document « <réunion> - 2026/11/27 17:30 GMT+04:00 - Notes par Gemini » à deux onglets : les notes (résumé, décisions,
+// étapes suivantes, détails) et la TRANSCRIPTION complète, réplique par réplique. C'est la transcription qu'on analyse.
+
+/** Intitulé de la réunion et début du call, lus dans le nom du document Gemini. */
+export function parseGeminiTitle(name: string): { title: string; started_at: string | null } {
+  const m = name.match(/^(.*?)\s*-\s*(\d{4})\/(\d{2})\/(\d{2})\s+(\d{1,2}):(\d{2})\s*(?:GMT|UTC)?\s*([+-]\d{1,2}(?::?\d{2})?)?\s*-\s*(?:Notes|Transcript|Transcription|Enregistrement|Recording)\b.*$/i);
+  if (!m) return { title: name.replace(/\s*-\s*(?:Notes (?:par|by|de) Gemini|Transcript(?:ion)?)\s*$/i, "").trim(), started_at: null };
+  const [, title, y, mo, d, h, mi, tz] = m;
+  let off = "Z";
+  const t = tz?.match(/^([+-])(\d{1,2})(?::?(\d{2}))?$/);
+  if (t) off = `${t[1]}${t[2].padStart(2, "0")}:${t[3] ?? "00"}`;
+  const date = new Date(`${y}-${mo}-${d}T${h.padStart(2, "0")}:${mi}:00${off}`);
+  return { title: title.trim(), started_at: Number.isNaN(date.getTime()) ? null : date.toISOString() };
+}
+
+const NOTE_SECTIONS = /^\W*(r[ée]sum[ée]|summary|d[ée]cisions?|[ée]tapes suivantes|next steps|suggested next steps|d[ée]tails|details)\W*$/i;
+const NO_CONTENT = /aucun (r[ée]sum[ée]|d[ée]tail)[^.]*n['’]a été généré|no (summary|details) (was|were) generated/i;
+const FOOTER = /^\W*(nous vous conseillons d['’]examiner les notes|que pensez-vous de la qualité|cette transcription modifiable|you should review gemini|how is the quality|this editable transcript)/i;
+
+/** Ce qu'on garde d'un document Gemini : la transcription complète (sinon les notes, quand la transcription n'était pas
+ *  activée), le résumé de Gemini à titre indicatif, la durée et les e-mails des invités (pour reconnaître le dossier).
+ *  `notes` et `transcript` sont les textes des deux onglets ; un texte unique est aussi accepté (coupé à « Transcription »). */
+export function geminiParts(notesIn: string, transcriptIn = ""): {
+  transcript: string; summary: string | null; duration_s: number | null; emails: string[]; notesOnly: boolean;
+} {
+  let notes = notesIn.replace(/\r/g, ""), tr = transcriptIn.replace(/\r/g, "").trim();
+  if (!tr) {
+    const cut = notes.search(/^\W*(transcription|transcript)\W*$/im);
+    if (cut > 0) { tr = notes.slice(cut).trim(); notes = notes.slice(0, cut); }
+  }
+  const clean = (s: string) => s.split("\n").filter((l) => !FOOTER.test(l)).join("\n").replace(/\n{3,}/g, "\n\n").trim();
+
+  // Résumé : la section « Résumé » des notes, si Gemini en a fait un.
+  const lines = notes.split("\n");
+  const start = lines.findIndex((l) => /^\W*(r[ée]sum[ée]|summary)\W*$/i.test(l));
+  let summary: string | null = null;
+  if (start >= 0) {
+    const end = lines.findIndex((l, i) => i > start && NOTE_SECTIONS.test(l));
+    summary = lines.slice(start + 1, end > 0 ? end : undefined).join("\n").replace(/\n{2,}/g, "\n").trim() || null;
+    if (summary && NO_CONTENT.test(summary)) summary = null;
+  }
+
+  const dur = tr.match(/(?:transcription termin[ée]e apr[èe]s|transcription ended after)\s*(\d{1,2}:\d{2}(?::\d{2})?)/i);
+  const emails = [...new Set((notes.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi) ?? []).map((e) => e.toLowerCase()))]
+    .filter((e) => !/@daftime\./.test(e));
+
+  // Une transcription utile a au moins quelques répliques « Orateur: propos ».
+  const transcript = clean(tr.replace(/^.*(?:transcription termin[ée]e apr[èe]s|transcription ended after).*$/gim, ""));
+  const spoken = (transcript.match(/^[^\n:]{2,60}:\s+\S/gm) ?? []).length;
+  if (spoken >= 3) return { transcript, summary: summary?.slice(0, 20_000) ?? null, duration_s: dur ? toSeconds(dur[1]) : null, emails, notesOnly: false };
+  // Pas de transcription : les notes, si Gemini y a écrit quelque chose.
+  const body = clean(notes);
+  const empty = !summary && (NO_CONTENT.test(body) || body.length < 400);
+  return { transcript: empty ? "" : body, summary: summary?.slice(0, 20_000) ?? null, duration_s: dur ? toSeconds(dur[1]) : null, emails, notesOnly: true };
+}
