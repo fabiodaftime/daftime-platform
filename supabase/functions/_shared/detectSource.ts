@@ -51,12 +51,12 @@ const PARSER_LABEL: Record<string, string> = {
   bigblue_invoice: "Bigblue · facture", bigblue_orders: "Bigblue · commandes", bigblue_returns: "Bigblue · retours",
   bigblue_inbound: "Bigblue · réceptions", pennylane_bank: "Pennylane · relevé bancaire", stripe_payments: "Stripe · paiements",
   stripe_payouts: "Stripe · virements", quaderno: "Quaderno · factures", whop_export: "Whop · ventes", ebury: "Ebury · relevé",
-  bank_signed: "Relevé bancaire",
+  bank_signed: "Relevé bancaire", bank_debit_credit: "Relevé bancaire (retraits / dépôts)",
 };
 const PARSER_FAMILY: Record<string, SourceFamily> = {
   bigblue_invoice: "logistics", bigblue_orders: "orders", bigblue_returns: "orders", bigblue_inbound: "inventory",
   pennylane_bank: "bank", stripe_payments: "payments", stripe_payouts: "payments", quaderno: "sales", whop_export: "sales",
-  ebury: "bank", bank_signed: "bank",
+  ebury: "bank", bank_signed: "bank", bank_debit_credit: "bank",
 };
 
 const lastDay = (ym: string) => { const [y, m] = ym.split("-").map(Number); return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10); };

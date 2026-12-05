@@ -37,7 +37,7 @@ import { CLASSIFY_SYSTEM, CLASSIFY_TOOL, classifyUserText, mergeRules, sanitizeC
   CP_CATEGORY_LABELS, type BankRule, type CpCategory, type Proposal } from "../_shared/counterparties.ts";
 
 // Changer cette version invalide tout le cache d'extraction (nouveaux parsers → re-lecture).
-const ENGINE_VERSION = "2026-12-04.1";
+const ENGINE_VERSION = "2026-12-06.1"; // relevés « retraits / dépôts / solde » lus par le code ; Sonnet 5.5
 // Temps de lecture+parsing (≈ CPU) par appel : marge confortable sous la limite ~2 s de l'edge.
 const PARSE_BUDGET_MS = 800;
 // Temps RÉEL par appel pour les téléchargements (limite edge ~150 s, agrégation + IA à garder derrière).
@@ -484,7 +484,8 @@ Deno.serve(async (req) => {
         merged.confidence.cash_start = "manual";
       }
       // Contrôle : une trésorerie DÉCLARÉE doit être cohérente avec le flux net du relevé bancaire du mois.
-      const netFlow = merged.kept.map((e) => e.aux?.netFlow as number | undefined).find((x) => typeof x === "number");
+      const flows = merged.kept.map((e) => e.aux?.netFlow as number | undefined).filter((x): x is number => typeof x === "number");
+      const netFlow = flows.length ? Math.round(flows.reduce((a, b) => a + b, 0) * 100) / 100 : undefined; // un relevé par compte : flux additionnés
       const declared = merged.confidence.cash_end === "manual" || merged.confidence.cash_start === "manual";
       if (declared && netFlow != null && merged.values.cash_end != null && merged.values.cash_start != null) {
         const fe = (x: number) => Math.round(x).toLocaleString("fr-FR");

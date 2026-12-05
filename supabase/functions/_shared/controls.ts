@@ -13,6 +13,8 @@ export interface Reliability { score: number; completeness: number; controls: nu
 type V = Record<string, number | undefined>;
 const num = (x: unknown): number | null => (typeof x === "number" && isFinite(x) ? x : null);
 const auxOf = (kept: ParsedExtract[], k: string): number | null => {
+  // Flux net et encaissements : un relevé par compte (courant, épargne…) → ils s'additionnent, comme les soldes.
+  if (k === "netFlow" || k === "inflow") { const xs = kept.map((e) => num(e.aux?.[k])).filter((x): x is number => x != null); return xs.length ? Math.round(xs.reduce((a, b) => a + b, 0) * 100) / 100 : null; }
   for (const e of kept) { const v = num(e.aux?.[k]); if (v != null) return v; }
   return null;
 };
