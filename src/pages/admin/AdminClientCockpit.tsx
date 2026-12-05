@@ -11,6 +11,7 @@ import { FlowMapPanel } from '@/components/flows/FlowMapPanel';
 import { RestaurantSetupPanel } from '@/components/generic/RestaurantSetupPanel';
 import { ShopOnboardingPanel } from '@/components/generic/ShopOnboardingPanel';
 import { DocRequestsPanel } from '@/components/generic/DocRequestsPanel';
+import { PaymentPanel } from '@/components/generic/PaymentPanel';
 import { AppShell, type ShellNavItem } from '@/components/layout/AppShell';
 import { PageFade } from '@/components/motion';
 import { BrandPanel } from '@/components/generic/BrandPanel';
@@ -146,6 +147,7 @@ export default function AdminClientCockpit() {
   const [period, setPeriod] = useState(currentPeriod());
   const [availablePeriods, setAvailablePeriods] = useState<string[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
+  const [showPay, setShowPay] = useState(false);   // panneau « Lien de paiement » d'un dossier essai (phase 60)
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ kind: 'running' | 'success' | 'error'; text: string } | null>(null);
   const [stdProgress, setStdProgress] = useState<StdProgress | null>(null);
@@ -770,12 +772,16 @@ export default function AdminClientCockpit() {
               <Button size="sm" variant="outline" className="rounded-xl" onClick={() => setTab('data')}>Données attendues</Button>
             )}
             {client.category === 'essai' && (
+              <Button size="sm" variant={showPay ? 'default' : 'outline'} className="rounded-xl" onClick={() => setShowPay((v) => !v)}>Lien de paiement</Button>
+            )}
+            {client.category === 'essai' && (
               <Button size="sm" variant="outline" className="rounded-xl" disabled={busy === 'essai'} onClick={markSigned}>
                 <CheckCircle2 className="w-4 h-4 mr-1.5" /> Le prospect a signé
               </Button>
             )}
           </div>
         )}
+        {client.category === 'essai' && showPay && <PaymentPanel clientId={id!} clientName={client.name} userId={user?.id ?? null} canSend />}
         {/* Fil du mois : où on en est, et l'étape où reprendre. Présent sur tous les onglets. */}
         <div className="surface px-4 sm:px-5 py-3 flex items-center gap-x-5 gap-y-3 flex-wrap">
           <div className="shrink-0" title="Tout est enregistré automatiquement. Tu peux fermer et revenir plus tard pour finaliser : pense à sélectionner le bon mois.">
@@ -1356,6 +1362,7 @@ export default function AdminClientCockpit() {
           <div className="space-y-5 max-w-5xl">
             <TabHead title="Accès client"
               hint="Invite une personne du client (fondateur, associé…) : un lien d'accès à usage unique est créé, tu le lui envoies toi-même. Elle choisit son mot de passe et arrive sur l'espace de ce dossier, et seulement celui-ci." />
+            <PaymentPanel clientId={id!} clientName={client.name} userId={user?.id ?? null} canSend={false} />
             <ClientAccessPanel clientId={id!} published={published} />
           </div>
         )}

@@ -1,17 +1,22 @@
-// doc-reminders — relances automatiques des documents manquants (phase 59), appelée par un scénario Make qui envoie
-// les e-mails depuis la boîte de Daftime. Publique côté réseau (verify_jwt = false) mais protégée par un jeton :
+// doc-reminders — e-mails automatiques envoyés par un scénario Make depuis la boîte de Daftime : relances des documents
+// manquants (phase 59) et e-mails de bienvenue après paiement Stripe (phase 60). Publique côté réseau (verify_jwt = false) mais protégée par un jeton :
 // en-tête `x-reminder-token`, comparé à son SHA-256 stocké dans integration_tokens (name = 'doc-reminders').
 //
 // Body { action: 'due' }
-//   → { ok, due: [{ client_id, n, to, subject, html, text }] }   relances à envoyer maintenant (rien n'est marqué)
-// Body { action: 'sent', client_id, n }
-//   → { ok }    relance n envoyée : on la note et on planifie la suivante (idempotent)
+//   → { ok, due: [{ kind, ref, client_id, n, to, subject, html, text }] }   e-mails à envoyer maintenant (rien n'est marqué)
+//      kind 'bienvenue' : accès client après paiement (ref = id de client_welcome_mails, n = 0) ;
+//      kind 'relance'   : relance n des documents manquants (ref = client_id).
+// Body { action: 'sent', kind, ref, client_id, n }
+//   → { ok }    e-mail envoyé : bienvenue notée (lien effacé), ou relance notée et suivante planifiée (idempotent).
+//      Sans kind : relance (forme de la phase 59).
 //
 // Une relance part seulement si : relances activées sur le dossier, lien actif, e-mail du contact connu, échéance
 // passée, et au moins une donnée OBLIGATOIRE encore attendue. Trois au plus (J+2, J+5, J+10).
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { MAX_REMINDERS, missingRequired, nextReminderAt, reminderEmail, type DocRequest } from "../_shared/docRequests.ts";
+import { INVITE_DAYS } from "../_shared/clientInvite.ts";
+import { welcomeEmail } from "../_shared/payments.ts";
 
 const SITE = Deno.env.get("PUBLIC_SITE_URL") ?? "https://www.daftime-advisory-platform.com";
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -30,11 +35,18 @@ Deno.serve(async (req) => {
     const body = await req.json().catch(() => ({})) as Row;
 
     if (body.action === "due") {
+      const due = [];
+      // Bienvenue d'abord : le client vient de payer et attend son accès.
+      const { data: welcomes } = await admin.from("client_welcome_mails").select("id, client_id, email, first_name, link, clients(name)")
+        .eq("status", "a_envoyer").not("link", "is", null).order("created_at").limit(20);
+      for (const w of (welcomes ?? []) as Row[]) {
+        const mail = welcomeEmail({ firstName: w.first_name as string | null, establishment: String((w.clients as Row | null)?.name ?? ""), link: String(w.link), days: INVITE_DAYS });
+        due.push({ kind: "bienvenue", ref: String(w.id), client_id: String(w.client_id), n: 0, to: String(w.email), ...mail });
+      }
       const { data: links } = await admin.from("client_upload_links")
         .select("client_id, token, contact_name, contact_email, reminders_sent, clients(name)")
         .eq("auto_remind", true).is("revoked_at", null).not("contact_email", "is", null)
         .lte("next_remind_at", new Date().toISOString()).lt("reminders_sent", MAX_REMINDERS).limit(50);
-      const due = [];
       for (const l of (links ?? []) as Row[]) {
         const client_id = String(l.client_id);
         const { data: items } = await admin.from("client_doc_requests").select("id, grp, label, note, required, status")
@@ -50,9 +62,23 @@ Deno.serve(async (req) => {
           firstName: l.contact_name as string | null, establishment: String((l.clients as Row | null)?.name ?? ""),
           link: `${SITE}/depot/${l.token}`, n, missing: all.filter((r) => r.status === "attendu").map((r) => ({ label: r.label, required: r.required })),
         });
-        due.push({ client_id, n, to: String(l.contact_email), ...mail });
+        due.push({ kind: "relance", ref: client_id, client_id, n, to: String(l.contact_email), ...mail });
       }
       return json({ ok: true, due });
+    }
+
+    if (body.action === "sent" && body.kind === "bienvenue") {
+      const ref = String(body.ref ?? "");
+      if (!/^[0-9a-f-]{36}$/i.test(ref)) return json({ error: "ref requis" }, 400);
+      const { data: upd } = await admin.from("client_welcome_mails").update({ status: "envoye", sent_at: new Date().toISOString(), link: null })
+        .eq("id", ref).eq("status", "a_envoyer").select("client_id, email");
+      if (upd?.length) {
+        const { data: leads } = await admin.from("leads").select("id").eq("client_id", upd[0].client_id);
+        for (const l of (leads ?? []) as Row[]) {
+          await admin.from("lead_events").insert({ lead_id: l.id, kind: "acces", detail: `E-mail de bienvenue envoyé à ${upd[0].email} (accès au tableau de bord)` });
+        }
+      }
+      return json({ ok: true });
     }
 
     if (body.action === "sent") {
