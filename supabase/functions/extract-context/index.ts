@@ -12,37 +12,8 @@ import { corsHeaders, json } from "../_shared/cors.ts";
 import { forbidClient, requireStaff } from "../_shared/guard.ts";
 import { callAnthropic, callAnthropicSearch, extractJson, MODELS } from "../_shared/anthropic.ts";
 import { insertVersion } from "../_shared/versioning.ts";
+import { DOC_CAP, ESTABLISHMENT, sourceEntry, updateContextFromText } from "../_shared/contextDoc.ts";
 import { fetchSite, normalizeUrl } from "../_shared/web.ts";
-
-const ESTABLISHMENT = `"establishment": { // UNIQUEMENT ce qui est dit explicitement, sinon omets la clé
-    "seats": nombre de places assises, "open_days_per_week": jours d'ouverture par semaine, "services": "déjeuner + dîner"…,
-    "concept": "bistrot français, 60 places…", "cuisine": string, "address": string, "opening_hours": string,
-    "service_charge_pct": pourcentage de service charge, "rent": loyer mensuel (nombre), "headcount": effectif (nombre),
-    "average_ticket": "ticket moyen tel que dit", "delivery_platforms": string }`;
-
-const DOC_SYSTEM = (existing: string) => `Tu tiens la FICHE DE CONTEXTE d'un client d'un cabinet de pilotage financier, à partir de ce que le conseiller te donne (transcription de call, notes).
-Cette fiche sert ensuite à lire les documents du client et à commenter ses chiffres : elle doit être exacte, concrète et courte.
-${existing ? `\nFICHE ACTUELLE (à mettre à jour : garde ce qui reste vrai, complète, et corrige ce que la nouvelle source contredit) :\n${existing}\n` : ""}
-RÈGLES :
-- N'invente rien. Une information absente n'apparaît pas. Un chiffre est repris tel qu'il est dit, avec son unité et sa période.
-- Phrases courtes, en français, sans jargon.
-- Réponds UNIQUEMENT avec un objet JSON valide, sans texte autour :
-{
-  "summary": "3 à 5 phrases : qui est le client, ce qu'il vend, où il en est, ce qu'il attend",
-  "fields": {
-    "identity": [ { "label": "Raison sociale", "value": "…" } ],        // nom, structure, activité, lieu, devise, date d'ouverture, entités
-    "offer": [ "ce qu'il vend, à qui, par quels canaux, à quels prix" ],
-    "figures": [ { "label": "CA mensuel", "value": "environ 1,4 M HKD" } ],  // chiffres cités par le client
-    "people": [ { "name": "…", "role": "…" } ],
-    "goals": [ "objectifs et attentes du client" ],
-    "reading_rules": [ "règles pour lire ses chiffres : conventions comptables, ce qui entre ou non dans le CA, comptes bancaires, particularités" ],
-    "seasonality": [ "saisonnalité, événements" ],
-    "watch_points": [ "points de vigilance, risques, sujets sensibles" ],
-    "open_questions": [ "ce qui reste à demander au client" ],
-    ${ESTABLISHMENT}
-  }
-}
-Omets une rubrique vide.`;
 
 const SITE_SYSTEM = `Tu lis le SITE WEB d'une entreprise pour étayer la fiche de contexte que tient son conseiller financier.
 Relève ce que l'entreprise dit d'elle-même et qui aide à comprendre son activité et ses chiffres. Ignore le remplissage marketing, les mentions légales et la navigation.
@@ -73,8 +44,6 @@ RÈGLES :
 Si rien de sûr n'est trouvé : "findings": [] et explique dans "note".`;
 
 type Ctx = Record<string, unknown>;
-const readable = (d: Ctx) => { const o: Ctx = {}; for (const k of ["summary", "fields"]) if (d[k] != null) o[k] = d[k]; return Object.keys(o).length ? JSON.stringify(o).slice(0, 12_000) : ""; };
-const sourceEntry = (type: string, label: string, extra: Ctx = {}) => ({ type, label, at: new Date().toISOString(), ...extra });
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
@@ -145,15 +114,10 @@ Deno.serve(async (req) => {
         }
       }
       if (!sourceText.trim()) return json({ error: "aucun texte à analyser (fournir 'text', un 'file_id' .txt/.md, 'url' ou 'search')" }, 400);
-      // Un document très long est lu en entier jusqu'à 300 000 caractères ; au-delà, le conseiller est prévenu.
-      const CAP = 300_000;
-      const res = await callAnthropic({ model: MODELS.fast, system: DOC_SYSTEM(readable(cur)), max_tokens: 6000,
-        messages: [{ role: "user", content: sourceText.slice(0, CAP) }] });
-      usage = res.usage;
-      const doc = extractJson<Ctx>(res.text);
-      next = { ...cur, summary: doc.summary ?? cur.summary, fields: doc.fields ?? cur.fields,
-        context_sources: [...history, sourceEntry("document", label, { chars: sourceText.length })].slice(-20) };
-      summary = sourceText.length > CAP ? `Contexte mis à jour. Attention : le texte dépasse ${CAP.toLocaleString("fr-FR")} caractères, la fin n'a pas été lue.` : "Contexte mis à jour.";
+      // Un document très long est lu en entier jusqu'à DOC_CAP caractères ; au-delà, le conseiller est prévenu.
+      const r = await updateContextFromText(admin, { client_id, text: sourceText, label, userId: user.id, fileId: file_id ?? null });
+      return json({ ok: true, context: r.context, usage: r.usage,
+        summary: r.truncated ? `Contexte mis à jour. Attention : le texte dépasse ${DOC_CAP.toLocaleString("fr-FR")} caractères, la fin n'a pas été lue.` : "Contexte mis à jour." });
     }
 
     const saved = await insertVersion(admin, "contexts", { client_id }, { source_file_id: file_id ?? null, data: next, created_by: user.id });
