@@ -31,6 +31,8 @@ export type Lead = {
   booking_status: 'active' | 'cancelled' | null;
   booking_url: string | null;
   submission_id: string | null;
+  /** Dossier du prospect (dossier essai pour son dashboard test, puis dossier client) : phase 58. */
+  client_id?: string | null;
   advisor_id: string | null;
   next_action: string | null;
   next_action_at: string | null; // AAAA-MM-JJ

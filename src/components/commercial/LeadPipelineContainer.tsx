@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { supabase } from '@/integrations/supabase/client';
+import { invokeFn } from '@/lib/genericApi';
 import { useAuth } from '@/hooks/useAuth';
 import { stageLabel, type Lead, type LeadEvent, type LeadPatch, type NewLead } from '@/lib/leads';
 import { LeadPipeline } from './LeadPipeline';
@@ -86,6 +87,18 @@ export function LeadPipelineContainer() {
     setLeads((cur) => cur.filter((l) => l.id !== id));
   }, []);
 
+  // Dossier essai (phase 58) : créé avec ses fichiers et ses calls, puis ouvert pour préparer le dashboard test.
+  const prepareTrial = useCallback(async (id: string): Promise<string | null> => {
+    try {
+      const res = await invokeFn<{ client_id: string }>('prospect-trial', { lead_id: id }, 120_000);
+      setLeads((cur) => cur.map((l) => (l.id === id ? { ...l, client_id: res.client_id } : l)));
+      navigate(`/admin/clients/${res.client_id}`);
+      return null;
+    } catch (e) {
+      return `Dossier non créé : ${e instanceof Error ? e.message : String(e)}`;
+    }
+  }, [navigate]);
+
   return (
     <LeadPipeline
       leads={leads}
@@ -100,6 +113,8 @@ export function LeadPipelineContainer() {
       onCreate={create}
       onDelete={remove}
       onOpenDocuments={seesAllClients ? () => navigate('/admin/prospects') : undefined}
+      onPrepareTrial={prepareTrial}
+      onOpenClient={(clientId) => navigate(`/admin/clients/${clientId}`)}
     />
   );
 }

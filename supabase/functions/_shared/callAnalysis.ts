@@ -37,8 +37,13 @@ export async function matchCall(admin: SupabaseClient, call: { title?: string | 
     const { data: inv } = await admin.from("client_invitations").select("client_id").in("email", emails);
     for (const r of (inv ?? []) as Row[]) if (r.client_id) ids.add(String(r.client_id));
     if (ids.size === 1) return { client_id: [...ids][0], lead_id: null, match_by: "email", candidates: [] };
+    // Un prospect a parfois deux adresses (rendez-vous pris avec l'une, documents envoyés avec l'autre).
     const { data: leads } = await admin.from("leads").select("id, name, client_id").in("email", emails).limit(5);
-    const lr = (leads ?? []) as Row[];
+    let lr = (leads ?? []) as Row[];
+    if (!lr.length) {
+      const { data: alt } = await admin.from("leads").select("id, name, client_id").overlaps("alt_emails", emails).limit(5);
+      lr = (alt ?? []) as Row[];
+    }
     if (lr.length === 1) { lead = lr[0]; by = "email"; }
     if (ids.size > 1 && !lead?.client_id) return { client_id: null, lead_id: lead ? String(lead.id) : null, match_by: lead ? by : null, candidates: [...ids].slice(0, 5) };
   }

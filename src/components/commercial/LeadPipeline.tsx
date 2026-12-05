@@ -9,7 +9,7 @@
 // Sur téléphone, les colonnes défilent à l'horizontale et la liste devient une pile de cartes.
 import { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { CalendarClock, FileText, KanbanSquare, List, Mail, Phone, Plus, Search, Trash2, TriangleAlert, Video, X } from 'lucide-react';
+import { CalendarClock, FileText, KanbanSquare, LayoutDashboard, List, Mail, Phone, Plus, Search, Trash2, TriangleAlert, Video, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   CLOSED, STAGES, SOURCE_LABEL, adLabel, hasUpcomingBooking, isOverdue, needsAttention, originLabel, relativeDay, sortLeads, stageLabel,
@@ -44,7 +44,7 @@ const leadTitle = (l: Lead) => l.company || l.name || l.email;
 
 export function LeadPipeline({
   leads, eventsByLead, advisors, loading, error, canDelete,
-  onOpen, onUpdate, onNote, onCreate, onDelete, onOpenDocuments,
+  onOpen, onUpdate, onNote, onCreate, onDelete, onOpenDocuments, onPrepareTrial, onOpenClient,
 }: {
   leads: Lead[];
   /** Historique chargé à l'ouverture d'un lead (absent = pas encore chargé). */
@@ -60,6 +60,9 @@ export function LeadPipeline({
   onDelete: (id: string) => Promise<void> | void;
   /** Absent quand l'utilisateur n'a pas accès aux fichiers des prospects (un collaborateur). */
   onOpenDocuments?: () => void;
+  /** Dossier essai du prospect (dashboard test) : crée ou complète le dossier ; renvoie un message d'erreur, ou null. */
+  onPrepareTrial?: (id: string) => Promise<string | null>;
+  onOpenClient?: (clientId: string) => void;
 }) {
   const [view, setView] = useState<View>(() => { try { return localStorage.getItem(VIEW_KEY) === 'liste' ? 'liste' : 'tableau'; } catch { return 'tableau'; } });
   const [filter, setFilter] = useState<Filter>('ouverts');   // vue Liste
@@ -73,6 +76,14 @@ export function LeadPipeline({
   const [addError, setAddError] = useState<string | null>(null);
   const [note, setNote] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [preparing, setPreparing] = useState<string | null>(null);
+  const [trialError, setTrialError] = useState<string | null>(null);
+  const prepareTrial = async (id: string) => {
+    if (!onPrepareTrial) return;
+    setPreparing(id); setTrialError(null);
+    const err = await onPrepareTrial(id);
+    setPreparing(null); setTrialError(err);
+  };
   const [dragId, setDragId] = useState<string | null>(null);
   const [overStage, setOverStage] = useState<LeadStage | null>(null);
 
@@ -290,6 +301,7 @@ export function LeadPipeline({
                           <span className="rounded-full bg-muted px-2 py-0.5">{originLabel(l.origin)}</span>
                           {ad && <span className="max-w-full truncate rounded-full bg-muted px-2 py-0.5" title={`Pub « ${ad} »`}>{ad}</span>}
                           {l.submission_id && <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5"><FileText className="h-3 w-3" /> Documents</span>}
+                          {l.client_id && <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-primary"><LayoutDashboard className="h-3 w-3" /> Dossier essai</span>}
                           <span className="ml-auto">{relativeDay(l.last_event_at)}</span>
                         </div>
                       </article>
@@ -407,6 +419,23 @@ export function LeadPipeline({
                               {onOpenDocuments && <button onClick={onOpenDocuments} className="text-primary hover:underline">Voir ses documents</button>}
                             </div>
                           )}
+                        </div>
+                      )}
+
+                      {(l.client_id || onPrepareTrial) && (
+                        <div className="surface flex flex-wrap items-center justify-between gap-3 p-3.5 text-sm">
+                          <div className="min-w-0 flex-1">
+                            <div className="inline-flex items-center gap-2 font-medium"><LayoutDashboard className="h-4 w-4 text-primary" /> Dashboard test</div>
+                            <p className="mt-0.5 text-[13px] text-muted-foreground">
+                              {l.client_id
+                                ? 'Son dossier essai est ouvert : ses fichiers et ses calls y arrivent seuls.'
+                                : 'Ouvre son dossier essai avec les fichiers qu\'il a envoyés et ses calls, pour préparer le dashboard à lui présenter.'}
+                            </p>
+                            {trialError && preparing === null && <p className="mt-1 text-[13px] text-destructive">{trialError}</p>}
+                          </div>
+                          {l.client_id
+                            ? onOpenClient && <Button size="sm" className="h-9" onClick={() => onOpenClient(l.client_id!)}>Ouvrir le dossier</Button>
+                            : <Button size="sm" className="h-9" disabled={preparing === l.id} onClick={() => prepareTrial(l.id)}>{preparing === l.id ? 'Préparation…' : 'Préparer le dashboard test'}</Button>}
                         </div>
                       )}
 

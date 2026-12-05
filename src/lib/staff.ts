@@ -16,6 +16,9 @@ export const CLIENT_CATEGORIES = [
   { key: 'test', label: 'Test & fictifs', tone: 'bg-slate-200 text-slate-700' },
   { key: 'ponctuel', label: 'Ponctuel', tone: 'bg-indigo-100 text-indigo-700' },
   { key: 'a_categoriser', label: 'À classer', tone: 'bg-amber-100 text-amber-700' },
+  // Phase 58 : dossier ouvert pour le dashboard test d'un prospect ; il passe en production quand le prospect signe.
+  { key: 'essai', label: 'Essai prospect', tone: 'bg-sky-100 text-sky-700' },
+  { key: 'perdu', label: 'Prospect perdu', tone: 'bg-muted text-muted-foreground' },
 ] as const;
 export type ClientCategory = (typeof CLIENT_CATEGORIES)[number]['key'];
 export const categoryOf = (c: { category?: string | null }): ClientCategory =>
