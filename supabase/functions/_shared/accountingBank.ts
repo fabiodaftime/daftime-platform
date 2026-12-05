@@ -19,6 +19,12 @@ const num = (v: unknown): number => { const n = typeof v === "number" ? v : Numb
 const clean = (...parts: unknown[]) => parts.map((p) => String(p ?? "").replace(/\s+/g, " ").trim()).filter(Boolean)
   .filter((p, i, a) => a.indexOf(p) === i).join(" · ");
 const ISO = /^\d{4}-\d{2}-\d{2}/;
+// Solde d'ouverture : l'argent déjà sur le compte quand il a été créé dans le logiciel, saisi comme une écriture
+// (QuickBooks : dépôt au nom ou au mémo « Opening Balance » ; Zoho : transaction_type opening_balance).
+// Ce n'est pas un encaissement : l'écarter. Le solde du compte, lu à part, reste juste, et l'historique d'avant
+// cette date repart de ce montant au lieu de zéro. Champ égal à l'expression seulement, pas « contient ».
+const OPENING = /^\s*(opening balance( equity)?|solde d'ouverture|solde initial)\s*$/i;
+export const isOpeningBalance = (...fields: unknown[]) => fields.some((f) => OPENING.test(String(f ?? "")));
 
 // ───────────────────────────── Xero ─────────────────────────────
 // Dates Xero : « /Date(1401062400000+0000)/ » (format .NET) ou ISO (DateString).
@@ -41,6 +47,7 @@ export function xeroBankTransactionRows(list: Record<string, any>[], accounts: M
     if (!date || !isFinite(total)) continue;
     const type = String(t.Type ?? "").toUpperCase();
     const sign = type.startsWith("RECEIVE") ? 1 : type.startsWith("SPEND") ? -1 : 0; if (!sign) continue;
+    if (isOpeningBalance(t.Contact?.Name, t.Reference, t.LineItems?.[0]?.Description)) continue;
     out.push({ account: acc.Name ?? "compte", date, amount: r2(sign * total), currency: t.CurrencyCode ?? acc.CurrencyCode ?? null,
       label: clean(t.Contact?.Name, t.Reference, t.LineItems?.[0]?.Description), key: `xero:bt:${t.BankTransactionID}` });
   }
@@ -114,6 +121,7 @@ export function qboLedgerRows(report: Record<string, any> | null | undefined, ac
     const cd: { value?: string; id?: string }[] | undefined = r.ColData; if (!cd || (r.type && r.type !== "Data")) continue;
     const date = String(cd[iDate]?.value ?? ""); const amount = num(cd[iAmt]?.value);
     if (!ISO.test(date) || !isFinite(amount) || amount === 0) continue;
+    if (isOpeningBalance(cd[iName]?.value, cd[iMemo]?.value, cd[iType]?.value)) continue;
     const txId = cd[iType]?.id ?? cd[iDate]?.id ?? `${cd[iDoc]?.value ?? ""}`;
     const base = `qbo:${account.id}:${cd[iType]?.value ?? ""}:${txId}:${date}:${amount}`;
     const n = (seen.get(base) ?? 0) + 1; seen.set(base, n);
@@ -131,6 +139,7 @@ export function zohoBankRows(list: Record<string, any>[], account: { name: strin
   const out: AccTx[] = []; const seen = new Set<string>();
   for (const t of list ?? []) {
     if (String(t.status ?? "").toLowerCase() === "excluded") continue;
+    if (String(t.transaction_type ?? "").toLowerCase() === "opening_balance" || isOpeningBalance(t.payee, t.description)) continue;
     // Une ligne importée et l'opération qui lui a été rapprochée décrivent le MÊME mouvement : une seule fois.
     const key = `zoho:${t.imported_transaction_id || t.transaction_id}`; if (seen.has(key)) continue;
     const date = String(t.date ?? ""); const amount = num(t.amount);
