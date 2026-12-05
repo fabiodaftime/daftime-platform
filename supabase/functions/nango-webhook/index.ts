@@ -27,6 +27,9 @@ const PROVIDER_FROM_INTEGRATION: Record<string, string> = {
   google_ads: "google_ads",
   tiktok: "tiktok",
   pennylane: "pennylane", // Pennylane (Company API) — jeton par société saisi dans Nango Connect
+  xero: "xero",              // Xero (OAuth) — flux bancaires des comptes pros (HK : HSBC, Hang Seng, DBS, Airwallex)
+  quickbooks: "quickbooks",  // QuickBooks Online (OAuth) — banques EAU (ENBD, FAB, ADCB, DIB, RAKBANK)
+  "zoho-books": "zoho-books", // Zoho Books (OAuth, centre de données choisi à la connexion, .ae compris) — Mashreq, Wio
 };
 
 async function verifySignature(raw: string, header: string | null): Promise<boolean> {

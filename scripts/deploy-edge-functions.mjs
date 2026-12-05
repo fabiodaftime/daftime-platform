@@ -29,6 +29,7 @@ const PLATFORM = {
   "client-invite-accept": false, // lien d'invitation client ouvert SANS session : jeton Daftime vérifié dans le code
   "lead-intake": false, // rendez-vous cal.com transmis par Make au suivi commercial : jeton d'intégration vérifié dans le code
   "meta-ads-sync": true, // suivi des publicités Meta (équipe connectée, super admin pour le jeton) : phase 56
+  "accounting-bank-sync": true, // banque via le logiciel comptable du client (Xero, QuickBooks, Zoho Books) par Nango
   "prospect-intake": false, // formulaire public de la landing /restauration (prospect sans compte) : validation, limite d'envois et jeton par envoi dans le code
 };
 const FORBIDDEN = new Set(["sync-gsheet-to-inputs"]);

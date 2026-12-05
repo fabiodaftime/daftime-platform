@@ -9,9 +9,15 @@ import { Button } from '@/components/ui/button';
 import { Loader2 } from 'lucide-react';
 
 type Conn = { provider: string; status: string; last_synced_at: string | null; created_at: string; last_error: string | null };
-const PROVIDERS: { key: string; label: string; hint: string }[] = [
-  { key: 'shopify', label: 'Shopify', hint: 'ventes, produits, stock, versements Shopify Payments' },
+// sync : fonction appelée par « Synchroniser » (défaut `${key}-sync`) ; body : champs ajoutés à l'appel.
+type Provider = { key: string; label: string; hint: string; sync?: string; body?: Record<string, unknown> };
+const BANK_VIA_ACCOUNTING = { sync: 'accounting-bank-sync' };
+const PROVIDERS: Provider[] = [
+  { key: 'xero', label: 'Xero', hint: 'relevés et soldes de tous les comptes bancaires (Hong Kong : HSBC, Hang Seng, DBS, Airwallex…)', ...BANK_VIA_ACCOUNTING, body: { provider: 'xero' } },
+  { key: 'quickbooks', label: 'QuickBooks', hint: 'mouvements et soldes bancaires (Émirats : Emirates NBD, FAB, ADCB, DIB, RAKBANK…)', ...BANK_VIA_ACCOUNTING, body: { provider: 'quickbooks' } },
+  { key: 'zoho-books', label: 'Zoho Books', hint: 'relevés et soldes bancaires (Émirats : Mashreq, Wio…), centre de données .ae compris', ...BANK_VIA_ACCOUNTING, body: { provider: 'zoho-books' } },
   { key: 'pennylane', label: 'Pennylane', hint: 'transactions et soldes bancaires (le client colle un jeton API en lecture)' },
+  { key: 'shopify', label: 'Shopify', hint: 'ventes, produits, stock, versements Shopify Payments' },
 ];
 type Pending = { id: string; provider: string; shop: string | null; nango_connection_id: string; created_at: string };
 const STATUS: Record<string, { label: string; cls: string }> = {
@@ -76,14 +82,15 @@ export function ConnectorsPanel({ clientId }: { clientId: string }) {
     }
   };
 
-  // Synchronisation (Shopify : ventes mensuelles ShopifyQL → registre, 13 derniers mois).
-  const sync = async (provider: string) => {
+  // Synchronisation (Shopify : ventes mensuelles → registre ; Pennylane, Xero, QuickBooks, Zoho Books : banque → registre).
+  const sync = async (p: Provider) => {
+    const provider = p.key;
     setBusy(`sync:${provider}`); setMsg(null);
     try {
-      const r = await invokeFn<{ ok?: boolean; months?: string[]; facts?: number; error?: string; hint?: string }>(`${provider}-sync`, { client_id: clientId });
+      const r = await invokeFn<{ ok?: boolean; months?: string[]; facts?: number; error?: string; hint?: string }>(p.sync ?? `${provider}-sync`, { client_id: clientId, ...(p.body ?? {}) });
       if (r?.ok === false || r?.error) throw new Error(`${r.error}${r.hint ? ` — ${r.hint}` : ''}`);
       const ms = r?.months ?? [];
-      setMsg({ kind: 'ok', text: ms.length ? `${ms.length} mois synchronisés (${ms[0].slice(0, 7)} → ${ms[ms.length - 1].slice(0, 7)}). Relance la standardisation d'un mois pour l'utiliser.` : 'Synchronisé : aucune vente sur la période.' });
+      setMsg({ kind: 'ok', text: ms.length ? `${ms.length} mois synchronisés (${ms[0].slice(0, 7)} → ${ms[ms.length - 1].slice(0, 7)}). Relance la standardisation d'un mois pour l'utiliser.` : 'Synchronisé : rien de nouveau sur la période.' });
       await load();
     } catch (e) { setMsg({ kind: 'err', text: e instanceof Error ? e.message : String(e) }); }
     finally { setBusy(null); }
@@ -91,7 +98,7 @@ export function ConnectorsPanel({ clientId }: { clientId: string }) {
 
   return (
     <div>
-      <ul className="grid gap-3 sm:grid-cols-2 2xl:grid-cols-4">
+      <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-5">
         {PROVIDERS.map((p) => {
           const c = conns.find((x) => x.provider === p.key);
           const st = c ? (STATUS[c.status] ?? STATUS.pending) : null;
@@ -106,7 +113,7 @@ export function ConnectorsPanel({ clientId }: { clientId: string }) {
               {c?.last_error && <span className="text-xs text-destructive break-words">{c.last_error}</span>}
               <div className="mt-auto pt-1.5 flex items-center gap-2">
                 {c?.status === 'active' && (
-                  <Button size="sm" className="h-7" disabled={!!busy} onClick={() => sync(p.key)}>
+                  <Button size="sm" className="h-7" disabled={!!busy} onClick={() => sync(p)}>
                     {busy === `sync:${p.key}` ? <><Loader2 className="w-3.5 h-3.5 mr-1 animate-spin" />Synchro…</> : 'Synchroniser'}
                   </Button>
                 )}
