@@ -19,6 +19,7 @@ import { currentPeriod, periodLabel, STATUS_LABELS } from '@/lib/genericApi';
 import { DocChecklistPanel } from '@/components/generic/DocChecklistPanel';
 import { LeadPipelineContainer } from '@/components/commercial/LeadPipelineContainer';
 import { AdsPanel } from '@/components/ads/AdsPanel';
+import { CallsInbox } from '@/components/calls/CallsInbox';
 import { reliabilityTone } from '@/components/generic/ControlsPanel';
 import { DOC_CHECKLIST } from '@/lib/docChecklist';
 
@@ -504,6 +505,9 @@ export default function AdminHome() {
               )}
             </>
           )}
+
+          {/* ───────── CALLS CLIENTS : transcriptions reçues, à classer, analysées (phase 57) ───────── */}
+          {view === 'calls' && <CallsInbox />}
 
           {/* ───────── COMMERCIAL : suivi des leads (rendez-vous cal.com, envois de documents, ajouts manuels) ───────── */}
           {view === 'commercial' && <LeadPipelineContainer />}

@@ -6,12 +6,12 @@
 // tous les dossiers. Une entrée absente du menu reste de toute façon refusée par la page.
 import { useMemo } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Boxes, Briefcase, ClipboardList, FileText, Headset, Home, ListChecks, Megaphone, Settings, Target, Upload, Users } from 'lucide-react';
+import { Boxes, Briefcase, ClipboardList, FileText, Headset, Home, ListChecks, Megaphone, Mic, Settings, Target, Upload, Users } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import type { ShellNavItem } from './AppShell';
 
-export type StaffView = 'accueil' | 'production' | 'clients' | 'commercial' | 'publicites' | 'checklists';
-export const STAFF_VIEWS: StaffView[] = ['accueil', 'production', 'clients', 'commercial', 'publicites', 'checklists'];
+export type StaffView = 'accueil' | 'production' | 'clients' | 'calls' | 'commercial' | 'publicites' | 'checklists';
+export const STAFF_VIEWS: StaffView[] = ['accueil', 'production', 'clients', 'calls', 'commercial', 'publicites', 'checklists'];
 
 type Entry = ShellNavItem & { path: string; match?: (pathname: string) => boolean; need?: 'super' | 'all' };
 
@@ -19,6 +19,7 @@ const ENTRIES: Entry[] = [
   { key: 'accueil', label: 'Accueil', icon: Home, path: '/', group: 'Pilotage' },
   { key: 'production', label: 'Production', icon: ClipboardList, path: '/?view=production', group: 'Pilotage' },
   { key: 'clients', label: 'Clients', icon: Briefcase, path: '/?view=clients', group: 'Pilotage', match: (p) => p.startsWith('/admin/clients') },
+  { key: 'calls', label: 'Calls clients', short: 'Calls', icon: Mic, path: '/?view=calls', group: 'Pilotage' },
   { key: 'commercial', label: 'Suivi des leads', short: 'Leads', icon: Target, path: '/?view=commercial', group: 'Commercial' },
   { key: 'publicites', label: 'Publicités', short: 'Pubs', icon: Megaphone, path: '/?view=publicites', group: 'Commercial' },
   { key: 'prospects', label: 'Envois de documents', short: 'Envois', icon: FileText, path: '/admin/prospects', group: 'Commercial', need: 'all' },

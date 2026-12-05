@@ -6,7 +6,7 @@ import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
 import { Button } from '@/components/ui/button';
-import { Globe, Search, FileUp, Wand2, LayoutDashboard, BookOpen, Palette, Trash2, Eye, Loader2, Check, CheckCircle2, AlertCircle, ArrowRight, Home, Activity, FileSearch, ChevronLeft, ChevronRight, SlidersHorizontal, Waypoints, KeyRound, CalendarRange, CalendarClock, ListOrdered, MessageSquare, LayoutTemplate, PlugZap } from 'lucide-react';
+import { Globe, Search, FileUp, Wand2, LayoutDashboard, BookOpen, Palette, Trash2, Eye, Loader2, Check, CheckCircle2, AlertCircle, ArrowRight, Home, Activity, FileSearch, ChevronLeft, ChevronRight, SlidersHorizontal, Waypoints, KeyRound, CalendarRange, CalendarClock, ListOrdered, MessageSquare, LayoutTemplate, PlugZap, Mic } from 'lucide-react';
 import { FlowMapPanel } from '@/components/flows/FlowMapPanel';
 import { RestaurantSetupPanel } from '@/components/generic/RestaurantSetupPanel';
 import { ShopOnboardingPanel } from '@/components/generic/ShopOnboardingPanel';
@@ -26,6 +26,7 @@ import { CashEventsPanel } from '@/components/generic/CashEventsPanel';
 import type { CashEvent } from '../../../supabase/functions/_shared/cashEvents';
 import { ForcedWidgetsPanel } from '@/components/generic/ForcedWidgetsPanel';
 import { AssistantChat } from '@/components/generic/AssistantChat';
+import { ClientCallsPanel } from '@/components/calls/ClientCallsPanel';
 import { MissingItemsTable } from '@/components/generic/MissingItemsTable';
 import { CounterpartiesPanel, type CpOp } from '@/components/generic/CounterpartiesPanel';
 import { StructuredAnswers, type CostParamsLite } from '@/components/generic/StructuredAnswers';
@@ -162,13 +163,12 @@ export default function AdminClientCockpit() {
   const [dash, setDash] = useState<any>(null);
   const [history, setHistory] = useState<any[]>([]);
   const [guidanceText, setGuidanceText] = useState('');
-  const [transcript, setTranscript] = useState('');
   const [auditMsg, setAuditMsg] = useState('');
   // Onglet actif stocké dans l'URL (?tab=…) : le bouton « retour » du navigateur restaure
   // l'onglet où l'on était (ex. Audit) au lieu de repartir sur Home.
   const [searchParams, setSearchParams] = useSearchParams();
-  const tab = (searchParams.get('tab') ?? 'home') as 'home' | 'data' | 'audit' | 'context' | 'flows' | 'custom' | 'forecast' | 'dashboard' | 'shop' | 'access';
-  const setTab = (t: 'home' | 'data' | 'audit' | 'context' | 'flows' | 'custom' | 'forecast' | 'dashboard' | 'shop' | 'access') =>
+  const tab = (searchParams.get('tab') ?? 'home') as 'home' | 'data' | 'audit' | 'context' | 'calls' | 'flows' | 'custom' | 'forecast' | 'dashboard' | 'shop' | 'access';
+  const setTab = (t: 'home' | 'data' | 'audit' | 'context' | 'calls' | 'flows' | 'custom' | 'forecast' | 'dashboard' | 'shop' | 'access') =>
     setSearchParams((prev) => { const p = new URLSearchParams(prev); p.set('tab', t); return p; }, { replace: true });
 
   // Libellés lisibles des opérations (pour le bandeau d'état).
@@ -589,17 +589,10 @@ export default function AdminClientCockpit() {
     await loadDashboard();
   });
 
-  // Consignes durables (reprises chaque mois) : édition directe + distillation d'une transcription de call.
+  // Consignes de l'équipe (reprises chaque mois) : édition directe. Les retours relevés dans les calls vivent dans l'onglet Calls.
   const saveGuidance = () => run('guidance', async () => {
     const up = await supabase.from('clients' as any).update({ dashboard_guidance: guidanceText }).eq('id', id);
     if (up.error) throw up.error;
-    await loadClient();
-  });
-  const ingestTranscript = () => run('ingest', async () => {
-    if (!transcript.trim()) throw new Error('Colle la transcription (ou les notes) du call.');
-    const res = await invokeFn<{ guidance?: string; added?: boolean; message?: string }>('distill-feedback', { client_id: id, transcript, period });
-    if (res?.guidance != null) setGuidanceText(res.guidance);
-    setTranscript('');
     await loadClient();
   });
 
@@ -647,6 +640,7 @@ export default function AdminClientCockpit() {
     { key: 'audit', label: 'Audit', icon: FileSearch, group: 'Production du mois' },
     { key: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, group: 'Production du mois', done: published, badge: !published && nextStep?.tab === 'dashboard' },
     { key: 'context', label: 'Contexte', icon: BookOpen, group: 'Dossier' },
+    { key: 'calls', label: 'Calls', icon: Mic, group: 'Dossier' },
     { key: 'flows', label: 'Flux', icon: Waypoints, group: 'Dossier' },
     { key: 'forecast', label: 'Prévisionnel', short: 'Prévu', icon: CalendarRange, group: 'Dossier' },
     { key: 'custom', label: 'Personnalisation', short: 'Perso', icon: Palette, group: 'Dossier' },
@@ -1126,6 +1120,14 @@ export default function AdminClientCockpit() {
           </>
         )}
 
+        {tab === 'calls' && (
+          <>
+            <TabHead title="Calls"
+              hint="Chaque call avec le client, lu en entier : le premier nourrit son contexte, les calls mensuels font évoluer son rapport. Ses retours s'appliquent tout seuls aux générations suivantes." />
+            <ClientCallsPanel clientId={id!} period={period} />
+          </>
+        )}
+
         {tab === 'flows' && (
           <div className="space-y-5">
             <TabHead title="Flux" hint="La carte de l'argent du dossier : qui est qui, où il arrive, où il repart. L'IA rédige un brouillon, tu le corriges, puis tu le publies dans l'espace client." />
@@ -1141,36 +1143,20 @@ export default function AdminClientCockpit() {
                 <Section icon={<Palette className="w-4 h-4" />} title="Charte graphique">
                   <BrandPanel clientId={id!} brand={client.brand} onChange={(b) => setClient({ ...client, brand: b })} />
                 </Section>
-                <Section icon={<BookOpen className="w-4 h-4" />} title="Consignes dashboard (reprises chaque mois)">
+                <Section icon={<BookOpen className="w-4 h-4" />} title="Consignes du rapport (reprises chaque mois)">
                   <p className="text-sm text-muted-foreground mb-3">
-                    Ces consignes sont appliquées à <strong>chaque génération</strong>, et la <strong>forme du mois précédent est conservée</strong>. Colle la transcription du call : l'IA en extrait les consignes durables et les ajoute ci-dessous.
+                    Ces consignes sont appliquées à <strong>chaque génération</strong>, et la <strong>forme du mois précédent est conservée</strong>.
+                    Les retours du client relevés dans ses calls s'y ajoutent tout seuls : ils se gèrent dans l'onglet{' '}
+                    <button type="button" className="underline text-foreground" onClick={() => setTab('calls')}>Calls</button>.
                   </p>
-                  <div className="grid md:grid-cols-2 gap-4">
-                    <div>
-                      <div className="text-xs font-medium mb-1">Transcription / notes du call</div>
-                      <textarea value={transcript} onChange={(e) => setTranscript(e.target.value)} rows={6}
-                        placeholder="Colle la transcription, ou joins un .txt/.md/.docx/.pdf…"
-                        className="w-full text-sm border rounded p-2 bg-background" />
-                      <div className="flex items-center gap-3 mt-2">
-                        <Button size="sm" variant="outline" onClick={ingestTranscript} disabled={!!busy}>
-                          {busy === 'ingest' ? <><Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />Analyse…</> : 'Intégrer au suivi (IA)'}
-                        </Button>
-                        <label className="text-sm">
-                          <input type="file" accept=".txt,.md,.docx,.pdf" className="hidden"
-                            onChange={(e) => { attachToField(e.target.files?.[0], setTranscript); e.currentTarget.value = ''; }} />
-                          <span className="underline cursor-pointer text-muted-foreground">{busy === 'extract-file' ? 'Extraction…' : 'joindre un fichier'}</span>
-                        </label>
-                      </div>
-                    </div>
-                    <div>
-                      <div className="text-xs font-medium mb-1">Consignes durables (éditable)</div>
+                  <div>
+                      <div className="text-xs font-medium mb-1">Consignes de l'équipe (éditables)</div>
                       <textarea value={guidanceText} onChange={(e) => setGuidanceText(e.target.value)} rows={6}
                         placeholder="Les consignes reprises chaque mois apparaissent ici. Tu peux les corriger à la main."
                         className="w-full text-sm border rounded p-2 bg-background" />
                       <Button size="sm" className="mt-2" onClick={saveGuidance} disabled={!!busy}>
                         {busy === 'guidance' ? <><Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />…</> : 'Enregistrer les consignes'}
                       </Button>
-                    </div>
                   </div>
                 </Section>
               </div>
