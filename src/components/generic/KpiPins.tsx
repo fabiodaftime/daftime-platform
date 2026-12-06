@@ -13,7 +13,8 @@ const fmtVal = (v: number, unit?: string, currency = 'EUR') => {
   if (unit === 'j') return `${Math.round(v).toLocaleString('fr-FR')} j`;
   if (unit === 'x') return `${v.toLocaleString('fr-FR', { maximumFractionDigits: 2 })}×`;
   if (!unit) return v.toLocaleString('fr-FR', { maximumFractionDigits: 0 });
-  try { return new Intl.NumberFormat('fr-FR', { style: 'currency', currency: unit.length === 3 ? unit : currency, maximumFractionDigits: 0 }).format(v); }
+  // « CUR » = devise du client (unité des catalogues), pas un code devise.
+  try { return new Intl.NumberFormat('fr-FR', { style: 'currency', currency: unit.length === 3 && unit !== 'CUR' ? unit : currency, maximumFractionDigits: 0 }).format(v); }
   catch { return `${Math.round(v).toLocaleString('fr-FR')} ${unit}`; }
 };
 
