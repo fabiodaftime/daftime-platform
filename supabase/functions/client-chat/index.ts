@@ -8,6 +8,7 @@
 import { corsHeaders, json } from "../_shared/cors.ts";
 import { userClient } from "../_shared/supabaseClients.ts";
 import { callAnthropic, MODELS, type AnthropicMessage } from "../_shared/anthropic.ts";
+import { latestPerPeriod } from "../_shared/publishedReport.ts";
 
 const SYSTEM = `Tu es l'assistant chiffres de l'espace client Daftime Advisory.
 Tu tutoies le client (jamais de « vous »). Tu réponds à des questions FACTUELLES sur les chiffres fournis (un poste de charge, un indicateur, une valeur, une évolution).
@@ -86,14 +87,18 @@ Deno.serve(async (req) => {
     const { data: client } = await supa.from("clients").select("id, name, currency").eq("id", client_id).maybeSingle();
     if (!client) return json({ error: "Accès refusé" }, 403);
 
-    const { data: dashes } = await supa
+    // Les 6 derniers mois publiés, chacun dans sa version publiée la plus récente (un brouillon plus récent ne compte pas).
+    const { data: pubs } = await supa
       .from("dashboards")
-      .select("period, data_json, html")
+      .select("id, period, version")
       .eq("client_id", client_id)
       .eq("status", "publie")
-      .eq("is_current", true)
       .order("period", { ascending: false })
-      .limit(6);
+      .limit(500);
+    const keep = latestPerPeriod((pubs ?? []) as { id: string; period: string; version: number }[]).slice(0, 6).map((d) => d.id);
+    const { data: dashes } = keep.length
+      ? await supa.from("dashboards").select("period, data_json, html").in("id", keep).order("period", { ascending: false })
+      : { data: [] };
 
     const periods = (dashes ?? []).map((d: any) => ({ period: d.period, data: d.data_json, html: d.html ?? "" }));
     if (periods.length === 0) {

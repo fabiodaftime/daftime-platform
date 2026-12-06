@@ -17,6 +17,7 @@ import type { FlowMap } from '../../supabase/functions/_shared/flowMap';
 import { DashboardFrame } from '@/components/generic/DashboardFrame';
 import { DailyView } from '@/components/generic/DailyView';
 import { KpiPins } from '@/components/generic/KpiPins';
+import { latestPerPeriod } from '../../supabase/functions/_shared/publishedReport';
 import { ErrorBoundary } from '@/components/generic/ErrorBoundary';
 import { ConnectorsPanel } from '@/components/generic/ConnectorsPanel';
 import { AppLoading } from '@/components/layout/AppLoading';
@@ -317,8 +318,9 @@ export default function ClientSpace() {
   }, [id, navigate]);
 
   const loadAvailable = useCallback(async () => {
+    // Tout mois qui a un rapport publié, même si une version plus récente est en préparation côté équipe.
     const { data } = await supabase.from('dashboards' as any).select('period')
-      .eq('client_id', id).eq('status', 'publie').eq('is_current', true).order('period', { ascending: false });
+      .eq('client_id', id).eq('status', 'publie').order('period', { ascending: false });
     const periods = [...new Set(((data as any[]) ?? []).map((d) => d.period as string))];
     setAvailablePeriods(periods); setPeriodsLoaded(true);
     if (periods.length) {
@@ -335,8 +337,9 @@ export default function ClientSpace() {
     // Le 1er appel part avec le mois courant avant que loadAvailable ne bascule sur le dernier mois publié :
     // seule la réponse de la DERNIÈRE requête est retenue (sinon une réponse lente écrase la bonne par null).
     const req = ++dashReq.current;
+    // La version publiée la plus récente du mois : un brouillon plus récent ne la masque pas.
     const { data } = await supabase.from('dashboards' as any).select('*')
-      .eq('client_id', id).eq('period', period).eq('status', 'publie').eq('is_current', true).maybeSingle();
+      .eq('client_id', id).eq('period', period).eq('status', 'publie').order('version', { ascending: false }).limit(1).maybeSingle();
     if (req !== dashReq.current) return;
     setDash(data); setDashLoaded(true);
   }, [id, period]);
@@ -352,9 +355,9 @@ export default function ClientSpace() {
   }, [id]);
 
   const loadTrend = useCallback(async () => {
-    const { data } = await supabase.from('dashboards' as any).select('period, data_json')
-      .eq('client_id', id).eq('status', 'publie').eq('is_current', true).order('period', { ascending: true });
-    setSeries(((data as any[]) ?? []).map((d) => ({ period: d.period, values: Object.fromEntries(TREND_IDS.map((k) => [k, metricById(d.data_json, k)])) })));
+    const { data } = await supabase.from('dashboards' as any).select('period, version, data_json')
+      .eq('client_id', id).eq('status', 'publie');
+    setSeries(latestPerPeriod((data as any[]) ?? []).reverse().map((d) => ({ period: d.period, values: Object.fromEntries(TREND_IDS.map((k) => [k, metricById(d.data_json, k)])) })));
   }, [id]);
 
   const loadFlowMap = useCallback(async () => {

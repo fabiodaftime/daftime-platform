@@ -37,7 +37,7 @@ export function KpiPins({ clientId, currency = 'EUR' }: { clientId: string; curr
         .eq('client_id', clientId).order('display_order', { ascending: true });
       setPins(((p as any[]) ?? []) as Pin[]);
       const { data: d } = await supabase.from('dashboards' as any).select('data_json')
-        .eq('client_id', clientId).eq('is_current', true).order('period', { ascending: false }).limit(1).maybeSingle();
+        .eq('client_id', clientId).eq('status', 'publie').order('period', { ascending: false }).order('version', { ascending: false }).limit(1).maybeSingle();
       const map: Record<string, MetaRow> = {};
       const sections = (d as any)?.data_json?.sections ?? [];
       for (const s of sections) for (const r of (s?.rows ?? [])) if (r?.id && typeof r.value === 'number') map[r.id] = { value: r.value, label: r.label, unit: r.unit };
