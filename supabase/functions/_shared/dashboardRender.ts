@@ -211,7 +211,8 @@ export function rowSizes(run: string[]): number[] {
 }
 // Largeur choisie à la main (mise en page du dossier), en sixièmes de la largeur : les blocs qui se suivent
 // remplissent une rangée tant qu'ils y tiennent, dans l'ordre ; une rangée incomplète garde sa place vide
-// (un bloc « la moitié » seul reste à la moitié). Sur petit écran, chaque bloc reprend toute la largeur.
+// (un bloc « la moitié » seul reste à la moitié). Sous 600 px (téléphone), chaque bloc reprend toute la largeur ;
+// au-dessus (aperçu du cockpit, tablette), la ligne est gardée.
 export const WIDTH_SIXTHS: Record<string, number> = { half: 3, third: 2, two_thirds: 4 };
 export function layoutCells(cells: { html: string; cls: string; width?: string }[]): string {
   const out: string[] = [];
@@ -1248,7 +1249,7 @@ header.hero h1{margin:0;font-size:clamp(21px,1.5vw+1rem,28px);font-weight:700;le
 @media(min-width:1151px){.cell.r3{flex-basis:28%}}
 .cell-row{flex:1 1 100%;display:flex;gap:inherit;min-width:0;align-items:stretch}
 .cell-row>.cell>.kpis{flex:1 1 auto}
-@media(max-width:760px){.cell-row{flex-wrap:wrap}.cell-row>.cell.fx{flex:1 1 100%!important}.cell-row>.cell-sp{display:none}}
+@media(max-width:600px){.cell-row{flex-wrap:wrap}.cell-row>.cell.fx{flex:1 1 100%!important}.cell-row>.cell-sp{display:none}}
 .foot{margin-top:30px;padding-top:18px;border-top:1px solid var(--bd);font-size:11px;color:var(--mut);text-transform:uppercase;letter-spacing:.12em;text-align:center}
 .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,168px),1fr));gap:14px}
 .kpi{background:var(--card);border:1px solid var(--bd);border-radius:var(--r);padding:17px 19px;position:relative;overflow:hidden;transition:transform .15s,box-shadow .15s;display:flex;gap:14px;align-items:center}
