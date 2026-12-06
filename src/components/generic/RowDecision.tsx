@@ -35,6 +35,8 @@ export function RowDecision({ row, activity, busy, onDecide, meta }: {
   const decided = isDecided(row);
   const unit = row.unit ? ` ${row.unit}` : '';
   const conf = row.confidence ?? '';
+  /** Un chiffre qui attend une décision : sources en conflit ou arbitrées, ou valeur estimée. */
+  const toDecide = conf === 'conflict' || conf === 'arbitrated' || conf === 'estimated';
   const hints = cands.length >= 2 ? divergenceHints(row.id, cands.map((c) => (isDocKind(c.kind) ? c.kind : null)), activity) : [];
   const same = (a: number, b: number | null) => b != null && Math.abs(a - b) < 0.005;
 
@@ -87,21 +89,24 @@ export function RowDecision({ row, activity, busy, onDecide, meta }: {
         </details>
       )}
 
-      <div className="flex flex-wrap items-center gap-2">
-        {!decided && current != null && conf !== 'conflict' && (
-          <button type="button" disabled={busy} onClick={() => onDecide(row.id, current, conf === 'estimated' ? 'estimation confirmée à la vérification' : 'choix du moteur confirmé à la vérification')}
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-primary text-primary-foreground hover:opacity-90 disabled:opacity-50">
-            <Check className="w-3.5 h-3.5" />Confirmer ce chiffre
-          </button>
-        )}
-        {decided && (
-          <button type="button" disabled={busy} onClick={() => onDecide(row.id, null, '')}
-            className="inline-flex items-center gap-1 px-2 py-1 rounded-md border hover:bg-muted disabled:opacity-50">
-            <Undo2 className="w-3 h-3" />Revenir au choix automatique{typeof row.auto === 'number' ? ` (${nf(row.auto)})` : ''}
-          </button>
-        )}
-        <span className="text-muted-foreground">{decided ? 'Ta décision est gardée à chaque relecture de ce mois.' : 'Ta décision s\'applique à ce mois et sort le chiffre de « À vérifier ».'}</span>
-      </div>
+      {/* Rien à trancher quand les pièces concordent (corroboré) : le bloc ne fait qu'informer. */}
+      {(decided || toDecide) && (
+        <div className="flex flex-wrap items-center gap-2">
+          {!decided && current != null && (conf === 'arbitrated' || conf === 'estimated') && (
+            <button type="button" disabled={busy} onClick={() => onDecide(row.id, current, conf === 'estimated' ? 'estimation confirmée à la vérification' : 'choix du moteur confirmé à la vérification')}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-primary text-primary-foreground hover:opacity-90 disabled:opacity-50">
+              <Check className="w-3.5 h-3.5" />Confirmer ce chiffre
+            </button>
+          )}
+          {decided && (
+            <button type="button" disabled={busy} onClick={() => onDecide(row.id, null, '')}
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-md border hover:bg-muted disabled:opacity-50">
+              <Undo2 className="w-3 h-3" />Revenir au choix automatique{typeof row.auto === 'number' ? ` (${nf(row.auto)})` : ''}
+            </button>
+          )}
+          <span className="text-muted-foreground">{decided ? 'Ta décision est gardée à chaque relecture de ce mois.' : 'Ta décision s\'applique à ce mois et sort le chiffre de « À vérifier ».'}</span>
+        </div>
+      )}
     </div>
   );
 }
