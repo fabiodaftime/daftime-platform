@@ -28,8 +28,8 @@ const PROVIDERS: Provider[] = [
   { key: 'lean', label: 'Banque en direct (Lean)', hint: 'banques des Émirats en open finance (Al Tareq) : relevé ligne par ligne et soldes, plusieurs banques par dossier', direct: true },
   { key: 'finverse', label: 'Banques Hong Kong en direct (Finverse)', hint: 'banques de Hong Kong en open banking (HSBC, Hang Seng, Bank of China HK, Standard Chartered, DBS…) : relevé ligne par ligne et soldes, plusieurs banques par dossier', direct: true },
   { key: 'airwallex', label: 'Airwallex', hint: 'compte Airwallex en direct (Hong Kong, Émirats…) : mouvements et soldes de toutes les devises, sans passer par le logiciel comptable', direct: true, bank: true, removable: true, token: true },
-  { key: 'xero', label: 'Xero', hint: 'relevés et soldes de tous les comptes bancaires (Hong Kong : HSBC, Hang Seng, DBS, Airwallex…)', ...BANK_VIA_ACCOUNTING, body: { provider: 'xero' } },
-  { key: 'quickbooks', label: 'QuickBooks', hint: 'mouvements et soldes bancaires (Émirats : Emirates NBD, FAB, ADCB, DIB, RAKBANK…)', ...BANK_VIA_ACCOUNTING, body: { provider: 'quickbooks' } },
+  { key: 'xero', label: 'Xero', hint: 'relevés et soldes de tous les comptes bancaires (Hong Kong : HSBC, Hang Seng, DBS, Airwallex…), ventes et charges du compte de résultat pour recouper le mois', ...BANK_VIA_ACCOUNTING, body: { provider: 'xero' } },
+  { key: 'quickbooks', label: 'QuickBooks', hint: 'mouvements et soldes bancaires (Émirats : Emirates NBD, FAB, ADCB, DIB, RAKBANK…), ventes et charges du compte de résultat pour recouper le mois', ...BANK_VIA_ACCOUNTING, body: { provider: 'quickbooks' } },
   { key: 'zoho-books', label: 'Zoho Books', hint: 'relevés et soldes bancaires (Émirats : Mashreq, Wio…), ventes et charges du compte de résultat pour recouper le mois, centre de données .ae compris', ...BANK_VIA_ACCOUNTING, body: { provider: 'zoho-books' } },
   { key: 'foodics', label: 'Foodics', hint: 'caisse : CA net, remises, livraison, couverts et jours d\'ouverture, mois par mois (Émirats, Arabie saoudite)', direct: true },
   { key: 'eats365', label: 'Eats365', hint: 'caisse (Hong Kong) : CA net, service charge, livraison, couverts et jours d\'ouverture, recalculés ticket par ticket', direct: true, grant: true },
@@ -43,9 +43,9 @@ const CLIENT_HINT: Record<string, string> = {
   lean: 'ta banque aux Émirats, en direct : mouvements et soldes de tes comptes, sans passer par ton logiciel comptable',
   finverse: 'ta banque à Hong Kong (HSBC, Hang Seng, Bank of China…), en direct : mouvements et soldes de tes comptes, sans passer par ton logiciel comptable',
   airwallex: 'ton compte Airwallex, en direct : mouvements et soldes de toutes tes devises',
-  xero: 'ta banque telle qu\'elle est saisie dans Xero : comptes, mouvements, soldes',
-  quickbooks: 'ta banque telle qu\'elle est saisie dans QuickBooks : comptes, mouvements, soldes',
-  'zoho-books': 'tes comptes bancaires Zoho Books : mouvements et soldes',
+  xero: 'ta banque telle qu\'elle est saisie dans Xero (comptes, mouvements, soldes) et ton compte de résultat du mois : ventes et charges',
+  quickbooks: 'ta banque telle qu\'elle est saisie dans QuickBooks (comptes, mouvements, soldes) et ton compte de résultat du mois : ventes et charges',
+  'zoho-books': 'tes comptes bancaires Zoho Books (mouvements et soldes) et ton compte de résultat du mois : ventes et charges',
   foodics: 'ta caisse Foodics : ventes, couverts et livraison, mois par mois',
   eats365: 'ta caisse Eats365 : ventes, couverts et livraison, mois par mois',
   loyverse: 'ta caisse Loyverse : ventes, remises et livraison, mois par mois',
@@ -224,7 +224,7 @@ export function ConnectorsPanel({ clientId, clientMode = false }: { clientId: st
       const ms = r?.months ?? [];
       const who = r?.org ? `${r.org} : ` : '';
       // Logiciel comptable : dit si les ventes du compte de résultat ont été lues (elles recoupent la caisse et la banque).
-      const sales = r?.sales_months?.length ? ` ; ventes du compte de résultat lues sur ${r.sales_months.length} mois` : r?.warnings?.length ? ` ; ${r.warnings[0]}` : '';
+      const sales = r?.sales_months?.length ? ` ; ventes du compte de résultat lues sur ${r.sales_months.length} mois` : r?.warnings?.length ? ` ; ${r.warnings.find((w) => /ventes/.test(w)) ?? r.warnings[0]}` : '';
       setMsg({ kind: 'ok', text: clientMode
         ? `${who}c'est bon, ${p.bank ? 'ton compte est relié' : p.direct ? 'ta caisse est reliée' : 'tes comptes sont reliés'}${ms.length ? ` (${ms.length} mois récupérés)` : ''}. Ton conseiller s'en sert pour ton prochain rapport.`
         : who + (ms.length ? `${ms.length} mois synchronisés (${ms[0].slice(0, 7)} → ${ms[ms.length - 1].slice(0, 7)})${sales}. Relance la standardisation d'un mois pour l'utiliser.` : `synchronisé, rien de nouveau sur la période${sales}.`) });

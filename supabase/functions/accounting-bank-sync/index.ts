@@ -1,9 +1,10 @@
-// accounting-bank-sync — banque d'un client lue dans SON logiciel comptable (Xero, QuickBooks Online, Zoho Books),
-// via Nango → registre. Staff uniquement. Les jetons OAuth vivent chez Nango, jamais chez nous.
+// accounting-bank-sync — banque ET compte de résultat d'un client lus dans SON logiciel comptable (Xero, QuickBooks
+// Online, Zoho Books), via Nango → registre. Staff uniquement. Les jetons OAuth vivent chez Nango, jamais chez nous.
 //  - mouvements bancaires signés → src_bank_transactions (source « xero_api » / « quickbooks_api » / « zoho_books_api »),
 //    relus par le moteur comme ceux de Pennylane (préférés au relevé déposé, jamais les deux) ;
 //  - solde actuel de chaque compte → solde de référence (cost_params.bank_anchors) : la trésorerie de tous les mois
 //    se reconstitue sans saisie.
+//  - compte de résultat de chaque mois → std_facts (ventes candidates au CA, charges et comptes pour le croisement).
 // Une écriture comptable se corrige après coup (recatégorisée, supprimée) : chaque synchro REMPLACE la période lue.
 // Body: { client_id, provider: "xero" | "quickbooks" | "zoho-books", org?: string, from?: "YYYY-MM-01" }  (défaut : 13 mois)
 // Plusieurs organisations sur la connexion et aucune retenue pour ce dossier → { choose: [{ id, name }] } sans rien lire ;
@@ -16,7 +17,7 @@ import {
   type AccBalance, type AccTx, qboLedgerRows, uniqueKeys, xeroBankSummaryBalances, xeroBankTransactionRows,
   xeroPaymentRows, xeroTransferRows, zohoBalance, zohoBankRows, pickOrg, type Org,
 } from "../_shared/accountingBank.ts";
-import { monthRanges, pnlFacts, pnlSkeleton, sameEveryMonth, zohoPnl, type PnlMonth } from "../_shared/accountingPnl.ts";
+import { monthRanges, pnlFacts, pnlSkeleton, qboPnl, qboPnlCurrency, sameEveryMonth, xeroPnl, zohoPnl, type PnlMonth } from "../_shared/accountingPnl.ts";
 import { ratesToReporting } from "../_shared/fx.ts";
 
 const NANGO_API_URL = Deno.env.get("NANGO_API_URL") ?? "https://api.nango.dev";
@@ -126,23 +127,61 @@ async function zohoBooks(get: Get, cfg: Record<string, any>, from: string, to: s
   return { txs, balances, accounts: accs.map((a) => String(a.account_name)), warnings: [] };
 }
 
-// ───────────── Zoho Books : compte de résultat mois par mois → ventes (candidat au CA) et charges de contrôle ─────────────
+// ───────────── Compte de résultat mois par mois → ventes (candidat au CA) et charges de contrôle ─────────────
 // La comptabilité est une source de plus pour le croisement, jamais la seule lue : le moteur la compare à la caisse,
 // aux pièces et à la banque. Un échec ici ne casse pas la lecture de la banque : il devient un avertissement.
-async function zohoBooksPnl(get: Get, admin: any, client_id: string, orgId: string, source: string, from: string, to: string, replaceAll: boolean):
+type PnlSource = {
+  doc: string;                                                   // « xero:<organisation> » : d'où viennent les faits
+  month: (m: { start: string; end: string }) => Promise<unknown>; // rapport d'un mois, en comptabilité d'engagement
+  parse: (res: unknown) => PnlMonth | null;
+  currency: () => Promise<string>;                               // devise de tenue de la comptabilité
+  denied?: string;                                               // quoi faire si le rapport est refusé (401 / 403)
+};
+function pnlSource(provider: string, get: Get, cfg: Record<string, any>): PnlSource | null {
+  if (provider === "zoho-books" && cfg.org) {
+    const org = String(cfg.org), oid = encodeURIComponent(org);
+    return { doc: `zoho-books:${org}`, parse: zohoPnl,
+      month: (m) => get(`/books/v3/reports/profitandloss?organization_id=${oid}&from_date=${m.start}&to_date=${m.end}&cash_based=false`),
+      currency: async () => {
+        const orgs = ((await get("/books/v3/organizations")).organizations ?? []) as { organization_id?: unknown; currency_code?: unknown }[];
+        return String(orgs.find((o) => String(o.organization_id) === org)?.currency_code ?? "");
+      } };
+  }
+  if (provider === "xero" && (cfg.org ?? cfg.tenant_id)) {
+    const tenant = String(cfg.org ?? cfg.tenant_id);
+    const H = { "Xero-Tenant-Id": tenant, Accept: "application/json" };
+    return { doc: `xero:${tenant}`, parse: xeroPnl,
+      // Mise en page standard : les sections gardent leurs titres d'origine même si le client a personnalisé son rapport.
+      month: (m) => get(`/api.xro/2.0/Reports/ProfitAndLoss?fromDate=${m.start}&toDate=${m.end}&standardLayout=true&paymentsOnly=false`, H),
+      currency: async () => String((await get("/api.xro/2.0/Organisation", H)).Organisations?.[0]?.BaseCurrency ?? ""),
+      denied: "le compte de résultat est refusé : ajoute l'autorisation « accounting.reports.profitandloss.read » à l'intégration Xero dans Nango, puis reconnecte l'organisation" };
+  }
+  if (provider === "quickbooks" && /^\d+$/.test(String(cfg.realmId ?? ""))) {
+    const realm = String(cfg.realmId);
+    let cur = "";
+    return { doc: `quickbooks:${realm}`, parse: qboPnl,
+      month: async (m) => {
+        const res = await get(`/v3/company/${realm}/reports/ProfitAndLoss?start_date=${m.start}&end_date=${m.end}&accounting_method=Accrual&minorversion=75`, { Accept: "application/json" });
+        cur ||= qboPnlCurrency(res);
+        return res;
+      },
+      currency: async () => cur,
+      denied: "le compte de résultat est refusé : vérifie le rôle de l'utilisateur QuickBooks (accès aux rapports) puis reconnecte la source" };
+  }
+  return null;
+}
+async function accountingPnl(src: PnlSource, label: string, admin: any, client_id: string, source: string, from: string, to: string, replaceAll: boolean):
   Promise<{ months: string[]; warning?: string }> {
   try {
-    const oid = encodeURIComponent(orgId);
     const byMonth: Record<string, PnlMonth> = {};
     for (const m of monthRanges(from, to)) {
-      const res = await get(`/books/v3/reports/profitandloss?organization_id=${oid}&from_date=${m.start}&to_date=${m.end}&cash_based=false`);
-      const p = zohoPnl(res);
-      if (!p) return { months: [], warning: `Zoho Books : compte de résultat non reconnu (${pnlSkeleton(res)}), ventes non lues.` };
+      const res = await src.month(m);
+      const p = src.parse(res);
+      if (!p) return { months: [], warning: `${label} : compte de résultat non reconnu (${pnlSkeleton(res)}), ventes non lues.` };
       byMonth[m.period] = p;
     }
-    if (sameEveryMonth(byMonth)) return { months: [], warning: "Zoho Books : le compte de résultat renvoie le même total chaque mois (dates ignorées), ventes non lues." };
-    const orgs = ((await get("/books/v3/organizations")).organizations ?? []) as { organization_id?: unknown; currency_code?: unknown }[];
-    const cur = String(orgs.find((o) => String(o.organization_id) === orgId)?.currency_code ?? "").toUpperCase();
+    if (sameEveryMonth(byMonth)) return { months: [], warning: `${label} : le compte de résultat renvoie le même total chaque mois (dates ignorées), ventes non lues.` };
+    const cur = (await src.currency()).toUpperCase();
     const { data: client } = await admin.from("clients").select("currency").eq("id", client_id).maybeSingle();
     const reporting = String((client as { currency?: string } | null)?.currency ?? "EUR").toUpperCase();
     // Taux du mois pour les mois récents ; au-delà de la fenêtre publiée (90 jours), le plus ancien taux connu sert
@@ -153,11 +192,11 @@ async function zohoBooksPnl(get: Get, admin: any, client_id: string, orgId: stri
     if (cur && cur !== reporting) for (const period of Object.keys(byMonth).sort().reverse()) {
       if (period < old && oldFactor != null) { factor[period] = oldFactor; continue; }
       const f = (await ratesToReporting(period, reporting)).factor[cur];
-      if (!f) return { months: [], warning: `Zoho Books : pas de taux de change ${cur} → ${reporting}, ventes non enregistrées.` };
+      if (!f) return { months: [], warning: `${label} : pas de taux de change ${cur} → ${reporting}, ventes non enregistrées.` };
       factor[period] = f;
       if (period < old) oldFactor = f;
     }
-    const facts = pnlFacts(byMonth, { client_id, source, doc: `zoho-books:${orgId}`, factorOf: (p) => factor[p] ?? 1 });
+    const facts = pnlFacts(byMonth, { client_id, source, doc: src.doc, factorOf: (p) => factor[p] ?? 1 });
     // Remplacement : une écriture corrigée ou supprimée dans la comptabilité disparaît aussi ici.
     let del = admin.from("std_facts").delete().eq("client_id", client_id).eq("source", source).is("file_id", null);
     if (!replaceAll) del = del.gte("period", `${from.slice(0, 7)}-01`);
@@ -170,8 +209,10 @@ async function zohoBooksPnl(get: Get, admin: any, client_id: string, orgId: stri
     return { months: [...new Set(facts.filter((x) => x.concept === "ca").map((x) => x.period))].sort() };
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
-    console.warn("compte de résultat Zoho Books :", msg);
-    return { months: [], warning: `Zoho Books : ventes non lues (${msg.slice(0, 200)}).` };
+    console.warn(`compte de résultat ${label} :`, msg);
+    const status = (e as { status?: number } | null)?.status;
+    if (src.denied && (status === 401 || status === 403)) return { months: [], warning: `${label} : ventes non lues, ${src.denied}.` };
+    return { months: [], warning: `${label} : ventes non lues (${msg.slice(0, 200)}).` };
   }
 }
 
@@ -244,10 +285,11 @@ Deno.serve(async (req) => {
       cp.bank_anchors = [...(cp.bank_anchors ?? []).filter((a) => a.source !== source && !names.has(a.account)), ...got.balances.map((b) => ({ account: b.account, date: to, balance: b.balance, source }))];
       await admin.from("clients").update({ cost_params: cp }).eq("id", client_id);
     }
-    // Ventes et charges selon la comptabilité (Zoho Books) : une source de plus pour le croisement du mois.
+    // Ventes et charges selon la comptabilité : une source de plus pour le croisement du mois.
     let salesMonths: string[] = [];
-    if (provider === "zoho-books" && org) {
-      const pnl = await zohoBooksPnl(get, admin, client_id, org.id, source, from, to, switched);
+    const pnlSrc = pnlSource(provider, get, cfg);
+    if (pnlSrc) {
+      const pnl = await accountingPnl(pnlSrc, LABEL[provider], admin, client_id, source, from, to, switched);
       salesMonths = pnl.months;
       if (pnl.warning) got.warnings.push(pnl.warning);
     }
