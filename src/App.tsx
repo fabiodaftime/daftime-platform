@@ -38,6 +38,7 @@ const Confidentialite = lazy(() => import("./pages/Confidentialite"));
 const Depot = lazy(() => import("./pages/Depot")); // dépôt de documents sans compte (phase 59)
 const ShopifyInstall = lazy(() => import("./pages/ShopifyInstall"));
 const ConnectFoodics = lazy(() => import("./pages/ConnectFoodics")); // caisse Foodics en direct (phase 62)
+const ConnectAirwallex = lazy(() => import("./pages/ConnectAirwallex")); // retour d'Airwallex, compte relié en OAuth partenaire
 const ConnectLean = lazy(() => import("./pages/ConnectLean")); // retour de la banque, connexion Lean en open finance (phase 64)
 const Welcome = lazy(load.Welcome);
 const Auth = lazy(load.Auth);
@@ -106,6 +107,7 @@ const App = () => {
             <Route path="/shopify" element={<ShopifyInstall />} />
             <Route path="/connect/foodics" element={<ProtectedRoute><ConnectFoodics /></ProtectedRoute>} />
             <Route path="/connect/foodics/callback" element={<ProtectedRoute><ConnectFoodics callback /></ProtectedRoute>} />
+            <Route path="/connect/airwallex/callback" element={<ProtectedRoute><ConnectAirwallex /></ProtectedRoute>} />
             <Route path="/connect/lean/callback" element={<ProtectedRoute><ConnectLean /></ProtectedRoute>} />
             <Route path="/connect/lean/callback/echec" element={<ProtectedRoute><ConnectLean failed /></ProtectedRoute>} />
             <Route path="/bienvenue" element={<Welcome />} />

@@ -73,13 +73,24 @@ export function readFacts(facts: Fact[]): Record<string, number> {
 
 // Sources bancaires LUES PAR API (connecteurs comptables) : préférées au relevé déposé, jamais les deux.
 // Chaque connecteur écrit ses transactions brutes sous sa propre source, puis le moteur les relit toutes pareil.
-export const API_BANK_SOURCES = ["pennylane_api", "xero_api", "quickbooks_api", "zoho_books_api", "lean_api"] as const;
-export const API_BANK_LABELS: Record<string, string> = { pennylane_api: "Pennylane", xero_api: "Xero", quickbooks_api: "QuickBooks", zoho_books_api: "Zoho Books", lean_api: "Lean (banque en direct)" };
+export const API_BANK_SOURCES = ["pennylane_api", "xero_api", "quickbooks_api", "zoho_books_api", "lean_api", "airwallex_api"] as const;
+export const API_BANK_LABELS: Record<string, string> = { pennylane_api: "Pennylane", xero_api: "Xero", quickbooks_api: "QuickBooks", zoho_books_api: "Zoho Books", lean_api: "Lean (banque en direct)", airwallex_api: "Airwallex (en direct)" };
 export const isApiBankSource = (s: string | null | undefined): boolean => (API_BANK_SOURCES as readonly string[]).includes(String(s ?? ""));
-// Banque reliée en direct par Lean (relevé de la banque) : préférée aux banques lues dans un logiciel comptable
-// (écritures) et au relevé déposé, jamais les deux (pas de double comptage). Sans Lean, rien ne change.
-export function preferLeanBank<T extends { source: string }>(txs: T[]): T[] {
-  return txs.some((t) => t.source === "lean_api") ? txs.filter((t) => t.source === "lean_api" || (!isApiBankSource(t.source) && t.source !== "pennylane_file")) : txs;
+// Banques reliées EN DIRECT (relevé de la banque, pas des écritures comptables).
+export const DIRECT_BANK_SOURCES = ["lean_api", "airwallex_api"] as const;
+const isDirectBank = (s: string) => (DIRECT_BANK_SOURCES as readonly string[]).includes(s);
+// Relevé en direct préféré aux mêmes comptes lus ailleurs, jamais les deux (pas de double comptage) :
+//  - Lean (banques des Émirats) : préféré à toutes les banques lues dans un logiciel comptable et au relevé
+//    Pennylane déposé (règle d'origine, inchangée) ; les autres banques en direct restent ;
+//  - Airwallex : seuls les comptes Airwallex lus dans le logiciel comptable (« Airwallex HKD » dans Xero…)
+//    sont écartés ; les autres banques du logiciel comptable (HSBC, Hang Seng…) restent.
+// Sans banque en direct, rien ne change.
+const AIRWALLEX_ACCOUNT = /air\s*wallex/i;
+export function preferDirectBank<T extends { source: string; account?: string | null }>(txs: T[]): T[] {
+  let out = txs;
+  if (out.some((t) => t.source === "lean_api")) out = out.filter((t) => isDirectBank(t.source) || (!isApiBankSource(t.source) && t.source !== "pennylane_file"));
+  if (out.some((t) => t.source === "airwallex_api")) out = out.filter((t) => t.source === "airwallex_api" || !(isApiBankSource(t.source) && AIRWALLEX_ACCOUNT.test(String(t.account ?? ""))));
+  return out;
 }
 
 // Transactions brutes → lignes à écrire (clé stable par client).

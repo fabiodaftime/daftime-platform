@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createHmac } from "node:crypto";
 import { accountLabel, bankName, entityState, leanHosts, leanSince, leanTxRows, pickBalance, readableAccount, verifyLeanSignature } from "../lean";
-import { preferLeanBank } from "../registry";
+import { preferDirectBank } from "../registry";
 
 const acc = { account_id: "a1", currency: "AED", account_sub_type: "CURRENT", status: "ENABLED", account: [{ scheme_name: "IBAN", identification: "AE07 0331 2345 6789 0123 456" }] };
 
@@ -92,8 +92,8 @@ describe("Lean : signature des avis", () => {
 describe("Banque : Lean préféré aux logiciels comptables", () => {
   it("avec Lean : relevé déposé et banques comptables écartés ; sans Lean, rien ne change", () => {
     const txs = [{ source: "lean_api" }, { source: "zoho_books_api" }, { source: "pennylane_file" }, { source: "xero_api" }];
-    expect(preferLeanBank(txs).map((t) => t.source)).toEqual(["lean_api"]);
+    expect(preferDirectBank(txs).map((t) => t.source)).toEqual(["lean_api"]);
     const sans = [{ source: "zoho_books_api" }, { source: "pennylane_file" }];
-    expect(preferLeanBank(sans)).toBe(sans);
+    expect(preferDirectBank(sans)).toBe(sans);
   });
 });

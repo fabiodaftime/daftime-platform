@@ -40,6 +40,7 @@ const PLATFORM = {
   "loyverse-connect": true, "loyverse-sync": true, // caisse Loyverse, jeton d'accès personnel du restaurant rangé dans Vault, reçus rangés dans src_pos_sales (pas de migration)
   "lean-connect": true, "lean-sync": true, // banques des Émirats en direct par Lean (open finance), équipe ou client du dossier : phase 64
   "lean-webhook": false, // avis de Lean (banque reliée, données prêtes) : signature lean-signature (HMAC-SHA512) vérifiée dans le code (phase 64)
+  "airwallex-connect": true, "airwallex-sync": true, // compte Airwallex en direct (OAuth partenaire, lecture seule), jeton de renouvellement dans Vault, banque rangée dans src_bank_transactions (pas de migration)
   "foodics-connect": true, "foodics-sync": true, // caisse Foodics branchée en direct (hors Nango), jeton dans Supabase Vault : phase 62
   "stripe-advisory-webhook": false, // paiements Stripe du compte Daftime Advisory : signature Stripe-Signature vérifiée dans le code (phase 60)
 };
