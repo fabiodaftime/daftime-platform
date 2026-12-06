@@ -4,8 +4,8 @@
 // (contexte du dossier, `audit_reviews`) ; rien ne change les chiffres ici : un chiffre faux se règle dans Données.
 import { useMemo, useState } from 'react';
 import { AlertTriangle, ArrowRight, CheckCircle2, ChevronDown, ChevronRight, CircleDashed, Gavel, Link2, ListChecks, Scale, ShieldCheck, TrendingUp, XCircle } from 'lucide-react';
-import { ASSERTIONS, OPINION_HINTS, OPINION_LABELS, RISK_LABELS, needsReview, openPoints, runAudit, suggestOpinion,
-  type AuditPatch, type AuditPost, type AuditReview, type CheckStatus, type Level, type Opinion } from '../../../supabase/functions/_shared/audit';
+import { ASSERTIONS, OPINION_HINTS, OPINION_LABELS, PROOF_HINTS, PROOF_LABELS, RISK_LABELS, isWeakProof, needsReview, openPoints, runAudit, suggestOpinion,
+  type AuditPatch, type AuditPost, type AuditReview, type CheckStatus, type CrossCheck, type Level, type Opinion, type Proof } from '../../../supabase/functions/_shared/audit';
 import type { BenchOverride } from '../../../supabase/functions/_shared/benchmarks';
 import type { CashEvent } from '../../../supabase/functions/_shared/cashEvents';
 import { dateFr } from './RowDecision';
@@ -31,6 +31,10 @@ const CHECK: Record<CheckStatus, { cls: string; label: string }> = {
   material: { cls: 'bg-red-50 text-red-800 border-red-200', label: 'écart significatif' },
   na: { cls: 'bg-muted text-muted-foreground border-border', label: 'non contrôlable' },
 };
+// Une variation d'un mois à l'autre n'est pas un écart de recoupement : elle s'explique, elle ne se corrige pas.
+const checkLabel = (c: CrossCheck) => (c.kind === 'variation' && c.status === 'minor' ? 'à expliquer' : CHECK[c.status].label);
+const PROOF_ORDER: Proof[] = ['recoupe', 'piece', 'tranche', 'estime', 'declare', 'sans_piece'];
+const proofCls = (p: Proof) => (p === 'recoupe' ? 'bg-emerald-50 text-emerald-800' : isWeakProof(p) ? 'bg-amber-50 text-amber-800' : 'bg-muted text-muted-foreground');
 const RISK_CLS = { eleve: 'bg-red-50 text-red-800', moyen: 'bg-amber-50 text-amber-800', faible: 'bg-muted text-muted-foreground' } as const;
 const BENCH_CLS = { good: 'bg-emerald-50 text-emerald-800', warn: 'bg-amber-50 text-amber-800', bad: 'bg-red-50 text-red-800' } as const;
 
@@ -84,6 +88,8 @@ export function AuditDeep({ data, period, prevMonths, activity, currency, foreca
   const chosen = opinion ?? concl?.opinion ?? suggestion.opinion;
   const hist = prevMonths.slice(0, 3).map((m) => m.period).reverse();
   const posts = filter === 'review' ? toReview : file.posts;
+  const amounts = file.posts.filter((p) => p.money && p.value != null);
+  const proofCount = PROOF_ORDER.map((k) => ({ k, n: amounts.filter((p) => p.proof === k).length })).filter((x) => x.n > 0);
   const m = file.materiality;
 
   const saveMat = async () => {
@@ -129,12 +135,18 @@ export function AuditDeep({ data, period, prevMonths, activity, currency, foreca
           <p className="mt-1.5 text-xs text-muted-foreground">
             {open.checks.length} recoupement{open.checks.length > 1 ? 's' : ''} en écart · {open.analytics.length} ratio{open.analytics.length > 1 ? 's' : ''} à expliquer
           </p>
+          {proofCount.length > 0 && (
+            <p className="mt-1.5 text-xs text-muted-foreground flex flex-wrap items-center gap-1" title="Ce sur quoi reposent les montants du mois">
+              <span>Preuve des montants :</span>
+              {proofCount.map(({ k, n }) => <span key={k} title={PROOF_HINTS[k]} className={`px-1.5 py-0.5 rounded whitespace-nowrap ${proofCls(k)}`}>{n} {PROOF_LABELS[k]}{n > 1 && k !== 'sans_piece' && k !== 'declare' && k !== 'piece' ? 's' : ''}</span>)}
+            </p>
+          )}
         </div>
       </section>
 
       {/* Programme de travail */}
       <Block icon={<ListChecks className="w-4 h-4" />} title="Programme de travail par poste"
-        hint={<>Pour chaque poste lu, les cinq assertions d'audit testées depuis les pièces ({ASSERTIONS.map((a) => `${a.short} ${a.label.toLowerCase()}`).join(' · ')}), puis les vérifications à faire à la main. Un poste est à revoir s'il dépasse le seuil de travail ou si une assertion est en défaut.</>}
+        hint={<>Pour chaque poste lu, les cinq assertions d'audit testées depuis les pièces ({ASSERTIONS.map((a) => `${a.short} ${a.label.toLowerCase()}`).join(' · ')}), puis les vérifications à faire à la main. Un poste est à revoir s'il dépasse le seuil de travail ou si une assertion est en défaut. La colonne Preuve dit sur quoi repose le chiffre : un montant estimé, saisi à la main ou sans pièce au-dessus du seuil de travail porte une réserve automatique, jusqu'à ce que la revue la lève.</>}
         right={(
           <div className="inline-flex rounded-md border p-0.5 text-xs">
             {(['review', 'all'] as const).map((k) => (
@@ -153,6 +165,7 @@ export function AuditDeep({ data, period, prevMonths, activity, currency, foreca
                 <th className="text-right px-3 py-1.5">Montant</th>
                 <th className="text-right px-3 py-1.5 whitespace-nowrap" title="Montant rapporté au seuil de signification">× seuil</th>
                 <th className="text-left px-3 py-1.5">Risque</th>
+                <th className="text-left px-3 py-1.5" title="Ce sur quoi repose le chiffre">Preuve</th>
                 {ASSERTIONS.map((a) => <th key={a.key} className="px-1.5 py-1.5 text-center" title={`${a.label} : ${a.question}`}>{a.short}</th>)}
                 <th className="text-left px-3 py-1.5">Revue</th>
               </tr>
@@ -168,7 +181,7 @@ export function AuditDeep({ data, period, prevMonths, activity, currency, foreca
                     onReview={(status) => onSave({ posts: { [p.id]: status ? { status, note: notes[p.id] ?? rv?.note ?? '' } : null } })} />
                 );
               })}
-              {!posts.length && <tr><td colSpan={11} className="px-3 py-4 text-sm text-muted-foreground">Aucun poste à revoir : tous sont sous le seuil de travail et sans assertion en défaut.</td></tr>}
+              {!posts.length && <tr><td colSpan={12} className="px-3 py-4 text-sm text-muted-foreground">Aucun poste à revoir : tous sont sous le seuil de travail et sans assertion en défaut.</td></tr>}
             </tbody>
           </table>
         </div>
@@ -232,7 +245,7 @@ export function AuditDeep({ data, period, prevMonths, activity, currency, foreca
 
       {/* Recoupements */}
       <Block icon={<Link2 className="w-4 h-4" />} title="Recoupements"
-        hint="Des chiffres qui doivent se tenir entre eux. Un écart sous le seuil négligeable concorde ; au-delà du seuil de travail, il est significatif et doit être expliqué ou corrigé.">
+        hint="Des chiffres qui doivent se tenir entre eux. Un écart sous le seuil négligeable concorde ; au-delà du seuil de travail, il est significatif et doit être expliqué ou corrigé. Un poste qui bouge d'un mois à l'autre est seulement à expliquer.">
         <div className="border rounded-lg overflow-x-auto">
           <table className="w-full text-sm">
             <thead className="bg-muted/40">
@@ -247,10 +260,10 @@ export function AuditDeep({ data, period, prevMonths, activity, currency, foreca
             <tbody>
               {file.checks.map((c) => (
                 <tr key={c.id} className="border-b last:border-0 align-top">
-                  <td className="px-3 py-1.5">{c.label}<div className="text-xs text-muted-foreground">{c.detail}</div></td>
-                  <td className="px-3 py-1.5 text-right num text-muted-foreground whitespace-nowrap">{c.kind === 'engine' ? '' : fmt(c.expected, c.unit)}</td>
-                  <td className="px-3 py-1.5 text-right num whitespace-nowrap">{c.kind === 'engine' ? '' : fmt(c.actual, c.unit)}</td>
-                  <td className="px-3 py-1.5"><span className={`text-xs px-1.5 py-0.5 rounded border whitespace-nowrap ${CHECK[c.status].cls}`}>{CHECK[c.status].label}</span></td>
+                  <td className="px-3 py-1.5">{c.label}<div className="text-xs text-muted-foreground">{c.detail}</div>{c.action && <div className="text-xs text-amber-800 mt-0.5">À faire : {c.action}</div>}</td>
+                  <td className="px-3 py-1.5 text-right num text-muted-foreground whitespace-nowrap">{c.kind === 'engine' || c.kind === 'variation' ? '' : fmt(c.expected, c.unit)}</td>
+                  <td className="px-3 py-1.5 text-right num whitespace-nowrap">{c.kind === 'engine' || c.kind === 'variation' ? '' : fmt(c.actual, c.unit)}</td>
+                  <td className="px-3 py-1.5"><span className={`text-xs px-1.5 py-0.5 rounded border whitespace-nowrap ${CHECK[c.status].cls}`}>{checkLabel(c)}</span></td>
                   <td className="px-3 py-1.5 text-right">{c.rowId && <button type="button" onClick={() => onOpenRow(c.rowId!)} className="text-xs text-primary hover:underline inline-flex items-center gap-1 whitespace-nowrap">Voir<ArrowRight className="w-3 h-3" /></button>}</td>
                 </tr>
               ))}
@@ -298,19 +311,27 @@ function PostRow({ p, rv, isOpen, hist, period, busy, note, setNote, onToggle, o
         <td className="px-3 py-1.5 text-right num whitespace-nowrap">{fmt(p.value, p.unit)}</td>
         <td className="px-3 py-1.5 text-right num text-muted-foreground">{p.share == null ? '' : nf(p.share, 1)}</td>
         <td className="px-3 py-1.5"><span className={`text-xs px-1.5 py-0.5 rounded ${RISK_CLS[p.risk]}`}>{RISK_LABELS[p.risk]}</span></td>
+        <td className="px-3 py-1.5">{p.value == null ? <span className="text-xs text-muted-foreground/60">—</span> : <span title={PROOF_HINTS[p.proof]} className={`text-xs px-1.5 py-0.5 rounded whitespace-nowrap ${proofCls(p.proof)}`}>{PROOF_LABELS[p.proof]}</span>}</td>
         {p.assertions.map((a) => {
           const L = LEVEL[a.status];
           return <td key={a.key} className="px-1.5 py-1.5 text-center" title={`${ASSERTIONS.find((x) => x.key === a.key)!.label} : ${a.detail}`}><L.Icon className={`w-4 h-4 inline ${L.cls}`} /></td>;
         })}
         <td className="px-3 py-1.5 whitespace-nowrap">
           {rv ? <span className={`text-xs px-1.5 py-0.5 rounded ${rv.status === 'ok' ? 'bg-emerald-50 text-emerald-800' : 'bg-amber-50 text-amber-800'}`}>{rv.status === 'ok' ? 'revu' : 'réserve'}</span>
+            : p.weak ? <span className="text-xs px-1.5 py-0.5 rounded bg-amber-50 text-amber-800" title="Montant significatif sans preuve solide : réserve tant que la revue ne la lève pas">réserve auto</span>
             : needsReview(p) ? <span className="text-xs text-muted-foreground">à revoir</span> : <span className="text-xs text-muted-foreground/60">—</span>}
         </td>
       </tr>
       {isOpen && (
         <tr className="border-b bg-muted/20">
           <td />
-          <td colSpan={10} className="px-3 py-3">
+          <td colSpan={11} className="px-3 py-3">
+            {p.weak && (
+              <p className="mb-3 text-xs rounded-md border border-amber-200 bg-amber-50 text-amber-900 px-2.5 py-1.5 flex items-start gap-1.5">
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                <span><b>Preuve insuffisante : {PROOF_LABELS[p.proof]}.</b> {PROOF_HINTS[p.proof]} Le montant dépasse le seuil de travail : il porte une réserve automatique. Pour la lever, obtiens la pièce ou justifie le chiffre dans la note ; sinon, garde la réserve.</span>
+              </p>
+            )}
             <div className="grid gap-4 lg:grid-cols-2">
               <div className="space-y-1.5">
                 <div className="text-[11px] uppercase tracking-wide text-muted-foreground">Assertions testées</div>
@@ -335,7 +356,7 @@ function PostRow({ p, rv, isOpen, hist, period, busy, note, setNote, onToggle, o
                 <textarea rows={2} value={note} onClick={(e) => e.stopPropagation()} onChange={(e) => setNote(e.target.value)}
                   placeholder="Ce que tu as vérifié, ce qui reste à suivre…" className="w-full bg-background border rounded px-2 py-1 text-xs" />
                 <div className="flex flex-wrap items-center gap-2" onClick={(e) => e.stopPropagation()}>
-                  <button type="button" disabled={busy} onClick={() => onReview('ok')} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-primary text-primary-foreground text-xs disabled:opacity-50"><CheckCircle2 className="w-3.5 h-3.5" />Revu, rien à signaler</button>
+                  <button type="button" disabled={busy || (p.weak && !note.trim())} title={p.weak && !note.trim() ? 'Écris dans la note ce qui justifie le chiffre' : undefined} onClick={() => onReview('ok')} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-primary text-primary-foreground text-xs disabled:opacity-50"><CheckCircle2 className="w-3.5 h-3.5" />{p.weak ? 'Chiffre justifié, lever la réserve' : 'Revu, rien à signaler'}</button>
                   <button type="button" disabled={busy || !note.trim()} title={note.trim() ? undefined : 'Écris la réserve dans la note'} onClick={() => onReview('reserve')} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border text-xs hover:bg-muted disabled:opacity-50"><AlertTriangle className="w-3.5 h-3.5" />Revu avec réserve</button>
                   {rv && <button type="button" disabled={busy} onClick={() => onReview(null)} className="text-xs text-muted-foreground hover:underline">Effacer la revue</button>}
                   <button type="button" onClick={() => onOpenRow(p.id)} className="ml-auto text-xs text-primary hover:underline inline-flex items-center gap-1">Voir le chiffre<ArrowRight className="w-3 h-3" /></button>
