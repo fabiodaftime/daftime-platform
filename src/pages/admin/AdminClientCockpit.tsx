@@ -750,6 +750,11 @@ export default function AdminClientCockpit() {
   const toolRef = useRef<HTMLDivElement>(null);
   const toolH = useFitHeight(toolRef, { enabled: tab === 'dashboard' && !!dash, minWidth: 1280, stickyTop: STICK_TOP });
 
+  // Données › Vérifier : la pièce ouverte à côté finit au-dessus de la barre du bas (Valider), quel que soit ce qui
+  // est au-dessus d'elle ; collante, elle suit le défilement du tableau.
+  const docRef = useRef<HTMLElement>(null);
+  const docH = useFitHeight(docRef, { enabled: tab === 'data' && dataView === 'review' && !!sd && isTemplate, minWidth: 1280, stickyTop: STICK_TOP, min: 420 });
+
   if (!client) return <AppLoading nav />;
 
   // Données disponibles pour les graphiques obligatoires : celles du mois STANDARDISÉ (dispo avant toute
@@ -1181,7 +1186,8 @@ export default function AdminClientCockpit() {
                       onSelect={(r) => setSelRow((cur) => (cur?.id === r.id ? cur : { id: r.id, ref: 0 }))}
                       onOpenSource={(r, _refs, i) => setSelRow({ id: r.id, ref: i })} />
                   </section>
-                  <aside className="surface min-w-0 overflow-hidden xl:sticky xl:top-20 h-[70vh] xl:h-[calc(100vh-11rem)] min-h-[480px] flex flex-col">
+                  <aside ref={docRef} className="surface min-w-0 overflow-hidden xl:sticky xl:top-20 h-[70vh] min-h-[420px] flex flex-col"
+                    style={docH ? { height: docH - 72 } : undefined}>
                     {selected
                       ? <SourceDocPane className="flex-1" refs={selectedRefs} index={selRow?.ref ?? 0} title={selected.label}
                           value={typeof selected.value === 'number' ? selected.value : null} unit={selected.unit ?? null}
