@@ -6,6 +6,7 @@
 // est déduit du chemin, comme `consultation.tsx` déduit /merci.
 import { createRoot } from 'react-dom/client';
 import LandingHongKong from './pages/LandingHongKong';
+import LandingHongKongEmirats from './pages/LandingHongKongEmirats';
 import { type Angle, PAGE_PATH, SITE_URL } from './landing-hong-kong/config';
 import './index.css';
 
@@ -15,4 +16,7 @@ const angle: Angle = /\/emirats$/.test(path) ? 'emirats' : /\/portugal$/.test(pa
 // Le HTML statique porte la canonical de /hong-kong ; on la fait suivre l'angle servi.
 document.querySelector<HTMLLinkElement>('link[rel="canonical"]')?.setAttribute('href', SITE_URL + PAGE_PATH[angle]);
 
-createRoot(document.getElementById('root')!).render(<LandingHongKong angle={angle} />);
+// L'angle Émirats a sa page courte (6 déc. 2026) ; les deux autres gardent le gabarit long.
+createRoot(document.getElementById('root')!).render(
+  angle === 'emirats' ? <LandingHongKongEmirats /> : <LandingHongKong angle={angle} />,
+);
