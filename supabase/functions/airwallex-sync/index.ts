@@ -8,29 +8,29 @@
 
 import { corsHeaders, json } from "../_shared/cors.ts";
 import { requireDossierAccess } from "../_shared/guard.ts";
-import { AirwallexError, airwallexConfigured, NOT_CONFIGURED, readAirwallex, REVOKED } from "../_shared/airwallexApi.ts";
+import { AirwallexError, KEY_REFUSED, readAirwallex, REVOKED } from "../_shared/airwallexApi.ts";
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
   const body = await req.json().catch(() => ({}));
   const guard = await requireDossierAccess(req, body.client_id);
   if (!guard.ok) return json({ error: guard.error }, guard.status);
-  if (!airwallexConfigured()) return json({ error: NOT_CONFIGURED }, 409);
   const { admin } = guard; const clientId: string = body.client_id;
   const { data: conn, error } = await admin.from("src_connections").select("id, client_id, external_account_id, meta, status, sync_cursor")
     .eq("client_id", clientId).eq("provider", "airwallex").maybeSingle();
   if (error) return json({ error: error.message }, 500);
   if (!conn) return json({ error: "Aucun compte Airwallex relié à ce dossier." }, 404);
-  if (conn.status === "revoked") return json({ ok: false, revoked: true, error: REVOKED });
+  const revoked = conn.meta?.mode === "api_key" ? KEY_REFUSED : REVOKED;
+  if (conn.status === "revoked") return json({ ok: false, revoked: true, error: revoked });
   try {
     const r = await readAirwallex(admin, conn);
     if (r.busy) return json({ error: "Une lecture de ce compte Airwallex est déjà en cours. Réessaie dans une minute." }, 409);
-    if (r.revoked) return json({ ok: false, revoked: true, error: REVOKED });
+    if (r.revoked) return json({ ok: false, revoked: true, error: revoked });
     return json(r);
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     console.error("airwallex-sync:", e);
     await admin.from("src_connections").update({ last_error: msg.slice(0, 400) }).eq("id", conn.id);
-    return json({ error: msg }, e instanceof AirwallexError && e.status === 429 ? 429 : 500);
+    return json({ error: msg }, e instanceof AirwallexError && (e.status === 429 || e.status === 409) ? e.status : 500);
   }
 });

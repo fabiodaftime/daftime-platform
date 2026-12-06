@@ -6,6 +6,10 @@
 //  { action: "callback", code, state }  → { ok, client_id, account } : code échangé, connexion enregistrée
 //                                          (src_connections, provider « airwallex », compte = account_id Airwallex),
 //                                          jeton de renouvellement rangé dans Supabase Vault (jamais renvoyé au navigateur).
+//  { action: "save", client_id, aw_client_id, api_key } → { ok, account } : compte relié par une CLÉ API « scoped »
+//                                          créée dans le compte du client (lecture seule sur Balances). La clé est
+//                                          vérifiée chez Airwallex (connexion + lecture des soldes), puis gardée dans
+//                                          Vault, jamais renvoyée. Ne demande pas l'appli partenaire.
 //  { action: "remove", client_id }      → { ok } : compte délié, ses mouvements et soldes retirés du dossier.
 // Un compte Airwallex par dossier : en relier un autre remplace l'ancien (et ses chiffres).
 // Secrets : voir _shared/airwallexApi.ts.
@@ -13,10 +17,10 @@
 import { corsHeaders, json } from "../_shared/cors.ts";
 import { requireDossierAccess } from "../_shared/guard.ts";
 import { serviceClient, userClient } from "../_shared/supabaseClients.ts";
-import { airwallexAuthorizeUrl } from "../_shared/airwallex.ts";
+import { accountIdFromJwt, airwallexAuthorizeUrl } from "../_shared/airwallex.ts";
 import {
-  AIRWALLEX_CLIENT_ID, AIRWALLEX_ENV, AIRWALLEX_HOSTS, AIRWALLEX_REDIRECT_URI, AirwallexError, airwallexConfigured, exchangeCode, NOT_CONFIGURED,
-  removeAirwallex, saveGrant,
+  AIRWALLEX_CLIENT_ID, AIRWALLEX_ENV, AIRWALLEX_HOSTS, AIRWALLEX_REDIRECT_URI, AirwallexError, airwallexConfigured, apiKeyLogin, attachAirwallex,
+  exchangeCode, get, NOT_CONFIGURED, removeAirwallex,
 } from "../_shared/airwallexApi.ts";
 
 const STATE_TTL_MS = 15 * 60_000;
@@ -66,22 +70,36 @@ Deno.serve(async (req) => {
       const accountId = grant.account_id || grant.org_id;
       if (!accountId) return json({ error: "Airwallex n'a pas indiqué quel compte a été relié. Relance la connexion." }, 502);
 
-      // Un compte Airwallex par dossier : un autre compte remplace l'ancien (et ses chiffres).
-      const { data: olds } = await admin.from("src_connections").select("id, external_account_id").eq("client_id", st.client_id).eq("provider", "airwallex");
-      const stale = (olds ?? []).filter((o: { external_account_id: string | null }) => o.external_account_id !== accountId).map((o: { id: string }) => o.id);
-      if (stale.length) await removeAirwallex(admin, st.client_id, stale);
-      const keep = (olds ?? []).find((o: { external_account_id: string | null }) => o.external_account_id === accountId) as { id: string } | undefined;
-      const row = { client_id: st.client_id, provider: "airwallex", nango_connection_id: null, external_account_id: accountId,
-        scopes: grant.scope ? grant.scope.split(/\s+/).filter(Boolean) : [], status: "active", last_error: null,
-        meta: { account_id: grant.account_id, org_id: grant.org_id, scope: grant.scope, refresh_expires_at: grant.refresh_expires_at } };
-      const { data: saved, error: se } = keep
-        ? await admin.from("src_connections").update(row).eq("id", keep.id).select("id").single()
-        : await admin.from("src_connections").insert(row).select("id").single();
-      if (se || !saved) throw se ?? new Error("connexion non enregistrée");
-      try { await saveGrant(admin, saved.id, grant); }
-      catch (e) { if (!keep) await admin.from("src_connections").delete().eq("id", saved.id); throw e; }
+      await attachAirwallex(admin, st.client_id, accountId,
+        { mode: "oauth", account_id: grant.account_id, org_id: grant.org_id, scope: grant.scope, refresh_expires_at: grant.refresh_expires_at },
+        grant.scope ? grant.scope.split(/\s+/).filter(Boolean) : [],
+        { mode: "oauth", refresh_token: grant.refresh_token, refresh_expires_at: grant.refresh_expires_at });
 
       return json({ ok: true, client_id: st.client_id, account: `Airwallex ···${accountId.slice(-6)}`, env: AIRWALLEX_ENV });
+    }
+
+    if (body.action === "save") {
+      const guard = await requireDossierAccess(req, body.client_id);
+      if (!guard.ok) return json({ error: guard.error }, guard.status);
+      const awClientId = String(body.aw_client_id ?? "").trim(), apiKey = String(body.api_key ?? "").trim();
+      if (!awClientId || apiKey.length < 20) return json({ error: "Colle l'identifiant (Client ID) et la clé API Airwallex." }, 400);
+      let token: string;
+      try { token = await apiKeyLogin(awClientId, apiKey); }
+      catch (e) {
+        if (e instanceof AirwallexError && e.status < 500) return json({ error: "Airwallex refuse cet identifiant ou cette clé : vérifie qu'ils viennent du même compte et sont bien copiés en entier." }, 400);
+        throw e;
+      }
+      // La clé doit permettre de lire les soldes (Balances en lecture).
+      try { await get(token, "/api/v1/balances/current"); }
+      catch (e) {
+        if (e instanceof AirwallexError && (e.status === 401 || e.status === 403)) return json({ error: "Cette clé ne donne pas accès aux soldes : dans Airwallex, coche « Read » sur Balances pour la clé." }, 400);
+        throw e;
+      }
+      // Compte couvert par la clé : dans le jeton s'il y figure, sinon l'identifiant de la clé.
+      const accountId = accountIdFromJwt(token) ?? `key:${awClientId}`;
+      await attachAirwallex(guard.admin, body.client_id, accountId, { mode: "api_key", account_id: accountId.startsWith("key:") ? undefined : accountId }, ["balance:read"],
+        { mode: "api_key", client_id: awClientId, api_key: apiKey });
+      return json({ ok: true, client_id: body.client_id, account: accountId.startsWith("key:") ? "Airwallex" : `Airwallex ···${accountId.slice(-6)}` });
     }
 
     if (body.action === "remove") {
@@ -93,7 +111,7 @@ Deno.serve(async (req) => {
       return json({ ok: true });
     }
 
-    return json({ error: "action inconnue (start | callback | remove)" }, 400);
+    return json({ error: "action inconnue (start | callback | save | remove)" }, 400);
   } catch (e) {
     console.error("airwallex-connect:", e);
     return json({ error: e instanceof Error ? e.message : String(e) }, 500);

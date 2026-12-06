@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   airwallexAccountLabel, airwallexAuthorizeUrl, airwallexBalances, airwallexFrom, airwallexHosts, airwallexSince, airwallexTxRows, airwallexWindows,
-  checkWithBalances, isHold, isRevokedGrant, postedDate,
+  accountIdFromJwt, checkWithBalances, isHold, isRevokedGrant, parseSecret, postedDate,
 } from "../airwallex";
 import { preferDirectBank } from "../registry";
 
@@ -139,5 +139,21 @@ describe("Banque en direct : Airwallex préféré aux comptes Airwallex du logic
   it("sans banque en direct, rien ne change", () => {
     const sans = [{ source: "xero_api", account: "Airwallex HKD" }];
     expect(preferDirectBank(sans)).toBe(sans);
+  });
+});
+
+describe("Airwallex : secret gardé et compte de la clé", () => {
+  it("clé API, jeton OAuth, anciennes formes", () => {
+    expect(parseSecret(JSON.stringify({ mode: "api_key", client_id: "cid", api_key: "k".repeat(30) }))).toEqual({ mode: "api_key", client_id: "cid", api_key: "k".repeat(30) });
+    expect(parseSecret(JSON.stringify({ mode: "oauth", refresh_token: "r1", refresh_expires_at: null }))).toEqual({ mode: "oauth", refresh_token: "r1" });
+    expect(parseSecret(JSON.stringify({ refresh_token: "r2" }))).toEqual({ mode: "oauth", refresh_token: "r2" });
+    expect(parseSecret("brut")).toEqual({ mode: "oauth", refresh_token: "brut" });
+  });
+  it("identifiant du compte lu dans le jeton, sinon rien", () => {
+    const jwt = (o: unknown) => `h.${Buffer.from(JSON.stringify(o)).toString("base64url")}.s`;
+    expect(accountIdFromJwt(jwt({ account_id: "acct_123" }))).toBe("acct_123");
+    expect(accountIdFromJwt(jwt({ data: { account_id: "acct_456" } }))).toBe("acct_456");
+    expect(accountIdFromJwt(jwt({ sub: "user" }))).toBeNull();
+    expect(accountIdFromJwt("pas-un-jeton")).toBeNull();
   });
 });

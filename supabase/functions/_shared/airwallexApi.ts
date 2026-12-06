@@ -1,4 +1,7 @@
-// Appels à l'API AIRWALLEX pour un compte client relié en OAuth, et écriture du registre.
+// Appels à l'API AIRWALLEX pour un compte client, et écriture du registre. Deux façons de relier un compte :
+//  - OAuth du programme partenaire (appli Daftime chez Airwallex) : jeton de renouvellement gardé ;
+//  - CLÉ API « scoped » créée dans le compte du client (lecture seule sur Balances) : identifiant + clé gardés,
+//    échangés contre un jeton de 30 minutes (POST /api/v1/authentication/login). Ne demande pas l'appli partenaire.
 // Secrets : AIRWALLEX_CLIENT_ID, AIRWALLEX_CLIENT_SECRET (appli partenaire Daftime), AIRWALLEX_ENV (sandbox |
 // production, défaut production) ; AIRWALLEX_REDIRECT_URI (défaut : page /connect/airwallex/callback, à faire
 // déclarer chez Airwallex) ; AIRWALLEX_API_URL, AIRWALLEX_AUTHORIZE_URL, AIRWALLEX_API_VERSION seulement si
@@ -11,7 +14,7 @@ import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.45.0
 import { counterparty } from "./parsers.ts";
 import { uniqueKeys } from "./accountingBank.ts";
 import {
-  AIRWALLEX_API_VERSION, AIRWALLEX_SOURCE, airwallexBalances, airwallexFrom, airwallexHosts, airwallexTxRows, airwallexWindows,
+  AIRWALLEX_API_VERSION, parseSecret, AIRWALLEX_SOURCE, airwallexBalances, airwallexFrom, airwallexHosts, airwallexTxRows, airwallexWindows,
   checkWithBalances, isRevokedGrant, type AirwallexEnv,
 } from "./airwallex.ts";
 
@@ -25,12 +28,13 @@ export const airwallexConfigured = () => !!(AIRWALLEX_CLIENT_ID && CLIENT_SECRET
 // Identifiants absents : 409 (pas 5xx, réservé aux pannes de démarrage par le script de déploiement), après l'auth.
 export const NOT_CONFIGURED = "Airwallex n'est pas encore configuré (identifiants de l'appli partenaire manquants).";
 export const REVOKED = "Accès Airwallex retiré ou expiré : le client doit reconnecter son compte.";
+export const KEY_REFUSED = "Clé API Airwallex refusée (supprimée, désactivée ou mal copiée) : colle une nouvelle clé.";
 
 type Obj = Record<string, unknown>;
-export class AirwallexError extends Error { constructor(public status: number, msg: string, public body: Obj = {}) { super(msg); } }
+export class AirwallexError extends Error { constructor(public status: number, msg: string, public body: Obj = {}, public revoked = false) { super(msg); } }
 
 export type Grant = { access_token: string; refresh_token: string; refresh_expires_at: string | null; account_id: string; org_id: string; scope: string };
-export type Meta = { account_id?: string; org_id?: string; scope?: string; refresh_expires_at?: string | null; accounts?: { id: string; label: string }[]; invert?: boolean; fee_on_top?: boolean };
+export type Meta = { mode?: "oauth" | "api_key"; account_id?: string; org_id?: string; scope?: string; refresh_expires_at?: string | null; accounts?: { id: string; label: string }[]; invert?: boolean; fee_on_top?: boolean };
 export type Conn = { id: string; client_id: string; external_account_id: string; meta: Meta | null; sync_cursor: { through?: string; lock_until?: string | null } | null };
 
 // Échange au point d'entrée OAuth (code reçu au retour, ou renouvellement).
@@ -53,33 +57,56 @@ async function tokenRequest(params: Record<string, string>): Promise<Grant> {
 
 export const exchangeCode = (code: string) => tokenRequest({ grant_type: "authorization_code", code, redirect_uri: AIRWALLEX_REDIRECT_URI });
 
-export async function saveGrant(admin: SupabaseClient, connectionId: string, g: Grant) {
-  const payload = JSON.stringify({ refresh_token: g.refresh_token, refresh_expires_at: g.refresh_expires_at });
+export async function saveSecret(admin: SupabaseClient, connectionId: string, secret: Record<string, unknown>) {
+  const payload = JSON.stringify(secret);
   let { error } = await admin.rpc("connector_token_set", { _connection_id: connectionId, _token: payload });
   if (error) ({ error } = await admin.rpc("connector_token_set", { _connection_id: connectionId, _token: payload })); // une seconde chance : l'ancien jeton ne vit que 60 s
   if (error) throw error;
 }
 
-// Nouveau jeton d'accès (5 minutes) ; le jeton de renouvellement suivant est rangé aussitôt.
+// Connexion par CLÉ API : jeton de 30 minutes. Les deux en-têtes ne servent qu'ici.
+export async function apiKeyLogin(clientId: string, apiKey: string): Promise<string> {
+  const r = await fetch(`${AIRWALLEX_HOSTS.api}/api/v1/authentication/login`, {
+    method: "POST", headers: { "x-client-id": clientId, "x-api-key": apiKey, "Content-Type": "application/json", Accept: "application/json" },
+  });
+  const t = await r.text();
+  let j: Obj = {}; try { j = t ? JSON.parse(t) : {}; } catch { j = { message: t.slice(0, 300) }; }
+  if (!r.ok) throw new AirwallexError(r.status, `Airwallex (connexion par clé) ${r.status} : ${String(j.message ?? j.code ?? "").slice(0, 200)}`, j, r.status === 401 || r.status === 403);
+  if (!j.token) throw new AirwallexError(502, "Airwallex n'a pas renvoyé de jeton.");
+  return String(j.token);
+}
+
+// Nouveau jeton d'accès. OAuth : 5 minutes, le jeton de renouvellement suivant est rangé aussitôt. Clé API : 30 minutes.
 async function freshAccessToken(admin: SupabaseClient, conn: Conn): Promise<string> {
   const { data: raw, error } = await admin.rpc("connector_token_get", { _connection_id: conn.id });
   if (error || !raw) throw new AirwallexError(409, "Jeton Airwallex introuvable : reconnecte le compte.");
-  let refresh = ""; try { refresh = String(JSON.parse(String(raw)).refresh_token ?? ""); } catch { refresh = String(raw); }
+  const secret = parseSecret(raw);
+  if (secret.mode === "api_key") {
+    try { return await apiKeyLogin(secret.client_id, secret.api_key); }
+    catch (e) {
+      if (e instanceof AirwallexError && e.revoked) {
+        await admin.from("src_connections").update({ status: "revoked", last_error: KEY_REFUSED }).eq("id", conn.id);
+        throw new AirwallexError(401, KEY_REFUSED, e.body, true);
+      }
+      throw e;
+    }
+  }
+  if (!airwallexConfigured()) throw new AirwallexError(409, NOT_CONFIGURED);
   let g: Grant;
-  try { g = await tokenRequest({ grant_type: "refresh_token", refresh_token: refresh }); }
+  try { g = await tokenRequest({ grant_type: "refresh_token", refresh_token: secret.refresh_token }); }
   catch (e) {
     if (e instanceof AirwallexError && isRevokedGrant(e.status, e.body)) {
       await admin.from("src_connections").update({ status: "revoked", last_error: REVOKED }).eq("id", conn.id);
-      throw new AirwallexError(401, REVOKED, e.body);
+      throw new AirwallexError(401, REVOKED, e.body, true);
     }
     throw e;
   }
-  await saveGrant(admin, conn.id, g);
+  await saveSecret(admin, conn.id, { mode: "oauth", refresh_token: g.refresh_token, refresh_expires_at: g.refresh_expires_at });
   conn.meta = { ...(conn.meta ?? {}), refresh_expires_at: g.refresh_expires_at };
   return g.access_token;
 }
 
-async function get(token: string, path: string, query: Record<string, string> = {}): Promise<Obj> {
+export async function get(token: string, path: string, query: Record<string, string> = {}): Promise<Obj> {
   const q = new URLSearchParams(query);
   const qs = q.toString();
   const r = await fetch(`${AIRWALLEX_HOSTS.api}${path}${qs ? `?${qs}` : ""}`, {
@@ -182,7 +209,7 @@ export async function readAirwallex(admin: SupabaseClient, conn: Conn): Promise<
     return { ok: true, transactions: rows.length, accounts: accounts.map((a) => a.label), warnings,
       months: [...new Set(rows.map((r) => r.tx_date.slice(0, 7)))].sort().map((m) => `${m}-01`) };
   } catch (e) {
-    if (e instanceof AirwallexError && e.message === REVOKED) return { ok: false, revoked: true, ...empty };
+    if (e instanceof AirwallexError && e.revoked) return { ok: false, revoked: true, ...empty };
     throw e;
   } finally {
     // Verrou levé quoi qu'il arrive (le point de reprise ne bouge pas si la lecture a échoué).
@@ -203,4 +230,21 @@ export async function removeAirwallex(admin: SupabaseClient, clientId: string, c
     await admin.from("clients").update({ cost_params: cp }).eq("id", clientId);
   }
   if (connIds.length) await admin.from("src_connections").delete().in("id", connIds);
+}
+
+// Rattache un compte Airwallex au dossier (un par dossier : un autre compte remplace l'ancien et ses chiffres) et
+// range son secret dans Vault. Renvoie l'identifiant de la connexion.
+export async function attachAirwallex(admin: SupabaseClient, clientId: string, accountId: string, meta: Meta, scopes: string[], secret: Record<string, unknown>): Promise<string> {
+  const { data: olds } = await admin.from("src_connections").select("id, external_account_id").eq("client_id", clientId).eq("provider", "airwallex");
+  const stale = (olds ?? []).filter((o: { external_account_id: string | null }) => o.external_account_id !== accountId).map((o: { id: string }) => o.id);
+  if (stale.length) await removeAirwallex(admin, clientId, stale);
+  const keep = (olds ?? []).find((o: { external_account_id: string | null }) => o.external_account_id === accountId) as { id: string } | undefined;
+  const row = { client_id: clientId, provider: "airwallex", nango_connection_id: null, external_account_id: accountId, scopes, status: "active", last_error: null, meta };
+  const { data: saved, error: se } = keep
+    ? await admin.from("src_connections").update(row).eq("id", keep.id).select("id").single()
+    : await admin.from("src_connections").insert(row).select("id").single();
+  if (se || !saved) throw se ?? new Error("connexion non enregistrée");
+  try { await saveSecret(admin, saved.id, secret); }
+  catch (e) { if (!keep) await admin.from("src_connections").delete().eq("id", saved.id); throw e; }
+  return saved.id;
 }

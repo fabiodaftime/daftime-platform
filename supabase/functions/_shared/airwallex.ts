@@ -150,3 +150,25 @@ export function airwallexBalances(current: Obj[], date: string, seen: Set<string
 
 // Erreur OAuth d'Airwallex : « invalid_grant » = accès retiré ou jeton expiré → le client doit reconnecter.
 export const isRevokedGrant = (status: number, body: Obj) => status === 400 && /invalid_grant/i.test(String(body.error ?? body.code ?? body.message ?? ""));
+
+// Secret gardé dans Vault pour une connexion : clé API (identifiant + clé) ou jeton de renouvellement OAuth
+// (anciennes connexions : JSON sans « mode », ou jeton brut).
+export type AirwallexSecret = { mode: "api_key"; client_id: string; api_key: string } | { mode: "oauth"; refresh_token: string };
+export function parseSecret(raw: unknown): AirwallexSecret {
+  let o: Record<string, unknown> | null = null;
+  try { const j = JSON.parse(String(raw ?? "")); if (j && typeof j === "object") o = j; } catch { /* jeton brut */ }
+  if (o?.mode === "api_key") return { mode: "api_key", client_id: String(o.client_id ?? ""), api_key: String(o.api_key ?? "") };
+  return { mode: "oauth", refresh_token: o ? String(o.refresh_token ?? "") : String(raw ?? "") };
+}
+
+// Compte Airwallex couvert par un jeton (JWT) : son identifiant s'il y figure, sinon null.
+export function accountIdFromJwt(token: string): string | null {
+  const part = token.split(".")[1]; if (!part) return null;
+  try {
+    const b64 = part.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(part.length / 4) * 4, "=");
+    const c = JSON.parse(atob(b64)) as Record<string, unknown>;
+    const data = (c.data && typeof c.data === "object" ? c.data : {}) as Record<string, unknown>;
+    const id = c.account_id ?? c.accountId ?? data.account_id ?? data.accountId;
+    return typeof id === "string" && id ? id : null;
+  } catch { return null; }
+}
