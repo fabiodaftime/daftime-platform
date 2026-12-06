@@ -38,6 +38,7 @@ WIDGETS DISPONIBLES :
 - points · bridge · cash_forecast · scheduled · payment_levers · cash_cover (sans champ : blocs calculés, à conserver tels quels s'ils sont dans le plan)
 - forecast_kpis · forecast_table · forecast_plan · forecast_cash (sans champ) · forecast_chart {metrics:[id d'un poste, ou "result" pour le résultat]} : blocs du PRÉVISIONNEL saisi dans le cockpit (prévu face au réalisé, atterrissage, trésorerie projetée). Les chiffres prévus ne se modifient pas ici : ils se corrigent dans l'onglet Prévisionnel du cockpit.
 Règle : 4 à 8 graphes variés par page ; si historique < 3 mois, évite les graphes temporels.
+LARGEUR : tout widget accepte width ∈ full|half|third|two_thirds (sa place sur l'écran ; absent = automatique). Des widgets qui se suivent avec half+half, third+third+third ou third+two_thirds se partagent une ligne. Garde la width d'un widget telle quelle sauf si on te demande de la changer.
 
 THÈME : mood ∈ vivid|aurora|ocean|sunset|forest|noir|neon|royal|slate|corporate|pastel|editorial|glass|minimal|dark ; background soft|plain|gradient|dark|mesh|glass ; header gradient|solid|dark|minimal|band ; kpi icon|accent|gradient|plain|glass ; icons {id:nom}.
 

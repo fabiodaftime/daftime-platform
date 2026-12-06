@@ -171,3 +171,27 @@ describe("éditeur", () => {
     expect(html).not.toContain("Prévisionnel"); // aucun prévisionnel dans ce rendu : la page vide n'est pas affichée
   });
 });
+
+describe("largeur des blocs", () => {
+  it("une largeur valide est gardée, une largeur inconnue est écartée", () => {
+    const p = cleanPages([{ title: "P", widgets: [{ type: "donut", metrics: ["a", "b"], width: "half" }, { type: "bar", metrics: ["a", "b"], width: "huge" }] }]);
+    expect(p[0].widgets[0].width).toBe("half");
+    expect(p[0].widgets[1]).not.toHaveProperty("width");
+  });
+  it("rétrécir un bloc standard ne le rend pas personnalisé : il suit le standard du mois et garde sa largeur", () => {
+    const pages = JSON.parse(JSON.stringify(AUG)) as ModelPage[];
+    pages[0].widgets[3] = { ...pages[0].widgets[3], width: "half" }; // la courbe du CA
+    expect(customCheck(AUG)(pages[0].widgets[3])).toBe(false);
+    const m = modelFromPlan(pages, AUG);
+    expect(m.pages[0].widgets[3]).toMatchObject({ width: "half" });
+    expect(m.pages[0].widgets[3]).not.toHaveProperty("custom");
+    const r = applyModel(m, NOV);
+    expect(r.pages[0].widgets[3]).toMatchObject({ title: "CA — 4 derniers mois", width: "half" });
+  });
+  it("un bloc personnalisé garde aussi sa largeur", () => {
+    const pages = JSON.parse(JSON.stringify(AUG)) as ModelPage[];
+    pages[1].widgets.push({ type: "kpi_row", title: "Staff ratio", items: [{ metric: "payroll_rate" }], width: "half" });
+    const r = applyModel(modelFromPlan(pages, AUG), NOV);
+    expect(r.pages[1].widgets.find((w) => w.title === "Staff ratio")).toMatchObject({ width: "half" });
+  });
+});

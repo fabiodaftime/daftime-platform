@@ -10,8 +10,8 @@ import { invokeFn } from '@/lib/genericApi';
 import { Button } from '@/components/ui/button';
 import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Loader2, Pencil, Plus, RotateCcw, Trash2, Undo2, X } from 'lucide-react';
 import {
-  ADDABLE, BLOCK_LABELS, blockLabel, customCheck, modelFromPlan, newBlock, planPages, unusedStandard,
-  type ModelPage, type ModelWidget,
+  ADDABLE, BLOCK_LABELS, WIDTHS, blockLabel, customCheck, modelFromPlan, newBlock, planPages, unusedStandard,
+  type BlockWidth, type ModelPage, type ModelWidget,
 } from '../../../supabase/functions/_shared/reportModel';
 
 type Opt = { id: string; label: string };
@@ -25,6 +25,7 @@ type ReportData = {
 type AddForm = { pick: string; title: string; metrics: string[]; breakdown: string; text: string };
 
 const field = 'h-9 w-full rounded-md border bg-background px-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30';
+const widthLabel = (w: ModelWidget) => (w.width ? WIDTHS.find((x) => x.value === w.width)?.label.toLowerCase() ?? null : null);
 const idsOf = (w: ModelWidget): string[] | null => (Array.isArray(w.items) ? w.items.map((i) => i.metric) : Array.isArray(w.metrics) ? w.metrics : null);
 
 function IconBtn({ title, onClick, disabled, children, danger }: { title: string; onClick: () => void; disabled?: boolean; children: ReactNode; danger?: boolean }) {
@@ -248,7 +249,8 @@ export function ReportLayoutPanel({ clientId, dash, onSaved, onPage }: {
             {page.widgets.map((w, wi) => {
               const isOpen = edit === wi; const ids = idsOf(w); const tag = tagOf(w);
               const name = blockLabel(w, labels); const kind = BLOCK_LABELS[w.type] ?? w.type;
-              const sub = [name.startsWith(kind) ? null : kind, tag].filter(Boolean).join(' · '); // pas de sous-titre qui répète le titre
+              const wl = widthLabel(w);
+              const sub = [name.startsWith(kind) ? null : kind, wl ? `largeur : ${wl}` : null, tag].filter(Boolean).join(' · '); // pas de sous-titre qui répète le titre
               return (
                 <li key={wi} className={isOpen ? 'bg-muted/20' : ''}>
                   <div className="flex items-center gap-1 px-3 py-2.5">
@@ -267,6 +269,20 @@ export function ReportLayoutPanel({ clientId, dash, onSaved, onPage }: {
                       <label className="block text-xs text-muted-foreground">Titre affiché
                         <input className={`${field} mt-1 text-foreground`} value={w.title ?? ''} placeholder="Titre standard du bloc" onChange={(e) => patchBlock(wi, { title: e.target.value })} />
                       </label>
+                      <div className="text-xs text-muted-foreground">Place sur l'écran
+                        <div className="mt-1 flex flex-wrap gap-1" role="radiogroup" aria-label="Place du bloc sur l'écran">
+                          {WIDTHS.map((x) => {
+                            const on = (w.width ?? '') === x.value;
+                            return (
+                              <button key={x.value || 'auto'} type="button" role="radio" aria-checked={on} onClick={() => patchBlock(wi, { width: (x.value || undefined) as BlockWidth | undefined })}
+                                className={`rounded-md border px-2.5 py-1 text-xs transition ${on ? 'border-primary bg-primary text-primary-foreground' : 'bg-background text-foreground hover:bg-muted'}`}>
+                                {x.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                        <p className="mt-1">Deux blocs « La moitié » qui se suivent se partagent une ligne (de même un tiers + deux tiers, ou trois tiers). « Automatique » : la place dépend du type de bloc.</p>
+                      </div>
                       {w.type === 'callout' && (
                         <label className="block text-xs text-muted-foreground">Texte
                           <textarea rows={3} className="mt-1 w-full rounded-md border bg-background px-2.5 py-1.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30" value={w.text ?? ''} onChange={(e) => patchBlock(wi, { text: e.target.value })} />
