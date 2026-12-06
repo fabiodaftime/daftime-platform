@@ -201,6 +201,16 @@ describe("contrôles : sources croisées", () => {
     expect(low.action).toMatch(/ne sont pas dans la lecture/);
     expect(byId(crossSourceControls({ food_cost: 30_000 }, [bank], "EUR", { costKeys: keys })).acc_costs).toBeUndefined();
   });
+  it("charges reprises de la comptabilité elle-même : rien n'est prouvé, le contrôle le dit", () => {
+    const keys = ["food_cost", "payroll", "rent"];
+    const v = { food_cost: 30_000, payroll: 33_000, rent: 25_000 };
+    const self = byId(crossSourceControls(v, [acc], "EUR", { costKeys: keys, costsFromAccounting: 88_000 })).acc_costs;
+    expect(self.status).toBe("non_controlable");
+    expect(self.detail).toMatch(/viennent de la comptabilité elle-même/);
+    const mixed = byId(crossSourceControls(v, [acc], "EUR", { costKeys: keys, costsFromAccounting: 25_000 })).acc_costs;
+    expect(mixed.status).toBe("ok");
+    expect(mixed.detail).toMatch(/dont 25\s000\s€ repris de la comptabilité/);
+  });
 });
 
 describe("fusion hors restauration : la comptabilité recoupe le CA", () => {

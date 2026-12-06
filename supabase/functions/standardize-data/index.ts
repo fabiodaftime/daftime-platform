@@ -681,10 +681,16 @@ Deno.serve(async (req) => {
       const { data: prevSd } = await admin.from("standardized_data").select("data").eq("client_id", client_id).eq("period", prevP).eq("is_current", true).maybeSingle();
       const cur = flatValues(out.data);
       // Sources du CA posées côte à côte : candidats de l'arbitrage par nature (restauration) ou pièces au rôle « CA ».
-      const caRow = (out.data as { sections?: { rows: { id: string; candidates?: Candidate[] }[] }[] }).sections?.flatMap((x) => x.rows).find((r) => r.id === "ca");
+      const outRows = (out.data as { sections?: { rows: { id: string; value?: unknown; source?: unknown; candidates?: Candidate[] }[] }[] }).sections?.flatMap((x) => x.rows) ?? [];
+      const caRow = outRows.find((r) => r.id === "ca");
+      // Charges dont la valeur retenue vient de la comptabilité elle-même : elles ne peuvent pas servir à la contrôler.
+      const fromAccounting = (r: (typeof outRows)[number]) => { const ret = (r.candidates ?? []).filter((c) => c.retained);
+        return ret.length ? ret.every((c) => c.kind === "accounting") : accountingDocs.some((d) => String(r.source ?? "").startsWith(d.file)); };
+      const costKeys = costKeysOf(tpl);
+      const costsFromAccounting = outRows.filter((r) => costKeys.includes(r.id) && typeof r.value === "number" && fromAccounting(r)).reduce((t, r) => t + (r.value as number), 0);
       const caSources = sectorTable ? (caRow?.candidates ?? []).map((c) => ({ label: c.file, value: c.value, retained: c.retained, accounting: c.kind === "accounting" })) : undefined;
       const controls = runControls(cur, prevSd ? flatValues(prevSd.data) : null, sectorTable ? [...merged.kept, ...accountingConn] : merged.kept, currency,
-        { cogsMissing: merged.cogsMissing, activity, costKeys: costKeysOf(tpl), revenueDocs: merged.revenueDocs, caSources });
+        { cogsMissing: merged.cogsMissing, activity, costKeys, revenueDocs: merged.revenueDocs, caSources, costsFromAccounting });
       // Transactions brutes des 90 derniers jours (registre) : projection de trésorerie, leviers, contrôle de la carte.
       const [y, mo] = period.slice(0, 7).split("-").map(Number);
       const asOf = new Date(Date.UTC(y, mo, 0)).toISOString().slice(0, 10);
