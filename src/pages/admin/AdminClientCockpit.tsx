@@ -1404,7 +1404,7 @@ export default function AdminClientCockpit() {
               <div className="mb-4 rounded-lg border border-amber-200 bg-amber-50/60 px-4 py-3 text-sm flex items-center gap-x-4 gap-y-2 flex-wrap">
                 <FileQuestion className="w-4 h-4 text-amber-600 shrink-0" />
                 <p className="min-w-0 flex-1">
-                  <b>{pieceAsks.length} pièce{pieceAsks.length > 1 ? 's' : ''} du client</b> justifierai{pieceAsks.length > 1 ? 'ent' : 't'} les chiffres fragiles de {periodLabel(period)}
+                  <b>{pieceAsks.length} pièce{pieceAsks.length > 1 ? 's' : ''} du client</b> justifierai{pieceAsks.length > 1 ? 'ent' : 't'} les chiffres fragiles {/^[aeiouyhàâéèêîôû]/i.test(periodLabel(period)) ? "d'" : 'de '}{periodLabel(period)}
                   <span className="text-muted-foreground"> (estimés, déclarés ou sans pièce).</span>
                 </p>
                 <Button size="sm" variant="outline" onClick={goAsks}>Voir les pièces à demander<ArrowRight className="w-3.5 h-3.5 ml-1.5" /></Button>
