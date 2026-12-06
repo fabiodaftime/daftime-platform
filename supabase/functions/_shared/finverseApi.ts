@@ -59,10 +59,22 @@ export async function customerToken(): Promise<string> {
 
 // Page Finverse Link pour relier une banque à ce dossier. Retour sur FINVERSE_REDIRECT_URI avec code et state.
 export async function linkUrl(clientId: string, state: string): Promise<string> {
-  const r = await call("/link/token", { token: await customerToken(), json: {
+  const body = {
     client_id: CLIENT_ID, user_id: `daftime_${clientId}`, redirect_uri: FINVERSE_REDIRECT_URI, state,
     response_mode: "form_post", response_type: "code", grant_type: "client_credentials",
-  } });
+    // Page Finverse ouverte en pleine page (pas dans un cadre) : à la fin, elle renvoie seule le navigateur vers
+    // l'adresse de retour. Sans cela (mode « iframe » par défaut), le bouton « Continue » ne fait rien.
+    ui_mode: "auto_redirect",
+  };
+  let r: Obj;
+  try { r = await call("/link/token", { token: await customerToken(), json: body }); }
+  catch (e) {
+    // Mode refusé par Finverse : lien sans mode (la connexion se termine quand même par finverse-callback).
+    if (!(e instanceof FinverseError) || (e.status !== 400 && e.status !== 422)) throw e;
+    console.warn("finverse link sans ui_mode :", e.message);
+    const { ui_mode: _omit, ...plain } = body;
+    r = await call("/link/token", { token: await customerToken(), json: plain });
+  }
   const url = String(r.link_url ?? "");
   if (!url) throw new FinverseError(502, "Finverse n'a pas renvoyé de page de connexion.");
   return url;
