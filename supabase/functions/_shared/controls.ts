@@ -19,7 +19,70 @@ const auxOf = (kept: ParsedExtract[], k: string): number | null => {
   return null;
 };
 
-export function runControls(v: V, prev: V | null, kept: ParsedExtract[], currency = "EUR", extra: { cogsMissing?: number; activity?: string } = {}): Control[] {
+export function runControls(v: V, prev: V | null, kept: ParsedExtract[], currency = "EUR", extra: { cogsMissing?: number; activity?: string } & CrossOpts = {}): Control[] {
+  return [...runSectorControls(v, prev, kept, currency, extra), ...crossSourceControls(v, kept, currency, extra)];
+}
+
+// CROISEMENT DES SOURCES : un même chiffre vu par plusieurs sources (caisse ou boutique, comptabilité, banque) est
+// posé côte à côte, écart compris. Une source ne dispense jamais de lire les autres : c'est l'écart qui renseigne.
+export type CaSource = { label: string; value: number; retained: boolean; accounting?: boolean };
+export type CrossOpts = { costKeys?: string[]; revenueDocs?: ParsedExtract[]; caSources?: CaSource[] };
+
+/** Sources du CA d'un secteur sans table : les pièces de facturation s'additionnent (retenues) et les rapports
+ *  servent de contrôle ; sinon le rapport le plus prioritaire est retenu et les autres le recoupent. */
+function caSourcesOf(docs: ParsedExtract[]): CaSource[] {
+  const short = (e: ParsedExtract) => String(e.file ?? e.parser).split(" · ")[0];
+  const add = docs.filter((e) => !e.exclusive), ex = docs.filter((e) => e.exclusive).sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0));
+  const mk = (e: ParsedExtract, retained: boolean): CaSource => ({ label: short(e), value: e.revenueCandidate ?? 0, retained, accounting: !!e.aux?.accounting });
+  return add.length ? [...add.map((e) => mk(e, true)), ...ex.map((e) => mk(e, false))] : ex.map((e, i) => mk(e, i === 0));
+}
+
+export function crossSourceControls(v: V, kept: ParsedExtract[], currency: string, opts: CrossOpts = {}): Control[] {
+  const money = (x: number) => { try { return new Intl.NumberFormat("fr-FR", { style: "currency", currency, maximumFractionDigits: 0 }).format(x); } catch { return `${Math.round(x).toLocaleString("fr-FR")} ${currency}`; } };
+  const gapPct = (x: number, ref: number) => { const d = (x / ref - 1) * 100; return `${d >= 0 ? "+" : "−"}${Math.abs(d).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} %`; };
+  const out: Control[] = [];
+
+  // 1) Chiffre d'affaires : dès que la comptabilité le donne en plus d'une autre source, tout est posé côte à côte ;
+  //    les encaissements en banque servent de repère (décalés de quelques jours, taxes comprises : jamais le CA).
+  //    Deux rapports d'une même boutique ou d'une même caisse sont déjà comparés par la fusion et par « Ventes vs
+  //    encaissements » : ce contrôle ne les répète pas.
+  const ca = num(v.ca);
+  const srcs = opts.caSources ?? caSourcesOf(opts.revenueDocs ?? kept.filter((e) => typeof e.revenueCandidate === "number" && e.role === "revenue"));
+  const others = srcs.filter((x) => !x.retained), retained = srcs.filter((x) => x.retained);
+  if (ca != null && ca > 0 && others.length && srcs.some((x) => x.accounting)) {
+    const inflow = auxOf(kept, "inflow");
+    const bank = inflow != null ? ` · encaissements en banque ${money(inflow)} (${Math.round((inflow / ca) * 100)} % du CA, décalés et taxes comprises)` : "";
+    const tol = 0.02; // dates de coupure et régularisations : un écart sous 2 % avec la comptabilité est normal
+    const ok = others.every((x) => Math.abs(x.value / ca - 1) <= tol);
+    const head = retained.length === 1 ? retained[0].label : retained.length > 1 ? `${retained.length} pièces additionnées` : "CA";
+    out.push({ id: "ca_sources", label: "Chiffre d'affaires : sources croisées", status: ok ? "ok" : "ecart",
+      detail: `${head} ${money(ca)} (retenu) · ${others.map((x) => `${x.label} ${money(x.value)} (${gapPct(x.value, ca)})`).join(" · ")}${bank}.`,
+      ...(ok ? {} : { action: "Les sources ne donnent pas le même CA : ventes non saisies ou saisies en retard dans la comptabilité, taxes ou service charge comptés d'un côté seulement, remises, journée manquante en caisse. Tranche dans Données, vue Vérifier." }) });
+  }
+
+  // 2) Charges du mois : ce que la lecture a retenu (pièces, banque) face au compte de résultat de la comptabilité.
+  const costKeys = opts.costKeys ?? [];
+  const accCogs = auxOf(kept, "accCogs"), accOpex = auxOf(kept, "accOpex");
+  if (costKeys.length && (accCogs != null || accOpex != null)) {
+    const acc = (accCogs ?? 0) + (accOpex ?? 0);
+    const read = costKeys.map((k) => num(v[k])).filter((x): x is number => x != null);
+    const total = read.reduce((a, b) => a + b, 0);
+    if (!read.length || acc <= 0) out.push({ id: "acc_costs", label: "Charges : lecture vs comptabilité", status: "non_controlable",
+      detail: acc <= 0 ? "La comptabilité n'a aucune charge ce mois." : `La comptabilité compte ${money(acc)} de charges ; aucune charge lue dans le mois.`,
+      action: acc <= 0 ? "Vérifie que la comptabilité du mois est tenue." : "Classe les débits bancaires du mois (Contreparties) ou dépose les factures fournisseurs." });
+    else {
+      const ok = Math.abs(total / acc - 1) <= 0.1;
+      out.push({ id: "acc_costs", label: "Charges : lecture vs comptabilité", status: ok ? "ok" : "ecart",
+        detail: `Charges retenues ${money(total)} vs ${money(acc)} dans la comptabilité (${gapPct(total, acc)})${accCogs != null && accOpex != null ? ` : coût des ventes ${money(accCogs)}, charges d'exploitation ${money(accOpex)}` : ""}.`,
+        ...(ok ? {} : { action: total < acc
+          ? "Des charges de la comptabilité ne sont pas dans la lecture : débits non classés, factures non déposées, charges sans décaissement (amortissements, provisions)."
+          : "La lecture compte plus de charges que la comptabilité : écritures pas encore saisies, achat d'immobilisation ou remboursement d'emprunt classé en charge, pièce en double." }) });
+    }
+  }
+  return out;
+}
+
+function runSectorControls(v: V, prev: V | null, kept: ParsedExtract[], currency: string, extra: { cogsMissing?: number; activity?: string }): Control[] {
   if (sectorOf(extra.activity) === "restaurant") return runRestaurantControls(v, prev, kept, currency);
   const eur = (x: number) => new Intl.NumberFormat("fr-FR", { style: "currency", currency, maximumFractionDigits: 0 }).format(x);
   const pct = (x: number) => `${Math.round(x)} %`;

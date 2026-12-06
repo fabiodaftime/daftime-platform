@@ -5,6 +5,7 @@
 // Aucune donnée personnelle demandée : uniquement des agrégats mensuels.
 
 import type { Fact } from "./registry.ts";
+import { ACCOUNTING_PNL_LABELS, accountOfConcept } from "./accountingPnl.ts";
 
 export const SALES_METRICS = ["gross_sales", "discounts", "returns", "net_sales", "shipping_charges", "taxes", "total_sales", "orders"] as const;
 
@@ -66,10 +67,16 @@ export function connectorFactsToExtract(facts: Fact[]) {
       : fs[0].source === "foodics_api" ? `Caisse Foodics (${fs[0].source_doc.replace(/^foodics:/, "")}) · rapport ventes par type de commande`
       : fs[0].source === "eats365_api" ? `Caisse Eats365 (${fs[0].source_doc.replace(/^eats365:/, "")}) · ventes du mois recalculées ticket par ticket`
       : fs[0].source === "loyverse_api" ? "Caisse Loyverse · ventes du mois recalculées reçu par reçu"
+      : ACCOUNTING_PNL_LABELS[fs[0].source] ? `Comptabilité ${ACCOUNTING_PNL_LABELS[fs[0].source]} · compte de résultat du mois`
       : `${fs[0].source} (connecteur)`;
     for (const x of fs) {
       if (x.concept === "_sales_ttc") { aux.salesTTC = x.amount; continue; }
       if (x.concept === "_taxes_collected") { aux.taxesCollected = x.amount; continue; }
+      // Comptabilité : ventes et charges du compte de résultat, gardées pour les contrôles croisés (jamais des postes).
+      const acct = accountOfConcept(x.concept, x.amount);
+      if (acct) { aux.accounting = true; ((aux.accounts ??= []) as unknown[]).push(acct); continue; }
+      if (x.concept.startsWith("_acc_")) { aux.accounting = true; aux[`acc${x.concept.slice(5).replace(/(^|_)([a-z])/g, (_m, _u, c) => c.toUpperCase())}`] = x.amount; continue; }
+      if (x.concept.startsWith("_")) continue; // concept de contrôle inconnu : jamais un poste du mois
       if (x.concept === "ca") revenueCandidate = x.amount; else values[x.concept] = x.amount;
       sources[x.concept] = `${label} · ${x.period.slice(0, 7)}`;
     }

@@ -17,8 +17,9 @@ import { forbidClient, requireStaff } from "../_shared/guard.ts";
 import { callAnthropic, callAnthropicTool, extractJson, MODELS, type AnthropicMessage } from "../_shared/anthropic.ts";
 import { insertVersion, poorerStandardized } from "../_shared/versioning.ts";
 import { MISSING_CONTENT, readClientFiles, readOneFile, filesToContentBlocks, type FileItem } from "../_shared/readFiles.ts";
-import { getCatalog, inputLines, type CatalogLine } from "../_shared/templates.ts";
-import { type FileExtract } from "../_shared/reconcile.ts";
+import { getCatalog, inputLines, type Catalog, type CatalogLine } from "../_shared/templates.ts";
+import { type Candidate, type FileExtract } from "../_shared/reconcile.ts";
+import { ACCOUNTING_PNL_LABELS, restaurantLinesFromAccounts, type PnlAccount } from "../_shared/accountingPnl.ts";
 import { ratesToReporting } from "../_shared/fx.ts";
 import { classifyDebit, parseFile, pennylaneTransactions, type ParsedExtract } from "../_shared/parsers.ts";
 import { API_BANK_LABELS, API_BANK_SOURCES, bankRows, bankTxsToPennylaneCsv, extractToFacts, isApiBankSource, preferDirectBank, readFacts, type Fact } from "../_shared/registry.ts";
@@ -188,6 +189,9 @@ async function registerFacts(admin: Admin, client_id: string, period: string, pa
       ...(connector_vs_files.length ? { connector_vs_files } : {}) };
   } catch (e) { console.warn("registre (faits) :", e instanceof Error ? e.message : String(e)); return { error: e instanceof Error ? e.message : String(e) }; }
 }
+// Postes de charges saisis du catalogue (section « coûts », hors sous-lignes « dont … » déjà comprises dans un autre
+// poste) : leur somme se compare aux charges du compte de résultat de la comptabilité.
+const costKeysOf = (cat: Catalog): string[] => cat.lines.filter((l) => l.section === "couts" && !l.formula && !/^dont\b/i.test(l.label)).map((l) => l.id);
 type CacheRow = { file_id: string; fingerprint: string; status: "parsed" | "llm" | "skipped"; extract: ParsedExtract | null; reason: string | null };
 // Lecture par l'IA mise en cache sur la ligne « llm » du fichier : mêmes fichier, nature, postes demandés et
 // contexte → même lecture. Une décision prise dans l'Audit ne fait donc pas relire (ni bouger) les autres chiffres.
@@ -435,6 +439,7 @@ Deno.serve(async (req) => {
       const parsed: ParsedExtract[] = [];
       const llmFiles: FileRow[] = [];
       const skipped: { name: string; reason: string }[] = [];
+      const accountingNotes: string[] = [];
       for (const f of files) {
         const c = cache.get(f.id); const name = f.original_name ?? f.id;
         if (!c) { skipped.push({ name, reason: missingContent.has(f.id) ? MISSING_CONTENT : "non lu" }); continue; }
@@ -447,6 +452,17 @@ Deno.serve(async (req) => {
       const { data: connRaw } = await admin.from("std_facts").select("*").eq("client_id", client_id).eq("period", period).is("file_id", null);
       const connFacts = ((connRaw ?? []) as Fact[]).map((f) => ({ ...f, amount: Number(f.amount), priority: Number(f.priority) })); // numeric → nombre
       const connectorExtracts = connectorFactsToExtract((connFacts ?? []) as Fact[]) as unknown as ParsedExtract[];
+      // COMPTABILITÉ connectée (compte de résultat du mois). Secteur à table des sources (restauration) : elle n'entre
+      // pas dans la fusion déterministe ; ses comptes sont rangés par poste et arbitrés par NATURE avec les autres
+      // documents du mois (rapport de caisse, paie, inventaire, banque). Ailleurs : son CA est un candidat de plus.
+      const accountingConn = connectorExtracts.filter((e) => e.aux?.accounting);
+      const accountingDocs: FileExtract[] = [];
+      if (sectorTable) for (const e of accountingConn) {
+        connectorExtracts.splice(connectorExtracts.indexOf(e), 1);
+        const al = restaurantLinesFromAccounts((e.aux?.accounts ?? []) as PnlAccount[], { revenue: e.revenueCandidate ?? null });
+        if (Object.keys(al.values).length) accountingDocs.push({ file: String(e.file ?? "Comptabilité").split(" · ")[0], type: "pnl", kind: "accounting", currency, values: al.values, sources: al.sources });
+        if (al.excluded.length) accountingNotes.push(`${String(e.file ?? "Comptabilité").split(" · ")[0]} : ${al.excluded.map((a) => a.name).slice(0, 6).join(", ")} laissés hors des charges du mois (amortissements, provisions, change).`);
+      }
       // BANQUE via un connecteur (Pennylane, Xero, QuickBooks, Zoho Books, Lean et Airwallex en direct — préféré au relevé déposé,
       // jamais les deux) : transactions du registre depuis le mois précédent (soldes de début) jusqu'à la
       // dernière connue (soldes de référence).
@@ -476,7 +492,8 @@ Deno.serve(async (req) => {
       let proposals = ctxData.bank_rule_proposals ?? [];
       let merged = mergeParsed(parsed, manualByName, labelOf, currency, proposals);
       // REGISTRE (double écriture) : faits du mois + contrôle « lecture du registre = fusion » au centime.
-      const registryCheck = await registerFacts(admin, client_id, period, fileParsed, files, merged.values, (connFacts ?? []) as Fact[]);
+      const registryCheck = await registerFacts(admin, client_id, period, fileParsed, files, merged.values,
+        ((connFacts ?? []) as Fact[]).filter((f) => !(sectorTable && ACCOUNTING_PNL_LABELS[f.source])));
       // Rattrapage : relevé déjà en cache (lu avant le registre) → ses transactions sont enregistrées une fois.
       for (const f of files) {
         if (cache.get(f.id)?.extract?.parser !== "pennylane_bank") continue;
@@ -649,9 +666,12 @@ Deno.serve(async (req) => {
       // 5) FINALISATION (calcul, contrôles, tri des absences).
       // Garde-fou de cohérence sur les valeurs lues par l'IA : une composante ne dépasse pas son total du mois
       // (ex. une capture Triple Whale non datée, cumul janv.→août, lue comme « pub Meta de juillet »).
-      guardComponents(llmExtracts, merged.values, merged.flags, currency);
+      // Les pièces lues par l'IA et la comptabilité connectée passent ensemble dans l'arbitrage par nature de document.
+      const docExtracts: FileExtract[] = [...accountingDocs, ...llmExtracts];
+      for (const n of accountingNotes) merged.flags.push({ id: "_accounting_excluded", severity: "info", label: n });
+      guardComponents(docExtracts, merged.values, merged.flags, currency);
       const out = finalize({ tpl: withCustomRatios(tpl, (ctx?.data as { custom_ratios?: unknown } | null)?.custom_ratios)!, activity, currency, period, entity: (client as { name?: string }).name ?? null,
-        merged, llmExtracts, factor, fxSource, skipped,
+        merged, llmExtracts: docExtracts, factor, fxSource, skipped,
         establishment: sectorOf(activity) === "restaurant" ? costParams?.restaurant : null,
         expectedBreakdowns: (at?.config as { expected_breakdowns?: { key: string; label: string }[] })?.expected_breakdowns });
       // Origine des chiffres : chaque ligne garde le fichier (identifiant), la page, la feuille ou la ligne qui l'ont donnée.
@@ -660,7 +680,11 @@ Deno.serve(async (req) => {
       // 6) CONTRÔLES CROISÉS + INDICE DE FIABILITÉ (onglet Audit, accueil) — comparés au mois précédent standardisé.
       const { data: prevSd } = await admin.from("standardized_data").select("data").eq("client_id", client_id).eq("period", prevP).eq("is_current", true).maybeSingle();
       const cur = flatValues(out.data);
-      const controls = runControls(cur, prevSd ? flatValues(prevSd.data) : null, merged.kept, currency, { cogsMissing: merged.cogsMissing, activity });
+      // Sources du CA posées côte à côte : candidats de l'arbitrage par nature (restauration) ou pièces au rôle « CA ».
+      const caRow = (out.data as { sections?: { rows: { id: string; candidates?: Candidate[] }[] }[] }).sections?.flatMap((x) => x.rows).find((r) => r.id === "ca");
+      const caSources = sectorTable ? (caRow?.candidates ?? []).map((c) => ({ label: c.file, value: c.value, retained: c.retained, accounting: c.kind === "accounting" })) : undefined;
+      const controls = runControls(cur, prevSd ? flatValues(prevSd.data) : null, sectorTable ? [...merged.kept, ...accountingConn] : merged.kept, currency,
+        { cogsMissing: merged.cogsMissing, activity, costKeys: costKeysOf(tpl), revenueDocs: merged.revenueDocs, caSources });
       // Transactions brutes des 90 derniers jours (registre) : projection de trésorerie, leviers, contrôle de la carte.
       const [y, mo] = period.slice(0, 7).split("-").map(Number);
       const asOf = new Date(Date.UTC(y, mo, 0)).toISOString().slice(0, 10);

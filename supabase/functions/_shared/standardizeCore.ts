@@ -150,7 +150,10 @@ export function mergeParsed(parsed: ParsedExtract[], manualByName: Map<string, {
     const top = exRev[0];
     values.ca = r2(top.revenueCandidate!); sources.ca = top.sources.ca ?? top.parser;
     traces.ca = [{ src: srcOf(top, "ca"), value: values.ca }, ...exRev.slice(1).map((e) => ({ src: `${srcOf(e, "ca")} (contrôle)`, value: r2(e.revenueCandidate!) }))];
-    const div = exRev.slice(1).filter((e) => Math.abs(e.revenueCandidate! - values.ca) > Math.max(values.ca * 0.005, 1));
+    // Deux rapports de la même boutique concordent au demi-pour-cent. Une comptabilité, elle, se compare à 2 % :
+    // dates de coupure et écritures de régularisation créent un écart normal avec la caisse ou la boutique.
+    const tolOf = (e: ParsedExtract) => (e.aux?.accounting || top.aux?.accounting ? 0.02 : 0.005);
+    const div = exRev.slice(1).filter((e) => Math.abs(e.revenueCandidate! - values.ca) > Math.max(Math.abs(values.ca) * tolOf(e), 1));
     confidence.ca = div.length ? "conflict" : exRev.length > 1 ? "corroborated" : "parsed";
     if (div.length) flags.push({ id: "_conflict_ca", severity: "warn", label: `Écart sur le CA : ${fmt(values.ca)} (${top.file}) vs ${div.map((e) => `${fmt(e.revenueCandidate!)} (${e.file})`).join(", ")} — ${fmt(values.ca)} retenu.` });
   }
@@ -479,6 +482,7 @@ export interface FinalizeInput {
   expectedBreakdowns?: { key: string; label: string }[];
   establishment?: EstablishmentParams | null;
 }
+const POS_CONNECTORS = /^(foodics|eats365|loyverse)_api$/;
 export function finalize(inp: FinalizeInput): { data: Record<string, unknown>; missing: string[]; blocking: string[] } {
   const { tpl, currency, merged: m } = inp;
   const lines = inputLines(tpl);
@@ -491,13 +495,23 @@ export function finalize(inp: FinalizeInput): { data: Record<string, unknown>; m
   const table = lineSources(inp.activity);
   const det: FileExtract[] = [];
   if (table) {
+    // Une caisse connectée en direct est un RAPPORT DE CAISSE, pas un relevé bancaire : ses chiffres gardent leur
+    // nature dans l'arbitrage (ils font foi pour les ventes, devant la comptabilité et la banque).
+    const posConn = m.kept.filter((e) => e.aux?.connector && !e.aux?.accounting && POS_CONNECTORS.test(e.parser));
+    const posOf = (k: string, v: number) => posConn.find((e) => { const x = k === "ca" ? e.revenueCandidate : e.values[k]; return typeof x === "number" && Math.abs(x - v) <= 0.005; });
     const vals: Record<string, number> = {}, srcs: Record<string, string> = {};
+    const pos = new Map<ParsedExtract, { values: Record<string, number>; sources: Record<string, string> }>();
     for (const [k, v] of Object.entries(m.values)) {
       if (!table[k]) continue;
-      if (m.confidence[k] !== "manual") { vals[k] = v; if (m.sources[k]) srcs[k] = m.sources[k]; }
+      if (m.confidence[k] !== "manual") {
+        const owner = posOf(k, v);
+        const into = owner ? (pos.get(owner) ?? pos.set(owner, { values: {}, sources: {} }).get(owner)!) : { values: vals, sources: srcs };
+        into.values[k] = v; if (m.sources[k]) into.sources[k] = m.sources[k];
+      }
       else if (m.replaced?.[k]) { vals[k] = m.replaced[k].value; if (m.replaced[k].source) srcs[k] = m.replaced[k].source; }
     }
-    const bankFiles = [...new Set(m.kept.map((e) => e.file).filter(Boolean))].join(" + ") || "relevé bancaire";
+    for (const [e, x] of pos) det.push({ file: String(e.file ?? e.parser).split(" · ")[0], type: "sales_export", kind: "pos", currency, values: x.values, sources: x.sources });
+    const bankFiles = [...new Set(m.kept.filter((e) => !posConn.includes(e)).map((e) => e.file).filter(Boolean))].join(" + ") || "relevé bancaire";
     if (Object.keys(vals).length) det.push({ file: bankFiles, type: "bank_statement", kind: "bank", currency, values: vals, sources: srcs });
   }
   const recLLM = reconcile([...det, ...inp.llmExtracts], labelOf, { factor: inp.factor, monetaryIds, reporting: currency, activity: inp.activity });
@@ -556,8 +570,8 @@ export function finalize(inp: FinalizeInput): { data: Record<string, unknown>; m
     flags.push({ id: "_classif", severity: "info", label: `Documents classés — ${[...byKind.entries()].map(([k, fs]) => `${k} : ${fs.join(", ")}`).join(" · ") || "aucun document lu"}.` });
   } else flags.push({ id: "_classif", severity: "info", label: `Documents classés — CA : ${uniq(m.revenueDocs.map((e) => `${e.file}`))} · Banque : ${byRole("bank")} · Charges : ${byRole("expense")}.` });
   if (!m.revenueDocs.length && !(table && values.ca != null)) flags.push({ id: "_no_revenue", severity: "warn", label: /^restau/.test(inp.activity)
-    ? "Aucune source de CA (rôle « CA ») — dépose le rapport de caisse du mois (Z de clôture ou export de la caisse) ou classe un document en « CA »."
-    : "Aucune source de CA (rôle « CA ») — dépose l'export Shopify « Total sales over time » ou classe un document en « CA »." });
+    ? "Aucune source de CA (rôle « CA ») — dépose le rapport de caisse du mois (Z de clôture ou export de la caisse), connecte la caisse ou le logiciel comptable, ou classe un document en « CA »."
+    : "Aucune source de CA (rôle « CA ») — dépose l'export Shopify « Total sales over time », connecte la boutique ou le logiciel comptable, ou classe un document en « CA »." });
   flags.push(...m.flags, ...(recLLM.conflicts.filter((c) => confidence[c.id] !== "manual") as Flag[]));
 
   // Tri des absences (doctrine) : seuls les vrais « bugs » bloquent.

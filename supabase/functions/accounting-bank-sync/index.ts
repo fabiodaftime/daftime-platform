@@ -16,6 +16,8 @@ import {
   type AccBalance, type AccTx, qboLedgerRows, uniqueKeys, xeroBankSummaryBalances, xeroBankTransactionRows,
   xeroPaymentRows, xeroTransferRows, zohoBalance, zohoBankRows, pickOrg, type Org,
 } from "../_shared/accountingBank.ts";
+import { monthRanges, pnlFacts, pnlSkeleton, sameEveryMonth, zohoPnl, type PnlMonth } from "../_shared/accountingPnl.ts";
+import { ratesToReporting } from "../_shared/fx.ts";
 
 const NANGO_API_URL = Deno.env.get("NANGO_API_URL") ?? "https://api.nango.dev";
 const NANGO_SECRET_KEY = Deno.env.get("NANGO_SECRET_KEY") ?? "";
@@ -124,6 +126,55 @@ async function zohoBooks(get: Get, cfg: Record<string, any>, from: string, to: s
   return { txs, balances, accounts: accs.map((a) => String(a.account_name)), warnings: [] };
 }
 
+// ───────────── Zoho Books : compte de résultat mois par mois → ventes (candidat au CA) et charges de contrôle ─────────────
+// La comptabilité est une source de plus pour le croisement, jamais la seule lue : le moteur la compare à la caisse,
+// aux pièces et à la banque. Un échec ici ne casse pas la lecture de la banque : il devient un avertissement.
+async function zohoBooksPnl(get: Get, admin: any, client_id: string, orgId: string, source: string, from: string, to: string, replaceAll: boolean):
+  Promise<{ months: string[]; warning?: string }> {
+  try {
+    const oid = encodeURIComponent(orgId);
+    const byMonth: Record<string, PnlMonth> = {};
+    for (const m of monthRanges(from, to)) {
+      const res = await get(`/books/v3/reports/profitandloss?organization_id=${oid}&from_date=${m.start}&to_date=${m.end}&cash_based=false`);
+      const p = zohoPnl(res);
+      if (!p) return { months: [], warning: `Zoho Books : compte de résultat non reconnu (${pnlSkeleton(res)}), ventes non lues.` };
+      byMonth[m.period] = p;
+    }
+    if (sameEveryMonth(byMonth)) return { months: [], warning: "Zoho Books : le compte de résultat renvoie le même total chaque mois (dates ignorées), ventes non lues." };
+    const orgs = ((await get("/books/v3/organizations")).organizations ?? []) as { organization_id?: unknown; currency_code?: unknown }[];
+    const cur = String(orgs.find((o) => String(o.organization_id) === orgId)?.currency_code ?? "").toUpperCase();
+    const { data: client } = await admin.from("clients").select("currency").eq("id", client_id).maybeSingle();
+    const reporting = String((client as { currency?: string } | null)?.currency ?? "EUR").toUpperCase();
+    // Taux du mois pour les mois récents ; au-delà de la fenêtre publiée (90 jours), le plus ancien taux connu sert
+    // pour tous les mois antérieurs : inutile de le redemander à chaque mois.
+    const factor: Record<string, number> = {};
+    const old = new Date(Date.now() - 100 * 86400000).toISOString().slice(0, 10);
+    let oldFactor: number | null = null;
+    if (cur && cur !== reporting) for (const period of Object.keys(byMonth).sort().reverse()) {
+      if (period < old && oldFactor != null) { factor[period] = oldFactor; continue; }
+      const f = (await ratesToReporting(period, reporting)).factor[cur];
+      if (!f) return { months: [], warning: `Zoho Books : pas de taux de change ${cur} → ${reporting}, ventes non enregistrées.` };
+      factor[period] = f;
+      if (period < old) oldFactor = f;
+    }
+    const facts = pnlFacts(byMonth, { client_id, source, doc: `zoho-books:${orgId}`, factorOf: (p) => factor[p] ?? 1 });
+    // Remplacement : une écriture corrigée ou supprimée dans la comptabilité disparaît aussi ici.
+    let del = admin.from("std_facts").delete().eq("client_id", client_id).eq("source", source).is("file_id", null);
+    if (!replaceAll) del = del.gte("period", `${from.slice(0, 7)}-01`);
+    const { error: delErr } = await del;
+    if (delErr) throw delErr;
+    for (let i = 0; i < facts.length; i += 500) {
+      const { error } = await admin.from("std_facts").upsert(facts.slice(i, i + 500), { onConflict: "dedup_key" });
+      if (error) throw error;
+    }
+    return { months: [...new Set(facts.filter((x) => x.concept === "ca").map((x) => x.period))].sort() };
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    console.warn("compte de résultat Zoho Books :", msg);
+    return { months: [], warning: `Zoho Books : ventes non lues (${msg.slice(0, 200)}).` };
+  }
+}
+
 // Organisations autorisées sur la connexion (null : une seule par construction, cas de QuickBooks).
 async function listOrgs(provider: string, get: Get): Promise<Org[] | null> {
   if (provider === "xero") return ((await get("/connections")) ?? [] as any[])
@@ -193,9 +244,16 @@ Deno.serve(async (req) => {
       cp.bank_anchors = [...(cp.bank_anchors ?? []).filter((a) => a.source !== source && !names.has(a.account)), ...got.balances.map((b) => ({ account: b.account, date: to, balance: b.balance, source }))];
       await admin.from("clients").update({ cost_params: cp }).eq("id", client_id);
     }
+    // Ventes et charges selon la comptabilité (Zoho Books) : une source de plus pour le croisement du mois.
+    let salesMonths: string[] = [];
+    if (provider === "zoho-books" && org) {
+      const pnl = await zohoBooksPnl(get, admin, client_id, org.id, source, from, to, switched);
+      salesMonths = pnl.months;
+      if (pnl.warning) got.warnings.push(pnl.warning);
+    }
     await admin.from("src_connections").update({ last_synced_at: new Date().toISOString(), last_error: got.warnings.length ? got.warnings.join(" ; ").slice(0, 500) : null,
       ...(org ? { external_account_id: org.id } : {}) }).eq("id", conn.id);
-    return json({ ok: true, provider, from, org: org?.name ?? null, transactions: rows.length, accounts: got.accounts, anchors: got.balances.length, warnings: got.warnings,
+    return json({ ok: true, provider, from, org: org?.name ?? null, transactions: rows.length, accounts: got.accounts, anchors: got.balances.length, warnings: got.warnings, sales_months: salesMonths,
       months: [...new Set(rows.map((r) => String(r.tx_date).slice(0, 7)))].sort().map((m) => `${m}-01`) });
   } catch (e) {
     console.error("accounting-bank-sync:", e);
