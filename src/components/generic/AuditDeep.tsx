@@ -72,7 +72,7 @@ export function AuditDeep({ data, period, prevMonths, activity, currency, foreca
   const file = useMemo(() => runAudit({
     rows: rowsOf(data), period, activity, currency,
     prev: prevMonths.map((m) => ({ period: m.period, rows: rowsOf(m.data) })),
-    forecast, cashEvents, benchOverrides, controls: data?.controls, documents: data?.meta?.documents, materiality: review?.materiality,
+    forecast, cashEvents, benchOverrides, controls: data?.controls, documents: data?.meta?.documents, flags: data?.flags, materiality: review?.materiality,
   }), [data, period, activity, currency, prevMonths, forecast, cashEvents, benchOverrides, review?.materiality]);
   const open = openPoints(file, review);
   const suggestion = suggestOpinion(file, review);
@@ -330,6 +330,16 @@ function PostRow({ p, rv, isOpen, hist, period, busy, note, setNote, onToggle, o
               <p className="mb-3 text-xs rounded-md border border-amber-200 bg-amber-50 text-amber-900 px-2.5 py-1.5 flex items-start gap-1.5">
                 <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
                 <span><b>Preuve insuffisante : {PROOF_LABELS[p.proof]}.</b> {PROOF_HINTS[p.proof]} Le montant dépasse le seuil de travail : il porte une réserve automatique. Pour la lever, obtiens la pièce ou justifie le chiffre dans la note ; sinon, garde la réserve.</span>
+              </p>
+            )}
+            {p.range && (
+              <p className="mb-3 text-xs rounded-md border bg-background px-2.5 py-1.5">
+                <b>Fourchette : {fmt(p.range.low, p.unit)} à {fmt(p.range.high, p.unit)}</b>
+                {p.range.swing != null && p.range.swing >= 0.05 && <>, soit jusqu'à {nf(p.range.swing, 1)} % du chiffre d'affaires</>}.{' '}
+                <span className="text-muted-foreground">
+                  La part estimée ({fmt(p.range.estimated, p.unit)}) est prise à plus ou moins 25 % ; le reste vient d'une pièce et ne bouge pas.
+                  {p.range.gap && <> {p.range.gap.lines} ligne{p.range.gap.lines > 1 ? 's' : ''} vendue{p.range.gap.lines > 1 ? 's' : ''} sans aucun coût {p.range.gap.lines > 1 ? 'sont ajoutées' : 'est ajoutée'} à la borne haute, au coût moyen d'une ligne chiffrée ({fmt(p.range.gap.value, p.unit)}).</>}
+                </span>
               </p>
             )}
             <div className="grid gap-4 lg:grid-cols-2">

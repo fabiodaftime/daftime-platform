@@ -4,9 +4,12 @@
 // automatique de l'audit ; une revue qui justifie le chiffre (« Chiffre justifié ») lève aussi la marque.
 
 import { isWeakFigure, materialityOf, proofOf, type AuditReview, type Proof, type Row } from "./audit.ts";
+import { estimateRange, rangeSwingPct } from "./estimateRange.ts";
 
 export type WeakProof = Extract<Proof, "estime" | "declare" | "sans_piece">;
-export interface FragileFigure { id: string; label: string; value: number; unit: string; proof: WeakProof; why: string }
+/** Fourchette d'un montant estimé : bornes, et écart le plus grand avec le montant en % du chiffre d'affaires. */
+export interface FigureRange { low: number; high: number; swing: number | null }
+export interface FragileFigure { id: string; label: string; value: number; unit: string; proof: WeakProof; why: string; range?: FigureRange }
 export interface Reliability { figures: FragileFigure[]; cash: string[] }
 
 /** Mot court affiché à côté du chiffre. */
@@ -32,23 +35,35 @@ const WHY_BY_ID: Record<string, Partial<Record<WeakProof, string>>> = {
 const CASH_CONTROLS: Record<string, string> = { cash: "Écart avec les relevés bancaires", psp_payouts: "Encaissements absents des relevés" };
 const plain = (s: string) => s.replace(/\s+[—–]\s+/g, " : ").replace(/\s+/g, " ").trim();
 
-type SdData = { sections?: { rows?: Row[] }[]; controls?: { id?: string; status?: string; detail?: string }[] };
+type SdData = { sections?: { rows?: Row[] }[]; controls?: { id?: string; status?: string; detail?: string }[]; flags?: { id?: string; label?: string }[] };
 
 /** Chiffres fragiles du mois et notes de trésorerie. `null` quand rien n'est à signaler. */
 export function reportReliability(sdData: unknown, currency: string, review?: AuditReview | null): Reliability | null {
   const d = (sdData ?? {}) as SdData;
   const rows = (d.sections ?? []).flatMap((s) => s.rows ?? []).filter((r) => r && r.id);
   const m = materialityOf(rows, currency, review?.materiality);
+  const ca = rows.find((r) => r.id === "ca" && r.unit === currency)?.value;
+  const revenue = typeof ca === "number" ? ca : null;
   const figures: FragileFigure[] = rows
     .filter((r) => !r.derived && isWeakFigure(r, currency, m.performance) && review?.posts?.[r.id]?.status !== "ok")
     .map((r) => {
       const proof = proofOf(r) as WeakProof;
-      return { id: r.id, label: r.label ?? r.id, value: r.value as number, unit: r.unit ?? currency, proof, why: WHY_BY_ID[r.id]?.[proof] ?? WHY[proof] };
+      const rg = proof === "estime" ? estimateRange(r, d.flags) : null;
+      const value = r.value as number;
+      return { id: r.id, label: r.label ?? r.id, value, unit: r.unit ?? currency, proof, why: WHY_BY_ID[r.id]?.[proof] ?? WHY[proof],
+        ...(rg ? { range: { low: rg.low, high: rg.high, swing: rangeSwingPct(value, rg, revenue) } } : {}) };
     })
     .sort((a, b) => Math.abs(b.value) - Math.abs(a.value));
   const cash = (d.controls ?? []).filter((c) => c.status === "ecart" && c.id && CASH_CONTROLS[c.id] && c.detail)
     .map((c) => `${CASH_CONTROLS[c.id!]} : ${plain(String(c.detail)).replace(/\.$/, "")}.`);
   return figures.length || cash.length ? { figures, cash } : null;
+}
+
+/** « Fourchette : 114 177 € à 123 112 €, soit jusqu'à 1,8 % du chiffre d'affaires ». Chaîne vide sans fourchette. */
+export function rangeText(f: FragileFigure, money: (n: number) => string = (n) => Math.round(n).toLocaleString("fr-FR")): string {
+  if (!f.range) return "";
+  const sw = f.range.swing != null && f.range.swing >= 0.05 ? `, soit jusqu'à ${f.range.swing.toLocaleString("fr-FR", { maximumFractionDigits: 1 })} % du chiffre d'affaires` : "";
+  return `Fourchette : ${money(f.range.low)} à ${money(f.range.high)}${sw}`;
 }
 
 // --- Textes écrits par l'IA ------------------------------------------------------------------------------------------
@@ -59,14 +74,15 @@ export function reportReliability(sdData: unknown, currency: string, review?: Au
 export function reliabilityBrief(rel: Reliability | null | undefined): string {
   if (!rel || (!rel.figures.length && !rel.cash.length)) return "";
   const lines = [
-    ...rel.figures.map((f) => `- ${f.id} (${f.label}) : ${f.why}`),
+    ...rel.figures.map((f) => `- ${f.id} (${f.label}) : ${f.why}${f.range ? `. ${rangeText(f)}` : ""}`),
     ...rel.cash.map((c) => `- trésorerie : ${c}`),
   ];
   return "FIABILITÉ DES CHIFFRES (le rapport marque déjà ces montants à côté du chiffre : tes textes doivent dire la même chose) :\n" +
     lines.join("\n") +
     "\nRÈGLES : quand un texte s'appuie sur l'un de ces montants, ou sur une marge ou un ratio calculé avec lui, dis-le en quelques mots dans la phrase " +
     "(« estimé », « déclaré », « à justifier ») et ne conclus pas fermement dessus : pas de ton \"good\", cause au conditionnel, et si c'est utile la pièce " +
-    "qui lèverait le doute. Une mention courte suffit, ne recopie pas cette liste. Les autres chiffres se commentent normalement.";
+    "qui lèverait le doute. Quand une fourchette est donnée, tu peux la citer (« entre X et Y ») plutôt que le montant seul. " +
+    "Une mention courte suffit, ne recopie pas cette liste. Les autres chiffres se commentent normalement.";
 }
 
 const QUALIFIED = /estim|d[ée]clar|justifi|sans pi[èe]ce|non rapproch|[àa] confirmer|sous r[ée]serve|incertain|provisoire/i;

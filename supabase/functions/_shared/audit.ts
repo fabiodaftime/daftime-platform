@@ -11,6 +11,7 @@
 //     face à l'échéance notée au dossier, coût horaire, capacité de la salle…).
 //  5. Conclusion : un avis proposé d'après ce qui précède ; l'équipe le confirme ou le change.
 import { assess, effectiveBench, type BenchOverride } from "./benchmarks.ts";
+import { estimateRange, rangeSwingPct, type EstimateRange } from "./estimateRange.ts";
 import { spreadShares, type CashEvent } from "./cashEvents.ts";
 import { KIND_LABELS, isDocKind, lineSources, type DocKind } from "./docKinds.ts";
 
@@ -53,6 +54,8 @@ export interface AuditPost {
   proof: Proof;
   /** Montant au-dessus du seuil de travail qui repose sur une preuve faible : réserve automatique tant que la revue ne la lève pas. */
   weak: boolean;
+  /** Fourchette d'un montant estimé (part estimée à plus ou moins 25 %), et son écart le plus grand en % du chiffre d'affaires. */
+  range?: EstimateRange & { swing: number | null };
   /** Part du seuil de signification (1 = le seuil). null pour un poste qui n'est pas un montant. */
   share: number | null;
   assertions: Assertion[];
@@ -291,6 +294,8 @@ export interface AuditInput {
   benchOverrides?: Record<string, BenchOverride>;
   controls?: { id: string; label: string; status: string; detail: string; action?: string }[];
   documents?: { file: string; kind?: string | null }[];
+  /** Signalements du moteur (lignes vendues sans coût, pour la fourchette du coût des marchandises). */
+  flags?: { id?: string; label?: string }[] | null;
   materiality?: number | null;
 }
 export interface AuditFile { materiality: Materiality; posts: AuditPost[]; analytics: AnalyticLine[]; checks: CrossCheck[] }
@@ -322,9 +327,11 @@ export function runAudit(inp: AuditInput): AuditFile {
       : significant || warn ? "moyen" : "faible";
     const files = r ? [...new Set(sourcesOf(r).map((x) => x.file))] : [];
     const proof = proofOf(r);
+    const rg = proof === "estime" && money ? estimateRange(r, inp.flags) : null;
     return {
       id, label, value, unit, money, risk, significant, proof,
       weak: isWeakFigure(r, currency, m.performance),
+      ...(rg && value != null ? { range: { ...rg, swing: rangeSwingPct(value, rg, v("ca")) } } : {}),
       share: money && value != null && m.overall > 0 ? Math.abs(value) / m.overall : null,
       assertions, procedures: PROCEDURES[id] ?? GENERIC_PROCEDURES, files, history,
       forecast: num(inp.forecast?.[id]),
