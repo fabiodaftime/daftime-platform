@@ -159,3 +159,15 @@ describe("poste tranché et variations du mois", () => {
     expect(monthDrift([{ id: "ca", label: "CA", value: 1 }], [])).toEqual([]);
   });
 });
+
+describe("guide du mois : sources connectées sans pièce", () => {
+  it("banque connectée sans pièce : la lecture est l'étape à faire", () => {
+    const s = monthGuide({ ...base, liveSources: ["Finverse", "Zoho Books"] });
+    expect(s.find((x) => x.key === "gather")).toMatchObject({ state: "done", detail: "Aucune pièce déposée · sources connectées : Finverse, Zoho Books." });
+    expect(s.find((x) => x.key === "classify")?.state).toBe("done");
+    expect(s.find((x) => x.key === "read")).toMatchObject({ state: "todo", detail: "Sources connectées (Finverse, Zoho Books) : lance la lecture." });
+  });
+  it("sans source ni pièce : rien ne change", () => {
+    expect(monthGuide({ ...base, liveSources: [] }).find((x) => x.key === "gather")?.state).toBe("todo");
+  });
+});
