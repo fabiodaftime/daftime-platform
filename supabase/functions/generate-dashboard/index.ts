@@ -11,6 +11,8 @@ import { forbidClient, requireStaff } from "../_shared/guard.ts";
 import { callAnthropic, extractJson, MODELS } from "../_shared/anthropic.ts";
 import { insertVersion } from "../_shared/versioning.ts";
 import { renderDashboardWithFx, type DashPlan, type Metric, type Widget } from "../_shared/dashboardRender.ts";
+import { reportReliability } from "../_shared/reliability.ts";
+import type { AuditReview } from "../_shared/audit.ts";
 import { assess } from "../_shared/benchmarks.ts";
 import type { Bridge } from "../_shared/marginBridge.ts";
 import { prepareReport } from "../_shared/reportData.ts";
@@ -434,6 +436,13 @@ Deno.serve(async (req) => {
       activityConfig: (client as { activity_types?: { config?: unknown } } | null)?.activity_types?.config,
       activity: activitySlug, sdData, history: hist, objectives, customRatios: (ctxRow?.data as { custom_ratios?: unknown } | null)?.custom_ratios });
     const { sections, metrics, history, breakdowns, targets, bridgePrev, bridgeAvg, mainBridge, pointFacts, cashForecast, paymentLevers } = rep;
+    // FIABILITÉ : montants estimés, déclarés ou sans pièce au-dessus du seuil de travail, signalés au lecteur. Une revue
+    // d'audit qui justifie le chiffre lève la marque. Sans rien à signaler, le rapport sort comme avant.
+    let reliability: ReturnType<typeof reportReliability> = null;
+    try {
+      const reviews = ((ctxRow?.data as { audit_reviews?: Record<string, AuditReview> } | null)?.audit_reviews) ?? {};
+      reliability = reportReliability(sd.data, (client as { currency?: string } | null)?.currency ?? "EUR", reviews[period!] ?? reviews[String(period).slice(0, 7)] ?? null);
+    } catch (e) { console.warn("fiabilité des chiffres ignorée", e instanceof Error ? e.message : String(e)); }
     const series = history.series;
 
     // Vue du prévisionnel : prévu face au réalisé, atterrissage, trésorerie projetée (échéances notées comprises).
@@ -677,11 +686,11 @@ ARGENT AVANCÉ CE MOIS (fait) ET LEVIERS DE DÉCALAGE (hypothèse : +30 j de dé
         }
       } catch (e) { console.warn("modèle du dossier ignoré", e instanceof Error ? e.message : String(e)); }
       const html = await renderDashboardWithFx(
-        { client: client?.name ?? "", period, currency: client?.currency ?? "EUR", activity, benchmarks: clientBench, brand: client?.brand as any, theme: theme as any, metrics, history, breakdowns, targets, bridge: mainBridge, points, cashForecast, paymentLevers, forecast },
+        { client: client?.name ?? "", period, currency: client?.currency ?? "EUR", activity, benchmarks: clientBench, brand: client?.brand as any, theme: theme as any, metrics, history, breakdowns, targets, bridge: mainBridge, points, cashForecast, paymentLevers, forecast, reliability },
         plan,
       );
       const clientData = { client: client?.name ?? "", period, currency: client?.currency ?? "EUR", activity, benchmarks: clientBench, sections, history, plan, theme, breakdowns, targets,
-        points, bridge: { vs_prev: bridgePrev, vs_avg3: bridgeAvg }, cash_forecast: cashForecast, payment_levers: paymentLevers, forecast, standard_plan: { pages: standardPages }, model: modelInfo, tailoring: { kpis: tailoring.kpis, extras: tailoring.extras } };
+        points, bridge: { vs_prev: bridgePrev, vs_avg3: bridgeAvg }, cash_forecast: cashForecast, payment_levers: paymentLevers, forecast, reliability, standard_plan: { pages: standardPages }, model: modelInfo, tailoring: { kpis: tailoring.kpis, extras: tailoring.extras } };
       const saved = await insertVersion(admin, "dashboards", { client_id, period }, {
         standardized_data_id: sd.id, html, data_json: clientData, status: "draft_ia", created_by: user.id,
       });

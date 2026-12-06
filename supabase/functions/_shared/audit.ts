@@ -93,7 +93,7 @@ export interface AuditReview {
   conclusion?: { opinion: Opinion; note?: string; by?: string; at?: string };
 }
 
-type Row = { id: string; label: string; value: number | string | null; unit?: string; derived?: boolean; confidence?: string; source?: string;
+export type Row = { id: string; label: string; value: number | string | null; unit?: string; derived?: boolean; confidence?: string; source?: string;
   candidates?: { value: number; file: string; kind?: string; loc?: string }[]; refs?: { file?: string; loc?: string }[];
   trace?: { src?: string; value?: number }[] };
 /** Les pièces d'un poste (fichier et emplacement) : refs, valeurs candidates, sinon la trace « fichier — emplacement ». */
@@ -117,6 +117,11 @@ export function proofOf(r: Row | undefined): Proof {
   // Une confiance donnée par le moteur (lu ligne à ligne, une pièce, arbitré…) veut dire qu'une pièce a été lue.
   return pieces || r.confidence ? "piece" : "sans_piece";
 }
+/** Montant fragile : en devise, au-dessus du seuil de travail, et sans preuve solide (estimé, saisi à la main, sans pièce). */
+export const isWeakFigure = (r: Row | undefined, currency: string, performance: number): boolean => {
+  const v = r ? num(r.value) : null;
+  return !!r && r.unit === currency && v != null && Math.abs(v) >= performance && isWeakProof(proofOf(r));
+};
 const nice = (x: number) => (x >= 1000 ? Math.round(x / 100) * 100 : x >= 10 ? Math.round(x) : Math.round(x * 100) / 100);
 const nf = (n: number, d = 0) => n.toLocaleString("fr-FR", { maximumFractionDigits: d });
 
@@ -319,7 +324,7 @@ export function runAudit(inp: AuditInput): AuditFile {
     const proof = proofOf(r);
     return {
       id, label, value, unit, money, risk, significant, proof,
-      weak: money && value != null && Math.abs(value) >= m.performance && isWeakProof(proof),
+      weak: isWeakFigure(r, currency, m.performance),
       share: money && value != null && m.overall > 0 ? Math.abs(value) / m.overall : null,
       assertions, procedures: PROCEDURES[id] ?? GENERIC_PROCEDURES, files, history,
       forecast: num(inp.forecast?.[id]),

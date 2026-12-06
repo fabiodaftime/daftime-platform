@@ -11,6 +11,7 @@ import type { CashOutlook } from "./cashOutlook.ts";
 import { rhythmLabel } from "./cashEvents.ts";
 import type { PaymentLevers } from "./paymentLevers.ts";
 import { monthShort, type FcRow, type ForecastView } from "./forecast.ts";
+import { FRAGILE_TAGS, type Reliability } from "./reliability.ts";
 
 export interface Metric { value: number | null; label: string; unit: string; change_pct?: number | null }
 // Colonne d'un breakdown MULTI-COLONNES (ex. perf par canal : CA, commission, marge…).
@@ -34,6 +35,7 @@ export interface RenderCtx {
   paymentLevers?: PaymentLevers | null; // argent avancé + leviers de décalage — widget "payment_levers"
   points?: MonthPoint[] | null; // les 3 points du mois — widget "points"
   forecast?: ForecastView | null; // prévisionnel du dossier (saisi à la main) — widgets "forecast_*"
+  reliability?: Reliability | null; // montants fragiles du mois (estimés, déclarés, à justifier) : marque sur le chiffre + note de page
 }
 export interface Widget {
   type:
@@ -261,6 +263,9 @@ export function renderDashboard(ctx: RenderCtx, plan: DashPlan): string {
   let cid = 0;
   const M = ctx.metrics;
   const has = (id: string) => M[id] && M[id].value != null;
+  // FIABILITÉ : un montant estimé, déclaré ou sans pièce porte une marque à côté de son libellé (raison au survol).
+  const fragile = new Map((ctx.reliability?.figures ?? []).map((f) => [f.id, f]));
+  const fra = (id?: string): string => { const f = id ? fragile.get(id) : undefined; return f ? ` <span class="fra" title="${esc(f.why)}">${esc(FRAGILE_TAGS[f.proof])}</span>` : ""; };
   // "full" = toujours pleine largeur (tableaux, bandeaux, tuiles) ; "wide" = graphique qui a besoin de place (2 par rangée
   // au plus) ; les autres se partagent les rangées jusqu'à 3 de front sur grand écran (layoutCells).
   // callout = bandeau d'analyse → TOUJOURS pleine largeur (bande fine sur toute la largeur, jamais un bloc 1/3 épais).
@@ -327,7 +332,7 @@ export function renderDashboard(ctx: RenderCtx, plan: DashPlan): string {
       const f = ctx.cashForecast, d = f.low.date;
       vb = { level: f.below_zero ? "bad" : f.low.balance < f.start.balance * 0.5 ? "warn" : "good", note: `point bas ${fmtPlain(f.low.balance, ctx.currency, ctx.currency)} le ${d.slice(8, 10)}/${d.slice(5, 7)}` };
     }
-    return `<div class="rkpi${dCls}"${dAttr}><div class="rkpi-l">${esc(m.label)}</div><div class="rkpi-v${vSize(fmtPlain(m.value, m.unit, ctx.currency))}">${esc(fmt(m.value, m.unit, ctx.currency))}</div>` +
+    return `<div class="rkpi${dCls}"${dAttr}><div class="rkpi-l">${esc(m.label)}${fra(id)}</div><div class="rkpi-v${vSize(fmtPlain(m.value, m.unit, ctx.currency))}">${esc(fmt(m.value, m.unit, ctx.currency))}</div>` +
       `<div class="rkpi-f">${changeHtml(m.change_pct, id) || '<span class="chg flat">—</span>'}<span class="rkpi-vs">vs M-1</span></div>` +
       (vb ? `<div class="rkpi-b b-${vb.level}" title="${esc(vb.note)}">${esc(vb.note)}</div>` : "") + spHtml + `</div>`;
   };
@@ -342,7 +347,7 @@ export function renderDashboard(ctx: RenderCtx, plan: DashPlan): string {
     const foot = `<div class="kpi-foot">${changeHtml(m.change_pct, id) || '<span class="chg flat">—</span>'}${spHtml}</div>`;
     const vb = assess(id, m.value, ctx.activity, ctx.benchmarks); // verdict (repères secteur + surcharges client)
     const benchHtml = vb ? `<div class="kpi-bench b-${vb.level}">${esc(vb.note)}</div>` : "";
-    const main = `<div class="kpi-main"><div class="kpi-l">${esc(m.label)}</div><div class="kpi-v">${esc(fmt(m.value, m.unit, ctx.currency))}</div>${foot}${benchHtml}</div>`;
+    const main = `<div class="kpi-main"><div class="kpi-l" data-l="${esc(m.label)}">${esc(m.label)}${fra(id)}</div><div class="kpi-v">${esc(fmt(m.value, m.unit, ctx.currency))}</div>${foot}${benchHtml}</div>`;
     if (th.kpi === "icon" || th.kpi === "glass") return `<div class="kpi k-icon${dCls}"${dAttr}><div class="kpi-ic" style="background:${c}1f;color:${c}">${iconSvg(iconFor(id, th.icons[id]), c)}</div>${main}</div>`;
     if (th.kpi === "gradient") return `<div class="kpi k-grad${dCls}" style="background:linear-gradient(135deg, ${c}14, transparent)"${dAttr}><div class="kpi-bar" style="background:${c}"></div>${main}</div>`;
     if (th.kpi === "plain") return `<div class="kpi k-plain${dCls}"${dAttr}>${main}</div>`;
@@ -465,7 +470,7 @@ export function renderDashboard(ctx: RenderCtx, plan: DashPlan): string {
         }).join("")}</div></div>`;
       }
       case "table": {
-        const rows = (w.rows ?? (w.metrics ?? []).filter(has).map((id) => ({ label: M[id].label, value: M[id].value, unit: M[id].unit, change_pct: M[id].change_pct, type: undefined })));
+        const rows = (w.rows ?? (w.metrics ?? []).filter(has).map((id) => ({ id, label: M[id].label, value: M[id].value, unit: M[id].unit, change_pct: M[id].change_pct, type: undefined }))) as (NonNullable<Widget["rows"]>[number] & { id?: string })[];
         if (!rows.length) return "";
         // Compte de résultat annoté : colonne « % du CA » quand un CA existe et que les montants sont monétaires.
         const caVal = has("ca") ? (M["ca"].value as number) : null;
@@ -476,7 +481,7 @@ export function renderDashboard(ctx: RenderCtx, plan: DashPlan): string {
         const body = rows.map((r) => {
           const pctCell = showPct ? `<td class="num pct">${typeof r.value === "number" && isMoney(r) ? `${Math.round((r.value / (caVal as number)) * 1000) / 10} %` : ""}</td>` : "";
           const chgCell = anyChg ? `<td class="num">${changeHtml(r.change_pct)}</td>` : "";
-          return `<tr class="${r.type === "total" ? "tot" : ""}"><td>${esc(r.label)}</td><td class="num">${esc(fmt(r.value as number, r.unit, ctx.currency))}</td>${pctCell}${chgCell}</tr>`;
+          return `<tr class="${r.type === "total" ? "tot" : ""}"><td>${esc(r.label)}${fra(r.id)}</td><td class="num">${esc(fmt(r.value as number, r.unit, ctx.currency))}</td>${pctCell}${chgCell}</tr>`;
         }).join("");
         return `<div class="card"><div class="card-t">${esc(w.title ?? "Détail")}</div><table class="tbl">${head}<tbody>${body}</tbody></table></div>`;
       }
@@ -500,7 +505,7 @@ export function renderDashboard(ctx: RenderCtx, plan: DashPlan): string {
           const tone = !moved || det ? "flat" : (charge ? dlt! < 0 : dlt! > 0) ? "up" : "down";
           const pct = caVal != null && !["%", "x", "j"].includes(m.unit) ? `${(Math.round((v / caVal) * 1000) / 10).toLocaleString("fr-FR")} %` : "";
           const prevCells = showPrev ? `<td class="num prev">${pv != null ? esc(shown(pv)) : ""}</td><td class="num">${moved ? `<span class="chg ${tone}">${dlt! > 0 ? "+" : "−"} ${esc(fmt(Math.abs(dlt!), m.unit, ctx.currency))}</span>` : dlt != null ? '<span class="chg flat">=</span>' : ""}</td>` : "";
-          return `<tr class="${tot ? `tot${x === lastTotal ? " fin" : ""}` : det ? "det" : "chg-l"}"><td>${esc(m.label)}</td><td class="num">${esc(shown(v))}</td><td class="num pct">${pct}</td>${prevCells}</tr>`;
+          return `<tr class="${tot ? `tot${x === lastTotal ? " fin" : ""}` : det ? "det" : "chg-l"}"><td>${esc(m.label)}${fra(x)}</td><td class="num">${esc(shown(v))}</td><td class="num pct">${pct}</td>${prevCells}</tr>`;
         }).join("");
         const head = `<thead><tr><th>Poste</th><th class="num">${esc(n ? ctx.history.months[n - 1] : "Ce mois")}</th><th class="num">% du CA</th>${showPrev ? `<th class="num">${esc(ctx.history.months[n - 2])}</th><th class="num">Écart</th>` : ""}</tr></thead>`;
         return `<div class="card"><div class="card-t">${esc(w.title ?? "Compte de résultat")}</div><div class="pnl-w"><table class="pnl">${head}<tbody>${body}</tbody></table></div>${w.text ? `<div class="pnl-n">${esc(w.text)}</div>` : ""}</div>`;
@@ -1104,8 +1109,27 @@ export function renderDashboard(ctx: RenderCtx, plan: DashPlan): string {
     }
   };
 
+  // NOTE DE FIABILITÉ en pied de page : les montants fragiles que la page montre, et pourquoi ; sur la page de la
+  // trésorerie, les écarts avec les relevés. Rien si la page ne montre aucun de ces montants.
+  const CASH_WIDGETS = new Set(["cash_forecast", "cash_cover", "scheduled", "payment_levers", "forecast_cash"]);
+  const anyCashWidget = (plan.pages ?? []).some((p) => (p.widgets ?? []).some((w) => CASH_WIDGETS.has(w.type)));
+  const pageNote = (shown: Widget[]): string => {
+    const rel = ctx.reliability;
+    if (!rel) return "";
+    const ids = new Set(shown.flatMap((w) => [...(w.items?.map((i) => i.metric) ?? []), ...(w.metrics ?? []), ...(w.line ? [w.line] : [])]).filter(has));
+    const figs = rel.figures.filter((f) => ids.has(f.id));
+    const cash = shown.some((w) => CASH_WIDGETS.has(w.type)) || (!anyCashWidget && ids.has("cash_end")) ? rel.cash : [];
+    if (!figs.length && !cash.length) return "";
+    const lines = figs.map((f) => `${f.label} (${fmtPlain(f.value, f.unit, ctx.currency)}) : ${f.why}.`);
+    if (figs.some((f) => !/^cash_/.test(f.id))) lines.push("Les marges et les ratios calculés avec ces montants portent la même incertitude.");
+    return `<div class="rel"><div class="rel-t">Fiabilité des chiffres</div>${[...lines, ...cash].map((l) => `<div>${esc(l)}</div>`).join("")}</div>`;
+  };
   const rendered = (plan.pages ?? [])
-    .map((p) => ({ title: p.title, cells: layoutCells((p.widgets ?? []).map((w) => ({ html: widgetHtml(w), cls: cellCls(w.type), width: w.width }))) }))
+    .map((p) => {
+      const cells = (p.widgets ?? []).map((w) => ({ w, html: widgetHtml(w), cls: cellCls(w.type), width: w.width }));
+      const note = pageNote(cells.filter((c) => c.html.trim()).map((c) => c.w));
+      return { title: p.title, cells: layoutCells([...cells, ...(note ? [{ html: note, cls: "full" }] : [])]) };
+    })
     .filter((p) => p.cells.trim().length > 0);
   const nav = rendered.map((p, i) => `<button class="tab ${i === 0 ? "on" : ""}" data-i="${i}">${esc(p.title)}</button>`).join("");
   const main = rendered.map((p, i) =>
@@ -1201,7 +1225,7 @@ window.addEventListener('load',function(){
 const DRILLBK=${JSON.stringify(ctx.breakdowns ?? {})};const DRILLMAP=${JSON.stringify(drillMap)};
 function dEsc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
 function dNum(v){return (v==null||isNaN(v))?'–':Number(v).toLocaleString('fr-FR',{maximumFractionDigits:0});}
-function openDrill(id){var keys=DRILLMAP[id]||Object.keys(DRILLBK);if(!keys.length)return;var kel=document.querySelector('.kpi[data-drill="'+id+'"] .kpi-l');var label=kel?kel.textContent:'Détail';document.getElementById('drill-h').innerHTML='<div class="drawer-eyebrow">Détail du poste</div><h3>'+dEsc(label)+'</h3>';var html='';keys.forEach(function(key){var bk=DRILLBK[key];if(!bk||!bk.rows||!bk.rows.length)return;var rows=bk.rows.slice().sort(function(a,b){return Math.abs(b.value)-Math.abs(a.value);}).slice(0,12);var max=Math.max.apply(null,rows.map(function(r){return Math.abs(r.value);}))||1;html+='<div class="drawer-sec"><div class="drawer-st">'+dEsc(bk.label)+'</div><div class="rank">';rows.forEach(function(r,i){var pct=Math.max(4,Math.round(Math.abs(r.value)/max*100));html+='<div class="rk-row"><div class="rk-l" title="'+dEsc(r.label)+'">'+dEsc(r.label)+'</div><div class="rk-track"><div class="rk-bar" style="width:'+pct+'%;background:'+PALETTE[i%PALETTE.length]+'"></div></div><div class="rk-v">'+dNum(r.value)+'</div></div>';});html+='</div></div>';});document.getElementById('drill-body').innerHTML=html||'<div class="sc-empty">Pas de détail disponible pour ce poste.</div>';var dr=document.getElementById('drill');dr.classList.add('open');dr.setAttribute('aria-hidden','false');}
+function openDrill(id){var keys=DRILLMAP[id]||Object.keys(DRILLBK);if(!keys.length)return;var kel=document.querySelector('.kpi[data-drill="'+id+'"] .kpi-l');var label=kel?(kel.getAttribute('data-l')||kel.textContent):'Détail';document.getElementById('drill-h').innerHTML='<div class="drawer-eyebrow">Détail du poste</div><h3>'+dEsc(label)+'</h3>';var html='';keys.forEach(function(key){var bk=DRILLBK[key];if(!bk||!bk.rows||!bk.rows.length)return;var rows=bk.rows.slice().sort(function(a,b){return Math.abs(b.value)-Math.abs(a.value);}).slice(0,12);var max=Math.max.apply(null,rows.map(function(r){return Math.abs(r.value);}))||1;html+='<div class="drawer-sec"><div class="drawer-st">'+dEsc(bk.label)+'</div><div class="rank">';rows.forEach(function(r,i){var pct=Math.max(4,Math.round(Math.abs(r.value)/max*100));html+='<div class="rk-row"><div class="rk-l" title="'+dEsc(r.label)+'">'+dEsc(r.label)+'</div><div class="rk-track"><div class="rk-bar" style="width:'+pct+'%;background:'+PALETTE[i%PALETTE.length]+'"></div></div><div class="rk-v">'+dNum(r.value)+'</div></div>';});html+='</div></div>';});document.getElementById('drill-body').innerHTML=html||'<div class="sc-empty">Pas de détail disponible pour ce poste.</div>';var dr=document.getElementById('drill');dr.classList.add('open');dr.setAttribute('aria-hidden','false');}
 function closeDrill(){var dr=document.getElementById('drill');if(dr){dr.classList.remove('open');dr.setAttribute('aria-hidden','true');}}
 document.addEventListener('click',function(e){var t=e.target;if(!t||!t.closest)return;var k=t.closest('.kpi-drill');if(k&&k.getAttribute('data-drill')){openDrill(k.getAttribute('data-drill'));return;}if(t.closest('.drawer-bg')||t.closest('.drawer-x'))closeDrill();});
 document.addEventListener('keydown',function(e){if(e.key==='Escape')closeDrill();});
@@ -1259,6 +1283,9 @@ header.hero h1{margin:0;font-size:clamp(21px,1.5vw+1rem,28px);font-weight:700;le
 .kpi-ic{flex:0 0 auto;width:46px;height:46px;border-radius:14px;display:flex;align-items:center;justify-content:center}
 .kpi-main{flex:1;min-width:0}.k-plain,.k-icon{padding-left:18px}.k-accent .kpi-main,.k-grad .kpi-main{padding-left:7px}
 .kpi-l{font-size:11px;color:var(--mut);text-transform:uppercase;letter-spacing:.08em;font-weight:600}
+.fra{display:inline-block;font-size:9.5px;line-height:1.5;text-transform:none;letter-spacing:0;font-weight:600;color:#b45309;border:1px solid #d9770680;border-radius:999px;padding:0 6px;margin-left:5px;white-space:nowrap;vertical-align:middle;cursor:help}
+.rel{font-size:12px;line-height:1.55;color:var(--mut);border-top:1px dashed var(--bd);padding:10px 2px 0}
+.rel-t{font-weight:700;color:#b45309;margin-bottom:2px}
 .kpi-v{font-size:clamp(21px,1.3vw+1rem,28px);font-weight:700;margin-top:5px;letter-spacing:-.025em;font-variant-numeric:tabular-nums;line-height:1.05}
 .kpi-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:7px;min-height:20px}
 .chg{font-size:12px;font-weight:600;padding:2px 8px;border-radius:999px;white-space:nowrap}
