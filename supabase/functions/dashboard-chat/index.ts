@@ -84,7 +84,7 @@ Deno.serve(async (req) => {
     const rerender = (pages: unknown, points: unknown) => renderDashboardWithFx(
       { client: dj.client ?? client?.name ?? "", period: dj.period ?? (dash as any).period, currency: dj.currency ?? client?.currency ?? "EUR", activity: dj.activity, benchmarks,
         brand: client?.brand as any, theme: dj.theme ?? {}, metrics, history: dj.history ?? { months: [], series: {}, labels: {} }, breakdowns: dj.breakdowns as any, targets: dj.targets,
-        points: points as any, bridge: (dj as any).bridge?.vs_prev ?? (dj as any).bridge?.vs_avg3 ?? null, cashForecast: (dj as any).cash_forecast ?? null, paymentLevers: (dj as any).payment_levers ?? null, forecast: (dj as any).forecast ?? null },
+        points: points as any, bridge: (dj as any).bridge?.vs_prev ?? (dj as any).bridge?.vs_avg3 ?? null, cashForecast: (dj as any).cash_forecast ?? null, paymentLevers: (dj as any).payment_levers ?? null, forecast: (dj as any).forecast ?? null, reliability: (dj as any).reliability ?? null },
       { pages: pages as any, theme: dj.theme ?? {} },
     );
     if (body.action === "set_plan") {
@@ -166,7 +166,7 @@ Deno.serve(async (req) => {
     const html = await renderDashboardWithFx(
       { client: dj.client ?? client?.name ?? "", period: dj.period ?? (dash as any).period, currency: dj.currency ?? client?.currency ?? "EUR", activity: dj.activity, benchmarks,
         brand: client?.brand as any, theme, metrics, history: dj.history ?? { months: [], series: {}, labels: {} }, breakdowns: dj.breakdowns as any, targets: dj.targets,
-        points: (dj as any).points ?? null, bridge: (dj as any).bridge?.vs_prev ?? (dj as any).bridge?.vs_avg3 ?? null, cashForecast: (dj as any).cash_forecast ?? null, paymentLevers: (dj as any).payment_levers ?? null, forecast: (dj as any).forecast ?? null },
+        points: (dj as any).points ?? null, bridge: (dj as any).bridge?.vs_prev ?? (dj as any).bridge?.vs_avg3 ?? null, cashForecast: (dj as any).cash_forecast ?? null, paymentLevers: (dj as any).payment_levers ?? null, forecast: (dj as any).forecast ?? null, reliability: (dj as any).reliability ?? null },
       { pages: plan.pages as any, theme },
     );
 
