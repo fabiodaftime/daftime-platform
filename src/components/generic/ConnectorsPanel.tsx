@@ -13,23 +13,26 @@ import { startFoodicsConnect } from '@/lib/foodicsConnect';
 type Conn = { provider: string; status: string; last_synced_at: string | null; created_at: string; updated_at?: string | null; last_error: string | null };
 // sync : fonction appelée par « Synchroniser » (défaut `${key}-sync`) ; body : champs ajoutés à l'appel ;
 // direct : branchement hors Nango (page de l'éditeur, puis retour sur /connect/<key>/callback).
-type Provider = { key: string; label: string; hint: string; sync?: string; body?: Record<string, unknown>; direct?: boolean };
+// grant : la source donne accès depuis SON portail (Eats365) ; l'équipe rattache ensuite le restaurant au dossier.
+type Provider = { key: string; label: string; hint: string; sync?: string; body?: Record<string, unknown>; direct?: boolean; grant?: boolean };
 const BANK_VIA_ACCOUNTING = { sync: 'accounting-bank-sync' };
 const PROVIDERS: Provider[] = [
   { key: 'xero', label: 'Xero', hint: 'relevés et soldes de tous les comptes bancaires (Hong Kong : HSBC, Hang Seng, DBS, Airwallex…)', ...BANK_VIA_ACCOUNTING, body: { provider: 'xero' } },
   { key: 'quickbooks', label: 'QuickBooks', hint: 'mouvements et soldes bancaires (Émirats : Emirates NBD, FAB, ADCB, DIB, RAKBANK…)', ...BANK_VIA_ACCOUNTING, body: { provider: 'quickbooks' } },
   { key: 'zoho-books', label: 'Zoho Books', hint: 'relevés et soldes bancaires (Émirats : Mashreq, Wio…), centre de données .ae compris', ...BANK_VIA_ACCOUNTING, body: { provider: 'zoho-books' } },
   { key: 'foodics', label: 'Foodics', hint: 'caisse : CA net, remises, livraison, couverts et jours d\'ouverture, mois par mois (Émirats, Arabie saoudite)', direct: true },
+  { key: 'eats365', label: 'Eats365', hint: 'caisse (Hong Kong) : CA net, service charge, livraison, couverts et jours d\'ouverture, recalculés ticket par ticket', direct: true, grant: true },
   { key: 'pennylane', label: 'Pennylane', hint: 'transactions et soldes bancaires (le client colle un jeton API en lecture)' },
   { key: 'shopify', label: 'Shopify', hint: 'ventes, produits, stock, versements Shopify Payments' },
 ];
 // Espace client : le client branche lui-même son logiciel comptable et sa caisse (les autres sources passent par l'équipe).
-const CLIENT_KEYS = new Set(['xero', 'quickbooks', 'zoho-books', 'foodics']);
+const CLIENT_KEYS = new Set(['xero', 'quickbooks', 'zoho-books', 'foodics', 'eats365']);
 const CLIENT_HINT: Record<string, string> = {
   xero: 'ta banque telle qu\'elle est saisie dans Xero : comptes, mouvements, soldes',
   quickbooks: 'ta banque telle qu\'elle est saisie dans QuickBooks : comptes, mouvements, soldes',
   'zoho-books': 'tes comptes bancaires Zoho Books : mouvements et soldes',
   foodics: 'ta caisse Foodics : ventes, couverts et livraison, mois par mois',
+  eats365: 'ta caisse Eats365 : ventes, couverts et livraison, mois par mois',
 };
 type Pending = { id: string; provider: string; shop: string | null; nango_connection_id: string; created_at: string };
 const STATUS: Record<string, { label: string; cls: string }> = {
@@ -46,7 +49,9 @@ export function ConnectorsPanel({ clientId, clientMode = false }: { clientId: st
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   // Plusieurs organisations sur la connexion (compte de cabinet) : on demande laquelle correspond à ce dossier.
-  const [choose, setChoose] = useState<{ provider: string; orgs: { id: string; name: string }[] } | null>(null);
+  const [choose, setChoose] = useState<{ provider: string; orgs: { id: string; name: string; disabled?: boolean }[] } | null>(null);
+  // Eats365 : code à saisir par le restaurant dans son portail (« Production Token » de l'appli Daftime).
+  const [grantInfo, setGrantInfo] = useState<{ configured: boolean; production_token: string | null } | null>(null);
 
   const [pending, setPending] = useState<Pending[]>([]);
   const load = useCallback(async () => {
@@ -81,6 +86,20 @@ export function ConnectorsPanel({ clientId, clientMode = false }: { clientId: st
 
   const connect = async (provider: string) => {
     setBusy(provider); setMsg(null);
+    // Eats365 : le restaurant a donné accès depuis son portail → on choisit lequel rattacher à ce dossier.
+    if (PROVIDERS.find((x) => x.key === provider)?.grant) {
+      try {
+        const r = await invokeFn<{ restaurants?: { code: string; name: string; attached_to: string | null }[]; error?: string }>('eats365-connect', { action: 'list' });
+        if (r?.error) throw new Error(r.error);
+        const list = r?.restaurants ?? [];
+        if (!list.length) {
+          const i = await invokeFn<{ configured: boolean; production_token: string | null }>('eats365-connect', { action: 'info', client_id: clientId });
+          setMsg({ kind: 'err', text: `Aucun restaurant n'a encore donné accès à Daftime. Le restaurant saisit ${i?.production_token ? `le code ${i.production_token}` : 'notre code'} dans son portail Eats365 (Integration → Developer Portal Application → Connect New App), puis reviens ici.` });
+        } else setChoose({ provider, orgs: list.map((x) => ({ id: x.code, name: `${x.name}${x.name !== x.code ? ` (${x.code})` : ''}${x.attached_to ? ` · déjà sur ${x.attached_to}` : ''}`, disabled: !!x.attached_to })) });
+      } catch (e) { setMsg({ kind: 'err', text: e instanceof Error ? e.message : String(e) }); }
+      finally { setBusy(null); }
+      return;
+    }
     // Hors Nango : on part chez l'éditeur ; le retour se fait sur /connect/<provider>/callback puis ici.
     if (PROVIDERS.find((x) => x.key === provider)?.direct) {
       try { await startFoodicsConnect(clientId, window.location.pathname + window.location.search); }
@@ -123,13 +142,31 @@ export function ConnectorsPanel({ clientId, clientMode = false }: { clientId: st
     await load();
   };
 
+  const showGrant = async () => {
+    try { setGrantInfo(await invokeFn<{ configured: boolean; production_token: string | null }>('eats365-connect', { action: 'info', client_id: clientId })); }
+    catch (e) { setMsg({ kind: 'err', text: e instanceof Error ? e.message : String(e) }); }
+  };
+
   // Synchronisation (Shopify : ventes mensuelles → registre ; Pennylane, Xero, QuickBooks, Zoho Books : banque → registre).
   const sync = async (p: Provider, org?: string) => {
     const provider = p.key;
     setBusy(`sync:${provider}`); setMsg(null); setChoose(null);
     try {
-      const r = await invokeFn<{ ok?: boolean; months?: string[]; facts?: number; error?: string; hint?: string; org?: string | null; choose?: { id: string; name: string }[] }>(
-        p.sync ?? `${provider}-sync`, { client_id: clientId, ...(p.body ?? {}), ...(org ? { org } : {}) });
+      type SyncRes = { ok?: boolean; more?: boolean; read?: number; months?: string[]; facts?: number; error?: string; hint?: string; org?: string | null; choose?: { id: string; name: string }[] };
+      // Eats365 : rattachement du restaurant choisi, puis lecture par lots (« more » tant qu'il reste des ventes).
+      if (p.grant && org) {
+        const a = await invokeFn<{ ok?: boolean; restaurant?: string; error?: string }>('eats365-connect', { action: 'attach', client_id: clientId, restaurant_code: org });
+        if (!a?.ok) throw new Error(a?.error ?? 'Rattachement refusé.');
+        await load();
+      }
+      let r = await invokeFn<SyncRes>(p.sync ?? `${provider}-sync`, { client_id: clientId, ...(p.body ?? {}), ...(org && !p.grant ? { org } : {}) });
+      const allMonths = new Set(r?.months ?? []); let read = r?.read ?? 0;
+      for (let pass = 1; r?.more && !r?.error && pass < 40; pass++) {
+        setMsg({ kind: 'ok', text: `Lecture des ventes… ${read.toLocaleString('fr-FR')} tickets lus, ça continue.` });
+        r = await invokeFn<SyncRes>(p.sync ?? `${provider}-sync`, { client_id: clientId });
+        (r?.months ?? []).forEach((m) => allMonths.add(m)); read += r?.read ?? 0;
+      }
+      if (r && allMonths.size) r.months = [...allMonths].sort();
       if (r?.choose?.length) { setChoose({ provider, orgs: r.choose }); return; }
       if (r?.ok === false || r?.error) throw new Error(`${r.error}${r.hint ? ` — ${r.hint}` : ''}`);
       const ms = r?.months ?? [];
@@ -144,7 +181,7 @@ export function ConnectorsPanel({ clientId, clientMode = false }: { clientId: st
 
   return (
     <div>
-      <ul className={`grid gap-3 sm:grid-cols-2 xl:grid-cols-3 ${clientMode ? '' : '2xl:grid-cols-6'}`}>
+      <ul className={`grid gap-3 sm:grid-cols-2 xl:grid-cols-3 ${clientMode ? '' : '2xl:grid-cols-4'}`}>
         {providers.map((p) => {
           const c = conns.find((x) => x.provider === p.key);
           const st = c ? (STATUS[c.status] ?? STATUS.pending) : null;
@@ -157,13 +194,22 @@ export function ConnectorsPanel({ clientId, clientMode = false }: { clientId: st
               <span className="text-xs text-muted-foreground">{clientMode ? CLIENT_HINT[p.key] ?? p.hint : p.hint}</span>
               {c && <span className="text-xs text-muted-foreground">{clientMode ? 'reliée' : 'depuis'} le {when(c.created_at)} · {clientMode ? 'dernière lecture' : 'dernière synchro'} {when(c.last_synced_at)}</span>}
               {c?.last_error && <span className="text-xs text-destructive break-words">{clientMode ? 'Un souci de lecture : ton conseiller est prévenu.' : c.last_error}</span>}
+              {clientMode && p.grant && grantInfo && !c && (
+                <div className="rounded-md border bg-muted/40 p-2 text-xs space-y-1">
+                  {grantInfo.production_token ? <>
+                    <p>1. Ouvre ton portail Eats365 (Merchant Portal), menu <b>Integration</b> → <b>Developer Portal Application</b> → <b>Connect New App</b>.</p>
+                    <p>2. Saisis ce code : <span className="font-mono font-semibold select-all">{grantInfo.production_token}</span>, vérifie que seule la lecture des ventes est demandée, puis <b>Confirm</b>.</p>
+                    <p>3. Préviens ton conseiller : il relie ton restaurant à ton espace.</p>
+                  </> : <p>Ton conseiller t'envoie le code à saisir dans ton portail Eats365.</p>}
+                </div>
+              )}
               {choose?.provider === p.key && (
                 <div className="rounded-md border border-amber-200 bg-amber-50/60 p-2 flex flex-col gap-1.5">
-                  <span className="text-xs">{clientMode ? 'Ton compte donne accès à plusieurs entreprises. Laquelle est la tienne ?' : 'Ce compte donne accès à plusieurs organisations. Laquelle est celle de ce dossier ?'}</span>
+                  <span className="text-xs">{p.grant ? 'Restaurants qui ont donné accès à Daftime. Lequel est celui de ce dossier ?' : clientMode ? 'Ton compte donne accès à plusieurs entreprises. Laquelle est la tienne ?' : 'Ce compte donne accès à plusieurs organisations. Laquelle est celle de ce dossier ?'}</span>
                   {choose.orgs.map((o) => (
-                    <Button key={o.id} size="sm" variant="outline" className="h-7 justify-start" disabled={!!busy} onClick={() => sync(p, o.id)}>{o.name}</Button>
+                    <Button key={o.id} size="sm" variant="outline" className="h-7 justify-start" disabled={!!busy || o.disabled} onClick={() => sync(p, o.id)}>{o.name}</Button>
                   ))}
-                  <span className="text-[11px] text-muted-foreground">{clientMode ? 'Ton choix est gardé. Pour en changer, clique sur Reconnecter.' : 'Le choix est gardé pour les prochaines synchros. Pour en changer, reconnecte la source.'}</span>
+                  <span className="text-[11px] text-muted-foreground">{p.grant ? 'Le restaurant est rattaché à ce dossier ; ses ventes sont ensuite lues à chaque synchro.' : clientMode ? 'Ton choix est gardé. Pour en changer, clique sur Reconnecter.' : 'Le choix est gardé pour les prochaines synchros. Pour en changer, reconnecte la source.'}</span>
                 </div>
               )}
               <div className="mt-auto pt-1.5 flex items-center gap-2">
@@ -172,9 +218,13 @@ export function ConnectorsPanel({ clientId, clientMode = false }: { clientId: st
                     {busy === `sync:${p.key}` ? <><Loader2 className="w-3.5 h-3.5 mr-1 animate-spin" />Synchro…</> : 'Synchroniser'}
                   </Button>
                 )}
-                <Button size="sm" variant="outline" className="h-7" disabled={!!busy} onClick={() => connect(p.key)}>
-                  {busy === p.key ? <><Loader2 className="w-3.5 h-3.5 mr-1 animate-spin" />Connexion…</> : c ? 'Reconnecter' : 'Connecter'}
-                </Button>
+                {clientMode && p.grant ? (!c && (
+                  <Button size="sm" variant="outline" className="h-7" disabled={!!busy} onClick={showGrant}>Comment donner l'accès</Button>
+                )) : (
+                  <Button size="sm" variant="outline" className="h-7" disabled={!!busy} onClick={() => connect(p.key)}>
+                    {busy === p.key ? <><Loader2 className="w-3.5 h-3.5 mr-1 animate-spin" />Connexion…</> : c ? (p.grant ? 'Changer de restaurant' : 'Reconnecter') : 'Connecter'}
+                  </Button>
+                )}
               </div>
             </li>
           );
@@ -199,7 +249,7 @@ export function ConnectorsPanel({ clientId, clientMode = false }: { clientId: st
       {msg && <p className={`text-xs mt-2 ${msg.kind === 'err' ? 'text-destructive' : 'text-emerald-700'}`}>{msg.text}</p>}
       <p className="text-xs text-muted-foreground mt-2">{clientMode
         ? "Tu te connectes directement chez ton logiciel et tu autorises une lecture seule : Daftime ne voit jamais ton mot de passe et ne peut rien modifier. Tu peux couper l'accès à tout moment depuis ton logiciel."
-        : "Le client (ou toi avec ses accès) autorise l'accès en lecture dans la fenêtre Nango, ou chez Foodics pour la caisse. Aucun mot de passe ne transite par Daftime ; le jeton Foodics est gardé chiffré côté serveur."}</p>
+        : "Le client (ou toi avec ses accès) autorise l'accès en lecture dans la fenêtre Nango, ou chez Foodics pour la caisse ; un restaurant Eats365 donne l'accès depuis son portail, puis tu le rattaches ici. Aucun mot de passe ne transite par Daftime ; le jeton Foodics est gardé chiffré côté serveur."}</p>
     </div>
   );
 }
