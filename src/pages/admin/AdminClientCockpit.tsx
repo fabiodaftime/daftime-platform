@@ -128,15 +128,15 @@ function TabHead({ title, hint, children }: { title: ReactNode; hint?: ReactNode
 
 const KEEP_NOTICE = '__keep_notice__';
 
-// Onglet Dashboard : le travail sur le rapport, dans l'ordre. Chaque vue montre UN outil, avec le rapport à côté.
+// Onglet Dashboard : UNE page. Le rapport à gauche, UN panneau à droite ; un sélecteur en haut du panneau fait passer
+// de l'assistant aux 3 points et à la mise en page (les réglages sont derrière l'icône, à droite du sélecteur).
 type DashView = 'read' | 'layout' | 'settings';
-const DASH_VIEWS: { key: DashView; label: string; step?: number }[] = [
-  { key: 'read', label: 'Relire le rapport', step: 1 },
-  { key: 'layout', label: '3 points et mise en page', step: 2 },
-  { key: 'settings', label: 'Réglages' },
+const DASH_VIEWS: { key: DashView; label: string; icon: typeof MessageSquare; hint: string }[] = [
+  { key: 'read', label: 'Assistant', icon: MessageSquare, hint: 'Pose une question sur les chiffres ou demande un ajustement du rapport.' },
+  { key: 'layout', label: '3 points et mise en page', icon: LayoutTemplate, hint: 'Les 3 points du mois, les pages, les blocs et les titres : à la main, sans IA.' },
 ];
-// Rapport à gauche (collé en haut quand on descend), outil de la vue à droite, dans TOUTES les vues : la colonne de
-// droite garde la même largeur, le rapport ne bouge donc pas quand on change de vue. L'un sous l'autre sous 1280 px.
+// Rapport à gauche (collé en haut quand on descend), panneau de l'outil à droite : la colonne de droite garde la même
+// largeur, le rapport ne bouge donc pas quand on change d'outil. L'un sous l'autre sous 1280 px.
 const WORK_GRID = 'grid gap-5 items-start xl:grid-cols-[minmax(0,1fr)_440px] 2xl:grid-cols-[minmax(0,1fr)_500px] min-[2200px]:grid-cols-[minmax(0,1fr)_620px]';
 const SIDE_FRAME = 'h-[70vh] xl:h-[calc(100vh-7rem)] min-h-[520px]';
 // Rapport calé sur l'écran : il finit au bas de la fenêtre, quelle que soit la hauteur de ce qui le précède.
@@ -856,8 +856,9 @@ export default function AdminClientCockpit() {
   })();
 
   // Réglages du rapport : la même section avec ou sans rapport généré (vue « Réglages » de l'onglet Dashboard).
-  const reportSettings = (
-    <Section icon={<SlidersHorizontal className="w-4 h-4" />} title="Réglages du rapport" hint="Repris à chaque génération.">
+  const reportSettings = (bare = false) => (
+    <Section icon={<SlidersHorizontal className="w-4 h-4" />} title="Réglages du rapport" hint="Repris à chaque génération."
+      className={bare ? '!border-0 !shadow-none !bg-transparent !rounded-none' : ''}>
       <details open={!dash}>
         <summary className="cursor-pointer text-sm font-medium text-muted-foreground hover:text-foreground">Graphiques obligatoires (toujours inclus)</summary>
         <div className="mt-2">
@@ -1608,62 +1609,61 @@ export default function AdminClientCockpit() {
 
             {dash ? (
               <>
-                {/* Le travail sur le rapport, dans l'ordre : une vue à la fois. */}
-                <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Travail sur le rapport">
-                  {DASH_VIEWS.map((v) => (
-                    <button key={v.key} type="button" role="tab" aria-selected={dashView === v.key} onClick={() => setDashView(v.key)}
-                      className={`inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm transition ${v.step ? '' : 'sm:ml-auto'} ${dashView === v.key ? 'border-primary bg-primary text-primary-foreground font-medium' : 'bg-card text-muted-foreground hover:text-foreground hover:bg-muted'}`}>
-                      {v.step
-                        ? <span className={`num grid h-5 w-5 place-items-center rounded-full text-[11px] font-semibold ${dashView === v.key ? 'bg-primary-foreground/20' : 'bg-muted'}`}>{v.step}</span>
-                        : <SlidersHorizontal className="w-4 h-4" />}
-                      {v.label}
-                    </button>
-                  ))}
-                </div>
-
                 <TailoringNote note={(currentContext as any)?.data?.dashboard_tailoring?.[period]} />
 
-                {/* Même disposition pour toutes les vues : le rapport à gauche, l'outil de la vue à droite. Le rapport est
-                    un seul cadre qui reste en place d'une vue à l'autre : il ne change ni de côté ni de taille, et il
-                    n'est pas rechargé (pas d'éclair blanc). Seule la colonne de droite change. */}
+                {/* Une seule page : le rapport à gauche, UN panneau à droite. Le rapport est un seul cadre qui reste en place
+                    quand on change d'outil : il ne change ni de côté ni de taille, et il n'est pas rechargé (pas d'éclair
+                    blanc). Le sélecteur du panneau reste en haut ; seul son contenu défile. */}
                 <div className={WORK_GRID}>
                   <div className="min-w-0 xl:sticky xl:top-20">
                     <DashboardFrame html={dash.html ?? ''} className={SIDE_FRAME} page={dashView === 'layout' ? previewPage : null} fit={FIT_SIDE} />
                   </div>
 
-                  <div ref={toolRef} className="min-w-0 xl:sticky xl:top-20 xl:overflow-y-auto xl:[scrollbar-gutter:stable]" style={toolH ? { height: toolH } : undefined}>
-                    {/* L'assistant reste monté quand on change de vue : la conversation en cours n'est pas perdue. */}
-                    <aside className={dashView === 'read' ? 'xl:h-full' : 'hidden'}>
-                      <section className="surface p-4 sm:p-5 flex flex-col xl:h-full">
-                        <div className="flex items-center gap-2.5 mb-3">
-                          <span className="h-8 w-8 grid place-items-center rounded-lg bg-muted text-primary shrink-0"><MessageSquare className="w-4 h-4" /></span>
-                          <div className="min-w-0 flex-1">
-                            <h2 className="font-semibold leading-tight">Assistant du dashboard</h2>
-                            <p className="text-[11px] text-muted-foreground">Questions sur les chiffres et ajustements du rapport</p>
-                          </div>
-                        </div>
+                  <div ref={toolRef} className="surface min-w-0 flex flex-col xl:sticky xl:top-20 xl:overflow-hidden" style={toolH ? { height: toolH } : undefined}>
+                    <div className="flex shrink-0 items-center gap-2 border-b px-3 py-2.5">
+                      <div className="inline-flex min-w-0 rounded-lg bg-muted p-0.5" role="tablist" aria-label="Outil à côté du rapport">
+                        {DASH_VIEWS.map((v) => (
+                          <button key={v.key} type="button" role="tab" aria-selected={dashView === v.key} onClick={() => setDashView(v.key)}
+                            className={`inline-flex min-w-0 items-center gap-1.5 rounded-md px-3 py-1.5 text-sm transition ${dashView === v.key ? 'bg-card font-medium text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}>
+                            <v.icon className="h-4 w-4 shrink-0" /><span className="truncate">{v.label}</span>
+                          </button>
+                        ))}
+                      </div>
+                      <span className="flex-1" />
+                      <button type="button" aria-pressed={dashView === 'settings'} title="Réglages du rapport" aria-label="Réglages du rapport"
+                        onClick={() => setDashView(dashView === 'settings' ? 'read' : 'settings')}
+                        className={`grid h-8 w-8 shrink-0 place-items-center rounded-md transition ${dashView === 'settings' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}`}>
+                        <SlidersHorizontal className="h-4 w-4" />
+                      </button>
+                    </div>
+
+                    <div data-scroll-col className="min-h-0 flex-1 xl:overflow-y-auto xl:[scrollbar-gutter:stable]">
+                      {/* L'assistant reste monté quand on change d'outil : la conversation en cours n'est pas perdue. */}
+                      <aside className={dashView === 'read' ? 'flex flex-col p-4 sm:p-5 xl:h-full' : 'hidden'}>
+                        <p className="mb-3 text-xs text-muted-foreground">{DASH_VIEWS[0].hint}</p>
                         <DashboardChat key={dash.id} dashboardId={dash.id} onUpdated={(d) => { setDash(d); loadDashboard(); }}
                           className="h-80 xl:h-auto xl:flex-1"
                           suggestions={isResto
                             ? ['Affiche le compte de résultat détaillé', 'Ajoute un graphique du chiffre d\'affaires par jour', 'Pourquoi le résultat d\'exploitation bouge ce mois-ci ?', 'Compare le coût matière au mois dernier']
                             : ['Quelle est la marge nette ce mois-ci ?', 'Ajoute un graphique des ventes par pays', 'Pourquoi l\'EBITDA bouge ce mois-ci ?']} />
-                      </section>
-                    </aside>
+                      </aside>
 
-                    {dashView === 'layout' && (
-                      <Section icon={<LayoutTemplate className="w-4 h-4" />} title="3 points et mise en page" hint="Les 3 points du mois, les pages, les blocs et les titres : à la main, sans IA. La mise en page est reprise d'un mois sur l'autre si tu le décides.">
-                        <ReportLayoutPanel clientId={id!} dash={dash} onSaved={(d) => { setDash(d); loadDashboard(); }} onPage={setPreviewPage} />
-                      </Section>
-                    )}
+                      {dashView === 'layout' && (
+                        <div className="p-4 sm:p-5">
+                          <p className="mb-3 text-xs text-muted-foreground">{DASH_VIEWS[1].hint} La mise en page est reprise d'un mois sur l'autre si tu le décides.</p>
+                          <ReportLayoutPanel clientId={id!} dash={dash} onSaved={(d) => { setDash(d); loadDashboard(); }} onPage={setPreviewPage} />
+                        </div>
+                      )}
 
-                    {dashView === 'settings' && reportSettings}
+                      {dashView === 'settings' && reportSettings(true)}
+                    </div>
                   </div>
                 </div>
               </>
             ) : (
               <>
                 <div className="surface p-8 text-center text-sm text-muted-foreground">Aucun dashboard généré pour {periodLabel(period)}.</div>
-                <div className="max-w-3xl">{reportSettings}</div>
+                <div className="max-w-3xl">{reportSettings()}</div>
               </>
             )}
           </>
