@@ -3,7 +3,7 @@
 // à la fin du parcours) ou en DIRECT pour les sources absentes de Nango (Foodics : jeton dans Supabase Vault,
 // parcours sur les pages /connect/foodics ; Airwallex : compte relié en OAuth, retour sur /connect/airwallex/callback ;
 // Loyverse : jeton collé par le restaurant ; Airwallex peut aussi être relié par une clé API en lecture seule). Banques des Émirats en direct par Lean : carte à part (LeanBankCard),
-// plusieurs banques par dossier.
+// plusieurs banques par dossier ; banques de Hong Kong en direct par Finverse : carte à part (FinverseBankCard), même principe.
 import { useCallback, useEffect, useState } from 'react';
 import Nango from '@nangohq/frontend';
 import { supabase } from '@/integrations/supabase/client';
@@ -14,6 +14,7 @@ import { startFoodicsConnect } from '@/lib/foodicsConnect';
 import { startAirwallexConnect } from '@/lib/airwallexConnect';
 import { LOYVERSE_TOKEN_PAGE } from '@/lib/loyverse';
 import { LeanBankCard, type LeanConn } from '@/components/generic/LeanBankCard';
+import { FinverseBankCard } from '@/components/generic/FinverseBankCard';
 
 type Conn = LeanConn & { updated_at?: string | null };
 // sync : fonction appelée par « Synchroniser » (défaut `${key}-sync`) ; body : champs ajoutés à l'appel ;
@@ -25,6 +26,7 @@ type Provider = { key: string; label: string; hint: string; sync?: string; body?
 const BANK_VIA_ACCOUNTING = { sync: 'accounting-bank-sync' };
 const PROVIDERS: Provider[] = [
   { key: 'lean', label: 'Banque en direct (Lean)', hint: 'banques des Émirats en open finance (Al Tareq) : relevé ligne par ligne et soldes, plusieurs banques par dossier', direct: true },
+  { key: 'finverse', label: 'Banques Hong Kong en direct (Finverse)', hint: 'banques de Hong Kong en open banking (HSBC, Hang Seng, Bank of China HK, Standard Chartered, DBS…) : relevé ligne par ligne et soldes, plusieurs banques par dossier', direct: true },
   { key: 'airwallex', label: 'Airwallex', hint: 'compte Airwallex en direct (Hong Kong, Émirats…) : mouvements et soldes de toutes les devises, sans passer par le logiciel comptable', direct: true, bank: true, removable: true, token: true },
   { key: 'xero', label: 'Xero', hint: 'relevés et soldes de tous les comptes bancaires (Hong Kong : HSBC, Hang Seng, DBS, Airwallex…)', ...BANK_VIA_ACCOUNTING, body: { provider: 'xero' } },
   { key: 'quickbooks', label: 'QuickBooks', hint: 'mouvements et soldes bancaires (Émirats : Emirates NBD, FAB, ADCB, DIB, RAKBANK…)', ...BANK_VIA_ACCOUNTING, body: { provider: 'quickbooks' } },
@@ -36,9 +38,10 @@ const PROVIDERS: Provider[] = [
   { key: 'shopify', label: 'Shopify', hint: 'ventes, produits, stock, versements Shopify Payments' },
 ];
 // Espace client : le client branche lui-même son logiciel comptable et sa caisse (les autres sources passent par l'équipe).
-const CLIENT_KEYS = new Set(['lean', 'airwallex', 'xero', 'quickbooks', 'zoho-books', 'foodics', 'eats365', 'loyverse']);
+const CLIENT_KEYS = new Set(['lean', 'finverse', 'airwallex', 'xero', 'quickbooks', 'zoho-books', 'foodics', 'eats365', 'loyverse']);
 const CLIENT_HINT: Record<string, string> = {
   lean: 'ta banque aux Émirats, en direct : mouvements et soldes de tes comptes, sans passer par ton logiciel comptable',
+  finverse: 'ta banque à Hong Kong (HSBC, Hang Seng, Bank of China…), en direct : mouvements et soldes de tes comptes, sans passer par ton logiciel comptable',
   airwallex: 'ton compte Airwallex, en direct : mouvements et soldes de toutes tes devises',
   xero: 'ta banque telle qu\'elle est saisie dans Xero : comptes, mouvements, soldes',
   quickbooks: 'ta banque telle qu\'elle est saisie dans QuickBooks : comptes, mouvements, soldes',
@@ -233,6 +236,7 @@ export function ConnectorsPanel({ clientId, clientMode = false }: { clientId: st
       <ul className={`grid gap-3 sm:grid-cols-2 xl:grid-cols-3 ${clientMode ? '' : '2xl:grid-cols-4'}`}>
         {providers.map((p) => {
           if (p.key === 'lean') return <LeanBankCard key={p.key} clientId={clientId} clientMode={clientMode} conns={conns.filter((x) => x.provider === 'lean')} hint={clientMode ? CLIENT_HINT.lean : p.hint} onChanged={load} />;
+          if (p.key === 'finverse') return <FinverseBankCard key={p.key} clientId={clientId} clientMode={clientMode} conns={conns.filter((x) => x.provider === 'finverse')} hint={clientMode ? CLIENT_HINT.finverse : p.hint} onChanged={load} />;
           const c = conns.find((x) => x.provider === p.key);
           const st = c ? (STATUS[c.status] ?? STATUS.pending) : null;
           return (
