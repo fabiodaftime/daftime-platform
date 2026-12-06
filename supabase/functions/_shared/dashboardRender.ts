@@ -101,6 +101,33 @@ function fmt(value: number | null | undefined, unit = "", currency = "EUR"): str
 }
 // Montant en texte BRUT (jeton retiré) — pour les attributs HTML et libellés où on ne peut pas injecter de <span>.
 const fmtPlain = (value: number | null | undefined, unit = "", currency = "EUR"): string => detokMoney(fmt(value, unit, currency));
+
+/** Échéances à venir : une échéance notée au dossier qui revient (tous les mois, tous les trimestres…) ne s'affiche
+ *  qu'à sa PROCHAINE date, pas une ligne par occurrence ; celles qui reviennent chaque mois rejoignent aussi le total
+ *  « Chaque mois ». Les ponctuelles restent toutes listées. */
+export function upcomingNoted<T extends { label: string; amount: number; date: string; every_months: number }>(noted: T[], later: T[]): { near: T[]; far: T[]; monthly: T[] } {
+  const seen = new Set<string>();
+  const first = (o: T) => {
+    if (o.every_months <= 0) return true;
+    const k = `${o.label}|${o.every_months}`;
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  };
+  const byDate = (a: T, b: T) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
+  const near = [...noted].sort(byDate).filter(first), far = [...later].sort(byDate).filter(first);
+  return { near, far, monthly: [...near, ...far].filter((o) => o.every_months === 1 && o.amount < 0) };
+}
+
+/** Parts d'un tout : au plus `max` segments. Au-delà, les plus petits sont regroupés en un seul, pour que les
+ *  pourcentages restent calculés sur le TOUT (couper la liste changeait la base : « chaque 100 de CA » devenait
+ *  « chaque 100 de charges » dès que le résultat tombait au-delà du 8e segment). */
+export function shareRows<T extends { label: string; value: number; unit?: string }>(rows: T[], max = 8): { label: string; value: number; unit?: string }[] {
+  if (rows.length <= max) return rows;
+  const keep = new Set(rows.map((r, i) => ({ v: r.value, i })).sort((a, b) => b.v - a.v).slice(0, max - 1).map((x) => x.i));
+  const rest = rows.filter((_, i) => !keep.has(i));
+  return [...rows.filter((_, i) => keep.has(i)), { label: `Autres petits postes (${rest.map((r) => r.label.toLowerCase()).join(", ")})`, value: rest.reduce((s, r) => s + r.value, 0), unit: rest[0]?.unit }];
+}
 // Tuile de chiffre-clé : un grand montant dans une devise à code (« 1 460 000 HKD ») ne tient pas à la taille
 // nominale et serait tronqué — on réduit le corps plutôt que de couper le chiffre.
 const vSize = (text: string): string => (text.length > 12 ? " xl" : text.length > 9 ? " l" : "");
@@ -637,7 +664,7 @@ export function renderDashboard(ctx: RenderCtx, plan: DashPlan): string {
         return chCard(id, repLabel(w, "Classement"));
       }
       case "share": {
-        const rows = repRows(w, { positive: true }).slice(0, 8);
+        const rows = shareRows(repRows(w, { positive: true }).filter((r) => r.value > 0));
         if (rows.length < 2) return "";
         const total = rows.reduce((s, r) => s + r.value, 0) || 1;
         const seg = rows.map((r, i) => `<div class="sh-seg" style="width:${((r.value / total) * 100).toFixed(2)}%;background:${col(i)}" title="${esc(r.label)} : ${esc(fmtPlain(r.value, r.unit ?? "", ctx.currency))}"></div>`).join("");
@@ -804,9 +831,11 @@ export function renderDashboard(ctx: RenderCtx, plan: DashPlan): string {
         };
         const tagOf = (o: { amount: number; every_months: number }) => `${o.every_months > 0 ? rhythmLabel(o.every_months).toLowerCase() : "ponctuel"}${o.amount > 0 ? ", entrée" : ""}`;
         const fixed = (f.scheduled ?? []).flatMap((x) => x.days.map((dom) => ({ cp: x.counterparty, amount: x.amount, date: nextDate(dom), tag: x.days.length > 1 ? `${x.days.length} fois par mois` : "" })));
-        const rows = [...fixed, ...noted.map((o) => ({ cp: o.label, amount: Math.abs(o.amount), date: o.date, tag: tagOf(o) }))]
+        const up = upcomingNoted(noted, later);
+        const rows = [...fixed, ...up.near.map((o) => ({ cp: o.label, amount: Math.abs(o.amount), date: o.date, tag: tagOf(o) }))]
           .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : b.amount - a.amount));
-        const monthly = (f.scheduled ?? []).reduce((s, x) => s + x.amount * x.days.length, 0);
+        const recurring = (f.scheduled?.length ?? 0) + up.monthly.length;
+        const monthly = (f.scheduled ?? []).reduce((s, x) => s + x.amount * x.days.length, 0) + up.monthly.reduce((s, o) => s + Math.abs(o.amount), 0);
         const d = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
         const dy = (iso: string) => `${d(iso)}/${iso.slice(2, 4)}`;
         const shown = rows.slice(0, 14);
@@ -822,9 +851,9 @@ export function renderDashboard(ctx: RenderCtx, plan: DashPlan): string {
         return `<div class="card"><div class="card-t">${esc(w.title ?? (noted.length || later.length ? "Tes échéances à venir" : "Tes échéances fixes à venir"))}</div>` +
           `<table class="tbl"><thead><tr><th>Prochaine date</th><th>Échéance</th><th class="num">Montant</th></tr></thead><tbody>` +
           shown.map((r) => tr(d(r.date), r.cp, r.tag, r.amount)).join("") +
-          (f.scheduled?.length ? `<tr class="tot"><td>Chaque mois</td><td>${f.scheduled.length} échéance(s) récurrente(s)</td><td class="num">${m(monthly)}</td></tr>` : "") +
-          (later.length ? `<tr><td colspan="3" style="padding-top:12px;font-size:11.5px;opacity:.7;text-transform:uppercase;letter-spacing:.04em">Au-delà de 13 semaines</td></tr>` +
-            later.map((o) => tr(dy(o.date), o.label, tagOf(o), Math.abs(o.amount))).join("") : "") +
+          (recurring ? `<tr class="tot"><td>Chaque mois</td><td>${recurring} échéance(s) récurrente(s)</td><td class="num">${m(monthly)}</td></tr>` : "") +
+          (up.far.length ? `<tr><td colspan="3" style="padding-top:12px;font-size:11.5px;opacity:.7;text-transform:uppercase;letter-spacing:.04em">Au-delà de 13 semaines</td></tr>` +
+            up.far.map((o) => tr(dy(o.date), o.label, tagOf(o), Math.abs(o.amount))).join("") : "") +
           `</tbody></table><div style="font-size:11.5px;opacity:.7;margin-top:8px">${foot}</div></div>`;
       }
       case "cash_cover": {

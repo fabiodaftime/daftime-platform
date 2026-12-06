@@ -32,7 +32,7 @@ export const RHYTHMS: { months: number; label: string }[] = [
   { months: 6, label: "Tous les 6 mois" },
   { months: 12, label: "Tous les ans" },
 ];
-export const rhythmLabel = (n: number) => RHYTHMS.find((r) => r.months === n)?.label ?? (n > 0 ? `Tous les ${n} mois` : "Une seule fois");
+export const rhythmLabel = (n: number) => RHYTHMS.find((r) => r.months === n)?.label ?? (n === 1 ? "Tous les mois" : n > 0 ? `Tous les ${n} mois` : "Une seule fois");
 
 const isDate = (x: unknown): x is string => typeof x === "string" && /^\d{4}-\d{2}-\d{2}/.test(x) && !isNaN(Date.parse(x.slice(0, 10)));
 const int = (x: unknown) => (typeof x === "number" && isFinite(x) ? Math.max(0, Math.round(x)) : typeof x === "string" && /^\d+$/.test(x.trim()) ? Number(x) : 0);
