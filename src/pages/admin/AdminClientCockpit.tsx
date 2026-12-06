@@ -37,7 +37,7 @@ import { ClientCallsPanel } from '@/components/calls/ClientCallsPanel';
 import { MissingItemsTable } from '@/components/generic/MissingItemsTable';
 import { CounterpartiesPanel, type CpOp } from '@/components/generic/CounterpartiesPanel';
 import { StructuredAnswers, type CostParamsLite } from '@/components/generic/StructuredAnswers';
-import { analyzeFile, analyzeStoredFiles, classifyFiles, coveredMonths, runStandardize, setFileKind, type StdProgress } from '@/lib/standardize';
+import { analyzeFile, analyzeStoredFiles, classifyFiles, coveredMonths, runStandardize, setFileKind, type StdProgress, lendingPeriod } from '@/lib/standardize';
 import { ContextView } from '@/components/generic/ContextView';
 import { FileKindSelect, kindNoteText } from '@/components/generic/FileKind';
 import { lineSources, type DocKind } from '../../../supabase/functions/_shared/docKinds';
@@ -169,6 +169,8 @@ export default function AdminClientCockpit() {
   const [currentContext, setCurrentContext] = useState<any>(null);
   const [files, setFiles] = useState<any[]>([]);
   const [sd, setSd] = useState<any>(null);
+  // Pièces prêtées par un autre mois (export multi-mois déposé une seule fois) : mois d'origine et ses fichiers.
+  const [lent, setLent] = useState<{ from: string; files: any[] } | null>(null);
   const [editData, setEditData] = useState<any>({ sections: [] });
   const [selRow, setSelRow] = useState<{ id: string; ref: number } | null>(null);   // Données › Vérifier : chiffre ouvert à côté
   const [figFilter, setFigFilter] = useState<'check' | 'all'>('check');
@@ -436,9 +438,31 @@ export default function AdminClientCockpit() {
     }, 4000);
   };
 
-  // Mois où sont déposés les fichiers : ce mois-ci, sinon celui d'origine d'une standardisation
-  // « tous les mois » (les exports janv.→août déposés sur août servent aussi à juillet).
-  const stdFilesPeriod = () => (files.length ? period : ((sd as any)?.data?.meta?.files_period ?? period));
+  // PIÈCES D'UN AUTRE MOIS : un export multi-mois (janv. → août) se dépose une seule fois, sur un mois ; les autres mois
+  // qu'il couvre n'ont aucune pièce à eux. On leur montre celles du mois d'origine, et la lecture les reprend. L'origine
+  // est celle de la dernière lecture ; pour un mois jamais lu, le mois le plus récent dont un export couvre celui-ci.
+  const filesOrigin = (sd as any)?.data?.meta?.files_period as string | undefined;
+  useEffect(() => {
+    let gone = false;
+    setLent(null);
+    if (!id || files.length) return;
+    (async () => {
+      let from = lendingPeriod(period, [], filesOrigin);
+      if (!from) {
+        const { data } = await supabase.from('files' as any).select('period, original_name').eq('client_id', id).neq('period', period);
+        from = lendingPeriod(period, (data as any[]) ?? []);
+      }
+      if (!from || gone) return;
+      const { data: rows } = await supabase.from('files' as any).select('*').eq('client_id', id).eq('period', from).order('created_at');
+      if (!gone && (rows as any[] | null)?.length) setLent({ from, files: rows as any[] });
+    })().catch(() => {});
+    return () => { gone = true; };
+  }, [id, period, files.length, filesOrigin]);
+  // Les pièces dont le mois est lu : les siennes, sinon celles prêtées par le mois d'origine.
+  const pieces = useMemo<any[]>(() => (files.length ? files : lent?.files ?? []), [files, lent]);
+  const lentFrom = !files.length && lent ? lent.from : null;
+  // Mois où sont déposés les fichiers que la lecture reprend.
+  const stdFilesPeriod = () => (files.length ? period : lent?.from ?? filesOrigin ?? period);
   const onStdProgress = (prefix: string) => (p: StdProgress) => {
     setStdProgress(p);
     setNotice({ kind: 'running', text: `${prefix}${p.step} (${p.done}/${p.total} fichiers)…` });
@@ -659,14 +683,14 @@ export default function AdminClientCockpit() {
   }, [isTemplate, sd, editData]);
   // Guide du mois : les 4 étapes de la page Données et celle à faire maintenant.
   const activitySlug = (client as any)?.activity_types?.slug as string | undefined;
-  const sectorRows = useMemo(() => sectorCoverage(activitySlug, monthKinds(files)), [activitySlug, files]);
+  const sectorRows = useMemo(() => sectorCoverage(activitySlug, monthKinds(pieces)), [activitySlug, pieces]);
   const guideSteps = useMemo(() => monthGuide({
-    activity: activitySlug, files, hasKinds: !!lineSources(activitySlug), requests: docReqs,
+    activity: activitySlug, files: pieces, hasKinds: !!lineSources(activitySlug), requests: docReqs,
     sd: sd ? { created_at: (sd as any).created_at } : null, missingCount: (sd?.missing_items ?? []).length,
     isTemplate, validated: !!editData?.meta?.validated, blocking: (sd?.data?.meta?.validation?.blocking ?? []) as string[],
     gaps: ((sd?.data?.controls ?? []) as { label: string; status: string }[]).filter((c) => c.status === 'ecart').map((c) => c.label),
     pendingEdits: pendingEdits.length,
-  }), [activitySlug, files, docReqs, sd, isTemplate, editData, pendingEdits]);
+  }), [activitySlug, pieces, docReqs, sd, isTemplate, editData, pendingEdits]);
   // Bouton « à faire maintenant » du guide : lance l'action de l'étape quand elle est évidente, sinon y mène.
   const dataViews = useMemo(() => monthViews(guideSteps), [guideSteps]);
   const nowStep = currentStep(guideSteps);
@@ -680,7 +704,7 @@ export default function AdminClientCockpit() {
   const liveToCheck = reviewRows.filter(needsCheck).length;
   const missingEssential = (sectorRows ?? []).filter((r) => r.essential && r.state === 'missing').length;
   const selected = selRow ? reviewRows.find((r) => r.id === selRow.id) ?? null : null;
-  const selectedRefs = useMemo(() => (selected ? rowRefs(selected, files) : []), [selected, files]);
+  const selectedRefs = useMemo(() => (selected ? rowRefs(selected, pieces) : []), [selected, pieces]);
   const nextToCheck = useMemo(() => {
     const order = reviewRows.filter((r) => checkIds.has(r.id));
     if (!order.length) return null;
@@ -757,7 +781,7 @@ export default function AdminClientCockpit() {
     setDataView(viewOfStep(st.key));
     if (busy) return;
     if (st.key === 'classify' && st.state !== 'done' && hasKinds && files.length) return classify();
-    if (st.key === 'read' && files.length && (!sd || st.cta === 'Relancer la lecture')) return standardize();
+    if (st.key === 'read' && pieces.length && (!sd || st.cta === 'Relancer la lecture')) return standardize();
     if (st.key === 'review' && pendingEdits.length) return saveCorrections();
     if (st.key === 'review' && st.state === 'done' && isTemplate) setTab('dashboard');
   };
@@ -769,8 +793,9 @@ export default function AdminClientCockpit() {
   // de chaque onglet (on sait toujours où on en est) et détaillé sur l'accueil du dossier.
   type Tab = typeof tab;
   const steps: { label: string; done: boolean; tab: Tab; detail: string; cta: string; current?: boolean }[] = [
-    { label: 'Fichiers déposés', done: files.length > 0, tab: 'data', cta: 'Déposer les fichiers',
-      detail: files.length ? `${files.length} fichier${files.length > 1 ? 's' : ''} pour ce mois` : 'Aucun fichier pour ce mois' },
+    { label: 'Fichiers déposés', done: pieces.length > 0, tab: 'data', cta: 'Déposer les fichiers',
+      detail: lentFrom ? `${pieces.length} fichier${pieces.length > 1 ? 's' : ''} déposé${pieces.length > 1 ? 's' : ''} sur ${periodLabel(lentFrom)}`
+        : files.length ? `${files.length} fichier${files.length > 1 ? 's' : ''} pour ce mois` : 'Aucun fichier pour ce mois' },
     { label: 'Standardisé', done: !!sd, tab: 'data', cta: 'Lancer la lecture par l\'IA',
       detail: sd ? (missing.length ? `${missing.length} pièce${missing.length > 1 ? 's' : ''} manquante${missing.length > 1 ? 's' : ''} à traiter` : 'Chiffres lus, rien à compléter') : 'L\'IA lit les fichiers et reconstitue les chiffres' },
     // La validation n'existe que pour les dossiers à modèle : ailleurs, l'étape est acquise dès que les chiffres sont là.
@@ -1041,7 +1066,7 @@ export default function AdminClientCockpit() {
                     onDragOver={(e) => { e.preventDefault(); setDragging(true); }} onDragLeave={() => setDragging(false)}
                     onDrop={(e) => { e.preventDefault(); setDragging(false); if (e.dataTransfer.files?.length) uploadFiles(e.dataTransfer.files); }}>
                     <div className="flex items-center gap-2 flex-wrap mb-3">
-                      <h2 className="font-semibold mr-auto">Pièces de {periodLabel(period)} <span className="text-muted-foreground font-normal">({files.length})</span></h2>
+                      <h2 className="font-semibold mr-auto">Pièces de {periodLabel(period)} <span className="text-muted-foreground font-normal">({lentFrom ? `${pieces.length}, déposées sur ${periodLabel(lentFrom)}` : files.length})</span></h2>
                       {files.some((f: any) => !f.detected && !missingContent.has(f.id)) && (
                         <Button size="sm" variant="ghost" onClick={analyzeMissing} disabled={!!busy}>Reconnaître ({files.filter((f: any) => !f.detected && !missingContent.has(f.id)).length})</Button>
                       )}
@@ -1058,7 +1083,38 @@ export default function AdminClientCockpit() {
                         </span>
                       </label>
                     </div>
-                    {files.length === 0
+                    {lentFrom ? (
+                      <div>
+                        <div className="mb-3 rounded-md bg-amber-50 border border-amber-200 px-3 py-2.5 text-sm text-amber-900">
+                          <p className="font-medium">Ce mois est lu depuis les {pieces.length} pièce{pieces.length > 1 ? 's' : ''} déposée{pieces.length > 1 ? 's' : ''} sur {periodLabel(lentFrom)}.</p>
+                          <p className="text-xs mt-1">Un export qui couvre plusieurs mois se dépose une seule fois. Pour changer la nature d'une pièce ou en retirer une, ouvre {periodLabel(lentFrom)}. Si tu déposes une pièce ici, ce mois ne sera plus lu que depuis les pièces déposées ici.</p>
+                          <Button size="sm" variant="outline" className="mt-2 bg-white" onClick={() => setPeriod(lentFrom)}>Ouvrir {periodLabel(lentFrom)}</Button>
+                        </div>
+                        <div className="border rounded-lg overflow-hidden">
+                          <table className="w-full text-sm table-fixed">
+                            <colgroup><col /><col className="w-64" /></colgroup>
+                            <thead className="bg-muted/40">
+                              <tr className="text-[11px] text-muted-foreground border-b">
+                                <th className="text-left px-3 py-1.5 font-medium">Fichier</th>
+                                <th className="text-left px-3 py-1.5 font-medium">Reconnu comme</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {pieces.map((f) => (
+                                <tr key={f.id} className="border-b last:border-0 align-middle">
+                                  <td className="px-3 py-1.5 truncate" title={f.original_name}>
+                                    <span className={f.doc_role === 'ignore' ? 'line-through text-muted-foreground' : 'font-medium'}>{f.original_name}</span>
+                                  </td>
+                                  <td className="px-3 py-1.5 text-xs text-muted-foreground truncate">
+                                    {f.doc_role === 'ignore' ? 'ignoré' : [f.detected?.label, f.detected?.from ? fmtRange(f.detected.from, f.detected.to) : null].filter(Boolean).join(' · ') || 'non reconnu'}
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    ) : files.length === 0
                       ? <div className="rounded-lg border-2 border-dashed p-8 text-center text-sm text-muted-foreground">Glisse ici les exports et pièces de {periodLabel(period)}, ou clique sur « Déposer des fichiers ». Chaque pièce est reconnue dès le dépôt.</div>
                       : (
                         <div className="border rounded-lg overflow-hidden">
@@ -1115,7 +1171,7 @@ export default function AdminClientCockpit() {
                           </table>
                         </div>
                       )}
-                    <p className="mt-2 text-xs text-muted-foreground">Glisse d'autres fichiers ici pour les ajouter. Survole une ligne pour voir ce que le moteur fera de la pièce. Une source branchée dans <button type="button" className="underline hover:text-foreground" onClick={() => setTab('sources')}>Connecteurs</button> remplace l'export correspondant.</p>
+                    {!lentFrom && <p className="mt-2 text-xs text-muted-foreground">Glisse d'autres fichiers ici pour les ajouter. Survole une ligne pour voir ce que le moteur fera de la pièce. Une source branchée dans <button type="button" className="underline hover:text-foreground" onClick={() => setTab('sources')}>Connecteurs</button> remplace l'export correspondant.</p>}
                   </section>
 
                   <aside className="surface p-5 min-w-0 xl:sticky xl:top-20">
@@ -1156,7 +1212,8 @@ export default function AdminClientCockpit() {
                         Tous les mois ({months.length})
                       </Button>
                     )}
-                    <Button size="sm" variant={sd ? 'outline' : 'default'} onClick={() => standardize()} disabled={!!busy || !files.length}>
+                    <Button size="sm" variant={sd ? 'outline' : 'default'} onClick={() => standardize()} disabled={!!busy || !pieces.length}
+                      title={lentFrom ? `Lecture de ${periodLabel(period)} depuis les pièces déposées sur ${periodLabel(lentFrom)}` : undefined}>
                       {busy === 'standardize' ? <><Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />Lecture…</> : <><Wand2 className="w-3.5 h-3.5 mr-1.5" />{sd ? 'Relancer la lecture' : 'Lancer la lecture'}</>}
                     </Button>
                   </div>
@@ -1171,7 +1228,7 @@ export default function AdminClientCockpit() {
                     </div>
                   )}
                   {!sd && busy !== 'standardize' && (
-                    <p className="text-sm text-muted-foreground mb-4">{files.length
+                    <p className="text-sm text-muted-foreground mb-4">{pieces.length
                       ? 'Les pièces sont là : lance la lecture. Les questions de l\'IA (pièces manquantes, soldes, contreparties à qualifier) s\'afficheront ici.'
                       : 'Dépose d\'abord les pièces du mois, puis lance la lecture.'}</p>
                   )}
@@ -1217,7 +1274,7 @@ export default function AdminClientCockpit() {
               !sd ? (
                 <div className="surface p-8 text-center text-sm text-muted-foreground">
                   Les chiffres de {periodLabel(period)} s'afficheront ici après la lecture.
-                  <div className="mt-3"><Button size="sm" onClick={() => setDataView(files.length ? 'read' : 'pieces')}>{files.length ? 'Aller à la lecture' : 'Déposer les pièces'}</Button></div>
+                  <div className="mt-3"><Button size="sm" onClick={() => setDataView(pieces.length ? 'read' : 'pieces')}>{pieces.length ? 'Aller à la lecture' : 'Déposer les pièces'}</Button></div>
                 </div>
               ) : !isTemplate ? (
                 <section className="surface p-5 min-w-0"><StandardizedTableEditor value={editData} onChange={setEditData} /></section>
@@ -1243,7 +1300,7 @@ export default function AdminClientCockpit() {
                       <p className="mb-3 text-xs rounded-md border border-red-200 bg-red-50 text-red-800 px-3 py-2">
                         Validation bloquée tant que ces points ne sont pas réglés : {(sd.data.meta.validation.blocking ?? []).join(' · ')}
                       </p>)}
-                    <StandardizedReview data={editData} onInputChange={setInputValue} files={files}
+                    <StandardizedReview data={editData} onInputChange={setInputValue} files={pieces}
                       onlyIds={figFilter === 'check' && checkIds.size ? checkIds : null}
                       selectedId={selRow?.id ?? null}
                       onSelect={(r) => setSelRow((cur) => (cur?.id === r.id ? cur : { id: r.id, ref: 0 }))}
@@ -1341,7 +1398,7 @@ export default function AdminClientCockpit() {
                       forecast={forecastMonth} cashEvents={cashEvents} benchOverrides={(client as any)?.benchmarks ?? {}} review={auditReview}
                       busy={!!busy} onSave={saveAudit} onOpenRow={openRow} />
                   : sd?.data
-                  ? <QualityCheck data={sd.data} period={period} prevMonths={prevMonths} decisions={decisionsMeta} activity={activitySlug} files={files}
+                  ? <QualityCheck data={sd.data} period={period} prevMonths={prevMonths} decisions={decisionsMeta} activity={activitySlug} files={pieces}
                       busy={!!busy} onOpenRow={openRow} onRevert={(rowId) => decideValue(rowId, null, '')} onGoCheck={goCheck} />
                   : (
                     <div className="surface p-8 text-sm text-muted-foreground flex items-center gap-3 flex-wrap">
