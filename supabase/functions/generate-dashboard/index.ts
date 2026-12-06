@@ -11,7 +11,7 @@ import { forbidClient, requireStaff } from "../_shared/guard.ts";
 import { callAnthropic, extractJson, MODELS } from "../_shared/anthropic.ts";
 import { insertVersion } from "../_shared/versioning.ts";
 import { renderDashboardWithFx, type DashPlan, type Metric, type Widget } from "../_shared/dashboardRender.ts";
-import { reportReliability } from "../_shared/reliability.ts";
+import { qualifyReading, reliabilityBrief, reportReliability } from "../_shared/reliability.ts";
 import type { AuditReview } from "../_shared/audit.ts";
 import { assess } from "../_shared/benchmarks.ts";
 import type { Bridge } from "../_shared/marginBridge.ts";
@@ -443,6 +443,7 @@ Deno.serve(async (req) => {
       const reviews = ((ctxRow?.data as { audit_reviews?: Record<string, AuditReview> } | null)?.audit_reviews) ?? {};
       reliability = reportReliability(sd.data, (client as { currency?: string } | null)?.currency ?? "EUR", reviews[period!] ?? reviews[String(period).slice(0, 7)] ?? null);
     } catch (e) { console.warn("fiabilité des chiffres ignorée", e instanceof Error ? e.message : String(e)); }
+    const relBrief = reliabilityBrief(reliability); // consigne pour les textes de l'IA : mêmes montants que les marques du rapport
     const series = history.series;
 
     // Vue du prévisionnel : prévu face au réalisé, atterrissage, trésorerie projetée (échéances notées comprises).
@@ -586,6 +587,7 @@ Deno.serve(async (req) => {
         `Les répartitions (treemap, rose, polar, pictorial, lollipop, share, ranking) acceptent une LISTE DE MÉTRIQUES (champ "metrics"), pas seulement un breakdown : sers-t'en pour faire parler les ratios (AOV, ROAS, CAC, CPA, taux…) et les postes (charges, canaux).\n\n` +
         (diag ? `\n📊 DIAGNOSTIC SECTORIEL (repères marché — APPUIE-TOI DESSUS dans les callouts, cite le repère et dis si c'est bon ou problématique) :\n${diag}\n` : "") +
         (mainBridge ? `\n🔎 PONT D'ÉCARTS (calcul exact — explique POURQUOI la marge a bougé, cite ces effets) :\n${bridgeText(bridgePrev)}${bridgeAvg ? `\nvs moyenne 3 mois : ${bridgeText(bridgeAvg)}` : ""}\n` : "") +
+        (relBrief ? `\n${relBrief}\n` : "") +
         (pointFacts.length ? `\n📌 LES 3 POINTS DU MOIS (déjà affichés en tête — tes callouts doivent les étayer, pas les contredire) :\n${pointFacts.map((p, i) => `${i + 1}. ${p.text}`).join("\n")}\n` : "") +
         `\nEXIGENCES : 3 à 4 pages à ANGLES DISTINCTS ; CHAQUE page = un kpi_row + AU MOINS 6 graphes qui afficheront vraiment des données + 1 callout d'analyse. EXPLOITE toute la richesse (unit economics, acquisition, conversion, LTV/fidélisation, rentabilité, trésorerie) — pas seulement CA/marge. Varie les types.\n` +
         (guidance ? `\nCONSIGNES CLIENT (prioritaires) :\n${guidance}\n` : "") +
@@ -607,6 +609,9 @@ Deno.serve(async (req) => {
       // 2) FILETS (composition libre uniquement) : widgets vides supprimés, densité garantie.
       if (!doctrinal) {
       plan = validatePlan(plan, a, sections);
+      for (const pg of plan.pages) for (const w of pg.widgets) if (w.type === "callout" && w.text) {
+        const q = qualifyReading(w.text, w.tone, reliability); w.text = q.text; w.tone = q.tone as Widget["tone"];
+      }
       plan = ensureDensity(plan, a, sections, 3);
       // Diagnostic du mois : on le place en tête de la 1re page (après le kpi_row) s'il n'y est pas déjà.
       if (hasVerdicts && plan.pages[0] && !plan.pages.some((p) => p.widgets.some((w) => w.type === "scorecard"))) {
@@ -641,14 +646,16 @@ Deno.serve(async (req) => {
           let raw: string;
           try {
             raw = (await callAnthropic({ model: MODELS.quality, max_tokens: 1500, signal: ctrl.signal,
-              system: `${DOCTRINE}\nTu écris la LECTURE de chaque page d'un ${voice.report} (le rapport, ses graphes et « les 3 points du mois » existent déjà). Pour chaque page : 2 à 3 phrases, tutoiement, concret — le constat chiffré le plus important de la page, sa cause probable, et quoi regarder. N'invente AUCUN chiffre (uniquement ceux fournis), ne répète pas les 3 points mot pour mot. Réponds UNIQUEMENT en JSON : {"insights":[{"page":0,"text":"…","tone":"good|warn|info"}]}`,
-              messages: [{ role: "user", content: `Client : ${client?.name ?? ""} — ${period}\nPAGES : ${readable.map((x) => `${x.i}. ${x.title}`).join(" · ")}\n\nCHIFFRES :\n${metricsText}\n\nPONT D'ÉCARTS : ${bridgeText(mainBridge) || "—"}\nLES 3 POINTS : ${points.map((x) => x.text).join(" | ")}${cashForecast ? `\nTRÉSORERIE 13 SEMAINES : point bas ${fmtE(cashForecast.low.balance)} le ${cashForecast.low.date}${cashForecast.below_zero ? ` (sous zéro le ${cashForecast.below_zero})` : ""}` : ""}${guidance ? `\n\nCONSIGNES DU CONSEILLER (à respecter : angles, indicateurs et vocabulaire demandés) :\n${guidance.slice(0, 9000)}` : ""}${ctxText ? `\n\nCONTEXTE DU DOSSIER (enjeux, objectifs, points de vigilance — relie tes lectures à ces enjeux) :\n${ctxText}` : ""}${cashForecast?.oneoffs?.length ? `\nSORTIES PONCTUELLES NON RECONDUITES dans la projection : ${cashForecast.oneoffs.map((o) => `${o.counterparty} ${fmtE(o.amount)}`).join(", ")}` : ""}${paymentLevers ? `
+              system: `${DOCTRINE}\nTu écris la LECTURE de chaque page d'un ${voice.report} (le rapport, ses graphes et « les 3 points du mois » existent déjà). Pour chaque page : 2 à 3 phrases, tutoiement, concret — le constat chiffré le plus important de la page, sa cause probable, et quoi regarder. N'invente AUCUN chiffre (uniquement ceux fournis), ne répète pas les 3 points mot pour mot. Si une rubrique FIABILITÉ DES CHIFFRES est fournie, applique ses règles. Réponds UNIQUEMENT en JSON : {"insights":[{"page":0,"text":"…","tone":"good|warn|info"}]}`,
+              messages: [{ role: "user", content: `Client : ${client?.name ?? ""} — ${period}\nPAGES : ${readable.map((x) => `${x.i}. ${x.title}`).join(" · ")}\n\nCHIFFRES :\n${metricsText}${relBrief ? `\n\n${relBrief}` : ""}\n\nPONT D'ÉCARTS : ${bridgeText(mainBridge) || "—"}\nLES 3 POINTS : ${points.map((x) => x.text).join(" | ")}${cashForecast ? `\nTRÉSORERIE 13 SEMAINES : point bas ${fmtE(cashForecast.low.balance)} le ${cashForecast.low.date}${cashForecast.below_zero ? ` (sous zéro le ${cashForecast.below_zero})` : ""}` : ""}${guidance ? `\n\nCONSIGNES DU CONSEILLER (à respecter : angles, indicateurs et vocabulaire demandés) :\n${guidance.slice(0, 9000)}` : ""}${ctxText ? `\n\nCONTEXTE DU DOSSIER (enjeux, objectifs, points de vigilance — relie tes lectures à ces enjeux) :\n${ctxText}` : ""}${cashForecast?.oneoffs?.length ? `\nSORTIES PONCTUELLES NON RECONDUITES dans la projection : ${cashForecast.oneoffs.map((o) => `${o.counterparty} ${fmtE(o.amount)}`).join(", ")}` : ""}${paymentLevers ? `
 ARGENT AVANCÉ CE MOIS (fait) ET LEVIERS DE DÉCALAGE (hypothèse : +30 j de délai obtenus) : ${paymentLevers.items.map((i) => `${i.label} ${fmtE(i.monthly)} (${i.how} ; levier : ${i.lever})`).join(" ; ")} — gain total une fois ${fmtE(paymentLevers.total)}${paymentLevers.scenario ? `, point bas projeté ${fmtE(paymentLevers.scenario.low.balance)} le ${paymentLevers.scenario.low.date}` : ""}` : ""}${cashForecast?.plan ? `\nSCÉNARIO « ${cashForecast.plan.label} » : point bas ${fmtE(cashForecast.plan.low.balance)} le ${cashForecast.plan.low.date}` : ""}` }] })).text;
           } finally { clearTimeout(timer); }
           const ins = extractJson<{ insights?: { page: number; text: string; tone?: string }[] }>(raw).insights ?? [];
           for (const x of ins) {
             const pg = plan.pages[x.page]; if (!pg || !x.text?.trim() || pg.title === "Les chiffres") continue;
-            pg.widgets.push({ type: "callout", title: "Lecture", text: dejargon(x.text.trim())!, tone: (["good", "warn", "info"].includes(String(x.tone)) ? x.tone : "info") as Widget["tone"] });
+            // Garde-fou : une lecture qui cite un montant fragile le dit, et ne sort pas en ton « bon ».
+            const q = qualifyReading(x.text.trim(), ["good", "warn", "info"].includes(String(x.tone)) ? String(x.tone) : "info", reliability);
+            pg.widgets.push({ type: "callout", title: "Lecture", text: dejargon(q.text)!, tone: q.tone as Widget["tone"] });
           }
         } catch (e) { console.warn("lectures IA ignorées", e instanceof Error ? e.message : String(e)); }
       }

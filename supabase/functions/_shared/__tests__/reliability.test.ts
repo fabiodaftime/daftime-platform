@@ -1,7 +1,7 @@
 // @vitest-environment node
 // Fiabilité des chiffres dans le rapport : quels montants sont signalés au lecteur, et comment.
 import { describe, expect, it } from "vitest";
-import { reportReliability } from "../reliability.ts";
+import { fragileCited, qualifyReading, reliabilityBrief, reportReliability } from "../reliability.ts";
 import { renderDashboard } from "../dashboardRender.ts";
 
 const R = (id: string, value: number, o: Record<string, unknown> = {}) => ({ id, label: id.toUpperCase(), value, unit: "EUR", ...o });
@@ -76,5 +76,45 @@ describe("rendu de la fiabilité", () => {
     const h = renderDashboard(ctx, plan);
     expect(h).not.toContain('class="fra"');
     expect(h).not.toContain('class="rel"');
+  });
+});
+
+describe("textes écrits par l'IA", () => {
+  const rel = reportReliability(sd, "EUR")!;
+  it("donne à l'IA la liste des montants fragiles et la règle, rien sur des données propres", () => {
+    const brief = reliabilityBrief(rel);
+    expect(brief).toMatch(/^FIABILITÉ DES CHIFFRES/);
+    expect(brief).toMatch(/- cogs \(COGS\) : estimé, des articles vendus/);
+    expect(brief).toMatch(/- trésorerie : Écart avec les relevés bancaires/);
+    expect(brief).toMatch(/pas de ton "good"/);
+    expect(brief).not.toMatch(/[—–]/);
+    expect(reliabilityBrief(null)).toBe("");
+    expect(reliabilityBrief({ figures: [], cash: [] })).toBe("");
+  });
+  it("repère un montant fragile cité, en entier ou abrégé, et ignore les petits nombres", () => {
+    expect(fragileCited("Ton coût des marchandises pèse 116 752 € ce mois.", rel).map((f) => f.id)).toEqual(["cogs"]);
+    expect(fragileCited("La pub monte à 110,4 k€ et la trésorerie finit à 139\u202f675 €.", rel).map((f) => f.id)).toEqual(["cash_end", "ads_total"]);
+    expect(fragileCited("Le CA atteint 347 320 € (+12 %), la paie 25 245 €, sur 13 semaines et 110 kg.", rel)).toEqual([]);
+    expect(fragileCited("Peu importe.", null)).toEqual([]);
+  });
+  it("ajoute la réserve quand la lecture cite un montant fragile sans le dire, et retire le ton « bon »", () => {
+    const q = qualifyReading("Ta marge tient : le coût des marchandises reste à 116 752 €", "good", rel);
+    expect(q.tone).toBe("info");
+    expect(q.text).toBe("Ta marge tient : le coût des marchandises reste à 116 752 €. À lire avec prudence, COGS : estimé, des articles vendus n'ont pas de coût d'achat renseigné.");
+  });
+  it("laisse le texte qui dit déjà la réserve, mais pas le ton « bon »", () => {
+    const t = "Le coût des marchandises, estimé à 116 752 €, reste à confirmer.";
+    expect(qualifyReading(t, "good", rel)).toEqual({ text: t, tone: "info" });
+    expect(qualifyReading(t, "warn", rel)).toEqual({ text: t, tone: "warn" });
+  });
+  it("ne touche pas une lecture qui ne cite aucun montant fragile", () => {
+    const t = "Ton CA atteint 347 320 €, en hausse de 12 %.";
+    expect(qualifyReading(t, "good", rel)).toEqual({ text: t, tone: "good" });
+    expect(qualifyReading(t, "good", null)).toEqual({ text: t, tone: "good" });
+  });
+  it("cite au plus deux montants dans la réserve ajoutée", () => {
+    const q = qualifyReading("Trésorerie 139 675 €, marchandises 116 752 €, pub 110 370 €.", "warn", rel);
+    expect(q.text).toMatch(/À lire avec prudence, CASH_END : déclarée, non rapprochée des relevés bancaires ; COGS : estimé, des articles vendus n'ont pas de coût d'achat renseigné\.$/);
+    expect(q.text).not.toMatch(/ADS_TOTAL/);
   });
 });

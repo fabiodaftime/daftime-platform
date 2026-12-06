@@ -50,3 +50,57 @@ export function reportReliability(sdData: unknown, currency: string, review?: Au
     .map((c) => `${CASH_CONTROLS[c.id!]} : ${plain(String(c.detail)).replace(/\.$/, "")}.`);
   return figures.length || cash.length ? { figures, cash } : null;
 }
+
+// --- Textes écrits par l'IA ------------------------------------------------------------------------------------------
+// L'IA qui écrit les lectures (et l'assistant du rapport) reçoit la liste des montants fragiles et la façon d'en
+// parler ; un garde-fou relit ensuite chaque lecture, car une consigne ne garantit rien.
+
+/** Consigne jointe aux chiffres envoyés à l'IA. Chaîne vide quand rien n'est à signaler. */
+export function reliabilityBrief(rel: Reliability | null | undefined): string {
+  if (!rel || (!rel.figures.length && !rel.cash.length)) return "";
+  const lines = [
+    ...rel.figures.map((f) => `- ${f.id} (${f.label}) : ${f.why}`),
+    ...rel.cash.map((c) => `- trésorerie : ${c}`),
+  ];
+  return "FIABILITÉ DES CHIFFRES (le rapport marque déjà ces montants à côté du chiffre : tes textes doivent dire la même chose) :\n" +
+    lines.join("\n") +
+    "\nRÈGLES : quand un texte s'appuie sur l'un de ces montants, ou sur une marge ou un ratio calculé avec lui, dis-le en quelques mots dans la phrase " +
+    "(« estimé », « déclaré », « à justifier ») et ne conclus pas fermement dessus : pas de ton \"good\", cause au conditionnel, et si c'est utile la pièce " +
+    "qui lèverait le doute. Une mention courte suffit, ne recopie pas cette liste. Les autres chiffres se commentent normalement.";
+}
+
+const QUALIFIED = /estim|d[ée]clar|justifi|sans pi[èe]ce|non rapproch|[àa] confirmer|sous r[ée]serve|incertain|provisoire/i;
+const lowerFirst = (s: string) => (/^[A-ZÀ-Ý][a-zà-ÿ]/.test(s) ? s[0].toLowerCase() + s.slice(1) : s);
+
+/** Montants cités dans un texte, en valeur (« 116 752 € », « 116,8 k€ », « 1,2 M€ »). */
+function amountsIn(text: string): number[] {
+  const out: number[] = [];
+  const re = /(\d{1,3}(?:[ \u00a0\u202f]\d{3})+|\d+)(?:[.,](\d+))?[ \u00a0\u202f]?((?:k|m)(?![a-zà-ÿ])|millions?|milliers?)?/gi;
+  for (const m of text.matchAll(re)) {
+    const n = Number(m[1].replace(/[ \u00a0\u202f]/g, "") + (m[2] ? "." + m[2] : ""));
+    const u = (m[3] ?? "").toLowerCase();
+    out.push(n * (u === "k" || u.startsWith("millier") ? 1e3 : u ? 1e6 : 1));
+  }
+  return out;
+}
+
+/** Montants fragiles qu'un texte cite (à 0,6 % près, pour couvrir « 116,8 k€ »). Les petits nombres ne comptent pas. */
+export function fragileCited(text: string, rel: Reliability | null | undefined): FragileFigure[] {
+  if (!rel?.figures.length || !text) return [];
+  const nums = amountsIn(text).filter((n) => n >= 100);
+  return rel.figures.filter((f) => { const v = Math.abs(f.value); return v >= 100 && nums.some((n) => Math.abs(n - v) <= v * 0.006); });
+}
+
+/**
+ * Garde-fou d'une lecture écrite par l'IA : si elle cite un montant fragile, elle ne sort pas en ton « bon », et si
+ * elle n'en dit rien, une phrase courte le dit à sa place. Un texte qui ne cite aucun montant fragile sort tel quel.
+ */
+export function qualifyReading(text: string, tone: string | undefined, rel: Reliability | null | undefined): { text: string; tone: string | undefined } {
+  const cited = fragileCited(text, rel);
+  if (!cited.length) return { text, tone };
+  const safeTone = tone === "good" ? "info" : tone;
+  if (QUALIFIED.test(text)) return { text, tone: safeTone };
+  const t = text.trim();
+  const said = cited.slice(0, 2).map((f) => `${lowerFirst(f.label)} : ${f.why}`).join(" ; ");
+  return { text: `${t}${/[.!?…]$/.test(t) ? "" : "."} À lire avec prudence, ${said}.`, tone: safeTone };
+}

@@ -15,6 +15,7 @@ import { saveEditedDashboard } from "../_shared/versioning.ts";
 import { planPages } from "../_shared/reportModel.ts";
 import { renderDashboardWithFx, type Metric, type DashPlan } from "../_shared/dashboardRender.ts";
 import { type Theme } from "../_shared/dashboardTheme.ts";
+import { reliabilityBrief, type Reliability } from "../_shared/reliability.ts";
 
 const SYSTEM = `Tu es l'assistant d'un DASHBOARD FINANCIER déjà généré pour un client. Tu fais DEUX choses selon la demande :
 
@@ -125,11 +126,14 @@ Deno.serve(async (req) => {
     const tgText = dj.targets && Object.keys(dj.targets).length ? Object.keys(dj.targets).join(", ") : "aucune";
     const monthsText = (dj.history?.months ?? []).join(", ") || "aucun";
 
+    // Montants fragiles du mois : l'assistant en parle comme le rapport les marque (réponses et textes réécrits).
+    const relBrief = reliabilityBrief((dj as { reliability?: Reliability | null }).reliability);
     const ctxMsg = `Client : ${dj.client ?? client?.name ?? ""}. Mois : ${dj.period ?? (dash as any).period} (devise ${dj.currency ?? client?.currency ?? "EUR"}).\n\n` +
       `MÉTRIQUES (id, libellé, valeur, variation) :\n${metricsText || "—"}\n\n` +
       `BREAKDOWNS (clés) : ${bkText}\n` +
       `CIBLES : ${tgText}\n` +
       `HISTORIQUE (mois) : ${monthsText}\n\n` +
+      (relBrief ? `${relBrief}\n\n` : "") +
       `PLAN ACTUEL (à reprendre/ajuster en cas de modification) :\n${JSON.stringify(dj.plan ?? { pages: [] })}\n\n` +
       `THÈME ACTUEL : ${JSON.stringify(dj.theme ?? {})}\n\n` +
       `DEMANDE : ${message}`;
