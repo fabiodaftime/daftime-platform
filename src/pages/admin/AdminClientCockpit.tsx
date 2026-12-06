@@ -18,8 +18,9 @@ import { BrandPanel } from '@/components/generic/BrandPanel';
 import { BenchmarksPanel } from '@/components/generic/BenchmarksPanel';
 import { DataAudit } from '@/components/generic/DataAudit';
 import { StandardizedTableEditor } from '@/components/generic/StandardizedTableEditor';
-import { DataGuide, SectorChecklist, goToStep, stepAnchor } from '@/components/generic/DataGuide';
-import { monthGuide, monthKinds, sectorCoverage, type GuideStep } from '../../../supabase/functions/_shared/dataGuide';
+import { DataStepBar, SectorChecklist } from '@/components/generic/DataGuide';
+import { SourceDocPane, rowRefs } from '@/components/generic/SourceDocViewer';
+import { currentStep, defaultView, monthGuide, monthKinds, monthViews, needsCheck, sectorCoverage, viewOfStep, type DataViewKey, type GuideStep } from '../../../supabase/functions/_shared/dataGuide';
 import { StandardizedReview } from '@/components/generic/StandardizedReview';
 import { DashboardChat } from '@/components/generic/DashboardChat';
 import { DashboardFrame } from '@/components/generic/DashboardFrame';
@@ -35,7 +36,7 @@ import { CounterpartiesPanel, type CpOp } from '@/components/generic/Counterpart
 import { StructuredAnswers, type CostParamsLite } from '@/components/generic/StructuredAnswers';
 import { analyzeFile, analyzeStoredFiles, classifyFiles, coveredMonths, runStandardize, setFileKind, type StdProgress } from '@/lib/standardize';
 import { ContextView } from '@/components/generic/ContextView';
-import { FileKindNote, FileKindSelect, FileKindSummary } from '@/components/generic/FileKind';
+import { FileKindSelect, kindNoteText } from '@/components/generic/FileKind';
 import { lineSources, type DocKind } from '../../../supabase/functions/_shared/docKinds';
 import { SourceCoverage } from '@/components/generic/SourceCoverage';
 import { ConnectorsPanel } from '@/components/generic/ConnectorsPanel';
@@ -166,6 +167,9 @@ export default function AdminClientCockpit() {
   const [files, setFiles] = useState<any[]>([]);
   const [sd, setSd] = useState<any>(null);
   const [editData, setEditData] = useState<any>({ sections: [] });
+  const [selRow, setSelRow] = useState<{ id: string; ref: number } | null>(null);   // Données › Vérifier : chiffre ouvert à côté
+  const [figFilter, setFigFilter] = useState<'check' | 'all'>('check');
+  const [dragging, setDragging] = useState(false);
   const [dash, setDash] = useState<any>(null);
   const [history, setHistory] = useState<any[]>([]);
   const [guidanceText, setGuidanceText] = useState('');
@@ -661,8 +665,35 @@ export default function AdminClientCockpit() {
     pendingEdits: pendingEdits.length,
   }), [activitySlug, files, docReqs, sd, isTemplate, editData, pendingEdits]);
   // Bouton « à faire maintenant » du guide : lance l'action de l'étape quand elle est évidente, sinon y mène.
+  const dataViews = useMemo(() => monthViews(guideSteps), [guideSteps]);
+  const nowStep = currentStep(guideSteps);
+  const stepParam = searchParams.get('step');
+  const dataView: DataViewKey = stepParam === 'pieces' || stepParam === 'read' || stepParam === 'review' ? stepParam : defaultView(guideSteps);
+  const setDataView = (v: DataViewKey) => setSearchParams((prev) => { const p = new URLSearchParams(prev); p.set('step', v); return p; }, { replace: true });
+  // Vue Vérifier : les postes du mois, ceux à vérifier (figés à la lecture, pour qu'une ligne corrigée ne disparaisse
+  // pas), le chiffre ouvert à côté et le suivant à vérifier.
+  const reviewRows = useMemo(() => ((editData?.sections ?? []) as any[]).flatMap((s) => (s.rows ?? []) as any[]), [editData]);
+  const checkIds = useMemo(() => new Set<string>(((sd?.data?.sections ?? []) as any[]).flatMap((s) => (s.rows ?? []) as any[]).filter(needsCheck).map((r) => r.id)), [sd]);
+  const liveToCheck = reviewRows.filter(needsCheck).length;
+  const missingEssential = (sectorRows ?? []).filter((r) => r.essential && r.state === 'missing').length;
+  const selected = selRow ? reviewRows.find((r) => r.id === selRow.id) ?? null : null;
+  const selectedRefs = useMemo(() => (selected ? rowRefs(selected, files) : []), [selected, files]);
+  const nextToCheck = useMemo(() => {
+    const order = reviewRows.filter((r) => checkIds.has(r.id));
+    if (!order.length) return null;
+    const i = order.findIndex((r) => r.id === selRow?.id);
+    const next = order[(i + 1) % order.length];
+    return next.id === selRow?.id ? null : next;
+  }, [reviewRows, checkIds, selRow]);
+  // À l'ouverture de Vérifier : le premier chiffre à vérifier (sinon le premier) s'ouvre à côté.
+  useEffect(() => {
+    if (dataView !== 'review' || selected || !reviewRows.length) return;
+    const first = reviewRows.find((r) => checkIds.has(r.id)) ?? reviewRows.find((r) => !r.derived) ?? reviewRows[0];
+    setSelRow({ id: first.id, ref: 0 });
+  }, [dataView, selected, reviewRows, checkIds]);
+  useEffect(() => { setSelRow(null); setFigFilter('check'); }, [period]);
   const guideAction = (st: GuideStep) => {
-    goToStep(st.key);
+    setDataView(viewOfStep(st.key));
     if (busy) return;
     if (st.key === 'classify' && st.state !== 'done' && hasKinds && files.length) return classify();
     if (st.key === 'read' && files.length && (!sd || st.cta === 'Relancer la lecture')) return standardize();
@@ -809,7 +840,7 @@ export default function AdminClientCockpit() {
               </span>
             </div>
             {client.category === 'essai' && (
-              <Button size="sm" variant="outline" className="rounded-xl" onClick={() => setTab('data')}>Données attendues</Button>
+              <Button size="sm" variant="outline" className="rounded-xl" onClick={() => setSearchParams((prev) => { const p = new URLSearchParams(prev); p.set('tab', 'data'); p.set('step', 'pieces'); return p; }, { replace: true })}>Données attendues</Button>
             )}
             {client.category === 'essai' && (
               <Button size="sm" variant={showPay ? 'default' : 'outline'} className="rounded-xl" onClick={() => setShowPay((v) => !v)}>Lien de paiement</Button>
@@ -822,8 +853,8 @@ export default function AdminClientCockpit() {
           </div>
         )}
         {client.category === 'essai' && showPay && <PaymentPanel clientId={id!} clientName={client.name} userId={user?.id ?? null} canSend />}
-        {/* Fil du mois : où on en est, et l'étape où reprendre. Présent sur tous les onglets. */}
-        <div className="surface px-4 sm:px-5 py-3 flex items-center gap-x-5 gap-y-3 flex-wrap">
+        {/* Fil du mois : où on en est, et l'étape où reprendre. Sur tous les onglets sauf Données, qui a sa barre d'étapes. */}
+        {tab !== 'data' && <div className="surface px-4 sm:px-5 py-3 flex items-center gap-x-5 gap-y-3 flex-wrap">
           <div className="shrink-0" title="Tout est enregistré automatiquement. Tu peux fermer et revenir plus tard pour finaliser : pense à sélectionner le bon mois.">
             <div className="eyebrow">Mois en production</div>
             <div className="font-semibold capitalize leading-tight">{periodLabel(period)}</div>
@@ -846,7 +877,7 @@ export default function AdminClientCockpit() {
               ? <span className="text-xs text-muted-foreground">À faire ici : <span className="text-foreground font-medium">{nextStep.cta}</span></span>
               : <Button size="sm" onClick={() => setTab(nextStep.tab)}>{nextStep.cta}<ArrowRight className="w-3.5 h-3.5 ml-1.5" /></Button>
             : <span className="text-xs inline-flex items-center gap-1.5 text-[hsl(var(--good))] font-medium"><CheckCircle2 className="w-4 h-4" />Mois publié</span>}
-        </div>
+        </div>}
 
         {notice && (
           <div className={
@@ -932,124 +963,139 @@ export default function AdminClientCockpit() {
 
         {tab === 'data' && (
           <>
-            <TabHead title="Données du mois"
-              hint="Quatre étapes, dans l'ordre : rassembler les pièces, les classer, les faire lire par l'IA, puis vérifier et valider les chiffres. Le guide dit quoi faire maintenant." />
+            {/* Une barre : le mois, les 3 vues, l'action à faire maintenant. Une vue à la fois, sur toute la largeur. */}
+            <DataStepBar month={periodLabel(period)} views={dataViews} active={dataView} onPick={setDataView} now={nowStep} onAction={guideAction} />
 
-            <DataGuide steps={guideSteps} onAction={guideAction} />
+            {dataView === 'pieces' && (
+              <>
+                <div className="grid gap-5 items-start xl:grid-cols-[minmax(0,1fr)_320px] 2xl:grid-cols-[minmax(0,1fr)_400px]">
+                  <section className={`surface p-5 min-w-0 transition-shadow ${dragging ? 'ring-2 ring-primary/40' : ''}`}
+                    onDragOver={(e) => { e.preventDefault(); setDragging(true); }} onDragLeave={() => setDragging(false)}
+                    onDrop={(e) => { e.preventDefault(); setDragging(false); if (e.dataTransfer.files?.length) uploadFiles(e.dataTransfer.files); }}>
+                    <div className="flex items-center gap-2 flex-wrap mb-3">
+                      <h2 className="font-semibold mr-auto">Pièces de {periodLabel(period)} <span className="text-muted-foreground font-normal">({files.length})</span></h2>
+                      {files.some((f: any) => !f.detected && !missingContent.has(f.id)) && (
+                        <Button size="sm" variant="ghost" onClick={analyzeMissing} disabled={!!busy}>Reconnaître ({files.filter((f: any) => !f.detected && !missingContent.has(f.id)).length})</Button>
+                      )}
+                      {hasKinds && files.length > 0 && (
+                        <Button size="sm" variant="outline" onClick={classify} disabled={!!busy}
+                          title="Donne à chaque fichier sa nature (rapport de caisse, inventaire, paie…) avant la lecture">
+                          {busy === 'classify' ? <><Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />Classement…</> : <><ListOrdered className="w-3.5 h-3.5 mr-1.5" />Classer avec l'IA</>}
+                        </Button>
+                      )}
+                      <label>
+                        <input type="file" multiple className="hidden" onChange={(e) => { if (e.target.files?.length) uploadFiles(e.target.files); e.currentTarget.value = ''; }} />
+                        <span className={`inline-flex items-center h-9 px-3 text-sm font-medium rounded-md cursor-pointer transition-colors ${files.length ? 'border bg-card hover:bg-muted' : 'bg-primary text-primary-foreground hover:bg-primary/90'}`}>
+                          <FileUp className="w-3.5 h-3.5 mr-1.5" />{busy === 'files' ? 'Envoi…' : 'Déposer des fichiers'}
+                        </span>
+                      </label>
+                    </div>
+                    {files.length === 0
+                      ? <div className="rounded-lg border-2 border-dashed p-8 text-center text-sm text-muted-foreground">Glisse ici les exports et pièces de {periodLabel(period)}, ou clique sur « Déposer des fichiers ». Chaque pièce est reconnue dès le dépôt.</div>
+                      : (
+                        <div className="border rounded-lg overflow-hidden">
+                          <table className="w-full text-sm table-fixed">
+                            <colgroup><col /><col className="w-52" /><col className="w-48 hidden lg:table-column" /><col className="w-10" /></colgroup>
+                            <thead className="bg-muted/40">
+                              <tr className="text-[11px] text-muted-foreground border-b">
+                                <th className="text-left px-3 py-1.5 font-medium">Fichier</th>
+                                <th className="text-left px-3 py-1.5 font-medium">Nature</th>
+                                <th className="text-left px-3 py-1.5 font-medium hidden lg:table-cell">Commentaire</th>
+                                <th className="sr-only">Supprimer</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {files.map((f) => (
+                                <tr key={f.id} className="border-b last:border-0 align-middle hover:bg-muted/30" title={hasKinds ? kindNoteText(f.detected, f.doc_role === 'ignore') : undefined}>
+                                  <td className="px-3 py-1.5 min-w-0">
+                                    <div className="flex items-center gap-2 min-w-0">
+                                      <span className={`truncate ${f.doc_role === 'ignore' ? 'line-through text-muted-foreground' : 'font-medium'}`} title={f.original_name}>{f.original_name}</span>
+                                      {f.detected && (f.detected.label || f.detected.from) && (
+                                        <span className={`ml-auto shrink-0 inline-flex items-center gap-1.5 text-[11px] whitespace-nowrap ${f.detected.recognized ? 'text-muted-foreground' : 'text-amber-700'}`}
+                                          title={`${f.detected.label ?? ''} : ${f.detected.recognized ? 'lu par un lecteur dédié (chiffres exacts)' : 'format non reconnu, lu par l\'IA de secours (à vérifier)'}`}>
+                                          <span className={`w-1.5 h-1.5 rounded-full ${f.detected.recognized ? 'bg-emerald-500' : 'bg-amber-500'}`} />
+                                          {hasKinds ? '' : `${f.detected.label} · `}{f.detected.from ? fmtRange(f.detected.from, f.detected.to) : f.detected.label}
+                                        </span>
+                                      )}
+                                    </div>
+                                    {missingContent.has(f.id) && <span className="block text-xs font-medium text-destructive" title="La ligne existe mais le fichier n'est plus dans le stockage : il ne sera pas lu.">Contenu manquant : redépose-le</span>}
+                                  </td>
+                                  <td className="px-3 py-1.5">
+                                    {hasKinds && <FileKindSelect detected={f.detected} ignored={f.doc_role === 'ignore'} disabled={!!busy} onChange={(v) => changeKind(f, v)} />}
+                                    {!hasKinds && (!f.detected?.recognized || f.doc_role)
+                                      ? <select value={f.doc_role ?? ''} title="Catégorie du document (format non reconnu)"
+                                          onChange={(e) => setFileMeta(f, { doc_role: e.target.value || null })}
+                                          className="text-xs border rounded px-1 py-0.5 bg-background max-w-full">
+                                          {docCats.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
+                                        </select>
+                                      : !hasKinds && <span className="text-xs text-muted-foreground">reconnu</span>}
+                                  </td>
+                                  <td className="px-3 py-1.5 hidden lg:table-cell">
+                                    <input defaultValue={f.doc_note ?? ''} placeholder="ajouter un commentaire"
+                                      onBlur={(e) => { const v = e.target.value || null; if (v !== (f.doc_note ?? null)) setFileMeta(f, { doc_note: v }); }}
+                                      className="w-full text-xs border border-transparent hover:border-border focus:border-border rounded px-1.5 py-1 bg-transparent focus:bg-background outline-none" />
+                                  </td>
+                                  <td className="px-1 py-1.5 text-center">
+                                    <button className="h-7 w-7 inline-grid place-items-center rounded text-muted-foreground hover:text-destructive hover:bg-muted" onClick={() => deleteFile(f)} disabled={busy === 'files'}
+                                      title="Supprimer ce fichier" aria-label={`Supprimer ${f.original_name}`}>
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
+                    <p className="mt-2 text-xs text-muted-foreground">Glisse d'autres fichiers ici pour les ajouter. Survole une ligne pour voir ce que le moteur fera de la pièce. Une source branchée dans <button type="button" className="underline hover:text-foreground" onClick={() => setTab('sources')}>Connecteurs</button> remplace l'export correspondant.</p>
+                  </section>
 
-            {/* Données attendues du dossier (phase 59) : ce qu'on attend du client, son lien de dépôt, les relances. */}
-            <DocRequestsPanel clientId={id!} clientName={client.name} activitySlug={(client as any)?.activity_types?.slug} userId={user?.id ?? null} onChange={loadFiles} />
-
-            <div className="grid gap-5 items-start xl:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
-              <div className="min-w-0 space-y-5">
-              <Section id={stepAnchor('gather')} step={1} title="Rassembler les pièces"
-                hint={<>Les exports et pièces du client pour {periodLabel(period)}, à comparer à ce que le secteur et le dossier attendent. Une source branchée dans <button type="button" className="underline text-foreground" onClick={() => setTab('sources')}>Connecteurs</button> remplace l'export correspondant.</>}
-                action={<div className="flex items-center gap-2 flex-wrap">
-                  <label>
-                    <input type="file" multiple className="hidden" onChange={(e) => { if (e.target.files?.length) uploadFiles(e.target.files); e.currentTarget.value = ''; }} />
-                    <span className={`inline-flex items-center h-9 px-3 text-sm font-medium rounded-md cursor-pointer transition-colors ${files.length ? 'border bg-card hover:bg-muted' : 'bg-primary text-primary-foreground hover:bg-primary/90'}`}>
-                      <FileUp className="w-3.5 h-3.5 mr-1.5" />{busy === 'files' ? 'Envoi…' : 'Déposer des fichiers'}
-                    </span>
-                  </label>
-                </div>}>
-                {files.length === 0 && <p className="text-sm text-muted-foreground mb-3">Aucune pièce pour {periodLabel(period)}. Dépose les exports du mois : chacun est reconnu dès le dépôt.</p>}
-                {sectorRows && <SectorChecklist rows={sectorRows} sectorLabel={(client as any)?.activity_types?.name ?? 'Restauration'} />}
-                {(() => { const waiting = docReqs.filter((r) => r.required && r.status === 'attendu'); return waiting.length > 0 && (
-                  <p className="mt-3 text-xs text-amber-800">Demandé au client et pas encore reçu : {waiting.map((r) => r.label).join(', ')}. Le lien de dépôt et les relances sont dans « Données attendues », au-dessus.</p>
-                ); })()}
-                <details className="mt-3">
-                  <summary className="cursor-pointer text-xs text-muted-foreground">Couverture des sources sur 6 mois</summary>
-                    <SourceCoverage clientId={id!} period={period} activity={(client as any)?.activity_types?.slug} refreshKey={files} />
-                </details>
-              </Section>
-
-              <Section id={stepAnchor('classify')} step={2} title={`Classer les pièces (${files.length})`}
-                hint="La nature de chaque pièce décide des postes qu'elle renseigne et de celle qui fait foi en cas d'écart."
-                action={<div className="flex items-center gap-2 flex-wrap">
-                  {hasKinds && files.length > 0 && (
-                    <Button size="sm" variant="outline" onClick={classify} disabled={!!busy}
-                      title="Donne à chaque fichier sa nature (rapport de caisse, inventaire, paie…) avant de lire les chiffres : tu vois d'avance comment chacun sera traité">
-                      {busy === 'classify' ? <><Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />Classement…</> : <><ListOrdered className="w-3.5 h-3.5 mr-1.5" />Classer</>}
-                    </Button>
-                  )}
-                </div>}>
-                {hasKinds && <FileKindSummary files={files} />}
-                {files.length === 0 && <p className="text-sm text-muted-foreground">Les pièces déposées à l'étape 1 s'afficheront ici, chacune avec sa nature.</p>}
-                {files.length > 0 && (
-                  <p className="text-xs text-muted-foreground">{hasKinds
-                    ? 'Chaque fichier a une nature, qui décide des postes qu\'il renseigne et de la source qui fait foi en cas d\'écart. Elle est devinée au dépôt ; « Classer » complète avec l\'IA, et tu peux la changer à la main.'
-                    : 'Chaque fichier est reconnu au dépôt. Un commentaire suffit pour préciser le contexte ; le rôle ne se choisit que pour un format non reconnu.'}</p>
-                )}
-                {/* Une ligne par fichier : à gauche ce qu'il est et ce que le moteur en fera, à droite ce qu'on peut régler. */}
-                <ul className="mt-2 text-sm divide-y border-t">
-                  {files.map((f) => (
-                    <li key={f.id} className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1.5 py-2.5 items-start">
-                      <div className="min-w-0">
-                        <span className="font-medium break-words">{f.original_name}</span>
-                        {f.detected && (f.detected.label || f.detected.from) && (
-                          <span className={`ml-1.5 text-[11px] px-1.5 py-0.5 rounded whitespace-nowrap ${f.detected.recognized ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}
-                            title={f.detected.recognized ? 'Lu par un lecteur dédié (chiffres exacts)' : 'Format non reconnu : lu par l\'IA de secours (à vérifier)'}>
-                            {f.detected.label}{f.detected.from ? ` · ${fmtRange(f.detected.from, f.detected.to)}` : ''}
-                          </span>
-                        )}
-                        {missingContent.has(f.id) && <span className="block text-xs font-medium text-destructive" title="La ligne existe mais le fichier n'est plus dans le stockage : il ne sera pas lu. Redépose-le.">⚠ contenu manquant — redépose-le</span>}
+                  <aside className="surface p-5 min-w-0 xl:sticky xl:top-20">
+                    <h2 className="font-semibold mb-1">Ce qui manque</h2>
+                    {(() => { const waiting = docReqs.filter((r) => r.required && r.status === 'attendu'); return waiting.length > 0 && (
+                      <div className="mb-3 rounded-md bg-amber-50 border border-amber-200 px-3 py-2 text-xs text-amber-900">
+                        <b>Demandé au client, pas encore reçu :</b> {waiting.map((r) => r.label).join(', ')}.
                       </div>
-                      <div className="flex items-center gap-1.5">
-                        {/* Rôle imposé : seulement si la reconnaissance échoue (ou s'il a déjà été forcé). */}
-                        {hasKinds && <FileKindSelect detected={f.detected} ignored={f.doc_role === 'ignore'} disabled={!!busy} onChange={(v) => changeKind(f, v)} />}
-                        {!hasKinds && (!f.detected?.recognized || f.doc_role) && (
-                          <select value={f.doc_role ?? ''} title="Catégorie du document (format non reconnu)"
-                            onChange={(e) => setFileMeta(f, { doc_role: e.target.value || null })}
-                            className="text-xs border rounded px-1 py-0.5 bg-background">
-                            {docCats.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
-                          </select>
-                        )}
-                        <button className="h-6 w-6 grid place-items-center rounded text-muted-foreground hover:text-destructive hover:bg-muted" onClick={() => deleteFile(f)} disabled={busy === 'files'}
-                          title="Supprimer ce fichier" aria-label={`Supprimer ${f.original_name}`}>
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                      <div className="col-span-2 flex items-start gap-3 flex-wrap [&>p]:basis-0 [&>p]:flex-1 [&>p]:min-w-[200px] [&>p]:pl-0">
-                        {hasKinds && <FileKindNote detected={f.detected} ignored={f.doc_role === 'ignore'} />}
-                        <input defaultValue={f.doc_note ?? ''} placeholder="commentaire…"
-                          onBlur={(e) => { const v = e.target.value || null; if (v !== (f.doc_note ?? null)) setFileMeta(f, { doc_note: v }); }}
-                          className="text-xs border rounded px-1.5 py-1 bg-background w-44 ml-auto" />
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-                {files.some((f: any) => !f.detected && !missingContent.has(f.id)) && (
-                  <button className="mt-2 text-xs underline text-muted-foreground hover:text-foreground" onClick={analyzeMissing} disabled={!!busy}>
-                    Reconnaître les fichiers déjà déposés ({files.filter((f: any) => !f.detected && !missingContent.has(f.id)).length})
-                  </button>
-                )}
-              </Section>
-              </div>
+                    ); })()}
+                    {sectorRows
+                      ? <SectorChecklist rows={sectorRows} />
+                      : <p className="text-sm text-muted-foreground">Pas de liste de pièces type pour cette activité : suis les demandes au client, en dessous.</p>}
+                    <details className="mt-3 border-t pt-2">
+                      <summary className="cursor-pointer text-xs text-muted-foreground">Couverture des sources sur 6 mois</summary>
+                      <SourceCoverage clientId={id!} period={period} activity={(client as any)?.activity_types?.slug} refreshKey={files} />
+                    </details>
+                  </aside>
+                </div>
+                {/* Demandes au client (phase 59), repliées : la liste, le lien de dépôt et les relances. */}
+                <DocRequestsPanel collapsible clientId={id!} clientName={client.name} activitySlug={(client as any)?.activity_types?.slug} userId={user?.id ?? null} onChange={loadFiles} />
+              </>
+            )}
 
-              {/* Étapes 3 et 4 : empilées dans la colonne de droite. */}
-              <div className="min-w-0 space-y-5">
-                <Section id={stepAnchor('read')} step={3} title="Lecture par l'IA" hint="L'IA lit les fichiers, reconstitue les chiffres et pose ses questions ici."
-                  action={<div className="flex items-center gap-2 flex-wrap">
+            {dataView === 'read' && (
+              <div className="grid gap-5 items-start xl:grid-cols-[minmax(0,1fr)_420px] 2xl:grid-cols-[minmax(0,1fr)_500px]">
+                <section className="surface p-5 min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap mb-3">
+                    <h2 className="font-semibold mr-auto">Lecture par l'IA</h2>
                     {hasKinds && sd && (
                       <Button size="sm" variant="ghost" onClick={() => standardize(true)} disabled={!!busy}
-                        title="Un fichier déjà lu n'est pas relu : la même pièce donne toujours les mêmes chiffres. Ce bouton force une nouvelle lecture de tous les fichiers par l'IA.">
-                        Relire les fichiers
+                        title="Un fichier déjà lu n'est pas relu : la même pièce donne toujours les mêmes chiffres. Ce bouton force une nouvelle lecture de tous les fichiers.">
+                        Relire tous les fichiers
                       </Button>
                     )}
                     {months.length > 1 && (
                       <Button size="sm" variant="outline" onClick={standardizeAll} disabled={!!busy}
-                        title={`Tes exports couvrent ${months.length} mois (${periodLabel(months[0])} → ${periodLabel(months[months.length - 1])}) : standardise-les tous d'un coup.`}>
+                        title={`Tes exports couvrent ${months.length} mois (${periodLabel(months[0])} → ${periodLabel(months[months.length - 1])}) : lis-les tous d'un coup.`}>
                         Tous les mois ({months.length})
                       </Button>
                     )}
-                    <Button size="sm" variant={sd ? 'outline' : 'default'} onClick={() => standardize()} disabled={!!busy}>
-                      {busy === 'standardize' ? <><Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />Lecture…</> : <><Wand2 className="w-3.5 h-3.5 mr-1.5" />{sd ? 'Relancer la lecture' : 'Standardiser (IA)'}</>}
+                    <Button size="sm" variant={sd ? 'outline' : 'default'} onClick={() => standardize()} disabled={!!busy || !files.length}>
+                      {busy === 'standardize' ? <><Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />Lecture…</> : <><Wand2 className="w-3.5 h-3.5 mr-1.5" />{sd ? 'Relancer la lecture' : 'Lancer la lecture'}</>}
                     </Button>
-                  </div>}>
+                  </div>
                   {(busy === 'standardize' || stdProgress) && (
                     <div className="mb-3">
                       <p className="text-sm text-primary flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />
-                        {stdProgress ? `${stdProgress.step} — ${stdProgress.done}/${stdProgress.total} fichiers (les fichiers déjà lus sont gardés en mémoire).` : 'Le moteur lit tes documents et reconstitue les chiffres…'}
+                        {stdProgress ? `${stdProgress.step} : ${stdProgress.done}/${stdProgress.total} fichiers (les fichiers déjà lus sont gardés en mémoire).` : 'Le moteur lit tes documents et reconstitue les chiffres…'}
                       </p>
                       {stdProgress && stdProgress.total > 0 && (
                         <div className="mt-1.5 h-1.5 rounded-full bg-muted overflow-hidden"><div className="h-full bg-primary transition-all" style={{ width: `${Math.round((stdProgress.done / stdProgress.total) * 100)}%` }} /></div>
@@ -1058,11 +1104,12 @@ export default function AdminClientCockpit() {
                   )}
                   {!sd && busy !== 'standardize' && (
                     <p className="text-sm text-muted-foreground mb-4">{files.length
-                      ? 'Les fichiers sont là : lance la lecture. Les questions de l\'IA (pièces manquantes, soldes, contreparties à qualifier) s\'afficheront ici.'
-                      : 'Dépose d\'abord les pièces du mois (étape 1) et classe-les (étape 2), puis lance la lecture.'}</p>
+                      ? 'Les pièces sont là : lance la lecture. Les questions de l\'IA (pièces manquantes, soldes, contreparties à qualifier) s\'afficheront ici.'
+                      : 'Dépose d\'abord les pièces du mois, puis lance la lecture.'}</p>
                   )}
                   {sd && missing.length === 0 && (
-                    <p className="text-sm text-[hsl(var(--good))] flex items-center gap-1.5 mb-4"><CheckCircle2 className="w-4 h-4" />Lecture faite, aucune pièce manquante signalée.</p>
+                    <p className="text-sm text-[hsl(var(--good))] flex items-center gap-1.5 mb-4"><CheckCircle2 className="w-4 h-4" />Lecture faite, aucune question en attente.
+                      <button type="button" className="ml-1 underline" onClick={() => setDataView('review')}>Vérifier les chiffres</button></p>
                   )}
                   {sd && (
                     <StructuredAnswers
@@ -1086,64 +1133,105 @@ export default function AdminClientCockpit() {
                     })}
                   />
                   <CounterpartiesPanel context={(currentContext as any)?.data} busy={busy === 'counterparties'} onApply={applyCpOps} />
-                  {/* Replié par défaut : les questions de l'IA se traitent au-dessus, ceci sert aux précisions libres. */}
-                  <details className="border rounded-lg bg-background">
-                    <summary className="cursor-pointer px-3 py-2 text-sm font-medium">Préciser ou corriger en langage naturel</summary>
-                    <div className="px-3 pb-3">
-                      <AssistantChat
-                        placeholder="Ex : « le CA de mars ne sera pas dispo », « ajoute une ligne marge brute = 5000 », « regroupe les charges »…"
-                        onSend={async (message, history) => applyAnswer(message, history)}
-                      />
-                    </div>
-                  </details>
-                </Section>
-
-                <Section id={stepAnchor('review')} step={4} title="Vérifier et valider" hint={isTemplate || !sd ? 'Relis les chiffres, corrige si besoin, puis valide : c\'est ce qui alimente le dashboard.' : 'Relis les chiffres, corrige si besoin, puis enregistre.'}
-                  action={<div className="flex items-center gap-2 flex-wrap">
-                    {validated && <span className="text-xs inline-flex items-center gap-1 px-2 py-1 rounded-full bg-emerald-100 text-emerald-700">✓ Validé</span>}
-                    {isTemplate && pendingEdits.length > 0 && <>
-                      <input value={correctionNote} onChange={(e) => setCorrectionNote(e.target.value)} maxLength={200}
-                        placeholder="Pourquoi ? (ex. facture Jebsen oubliée)" title="Motif gardé avec la correction, visible dans l'origine du chiffre"
-                        className="h-8 w-56 bg-background border rounded-md px-2 text-xs outline-none focus:ring-2 focus:ring-primary/30" />
-                      <Button size="sm" variant="outline" onClick={saveCorrections} disabled={!!busy}>
-                        {busy === 'save-corrections' ? <><Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />Enregistrement…</> : `Enregistrer mes corrections (${pendingEdits.length})`}
-                      </Button>
-                    </>}
-                    {isTemplate
-                      ? <Button size="sm" onClick={validate} disabled={!!busy || !sd || pendingEdits.length > 0 || sd?.data?.meta?.validation?.ok === false}
-                          title={pendingEdits.length ? 'Enregistre d\'abord tes corrections' : sd?.data?.meta?.validation?.ok === false ? `Points bloquants : ${(sd.data.meta.validation.blocking ?? []).join(' · ')}` : undefined}>
-                          {busy === 'validate' ? <><Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />…</> : 'Valider'}
-                        </Button>
-                      : <Button size="sm" onClick={saveStandardized} disabled={!!busy || !sd}>
-                          {busy === 'save-sd' ? <><Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />…</> : 'Enregistrer'}
-                        </Button>}
-                  </div>}>
-                  {!sd
-                    ? <p className="text-sm text-muted-foreground">Les chiffres du mois s'afficheront ici après la lecture (étape 3).</p>
-                    : isTemplate
-                      ? <>
-                          {sd?.data?.meta?.validation?.ok === false && (
-                            <p className="mb-3 text-xs rounded-md border border-red-200 bg-red-50 text-red-800 px-3 py-2">
-                              Validation bloquée tant que ces points ne sont pas réglés : {(sd.data.meta.validation.blocking ?? []).join(' · ')}
-                            </p>)}
-                          {pendingEdits.length > 0 && (
-                            <p className="mb-3 text-xs rounded-md border border-amber-200 bg-amber-50 text-amber-900 px-3 py-2">
-                              {pendingEdits.length} correction{pendingEdits.length > 1 ? 's' : ''} en cours ({pendingEdits.map((e) => e.label).join(', ')}).
-                              Enregistre-les : elles seront gardées pour ce mois même si les pièces sont relues, et les ratios recalculés.
-                            </p>)}
-                          <StandardizedReview data={editData} onInputChange={setInputValue} files={files} />
-                        </>
-                      : <StandardizedTableEditor value={editData} onChange={setEditData} />}
-                  {dataDone && (
-                    <div className="mt-4 pt-4 border-t flex items-center gap-2 flex-wrap text-sm">
-                      <span className="text-muted-foreground mr-auto">Chiffres prêts. Contrôle leur origine, ou passe au rapport.</span>
-                      <Button size="sm" variant="outline" onClick={() => setTab('audit')}><FileSearch className="w-3.5 h-3.5 mr-1.5" />Auditer</Button>
-                      <Button size="sm" onClick={() => setTab('dashboard')}>{dash ? 'Voir le dashboard' : 'Générer le dashboard'}<ArrowRight className="w-3.5 h-3.5 ml-1.5" /></Button>
-                    </div>
-                  )}
-                </Section>
+                </section>
+                <aside className="surface p-5 min-w-0 xl:sticky xl:top-20">
+                  <h2 className="font-semibold">Préciser ou corriger en langage naturel</h2>
+                  <p className="text-xs text-muted-foreground mb-3">Pour ce que les questions ne couvrent pas. L'IA relit les pièces avec ta consigne.</p>
+                  <AssistantChat
+                    placeholder="Ex : « le CA de mars ne sera pas dispo », « ajoute une ligne marge brute = 5000 », « regroupe les charges »…"
+                    onSend={async (message, history) => applyAnswer(message, history)}
+                  />
+                </aside>
               </div>
-            </div>
+            )}
+
+            {dataView === 'review' && (
+              !sd ? (
+                <div className="surface p-8 text-center text-sm text-muted-foreground">
+                  Les chiffres de {periodLabel(period)} s'afficheront ici après la lecture.
+                  <div className="mt-3"><Button size="sm" onClick={() => setDataView(files.length ? 'read' : 'pieces')}>{files.length ? 'Aller à la lecture' : 'Déposer les pièces'}</Button></div>
+                </div>
+              ) : !isTemplate ? (
+                <section className="surface p-5 min-w-0"><StandardizedTableEditor value={editData} onChange={setEditData} /></section>
+              ) : (
+                <div className="grid gap-5 items-start xl:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] min-[2200px]:grid-cols-[minmax(0,1fr)_960px]">
+                  <section className="surface p-5 min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap mb-3">
+                      <h2 className="font-semibold mr-auto">Chiffres de {periodLabel(period)}</h2>
+                      <div className="inline-flex rounded-lg border p-0.5 text-sm" role="tablist" aria-label="Filtre des chiffres">
+                        {checkIds.size > 0 && (
+                          <button type="button" role="tab" aria-selected={figFilter === 'check'} onClick={() => setFigFilter('check')}
+                            className={`px-3 py-1 rounded-md ${figFilter === 'check' ? 'bg-amber-100 text-amber-900 font-medium' : 'text-muted-foreground hover:text-foreground'}`}>
+                            À vérifier ({checkIds.size})
+                          </button>
+                        )}
+                        <button type="button" role="tab" aria-selected={figFilter === 'all' || !checkIds.size} onClick={() => setFigFilter('all')}
+                          className={`px-3 py-1 rounded-md ${figFilter === 'all' || !checkIds.size ? 'bg-muted text-foreground font-medium' : 'text-muted-foreground hover:text-foreground'}`}>
+                          Tous ({reviewRows.length})
+                        </button>
+                      </div>
+                    </div>
+                    {sd?.data?.meta?.validation?.ok === false && (
+                      <p className="mb-3 text-xs rounded-md border border-red-200 bg-red-50 text-red-800 px-3 py-2">
+                        Validation bloquée tant que ces points ne sont pas réglés : {(sd.data.meta.validation.blocking ?? []).join(' · ')}
+                      </p>)}
+                    <StandardizedReview data={editData} onInputChange={setInputValue} files={files}
+                      onlyIds={figFilter === 'check' && checkIds.size ? checkIds : null}
+                      selectedId={selRow?.id ?? null}
+                      onSelect={(r) => setSelRow((cur) => (cur?.id === r.id ? cur : { id: r.id, ref: 0 }))}
+                      onOpenSource={(r, _refs, i) => setSelRow({ id: r.id, ref: i })} />
+                  </section>
+                  <aside className="surface min-w-0 overflow-hidden xl:sticky xl:top-20 h-[70vh] xl:h-[calc(100vh-11rem)] min-h-[480px] flex flex-col">
+                    {selected
+                      ? <SourceDocPane className="flex-1" refs={selectedRefs} index={selRow?.ref ?? 0} title={selected.label}
+                          value={typeof selected.value === 'number' ? selected.value : null} unit={selected.unit ?? null}
+                          empty={selected.derived
+                            ? <>Chiffre calculé : son détail est dans le tableau, sous « voir le calcul ».</>
+                            : <>Ce chiffre ne vient pas d'une pièce{selected.source ? <> : <b className="text-foreground">{selected.source}</b></> : ''}. Corrige-le dans le tableau si besoin.</>}
+                          actions={nextToCheck && (
+                            <div className="pt-1"><Button size="sm" variant="outline" onClick={() => setSelRow({ id: nextToCheck.id, ref: 0 })}>
+                              Chiffre suivant à vérifier : {nextToCheck.label}<ArrowRight className="w-3.5 h-3.5 ml-1.5" />
+                            </Button></div>
+                          )} />
+                      : <div className="p-6 text-sm text-muted-foreground">Clique sur un chiffre : sa pièce s'ouvre ici, à l'endroit d'où il vient.</div>}
+                  </aside>
+                </div>
+              )
+            )}
+
+            {/* Bas de page toujours visible dans Vérifier : où on en est, et Valider. */}
+            {dataView === 'review' && sd && (
+              <div className="sticky bottom-0 z-20 surface px-4 py-3 flex items-center gap-x-4 gap-y-2 flex-wrap shadow-[0_-6px_16px_-8px_rgba(0,0,0,0.15)]">
+                <span className="text-sm text-muted-foreground mr-auto">
+                  <b className="text-foreground num">{reviewRows.filter((r: any) => !r.derived && !needsCheck(r)).length}</b> chiffres sûrs
+                  {' · '}<b className={liveToCheck ? 'text-amber-700 num' : 'text-foreground num'}>{liveToCheck}</b> à vérifier
+                  {missingEssential > 0 && <> · <button type="button" className="text-destructive underline" onClick={() => setDataView('pieces')}>{missingEssential} pièce{missingEssential > 1 ? 's' : ''} essentielle{missingEssential > 1 ? 's' : ''} manquante{missingEssential > 1 ? 's' : ''}</button></>}
+                </span>
+                {isTemplate && pendingEdits.length > 0 && <>
+                  <span className="text-xs text-amber-800" title={pendingEdits.map((e) => e.label).join(', ')}>{pendingEdits.length} correction{pendingEdits.length > 1 ? 's' : ''} non enregistrée{pendingEdits.length > 1 ? 's' : ''}</span>
+                  <input value={correctionNote} onChange={(e) => setCorrectionNote(e.target.value)} maxLength={200}
+                    placeholder="Pourquoi ? (ex. facture Jebsen oubliée)" title="Motif gardé avec la correction, visible dans l'origine du chiffre"
+                    className="h-8 w-56 bg-background border rounded-md px-2 text-xs outline-none focus:ring-2 focus:ring-primary/30" />
+                  <Button size="sm" variant="outline" onClick={saveCorrections} disabled={!!busy}>
+                    {busy === 'save-corrections' ? <><Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />Enregistrement…</> : 'Enregistrer mes corrections'}
+                  </Button>
+                </>}
+                {dataDone && <>
+                  {validated && <span className="text-xs inline-flex items-center gap-1 px-2 py-1 rounded-full bg-emerald-100 text-emerald-700"><Check className="w-3 h-3" />Validé</span>}
+                  <Button size="sm" variant="ghost" onClick={() => setTab('audit')}><FileSearch className="w-3.5 h-3.5 mr-1.5" />Auditer</Button>
+                </>}
+                {isTemplate
+                  ? validated
+                    ? <Button size="sm" onClick={() => setTab('dashboard')}>{dash ? 'Voir le rapport' : 'Générer le rapport'}<ArrowRight className="w-3.5 h-3.5 ml-1.5" /></Button>
+                    : <Button size="sm" onClick={validate} disabled={!!busy || pendingEdits.length > 0 || sd?.data?.meta?.validation?.ok === false}
+                        title={pendingEdits.length ? 'Enregistre d\'abord tes corrections' : sd?.data?.meta?.validation?.ok === false ? `Points bloquants : ${(sd.data.meta.validation.blocking ?? []).join(' · ')}` : undefined}>
+                        {busy === 'validate' ? <><Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />…</> : 'Valider le mois'}
+                      </Button>
+                  : <Button size="sm" onClick={saveStandardized} disabled={!!busy}>
+                      {busy === 'save-sd' ? <><Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />…</> : 'Enregistrer'}
+                    </Button>}
+              </div>
+            )}
           </>
         )}
 

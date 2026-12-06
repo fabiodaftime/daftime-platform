@@ -1,83 +1,71 @@
-// Guide du mois (page Données) : les 4 étapes, leur état, et l'étape à faire maintenant. Un clic mène à l'étape.
-// Et la liste des pièces attendues pour le secteur (ce qui fait foi, ce qui est lu à défaut, ce qui manque).
-import { AlertTriangle, ArrowRight, CheckCircle2, CircleDashed, OctagonX } from 'lucide-react';
+// Page Données : la barre d'étapes (3 vues, leur état, l'action à faire maintenant) et la couverture des pièces du
+// secteur en liste compacte (ce qui fait foi, ce qui est lu à défaut, ce qui manque).
+import { AlertTriangle, ArrowRight, Check, CheckCircle2, OctagonX } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { currentStep, type CoverRow, type GuideStep } from '../../../supabase/functions/_shared/dataGuide';
+import type { CoverRow, DataView, DataViewKey, GuideStep } from '../../../supabase/functions/_shared/dataGuide';
 
-const STATE: Record<GuideStep['state'], { cls: string; Icon: typeof CheckCircle2; label: string }> = {
-  done: { cls: 'text-emerald-700', Icon: CheckCircle2, label: 'fait' },
-  todo: { cls: 'text-muted-foreground', Icon: CircleDashed, label: 'à faire' },
-  warn: { cls: 'text-amber-700', Icon: AlertTriangle, label: 'à reprendre' },
-  blocked: { cls: 'text-red-700', Icon: OctagonX, label: 'bloqué' },
+const BADGE: Record<GuideStep['state'], { cls: string; title: string }> = {
+  done: { cls: 'bg-[hsl(var(--good)/0.14)] text-[hsl(var(--good))]', title: 'fait' },
+  todo: { cls: 'bg-muted text-muted-foreground', title: 'à faire' },
+  warn: { cls: 'bg-amber-100 text-amber-800', title: 'à reprendre' },
+  blocked: { cls: 'bg-red-100 text-red-700', title: 'bloqué' },
 };
 
-export const stepAnchor = (key: GuideStep['key']) => `donnees-${key}`;
-
-/** Fait défiler jusqu'à l'étape et la signale un instant. */
-export function goToStep(key: GuideStep['key']) {
-  const el = document.getElementById(stepAnchor(key));
-  if (!el) return;
-  el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  el.classList.add('ring-2', 'ring-primary/40');
-  window.setTimeout(() => el.classList.remove('ring-2', 'ring-primary/40'), 1600);
-}
-
-export function DataGuide({ steps, onAction }: { steps: GuideStep[]; onAction?: (s: GuideStep) => void }) {
-  const now = currentStep(steps);
+/** Barre du haut de la page Données : le mois, les 3 vues cliquables, et un seul bouton pour la suite. */
+export function DataStepBar({ month, views, active, onPick, now, onAction }: {
+  month: string; views: DataView[]; active: DataViewKey; onPick: (v: DataViewKey) => void;
+  now: GuideStep | null; onAction: (s: GuideStep) => void;
+}) {
+  const cur = views.find((v) => v.key === active);
   return (
-    <div className="rounded-xl border bg-card p-4">
-      <div className="flex items-center gap-3 flex-wrap mb-3">
-        <h2 className="text-sm font-semibold">Où en est le mois</h2>
-        {now
-          ? <span className="text-sm text-muted-foreground">À faire maintenant : <b className="text-foreground">{now.cta}</b></span>
-          : <span className="text-sm text-emerald-700">Tout est fait : les chiffres alimentent le rapport.</span>}
-        {now && <Button size="sm" className="ml-auto" onClick={() => (onAction ? onAction(now) : goToStep(now.key))}>{now.cta}<ArrowRight className="w-3.5 h-3.5 ml-1.5" /></Button>}
+    <div className="surface px-4 py-3">
+      <div className="flex items-center gap-x-4 gap-y-2 flex-wrap">
+        <h1 className="text-base font-semibold whitespace-nowrap">Données <span className="capitalize">{month}</span></h1>
+        <ol className="flex items-center gap-1 flex-wrap" role="tablist" aria-label="Étapes du mois">
+          {views.map((v, i) => {
+            const on = v.key === active;
+            const b = BADGE[v.state];
+            return (
+              <li key={v.key} className="flex items-center gap-1">
+                {i > 0 && <span className="w-3 h-px bg-border" aria-hidden />}
+                <button type="button" role="tab" aria-selected={on} onClick={() => onPick(v.key)} title={`${b.title} : ${v.detail}`}
+                  className={`flex items-center gap-2 pl-1.5 pr-3 py-1.5 rounded-lg text-sm transition-colors ${on ? 'bg-primary/10 text-primary font-medium' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}`}>
+                  <span className={`w-6 h-6 rounded-full grid place-items-center text-xs num ${on && v.state !== 'done' ? 'bg-primary text-primary-foreground' : b.cls}`}>
+                    {v.state === 'done' ? <Check className="w-3.5 h-3.5" /> : v.state === 'warn' ? <AlertTriangle className="w-3.5 h-3.5" /> : v.state === 'blocked' ? <OctagonX className="w-3.5 h-3.5" /> : i + 1}
+                  </span>
+                  {v.title}
+                </button>
+              </li>
+            );
+          })}
+        </ol>
+        <div className="ml-auto flex items-center gap-3">
+          {now
+            ? <Button size="sm" onClick={() => onAction(now)}>{now.cta}<ArrowRight className="w-3.5 h-3.5 ml-1.5" /></Button>
+            : <span className="text-sm inline-flex items-center gap-1.5 text-[hsl(var(--good))] font-medium"><CheckCircle2 className="w-4 h-4" />Mois prêt pour le rapport</span>}
+        </div>
       </div>
-      <ol className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
-        {steps.map((s, i) => {
-          const st = STATE[s.state];
-          const isNow = now?.key === s.key;
-          return (
-            <li key={s.key}>
-              <button type="button" onClick={() => goToStep(s.key)}
-                className={`w-full h-full text-left rounded-lg border px-3 py-2.5 transition-colors hover:bg-muted/60 ${isNow ? 'border-primary bg-primary/5' : 'bg-background'}`}>
-                <span className="flex items-center gap-2 text-sm font-medium">
-                  <span className={`grid place-items-center w-5 h-5 rounded-full text-[11px] ${s.state === 'done' ? 'bg-emerald-100 text-emerald-700' : isNow ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground'}`}>{i + 1}</span>
-                  {s.title}
-                  <span className={`ml-auto inline-flex items-center gap-1 text-[11px] font-normal ${st.cls}`}><st.Icon className="w-3.5 h-3.5" />{st.label}</span>
-                </span>
-                <span className="block mt-1 text-xs text-muted-foreground leading-snug">{s.detail}</span>
-              </button>
-            </li>
-          );
-        })}
-      </ol>
+      {cur && <p className="mt-1.5 text-xs text-muted-foreground">{cur.steps.map((s) => s.detail).join(' ')}</p>}
     </div>
   );
 }
 
-/** Pièces attendues pour le secteur, par grand poste : ✓ la pièce qui fait foi, ~ une pièce de repli, ✗ rien. */
-export function SectorChecklist({ rows, sectorLabel }: { rows: CoverRow[]; sectorLabel: string }) {
+/** Pièces attendues pour le secteur, une ligne par grand poste : ✓ la pièce qui fait foi, ~ une pièce de repli, ✗ rien. */
+export function SectorChecklist({ rows }: { rows: CoverRow[] }) {
   return (
-    <div className="rounded-lg border bg-background">
-      <div className="px-3 py-2 border-b text-xs font-medium">Pièces attendues pour le secteur : {sectorLabel}</div>
-      <ul className="divide-y text-sm">
-        {rows.map((r) => (
-          <li key={r.key} className="px-3 py-1.5 flex items-start gap-2">
-            <span className={`mt-0.5 w-4 text-center font-semibold ${r.state === 'ok' ? 'text-emerald-600' : r.state === 'partial' ? 'text-amber-600' : r.essential ? 'text-destructive' : 'text-muted-foreground'}`}>
-              {r.state === 'ok' ? '✓' : r.state === 'partial' ? '~' : r.essential ? '✗' : '·'}
-            </span>
-            <span className="min-w-0">
-              <span className="font-medium">{r.label}</span>{!r.essential && <span className="text-muted-foreground text-xs"> (utile)</span>}
-              <span className="block text-xs text-muted-foreground">
-                {r.state === 'ok' ? `${r.from} : la pièce qui fait foi.`
-                  : r.state === 'partial' ? `Lu dans « ${r.from} », à défaut. Plus fiable : ${r.hint}.`
-                  : `Manque ${r.hint}.`}
-              </span>
-            </span>
-          </li>
-        ))}
-      </ul>
-    </div>
+    <ul className="divide-y text-sm">
+      {rows.map((r) => (
+        <li key={r.key} className="py-1.5 flex items-start gap-2"
+          title={r.state === 'ok' ? `${r.from} : la pièce qui fait foi.` : r.state === 'partial' ? `Lu dans « ${r.from} », à défaut. Plus fiable : ${r.hint}.` : `Manque ${r.hint}.`}>
+          <span className={`mt-0.5 w-4 text-center font-semibold ${r.state === 'ok' ? 'text-emerald-600' : r.state === 'partial' ? 'text-amber-600' : r.essential ? 'text-destructive' : 'text-muted-foreground'}`}>
+            {r.state === 'ok' ? '✓' : r.state === 'partial' ? '~' : r.essential ? '✗' : '·'}
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className={r.state === 'ok' ? '' : 'font-medium'}>{r.label}</span>{!r.essential && <span className="text-muted-foreground text-xs"> (utile)</span>}
+            {r.state !== 'ok' && <span className="block text-xs text-muted-foreground">{r.state === 'partial' ? `À défaut : ${r.from}. Mieux : ${r.hint}.` : `Manque ${r.hint}.`}</span>}
+          </span>
+        </li>
+      ))}
+    </ul>
   );
 }
