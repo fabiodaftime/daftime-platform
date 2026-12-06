@@ -218,3 +218,36 @@ export async function removeLogin(admin: SupabaseClient, conn: Conn) {
   }
   await admin.from("src_connections").delete().eq("id", conn.id);
 }
+
+// Retour de Finverse Link : « state » vérifié (créé par un utilisateur ayant accès au dossier, 15 minutes, usage
+// unique), code échangé, banque enregistrée sur le dossier avec ses jetons dans Vault. Utilisé par finverse-callback
+// (appel de la page Finverse, sans session) et par finverse-connect « callback » (page de la plateforme).
+export const STATE_TTL_MS = 15 * 60_000;
+export type Attached = { client_id: string; user_id: string; bank: string; login_identity_id: string };
+export class StateError extends Error {}
+export async function finishLink(admin: SupabaseClient, code: string, state: string, userId?: string): Promise<Attached> {
+  const { data: st } = await admin.from("src_oauth_states").select("*").eq("state", state).maybeSingle();
+  if (!st || st.provider !== "finverse") throw new StateError("Lien de connexion expiré ou déjà utilisé. Relance la connexion depuis la plateforme.");
+  await admin.from("src_oauth_states").delete().eq("state", state); // usage unique
+  if (userId && st.user_id !== userId) throw new StateError("Cette connexion a été lancée depuis un autre compte.");
+  if (Date.now() - new Date(st.created_at).getTime() > STATE_TTL_MS) throw new StateError("Lien de connexion expiré. Relance la connexion depuis la plateforme.");
+  const { data: allowed } = await admin.rpc("has_client_access", { _user_id: st.user_id, _client_id: st.client_id });
+  if (allowed !== true) throw new StateError("Accès refusé à ce dossier");
+
+  const tokens = await exchangeCode(code);
+  let bank = "Banque", institution_id = "";
+  try { ({ bank, institution_id } = await describeLogin(tokens.access_token)); }
+  catch (e) { console.warn("finverse login_identity :", e instanceof Error ? e.message : e); } // nom relu à la première lecture
+
+  const { data: old } = await admin.from("src_connections").select("id, meta").eq("client_id", st.client_id).eq("provider", "finverse")
+    .eq("external_account_id", tokens.login_identity_id).maybeSingle();
+  const row = { client_id: st.client_id, provider: "finverse", nango_connection_id: null, external_account_id: tokens.login_identity_id, scopes: [], status: "active",
+    last_error: null, meta: { ...((old?.meta as Record<string, unknown> | null) ?? {}), bank_name: bank, institution_id } };
+  const { data: saved, error: se } = old
+    ? await admin.from("src_connections").update(row).eq("id", old.id).select("id").single()
+    : await admin.from("src_connections").insert(row).select("id").single();
+  if (se || !saved) throw se ?? new Error("connexion non enregistrée");
+  try { await saveTokens(admin, saved.id, tokens); }
+  catch (e) { if (!old) await admin.from("src_connections").delete().eq("id", saved.id); throw e; }
+  return { client_id: st.client_id, user_id: st.user_id, bank, login_identity_id: tokens.login_identity_id };
+}
