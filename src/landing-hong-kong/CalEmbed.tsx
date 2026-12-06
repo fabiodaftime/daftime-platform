@@ -8,7 +8,16 @@ import type { Cal } from './config';
 import { isInAppBrowser } from '@/lib/inApp';
 import { trackSchedule } from '@/lib/tracking';
 
-export function CalEmbed({ cal, page, onBooked }: { cal: Cal; page: string; onBooked?: () => void }) {
+export function CalEmbed({
+  cal, page, onBooked, preloadDesktop = false,
+}: {
+  cal: Cal;
+  page: string;
+  onBooked?: () => void;
+  /** Ordinateur : charge le calendrier en tâche de fond 2,5 s après l'arrivée, pour qu'il
+   *  soit prêt quand le bouton y fait défiler (page courte Émirats). */
+  preloadDesktop?: boolean;
+}) {
   const hostRef = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(false);
   const [loaded, setLoaded] = useState(false);
@@ -21,6 +30,8 @@ export function CalEmbed({ cal, page, onBooked }: { cal: Cal; page: string; onBo
   useEffect(() => {
     const host = hostRef.current;
     if (!host) return;
+    const desktop = preloadDesktop && window.matchMedia('(min-width: 768px)').matches;
+    const t = desktop ? window.setTimeout(() => setVisible(true), 2500) : undefined;
     if (!('IntersectionObserver' in window)) { setVisible(true); return; }
     const observer = new IntersectionObserver(
       (entries) => {
@@ -29,8 +40,8 @@ export function CalEmbed({ cal, page, onBooked }: { cal: Cal; page: string; onBo
       { rootMargin: '600px 0px' },
     );
     observer.observe(host);
-    return () => observer.disconnect();
-  }, []);
+    return () => { observer.disconnect(); if (t) window.clearTimeout(t); };
+  }, [preloadDesktop]);
 
   // Confirmation de réservation → conversion (no-op tant que le pixel n'est pas chargé).
   useEffect(() => {
