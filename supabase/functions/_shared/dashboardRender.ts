@@ -101,6 +101,16 @@ function fmt(value: number | null | undefined, unit = "", currency = "EUR"): str
 }
 // Montant en texte BRUT (jeton retiré) — pour les attributs HTML et libellés où on ne peut pas injecter de <span>.
 const fmtPlain = (value: number | null | undefined, unit = "", currency = "EUR"): string => detokMoney(fmt(value, unit, currency));
+
+/** Parts d'un tout : au plus `max` segments. Au-delà, les plus petits sont regroupés en un seul, pour que les
+ *  pourcentages restent calculés sur le TOUT (couper la liste changeait la base : « chaque 100 de CA » devenait
+ *  « chaque 100 de charges » dès que le résultat tombait au-delà du 8e segment). */
+export function shareRows<T extends { label: string; value: number; unit?: string }>(rows: T[], max = 8): { label: string; value: number; unit?: string }[] {
+  if (rows.length <= max) return rows;
+  const keep = new Set(rows.map((r, i) => ({ v: r.value, i })).sort((a, b) => b.v - a.v).slice(0, max - 1).map((x) => x.i));
+  const rest = rows.filter((_, i) => !keep.has(i));
+  return [...rows.filter((_, i) => keep.has(i)), { label: `Autres petits postes (${rest.map((r) => r.label.toLowerCase()).join(", ")})`, value: rest.reduce((s, r) => s + r.value, 0), unit: rest[0]?.unit }];
+}
 // Tuile de chiffre-clé : un grand montant dans une devise à code (« 1 460 000 HKD ») ne tient pas à la taille
 // nominale et serait tronqué — on réduit le corps plutôt que de couper le chiffre.
 const vSize = (text: string): string => (text.length > 12 ? " xl" : text.length > 9 ? " l" : "");
@@ -637,7 +647,7 @@ export function renderDashboard(ctx: RenderCtx, plan: DashPlan): string {
         return chCard(id, repLabel(w, "Classement"));
       }
       case "share": {
-        const rows = repRows(w, { positive: true }).slice(0, 8);
+        const rows = shareRows(repRows(w, { positive: true }).filter((r) => r.value > 0));
         if (rows.length < 2) return "";
         const total = rows.reduce((s, r) => s + r.value, 0) || 1;
         const seg = rows.map((r, i) => `<div class="sh-seg" style="width:${((r.value / total) * 100).toFixed(2)}%;background:${col(i)}" title="${esc(r.label)} : ${esc(fmtPlain(r.value, r.unit ?? "", ctx.currency))}"></div>`).join("");
