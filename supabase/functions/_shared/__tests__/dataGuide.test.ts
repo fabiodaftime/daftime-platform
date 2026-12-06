@@ -103,3 +103,44 @@ describe("page Données en 3 vues", () => {
       .toBe("le premier disponible parmi (« Coût matière », « Achats ») ÷ « CA » × 100");
   });
 });
+
+describe("poste tranché et variations du mois", () => {
+  it("un poste tranché par le conseiller n'est plus à vérifier", async () => {
+    const { isDecided, needsCheck } = await import("../dataGuide");
+    const decided = { value: 1200, confidence: "manual", source: "correction du conseiller : facture.pdf (inventaire) — choisi dans la vérification" };
+    expect(isDecided(decided)).toBe(true);
+    expect(needsCheck(decided)).toBe(false);
+    expect(isDecided({ confidence: "manual", source: "saisie manuelle" })).toBe(false);          // tapé, pas encore enregistré
+    expect(isDecided({ confidence: "manual", source: "fiche de l'établissement" })).toBe(false); // repris de l'onboarding
+    expect(isDecided({ confidence: "arbitrated", source: "correction du conseiller : x" })).toBe(false);
+  });
+
+  it("signale les fortes variations qui comptent, la plus forte d'abord", async () => {
+    const { monthDrift } = await import("../dataGuide");
+    const cur = [
+      { id: "ca", label: "CA", unit: "HKD", value: 410000 },
+      { id: "cash_end", label: "Trésorerie", unit: "HKD", value: 345000 },
+      { id: "food", label: "Matières", unit: "HKD", value: 130000 },
+      { id: "petit", label: "Frais bancaires", unit: "HKD", value: 900 },
+      { id: "fc_pct", label: "Food cost", unit: "%", value: 41 },
+      { id: "covers", label: "Couverts", unit: "nb", value: 2300 },
+      { id: "rent", label: "Loyer", unit: "HKD", value: null },
+      { id: "res", label: "Résultat", unit: "HKD", value: -20000, derived: true },
+    ];
+    const prev = [
+      { id: "ca", value: 400000 }, { id: "cash_end", value: 100000 }, { id: "food", value: 120000 },
+      { id: "petit", value: 300 }, { id: "fc_pct", value: 29 }, { id: "covers", value: 2250 },
+      { id: "rent", value: 80000 }, { id: "res", value: 15000 },
+    ];
+    const d = monthDrift(cur, prev, { ca: 410000 });
+    expect(d.map((x) => x.id)).toEqual(["rent", "cash_end", "res", "fc_pct"]);
+    expect(d[0].gone).toBe(true);
+    expect(Math.round(d[1].pct!)).toBe(245);
+    expect(d[3].delta).toBe(12);
+  });
+
+  it("rien sans mois précédent", async () => {
+    const { monthDrift } = await import("../dataGuide");
+    expect(monthDrift([{ id: "ca", label: "CA", value: 1 }], [])).toEqual([]);
+  });
+});

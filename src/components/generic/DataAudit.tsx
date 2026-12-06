@@ -1,13 +1,11 @@
-// Vue AUDIT (lecture seule) : dump brut et exhaustif de la donnée standardisée pour vérification.
-// Tout y est : chaque chiffre, sa provenance, sa fiabilité, le détail des calculs ; documents
-// analysés ; alertes ; breakdowns ; et le JSON brut. Filtrable + export CSV. L'édition reste dans « Données ».
+// Contrôle qualité › DÉTAILS TECHNIQUES (lecture seule) : la donnée standardisée à plat. Chaque chiffre, sa provenance,
+// sa fiabilité, le détail des calculs ; breakdowns ; JSON brut. Filtrable + copie CSV. Rien ne s'y décide : les
+// arbitrages se font dans Données › Vérifier, les contrôles et documents lus sont en haut du Contrôle qualité.
 import { useMemo, useState } from 'react';
-import { FileText, ShieldCheck, Info, CircleHelp, GitMerge, FunctionSquare, Copy, Check, AlertTriangle, Scale } from 'lucide-react';
-import { ControlsPanel } from './ControlsPanel';
+import { ShieldCheck, Info, CircleHelp, GitMerge, FunctionSquare, Copy, Check, Scale } from 'lucide-react';
 import { SourceRefChips } from './SourceDocViewer';
 import type { FileLite } from '../../../supabase/functions/_shared/provenance';
-import { SourceDecisions, type Candidate, type Decide } from './SourceDecisions';
-import { KIND_LABELS, isDocKind, type DocKind } from '../../../supabase/functions/_shared/docKinds';
+import type { Candidate } from './RowDecision';
 
 interface Trace { src: string; value: number }
 interface Row {
@@ -16,7 +14,6 @@ interface Row {
   confidence?: 'parsed' | 'single' | 'corroborated' | 'arbitrated' | 'conflict' | 'manual' | 'estimated';
   candidates?: Candidate[]; why?: string; auto?: number;
 }
-interface Classif { parser?: string; file?: string; role?: string; effRole?: string; manual?: boolean; revenueCandidate?: number | null; note?: string }
 
 const CONF: Record<string, { label: string; cls: string; Icon: typeof Info }> = {
   parsed: { label: 'fichier', cls: 'bg-teal-100 text-teal-700', Icon: ShieldCheck },
@@ -26,10 +23,6 @@ const CONF: Record<string, { label: string; cls: string; Icon: typeof Info }> = 
   conflict: { label: 'conflit', cls: 'bg-red-100 text-red-700', Icon: GitMerge },
   manual: { label: 'manuel', cls: 'bg-blue-100 text-blue-700', Icon: CircleHelp },
   estimated: { label: 'estimé', cls: 'bg-amber-50 text-amber-700', Icon: Info },
-};
-const ROLE: Record<string, string> = {
-  revenue: 'CA (facturé)', payment: 'Réception', bank: 'Banque', internal: 'Interne',
-  analytics: 'Analytics', ads: 'Publicité', accounting: 'Comptable',
 };
 const FUNCS = new Set(['present', 'coalesce', 'min', 'max', 'abs', 'round', 'true', 'false', 'null']);
 const nf = (n: number) => n.toLocaleString('fr-FR', { maximumFractionDigits: 2 });
@@ -42,16 +35,13 @@ const fmt = (v: number | string | null, unit?: string) => {
 const expand = (formula: string, valById: Record<string, number>) =>
   formula.replace(/[a-zA-Z_][a-zA-Z0-9_]*/g, (t) => (FUNCS.has(t) ? t : (typeof valById[t] === 'number' && Number.isFinite(valById[t]) ? nf(valById[t]) : t)));
 
-export function DataAudit({ data, activity, busy, onDecide, files = [] }: { data: any; activity?: string; busy?: boolean; onDecide?: Decide; files?: FileLite[] }) {
+export function DataAudit({ data, files = [] }: { data: any; activity?: string; files?: FileLite[] }) {
   const [q, setQ] = useState('');
   const [copied, setCopied] = useState(false);
 
   const sections: { key?: string; label: string; rows: Row[] }[] = Array.isArray(data?.sections) ? data.sections : [];
   const flags: { id?: string; label: string; severity: string }[] = Array.isArray(data?.flags) ? data.flags : [];
   const meta = data?.meta ?? {};
-  const classif: Classif[] = Array.isArray(meta.classification) ? meta.classification : [];
-  // Documents lus par l'IA, avec leur nature et le nombre de postes qu'ils ont renseignés (secteurs classés par nature).
-  const documents: { file: string; kind?: string | null; lines?: string[] }[] = Array.isArray(meta.documents) ? meta.documents : [];
   const fx = meta.fx as { reporting?: string; source?: string; detected?: string[] } | undefined;
   const breakdowns: Record<string, { label?: string; rows?: { label: string; value: number }[] }> = data?.breakdowns ?? {};
 
@@ -89,13 +79,10 @@ export function DataAudit({ data, activity, busy, onDecide, files = [] }: { data
 
   if (!sections.length) return <p className="text-sm text-muted-foreground">Aucune donnée standardisée à auditer pour ce mois.</p>;
 
-  const errs = flags.filter((f) => f.severity === 'error');
-  const warns = flags.filter((f) => f.severity === 'warn');
   const infos = flags.filter((f) => f.severity === 'info');
 
   return (
     <div className="space-y-4 text-sm">
-      <ControlsPanel controls={data?.controls} reliability={data?.reliability} />
       {/* Résumé */}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
         {meta.entity && <span><b>{meta.entity}</b></span>}
@@ -103,49 +90,13 @@ export function DataAudit({ data, activity, busy, onDecide, files = [] }: { data
         {meta.currency && <span className="text-muted-foreground">Devise {meta.currency}</span>}
         <span className="text-muted-foreground">{allRows.length} indicateurs</span>
         {typeof meta.sources_count === 'number' && <span className="text-muted-foreground">{meta.sources_count} source(s)</span>}
+        {fx && <span className="text-muted-foreground">Reporting {fx.reporting} · taux {fx.source}{fx.detected?.length ? ` · détecté : ${fx.detected.join(', ')}` : ''}</span>}
         {meta.validation && (
           <span className={`px-2 py-0.5 rounded-full ${meta.validation.ok ? 'bg-emerald-100 text-emerald-700' : 'bg-red-100 text-red-700'}`}>
             {meta.validation.ok ? '✓ validable' : 'bloquant'}
           </span>
         )}
       </div>
-
-      {/* Alertes */}
-      {[...errs, ...warns].length > 0 && (
-        <div className="space-y-1.5">
-          {errs.map((f, i) => <div key={`e${i}`} className="flex items-start gap-2 text-xs rounded-md border border-red-200 bg-red-50 text-red-800 px-3 py-1.5"><AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />{f.label}</div>)}
-          {warns.map((f, i) => <div key={`w${i}`} className="flex items-start gap-2 text-xs rounded-md border border-amber-200 bg-amber-50 text-amber-800 px-3 py-1.5"><AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />{f.label}</div>)}
-        </div>
-      )}
-
-      {/* Écarts entre documents : explication et décision */}
-      <SourceDecisions rows={allRows} activity={activity} busy={busy} onDecide={onDecide} />
-
-      {/* Documents analysés */}
-      {(classif.length > 0 || documents.length > 0 || fx) && (
-        <div className="border rounded-lg overflow-hidden">
-          <div className="bg-muted/50 px-3 py-2 border-b font-semibold text-xs flex items-center gap-2"><FileText className="w-4 h-4" />Documents analysés ({classif.length + documents.length})</div>
-          <div className="divide-y">
-            {classif.map((c, i) => (
-              <div key={i} className="px-3 py-1.5 text-xs flex flex-wrap items-center gap-x-3 gap-y-1">
-                <span className="font-medium">{c.file ?? '—'}</span>
-                {c.effRole && <span className="px-1.5 py-0.5 rounded-full bg-primary/10 text-primary">{ROLE[c.effRole] ?? c.effRole}{c.manual ? ' · imposé' : ''}</span>}
-                <span className="text-muted-foreground">via {c.parser ?? 'IA'}</span>
-                {typeof c.revenueCandidate === 'number' && <span className="text-muted-foreground">→ CA candidat {nf(c.revenueCandidate)}</span>}
-                {c.note && <span className="text-muted-foreground italic">{c.note}</span>}
-              </div>
-            ))}
-            {documents.map((d, i) => (
-              <div key={`d${i}`} className="px-3 py-1.5 text-xs flex flex-wrap items-center gap-x-3 gap-y-1">
-                <span className="font-medium">{d.file}</span>
-                <span className={`px-1.5 py-0.5 rounded-full ${isDocKind(d.kind) && d.kind !== 'other' ? 'bg-primary/10 text-primary' : 'bg-amber-50 text-amber-700'}`}>{isDocKind(d.kind) && d.kind !== 'other' ? KIND_LABELS[d.kind as DocKind] : 'Nature non déterminée'}</span>
-                <span className="text-muted-foreground">lu par l'IA · {d.lines?.length ? `${d.lines.length} poste${d.lines.length > 1 ? 's' : ''} : ${d.lines.join(', ')}` : 'aucun poste trouvé pour ce mois'}</span>
-              </div>
-            ))}
-            {fx && <div className="px-3 py-1.5 text-xs text-muted-foreground">Reporting {fx.reporting} · taux {fx.source}{fx.detected?.length ? ` · détecté : ${fx.detected.join(', ')}` : ''}</div>}
-          </div>
-        </div>
-      )}
 
       {/* Barre d'outils */}
       <div className="flex items-center gap-2">

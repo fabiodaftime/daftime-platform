@@ -1,10 +1,10 @@
 // Revue/AUDIT des données standardisées (template) : provenance visible par chiffre, documents
 // analysés (rôle + source), détail des calculs (formule + substitution), inputs éditables.
 // Le recalcul des dérivés + la validation sont gérés par le parent (édition → nouvelle version → régénération).
-import { AlertTriangle, Info, ShieldCheck, CircleHelp, GitMerge, FileText, FunctionSquare } from 'lucide-react';
+import { AlertTriangle, Info, ShieldCheck, CircleHelp, GitMerge, FileText, FunctionSquare, UserCheck } from 'lucide-react';
 import { SourceRefChips, rowRefs } from './SourceDocViewer';
 import type { FileLite, SourceRef } from '../../../supabase/functions/_shared/provenance';
-import { formulaInWords, needsCheck } from '../../../supabase/functions/_shared/dataGuide';
+import { formulaInWords, isDecided, needsCheck } from '../../../supabase/functions/_shared/dataGuide';
 
 export interface Row {
   id: string; label: string; value: number | string | null; unit?: string;
@@ -22,6 +22,7 @@ const CONF: Record<string, { label: string; cls: string; Icon: typeof Info }> = 
   arbitrated: { label: 'arbitré', cls: 'bg-amber-100 text-amber-800', Icon: GitMerge },
   conflict: { label: 'conflit', cls: 'bg-red-100 text-red-700', Icon: GitMerge },
   manual: { label: 'manuel', cls: 'bg-blue-100 text-blue-700', Icon: CircleHelp },
+  decided: { label: 'décidé', cls: 'bg-blue-100 text-blue-800', Icon: UserCheck },
   estimated: { label: 'estimé', cls: 'bg-amber-50 text-amber-700', Icon: Info },
 };
 
@@ -123,7 +124,7 @@ export function StandardizedReview({
             <tbody key={`${section.key ?? ''}-${si}`}>
               <tr><td colSpan={4} className="bg-muted/60 px-3 py-1 text-xs font-semibold text-muted-foreground border-b">{section.label}</td></tr>
               {section.rows.map((row, ri) => {
-                const conf = row.confidence ? CONF[row.confidence] : null;
+                const conf = isDecided(row) ? CONF.decided : row.confidence ? CONF[row.confidence] : null;
                 const sel = selectedId === row.id;
                 const check = needsCheck(row);
                 return (
