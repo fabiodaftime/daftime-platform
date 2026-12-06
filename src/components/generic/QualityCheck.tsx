@@ -129,7 +129,10 @@ export function QualityCheck({ data, period, prevMonths, decisions, activity, fi
                         {history.map((h) => <td key={h.period} className="px-3 py-1.5 text-right num text-muted-foreground whitespace-nowrap">{fmt(h.byId.get(d.id), d.unit)}</td>)}
                         <td className="px-3 py-1.5 text-right num font-medium whitespace-nowrap">{d.gone ? 'absent' : fmt(d.cur, d.unit)}</td>
                         <td className={`px-3 py-1.5 text-right num whitespace-nowrap ${d.gone ? 'text-red-700' : 'text-amber-800'}`}>
-                          {d.gone ? 'plus lu' : d.pct != null ? `${d.pct > 0 ? '+' : '−'}${nf(Math.abs(d.pct))} %` : `${(d.delta ?? 0) > 0 ? '+' : '−'}${nf(Math.abs(d.delta ?? 0), 1)} pts`}
+                          {d.gone ? 'plus lu'
+                            : d.pct != null ? `${d.pct > 0 ? '+' : '−'}${nf(Math.abs(d.pct))} %`
+                            : d.abs ? `${(d.delta ?? 0) > 0 ? '+' : '−'}${nf(Math.abs(d.delta ?? 0))}${d.unit ? ` ${d.unit}` : ''}`
+                            : `${(d.delta ?? 0) > 0 ? '+' : '−'}${nf(Math.abs(d.delta ?? 0), 1)} pts`}
                         </td>
                         <td className="px-3 py-1.5 text-right"><button type="button" onClick={() => onOpenRow(d.id)} className="text-xs text-primary hover:underline inline-flex items-center gap-1 whitespace-nowrap">Voir le chiffre<ArrowRight className="w-3 h-3" /></button></td>
                       </tr>

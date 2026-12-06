@@ -139,6 +139,21 @@ describe("poste tranché et variations du mois", () => {
     expect(d[3].delta).toBe(12);
   });
 
+  it("base proche de zéro : l'écart en montant, pas un pourcentage (variation de trésorerie du Pavillon)", async () => {
+    const { monthDrift } = await import("../dataGuide");
+    const cur = [
+      { id: "ca", label: "CA", unit: "HKD", value: 1460000 },
+      { id: "cash_var", label: "Variation de trésorerie", unit: "HKD", value: 153337 },
+      { id: "ebitda", label: "Résultat d'exploitation", unit: "HKD", value: 123500 },
+      { id: "fx", label: "Écart de change", unit: "HKD", value: 9000 },
+    ];
+    const prev = [{ id: "ca", value: 1450000 }, { id: "cash_var", value: -1718 }, { id: "ebitda", value: 210900 }, { id: "fx", value: 200 }];
+    const d = monthDrift(cur, prev, { ca: 1460000 });
+    expect(d.map((x) => x.id)).toEqual(["cash_var", "ebitda"]);   // fx : +8 800 sous 5 % du CA, pas signalé
+    expect(d[0]).toMatchObject({ abs: true, pct: null, delta: 155055 });
+    expect(Math.round(d[1].pct!)).toBe(-41);
+  });
+
   it("rien sans mois précédent", async () => {
     const { monthDrift } = await import("../dataGuide");
     expect(monthDrift([{ id: "ca", label: "CA", value: 1 }], [])).toEqual([]);
