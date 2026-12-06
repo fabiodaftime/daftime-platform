@@ -8,22 +8,22 @@ export const DOC_CHECKLIST: Record<string, ActivityChecklist> = {
   ecommerce: {
     label: 'E-commerce',
     docs: [
-      { cat: 'Ventes — Shopify (Analytics / Rapports)', items: [
-        { t: 'Ventes nettes par commande', req: true, note: 'export « Net sales by order » — CA net, commandes, remboursements, produits' },
-        { t: 'Nouveaux vs clients existants', req: true, note: 'export « New vs returning customers » — clé pour le CAC nouveau client' },
+      { cat: 'Ventes Shopify (Analytics / Rapports)', items: [
+        { t: 'Ventes nettes par commande', req: true, note: 'export « Net sales by order » : CA net, commandes, remboursements, produits' },
+        { t: 'Nouveaux vs clients existants', req: true, note: 'export « New vs returning customers », clé pour le CAC nouveau client' },
         { t: 'Sessions par pays + taux de conversion', note: '« Sessions by location », « Conversion rate »' },
         { t: 'Export Produits avec « Cost per item »', note: 'récupère le coût produit par SKU si la colonne est remplie' },
       ] },
-      { cat: 'Paiements — PSP (Stripe / Shopify Payments / PayPal)', items: [
-        { t: 'Relevé des frais', req: true, note: '« All fees » / « Balance summary » — frais réels (3–5 % du CA)' },
+      { cat: 'Paiements PSP (Stripe / Shopify Payments / PayPal)', items: [
+        { t: 'Relevé des frais', req: true, note: '« All fees » / « Balance summary » : frais réels (3 à 5 % du CA)' },
         { t: 'Paiements par méthode / passerelle', note: '« Net payments by gateway/method » (+ par pays)' },
-        { t: 'Historique des versements (payouts)', note: 'délais réels — clé trésorerie' },
+        { t: 'Historique des versements (payouts)', note: 'délais réels, clé pour la trésorerie' },
       ] },
       { cat: 'Banque', items: [
         { t: 'Relevé(s) bancaire(s) du mois', req: true, note: 'tous les comptes, toutes les devises' },
       ] },
       { cat: 'Publicité (si le shop fait de la pub)', items: [
-        { t: 'Export du gestionnaire de pubs', req: true, note: 'Meta / Google / TikTok — dépense par campagne (+ CA attribué)' },
+        { t: 'Export du gestionnaire de pubs', req: true, note: 'Meta / Google / TikTok : dépense par campagne (+ CA attribué)' },
         { t: 'Compta si dispo', note: 'compte de résultat / bilan, factures fournisseurs, TVA' },
       ] },
     ],
@@ -63,18 +63,18 @@ export const DOC_CHECKLIST: Record<string, ActivityChecklist> = {
   restaurant: {
     label: 'Restauration',
     docs: [
-      { cat: 'Ventes — caisse', items: [
+      { cat: 'Ventes et caisse', items: [
         { t: 'Rapport de caisse du mois', req: true, note: 'Z de clôture mensuel ou export de la caisse : ventes hors taxes, remises, offerts, service charge, couverts' },
-        { t: 'Ventes par famille et par article', note: 'entrées, plats, desserts, vins, cocktails, softs — pour le mix et les meilleures ventes' },
-        { t: 'Ventes par jour et par service', note: 'midi / soir — pour lire les jours creux et le remplissage' },
+        { t: 'Ventes par famille et par article', note: 'entrées, plats, desserts, vins, cocktails, softs, pour le mix et les meilleures ventes' },
+        { t: 'Ventes par jour et par service', note: 'midi / soir, pour lire les jours creux et le remplissage' },
         { t: 'Relevés des plateformes de livraison', req: true, note: 'si le restaurant livre : ventes, commissions et reversements (Foodpanda, Keeta, Deliveroo, Talabat, Uber Eats…)' },
       ] },
       { cat: 'Banque et encaissements', items: [
-        { t: 'Relevés bancaires du mois', req: true, note: 'tous les comptes, toutes les devises, avec le solde — idéalement les 3 derniers mois pour la trésorerie à 13 semaines' },
+        { t: 'Relevés bancaires du mois', req: true, note: 'tous les comptes, toutes les devises, avec le solde ; idéalement les 3 derniers mois pour la trésorerie à 13 semaines' },
         { t: 'Relevés du terminal de paiement', note: 'cartes et paiements mobiles : montants versés et frais retenus' },
       ] },
       { cat: 'Matières', items: [
-        { t: 'Factures fournisseurs matières', req: true, note: 'nourriture et boissons du mois — ou le grand livre fournisseurs' },
+        { t: 'Factures fournisseurs matières', req: true, note: 'nourriture et boissons du mois, ou le grand livre fournisseurs' },
         { t: 'Inventaire de fin de mois', note: "s'il existe : sans inventaire, le ratio matières est calculé sur les achats du mois" },
       ] },
       { cat: 'Personnel', items: [
@@ -92,12 +92,12 @@ export const DOC_CHECKLIST: Record<string, ActivityChecklist> = {
       "Jours d'ouverture par semaine et heures de service (midi, soir)",
       'Effectif en équivalent temps plein',
       'Le service charge reste-t-il au restaurant ou est-il reversé à l\'équipe ?',
-      'Concept et positionnement (bistrot, gastronomique, bar, vente à emporter) — pour lire les repères',
+      'Concept et positionnement (bistrot, gastronomique, bar, vente à emporter), pour lire les repères',
       'Fermetures prévues, saisonnalité, événements privés',
       'Échéances à venir connues : révision du loyer, travaux, gros achats, impôts',
     ],
   },
-  immo_agence: { label: 'Immobilier — Agence', docs: [{ cat: 'Base', items: [
+  immo_agence: { label: 'Immobilier (agence)', docs: [{ cat: 'Base', items: [
     { t: 'Relevé bancaire du mois', req: true },
     { t: 'Honoraires / commissions encaissés', req: true },
     { t: 'Liste des transactions & mandats signés' }, { t: 'Rétrocessions agents' }, { t: 'Factures de charges (marketing, loyer)' },
@@ -118,15 +118,15 @@ export const DOC_CHECKLIST: Record<string, ActivityChecklist> = {
 export function checklistToText(slug: string): string {
   const c = DOC_CHECKLIST[slug];
   if (!c) return '';
-  const lines: string[] = [`Documents à nous transmettre — ${c.label}`, ''];
+  const lines: string[] = [`Documents à nous transmettre (${c.label})`, ''];
   for (const g of c.docs) {
     lines.push(g.cat);
-    for (const it of g.items) lines.push(`  ${it.req ? '•' : '◦'} ${it.t}${it.note ? ` — ${it.note}` : ''}`);
+    for (const it of g.items) lines.push(`  ${it.req ? '•' : '◦'} ${it.t}${it.note ? ` : ${it.note}` : ''}`);
     lines.push('');
   }
   if (c.params?.length) {
     lines.push('À définir ensemble (une fois, pas des documents) :');
-    for (const p of c.params) lines.push(`  – ${p}`);
+    for (const p of c.params) lines.push(`  - ${p}`);
   }
   return lines.join('\n').trim();
 }
