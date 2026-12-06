@@ -1,4 +1,4 @@
-// COMPTE DE RÉSULTAT d'un logiciel comptable (Zoho Books…) → faits du registre. Module PUR.
+// COMPTE DE RÉSULTAT d'un logiciel comptable (Zoho Books, Xero, QuickBooks Online) → faits du registre. Module PUR.
 // La comptabilité devient une source de plus pour le croisement : son chiffre d'affaires est un candidat au CA
 // (priorité 90 : sous un rapport de caisse déposé, 100, et sous une caisse ou une boutique en direct, 110), et
 // ses charges servent de contrôle face aux charges lues dans les pièces et la banque. Jamais additionnée.
@@ -80,10 +80,113 @@ export function zohoPnl(res: unknown): PnlMonth | null {
   return seen.size ? out : null;
 }
 
-/** Noms des sections de premier et de second niveau, sans montant : pour diagnostiquer une forme non reconnue. */
+// Xero et QuickBooks : titre d'une section (« Less Operating Expenses », « Plus Other Income »…) → section.
+// Les intitulés supplémentaires couvrent les éditions régionales ; un titre inconnu qui porte des montants
+// fait échouer la lecture plutôt que de donner un compte de résultat amputé.
+const MORE_SECTIONS: [PnlSection, RegExp][] = [
+  ["revenue", /^(trading income|sales|turnover)$/],
+  ["cogs", /^(direct costs?|cost of revenue|cogs)$/],
+  ["opex", /^(overheads?|administrative (costs?|expenses?)|operating costs?)$/],
+];
+const sectionOfTitle = (title: unknown): PnlSection | null => {
+  const t = norm(title).replace(/^(less|plus|add|minus|total) /, "");
+  return (SECTIONS.find(([, re]) => re.test(t)) ?? MORE_SECTIONS.find(([, re]) => re.test(t)))?.[0] ?? null;
+};
+const SUBTOTAL_TITLE = /^(gross (profit|loss)|operating (profit|loss)|net (operating |other )?(income|profit|loss))$/;
+const emptyMonth = (): PnlMonth => ({ revenue: 0, cogs: 0, opex: 0, otherIncome: 0, otherExpense: 0, net: null, accounts: [] });
+// Écart entre le total d'une section et la somme de ses comptes : gardé sous un nom explicite.
+const keepRemainders = (out: PnlMonth, sections: Iterable<PnlSection>) => {
+  for (const sec of sections) {
+    const diff = r2(out[sec] - out.accounts.filter((a) => a.section === sec).reduce((t, a) => t + a.amount, 0));
+    if (Math.abs(diff) > 0.01) out.accounts.push({ section: sec, name: "Autres comptes de la section", amount: diff });
+  }
+};
+
+/** Compte de résultat Xero (`/Reports/ProfitAndLoss`, une seule période, mise en page standard) → totaux du mois.
+ *  Lignes : en-tête, puis des sections titrées (« Income », « Less Cost of Sales », « Plus Other Income »,
+ *  « Less Operating Expenses ») faites de comptes et d'un total ; les sections sans titre portent la marge brute
+ *  et le résultat net. `null` si la forme n'est pas reconnue ou si une section inconnue porte des montants. */
+export function xeroPnl(res: unknown): PnlMonth | null {
+  const rows = ((res as Node | null)?.Reports as Node[] | undefined)?.[0]?.Rows;
+  if (!Array.isArray(rows)) return null;
+  const cell = (r: Node, i: number) => (Array.isArray(r.Cells) ? (r.Cells as Node[])[i]?.Value : undefined);
+  const out = emptyMonth();
+  const seen = new Set<PnlSection>();
+  for (const s of rows as Node[]) {
+    if (s.RowType !== "Section") continue;
+    const inner = Array.isArray(s.Rows) ? (s.Rows as Node[]) : [];
+    if (!norm(s.Title)) {
+      for (const r of inner) if (/^net (profit|loss|income)/.test(norm(cell(r, 0)))) { const t = num(cell(r, 1)); if (t != null) out.net = r2(t); }
+      continue;
+    }
+    const accounts = inner.filter((r) => r.RowType === "Row").map((r) => ({ name: String(cell(r, 0) ?? "").trim(), amount: num(cell(r, 1)) ?? 0 }));
+    const summary = inner.find((r) => r.RowType === "SummaryRow");
+    const total = (summary ? num(cell(summary, 1)) : null) ?? accounts.reduce((t, a) => t + a.amount, 0);
+    const sec = sectionOfTitle(s.Title);
+    if (!sec) { if (total !== 0 || accounts.some((a) => a.amount !== 0)) return null; continue; }
+    out[sec] = r2(out[sec] + total); seen.add(sec);
+    for (const a of accounts) if (a.amount !== 0 && a.name) out.accounts.push({ section: sec, name: a.name, amount: r2(a.amount) });
+  }
+  keepRemainders(out, seen);
+  return out;
+}
+
+const QBO_GROUPS: Record<string, PnlSection> = { Income: "revenue", COGS: "cogs", Expenses: "opex", OtherIncome: "otherIncome", OtherExpenses: "otherExpense" };
+const QBO_SUBTOTALS = new Set(["GrossProfit", "NetOperatingIncome", "NetOtherIncome", "NetIncome"]);
+
+/** Compte de résultat QuickBooks Online (`/reports/ProfitAndLoss`, une seule colonne) → totaux du mois.
+ *  Chaque ligne de premier niveau est une section repérée par `group` (Income, COGS, Expenses, OtherIncome,
+ *  OtherExpenses) ; les autres groupes sont des sous-totaux, dont le résultat net. Un compte parent est une
+ *  section imbriquée : ses propres écritures sont dans son en-tête, ses sous-comptes dans ses lignes.
+ *  `null` si la forme n'est pas reconnue ou si une section inconnue porte des montants. */
+export function qboPnl(res: unknown): PnlMonth | null {
+  const root = res as Node | null;
+  if (!root || typeof root.Header !== "object" || root.Header == null || typeof root.Rows !== "object" || root.Rows == null) return null;
+  const top = (root.Rows as Node).Row ?? [];
+  if (!Array.isArray(top)) return null;
+  const col = (n: unknown, i: number) => { const cd = (n as Node | null)?.ColData; return Array.isArray(cd) ? (cd as Node[])[i]?.value : undefined; };
+  const rowsOf = (n: Node): Node[] => { const r = (n.Rows as Node | undefined)?.Row; return Array.isArray(r) ? (r as Node[]) : []; };
+  const out = emptyMonth();
+  const seen = new Set<PnlSection>();
+  const leaves = (section: PnlSection, nodes: Node[]) => {
+    for (const n of nodes) {
+      const nested = n.Rows != null || n.Header != null;
+      const name = String(col(nested ? n.Header : n, 0) ?? "").trim();
+      const amount = num(col(nested ? n.Header : n, 1));
+      if (amount != null && amount !== 0 && name) out.accounts.push({ section, name, amount: r2(amount) });
+      if (nested) leaves(section, rowsOf(n));
+    }
+  };
+  for (const s of top as Node[]) {
+    const group = String(s.group ?? "");
+    const total = num(col(s.Summary, 1));
+    if (group === "NetIncome") { if (total != null) out.net = r2(total); continue; }
+    if (QBO_SUBTOTALS.has(group)) continue;
+    const title = col(s.Header, 0) ?? col(s.Summary, 0);
+    const sec = QBO_GROUPS[group] ?? sectionOfTitle(title);
+    if (!sec && SUBTOTAL_TITLE.test(norm(title))) { if (/^net (income|profit|loss)$/.test(norm(title)) && total != null) out.net = r2(total); continue; }
+    if (!sec) { if ((total ?? 0) !== 0 || rowsOf(s).length) return null; continue; }
+    const before = out.accounts.length;
+    leaves(sec, rowsOf(s));
+    out[sec] = r2(out[sec] + (total ?? out.accounts.slice(before).reduce((t, a) => t + a.amount, 0))); seen.add(sec);
+  }
+  keepRemainders(out, seen);
+  return out;
+}
+
+/** Devise de tenue de la comptabilité QuickBooks, lue dans l'en-tête du rapport. */
+export const qboPnlCurrency = (res: unknown): string => String(((res as Node | null)?.Header as Node | undefined)?.Currency ?? "").toUpperCase();
+
+/** Noms des sections de premier et de second niveau, sans montant : pour diagnostiquer une forme non reconnue.
+ *  Reconnaît les trois formes (Zoho Books, Xero, QuickBooks). */
 export function pnlSkeleton(res: unknown): string {
-  const root = (res as Node | null)?.profit_and_loss;
-  if (!Array.isArray(root)) return `clés : ${Object.keys((res as Node | null) ?? {}).slice(0, 8).join(", ") || "aucune"}`;
+  const o = (res as Node | null) ?? {};
+  const xero = (o.Reports as Node[] | undefined)?.[0]?.Rows;
+  if (Array.isArray(xero)) return `sections : ${(xero as Node[]).filter((r) => r.RowType === "Section").map((r) => norm(r.Title) || "(sans titre)").join(" | ").slice(0, 300)}`;
+  const qbo = (o.Rows as Node | undefined)?.Row;
+  if (Array.isArray(qbo)) return `groupes : ${(qbo as Node[]).map((r) => String(r.group ?? norm(((r.Header as Node | undefined)?.ColData as Node[] | undefined)?.[0]?.value) ?? "?")).join(" | ").slice(0, 300)}`;
+  const root = o.profit_and_loss;
+  if (!Array.isArray(root)) return `clés : ${Object.keys(o).slice(0, 8).join(", ") || "aucune"}`;
   return (root as Node[]).map((n) => `${nameOf(n)} [${childrenOf(n).map(nameOf).join(" | ")}]`).join(" ; ").slice(0, 300);
 }
 

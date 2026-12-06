@@ -1,8 +1,8 @@
 // @vitest-environment node
-// Compte de résultat d'un logiciel comptable (Zoho Books) : une source de plus pour le croisement du mois —
+// Compte de résultat d'un logiciel comptable (Zoho Books, Xero, QuickBooks) : une source de plus pour le croisement du mois —
 // candidat au CA, charges rangées par poste, jamais la seule source lue.
 import { describe, expect, it } from "vitest";
-import { ACCOUNTING_PNL_PRIORITY, monthRanges, pnlFacts, pnlSkeleton, restaurantLinesFromAccounts, sameEveryMonth, zohoPnl, type PnlMonth } from "../accountingPnl.ts";
+import { ACCOUNTING_PNL_PRIORITY, monthRanges, pnlFacts, pnlSkeleton, qboPnl, qboPnlCurrency, restaurantLinesFromAccounts, sameEveryMonth, xeroPnl, zohoPnl, type PnlMonth } from "../accountingPnl.ts";
 import { connectorFactsToExtract } from "../shopifyql.ts";
 import { crossSourceControls, runControls } from "../controls.ts";
 import { finalize, mergeParsed, type Merged } from "../standardizeCore.ts";
@@ -53,6 +53,126 @@ describe("lecture du compte de résultat Zoho Books", () => {
     expect(zohoPnl({ profit_and_loss: [{ name: "Section inconnue", total: 5 }] })).toBeNull();
     expect(pnlSkeleton({ report: [], code: 0 })).toBe("clés : report, code");
     expect(pnlSkeleton(ZOHO)).toMatch(/^gross profit \[operating income \| cost of goods sold\]/);
+  });
+});
+
+// Xero : lignes typées (en-tête, sections titrées avec comptes et total, sections sans titre pour les soldes).
+const xRow = (name: string, value: string) => ({ RowType: "Row", Cells: [{ Value: name, Attributes: [{ Value: "id", Id: "account" }] }, { Value: value, Attributes: [{ Value: "id", Id: "account" }] }] });
+const xSum = (name: string, value: string) => ({ RowType: "SummaryRow", Cells: [{ Value: name }, { Value: value }] });
+const xSection = (Title: string, Rows: unknown[]) => ({ RowType: "Section", Title, Rows });
+const XERO = { Id: "x", Status: "OK", Reports: [{ ReportID: "ProfitAndLoss", ReportName: "Profit and Loss", ReportType: "ProfitLoss", Rows: [
+  { RowType: "Header", Cells: [{ Value: "" }, { Value: "30 Nov 26" }] },
+  xSection("Income", [xRow("Food Sales", "80000.00"), xRow("Beverage Sales", "20000.00"), xSum("Total Income", "100000.00")]),
+  xSection("Less Cost of Sales", [xRow("Food Purchases", "24000.00"), xRow("Beverage Purchases", "6000.00"), xSum("Total Cost of Sales", "30000.00")]),
+  xSection("", [xRow("Gross Profit", "70000.00")]),
+  xSection("Plus Other Income", [xRow("Interest Income", "500.00"), xSum("Total Other Income", "500.00")]),
+  xSection("Less Operating Expenses", [xRow("Wages and Salaries", "30000.00"), xRow("Rent", "12000.00"), xRow("Light, Power, Heating", "2500.00"),
+    xRow("Advertising", "1500.00"), xRow("Depreciation", "2000.00"), xRow("General Expenses", "10000.00"), xSum("Total Operating Expenses", "58000.00")]),
+  xSection("", [xRow("Net Profit", "12500.00")]),
+] }] };
+
+describe("lecture du compte de résultat Xero", () => {
+  const p = xeroPnl(XERO)!;
+  it("chaque section titrée donne son total, le résultat net vient de la section sans titre", () => {
+    expect(p).toMatchObject({ revenue: 100_000, cogs: 30_000, opex: 58_000, otherIncome: 500, otherExpense: 0, net: 12_500 });
+  });
+  it("les comptes sont gardés avec leur section, sans la marge brute ni les totaux", () => {
+    expect(p.accounts.map((a) => a.name)).toEqual(["Food Sales", "Beverage Sales", "Food Purchases", "Beverage Purchases", "Interest Income",
+      "Wages and Salaries", "Rent", "Light, Power, Heating", "Advertising", "Depreciation", "General Expenses"]);
+    expect(p.accounts.find((a) => a.name === "Rent")).toEqual({ section: "opex", name: "Rent", amount: 12_000 });
+  });
+  it("mois sans écriture : un mois vide, pas une forme inconnue", () => {
+    const empty = xeroPnl({ Reports: [{ Rows: [{ RowType: "Header", Cells: [] }, xSection("Income", []), xSection("", [xRow("Net Profit", "0.00")])] }] })!;
+    expect(empty).toMatchObject({ revenue: 0, cogs: 0, opex: 0, accounts: [] });
+    expect(pnlFacts({ "2026-11-01": empty }, { client_id: "c", source: "xero_api", doc: "xero:t" })).toEqual([]);
+  });
+  it("section inconnue qui porte des montants : rien n'est lu plutôt qu'un résultat amputé", () => {
+    const odd = { Reports: [{ Rows: [xSection("Income", [xRow("Sales", "10.00"), xSum("Total Income", "10.00")]), xSection("Less Mystery Costs", [xRow("Thing", "4.00"), xSum("Total", "4.00")])] }] };
+    expect(xeroPnl(odd)).toBeNull();
+    expect(pnlSkeleton(odd)).toBe("sections : income | less mystery costs");
+    expect(xeroPnl({ Reports: [] })).toBeNull();
+    expect(xeroPnl({ Message: "AuthorizationUnsuccessful" })).toBeNull();
+  });
+  it("le total de la section fait foi quand il dépasse la somme des comptes", () => {
+    const q = xeroPnl({ Reports: [{ Rows: [xSection("Less Operating Expenses", [xRow("Rent", "700.00"), xSum("Total Operating Expenses", "1000.00")])] }] })!;
+    expect(q.opex).toBe(1_000);
+    expect(q.accounts).toEqual([{ section: "opex", name: "Rent", amount: 700 }, { section: "opex", name: "Autres comptes de la section", amount: 300 }]);
+  });
+});
+
+// QuickBooks Online : sections repérées par « group », comptes en lignes « Data », comptes parents en sections imbriquées.
+const qData = (name: string, value: string) => ({ ColData: [{ value: name, id: "1" }, { value }], type: "Data" });
+const qSection = (group: string, title: string, rows: unknown[], total: string) => ({ Header: { ColData: [{ value: title }, { value: "" }] }, Rows: { Row: rows },
+  Summary: { ColData: [{ value: `Total ${title}` }, { value: total }] }, type: "Section", group });
+const qTotal = (group: string, title: string, total: string) => ({ Summary: { ColData: [{ value: title }, { value: total }] }, type: "Section", group });
+const QBO = {
+  Header: { Time: "2026-12-06T10:00:00-08:00", ReportName: "ProfitAndLoss", ReportBasis: "Accrual", StartPeriod: "2026-11-01", EndPeriod: "2026-11-30", SummarizeColumnsBy: "Total", Currency: "USD",
+    Option: [{ Name: "AccountingStandard", Value: "GAAP" }, { Name: "NoReportData", Value: "false" }] },
+  Columns: { Column: [{ ColTitle: "", ColType: "Account" }, { ColTitle: "Total", ColType: "Money" }] },
+  Rows: { Row: [
+    qSection("Income", "Income", [qData("Food Sales", "80000.00"), qData("Beverage Sales", "20000.00")], "100000.00"),
+    qSection("COGS", "Cost of Goods Sold", [qData("Food Purchases", "30000.00")], "30000.00"),
+    qTotal("GrossProfit", "Gross Profit", "70000.00"),
+    qSection("Expenses", "Expenses", [
+      { Header: { ColData: [{ value: "Payroll Expenses", id: "7" }, { value: "1000.00" }] }, Rows: { Row: [qData("Wages", "29000.00"), qData("Staff Welfare", "3000.00")] },
+        Summary: { ColData: [{ value: "Total Payroll Expenses" }, { value: "33000.00" }] }, type: "Section" },
+      qData("Rent or Lease", "12000.00"), qData("Utilities", "2500.00"), qData("Advertising", "1500.00"), qData("Office Expenses", "9000.00"),
+    ], "58000.00"),
+    qTotal("NetOperatingIncome", "Net Operating Income", "12000.00"),
+    qSection("OtherExpenses", "Other Expenses", [qData("Depreciation", "2000.00")], "2000.00"),
+    qTotal("NetOtherIncome", "Net Other Income", "-2000.00"),
+    qTotal("NetIncome", "Net Income", "10000.00"),
+  ] },
+};
+
+describe("lecture du compte de résultat QuickBooks", () => {
+  const p = qboPnl(QBO)!;
+  it("les sections sont repérées par leur groupe, les sous-totaux ne sont pas des sections", () => {
+    expect(p).toMatchObject({ revenue: 100_000, cogs: 30_000, opex: 58_000, otherIncome: 0, otherExpense: 2_000, net: 10_000 });
+    expect(qboPnlCurrency(QBO)).toBe("USD");
+  });
+  it("un compte parent garde ses propres écritures et ses sous-comptes, sans son total", () => {
+    const opex = p.accounts.filter((a) => a.section === "opex");
+    expect(opex.map((a) => `${a.name} ${a.amount}`)).toEqual(["Payroll Expenses 1000", "Wages 29000", "Staff Welfare 3000", "Rent or Lease 12000", "Utilities 2500", "Advertising 1500", "Office Expenses 9000"]);
+    expect(opex.reduce((t, a) => t + a.amount, 0)).toBe(58_000);
+  });
+  it("mois sans écriture : un mois vide, pas une forme inconnue", () => {
+    const empty = qboPnl({ Header: { ReportName: "ProfitAndLoss", Currency: "USD", Option: [{ Name: "NoReportData", Value: "true" }] }, Columns: { Column: [] }, Rows: {} })!;
+    expect(empty).toMatchObject({ revenue: 0, cogs: 0, opex: 0, net: null, accounts: [] });
+  });
+  it("groupe absent : le titre de la section sert de repère ; groupe inconnu avec des lignes : rien n'est lu", () => {
+    const untagged = { Header: {}, Rows: { Row: [{ ...qSection("", "Income", [qData("Sales", "10.00")], "10.00"), group: undefined }, { ...qTotal("", "Net Income", "10.00"), group: undefined }] } };
+    expect(qboPnl(untagged)).toMatchObject({ revenue: 10, net: 10 });
+    const odd = { Header: {}, Rows: { Row: [qSection("Mystery", "Mystery", [qData("Thing", "4.00")], "4.00")] } };
+    expect(qboPnl(odd)).toBeNull();
+    expect(pnlSkeleton(odd)).toBe("groupes : Mystery");
+    expect(qboPnl({ Fault: { Error: [{ Message: "AuthorizationFailed" }] } })).toBeNull();
+  });
+});
+
+describe("Xero et QuickBooks alimentent le même croisement que Zoho Books", () => {
+  it("mêmes faits : CA candidat à la priorité de la comptabilité, charges et comptes en contrôle, source et pièce nommées", () => {
+    const facts = pnlFacts({ [PERIOD]: xeroPnl(XERO)! }, { client_id: "c", source: "xero_api", doc: "xero:tenant-1" });
+    const ca = facts.find((f) => f.concept === "ca")!;
+    expect(ca).toMatchObject({ amount: 100_000, source: "xero_api", source_doc: "xero:tenant-1", priority: ACCOUNTING_PNL_PRIORITY, exclusive: true });
+    expect(facts.find((f) => f.concept === "_acc_opex")?.amount).toBe(58_000);
+    expect(facts.some((f) => f.concept === "_acct|opex|Rent")).toBe(true);
+  });
+  it("à la lecture du mois, la source porte le nom du logiciel et ses comptes sont rangés par poste", () => {
+    for (const [source, label, pnl] of [["xero_api", "Xero", xeroPnl(XERO)!], ["quickbooks_api", "QuickBooks", qboPnl(QBO)!]] as const) {
+      const facts = pnlFacts({ [PERIOD]: pnl }, { client_id: "c", source, doc: `${source}:1` });
+      const [ex] = connectorFactsToExtract(facts, PERIOD);
+      expect(ex.file).toBe(`Comptabilité ${label} · compte de résultat du mois`);
+      expect(ex.aux?.accounting).toBe(true);
+      const lines = restaurantLinesFromAccounts(ex.aux!.accounts as never, { revenue: pnl.revenue });
+      expect(lines.values.ca).toBe(100_000);
+      expect(lines.values.rent).toBe(12_000);
+      expect(lines.values.food_cost).toBe(30_000);
+    }
+  });
+  it("QuickBooks en dollars, dossier en euros : converti au taux du mois", () => {
+    const facts = pnlFacts({ [PERIOD]: qboPnl(QBO)! }, { client_id: "c", source: "quickbooks_api", doc: "quickbooks:9", factorOf: () => 0.9 });
+    expect(facts.find((f) => f.concept === "ca")?.amount).toBe(90_000);
   });
 });
 
