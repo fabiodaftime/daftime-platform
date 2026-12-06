@@ -1322,11 +1322,11 @@ export default function AdminClientCockpit() {
                             ? <>Chiffre calculé : son détail est dans le tableau, sous « voir le calcul ».</>
                             : <>Ce chiffre ne vient pas d'une pièce{selected.source ? <> : <b className="text-foreground">{selected.source}</b></> : ''}. Corrige-le dans le tableau si besoin.</>}
                           actions={(
-                            <div className="pt-1 flex flex-wrap items-center gap-2">
-                              {nextToCheck && <Button size="sm" variant="outline" onClick={() => setSelRow({ id: nextToCheck.id, ref: 0 })}>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {nextToCheck && <Button size="sm" variant="outline" className="h-7 px-2.5 text-xs" onClick={() => setSelRow({ id: nextToCheck.id, ref: 0 })}>
                                 Chiffre suivant à vérifier : {nextToCheck.label}<ArrowRight className="w-3.5 h-3.5 ml-1.5" />
                               </Button>}
-                              {!selected.derived && <Button size="sm" variant="ghost" onClick={() => setDataView('read')}
+                              {!selected.derived && <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => setDataView('read')}
                                 title="L'IA relit les pièces avec ta consigne (ex. « pour le CA prends la colonne Net »)">
                                 <PencilLine className="w-3.5 h-3.5 mr-1.5" />Lecture fausse ? La corriger
                               </Button>}
