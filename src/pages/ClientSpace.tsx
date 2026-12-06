@@ -756,7 +756,7 @@ export default function ClientSpace() {
 
         {tab === 'connexions' && (
           <div className="space-y-5">
-            <Head eyebrow="Mes connexions" title="Relie ton logiciel comptable et ta caisse"
+            <Head eyebrow="Mes connexions" title="Relie ta banque, ton logiciel comptable et ta caisse"
               hint={`Une fois relié, ${advisorName} lit directement tes comptes bancaires et tes ventes : plus besoin d'envoyer tes relevés ni tes rapports de caisse chaque mois. Lecture seule, tu gardes la main.`} />
             <section className="surface p-5 sm:p-6 min-w-0 max-w-[1800px]">
               <span className="eyebrow">Tes logiciels</span>

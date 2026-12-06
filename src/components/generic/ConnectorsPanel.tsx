@@ -1,7 +1,8 @@
 // Sources CONNECTÉES d'un dossier : état des connexions + bouton pour en brancher une.
 // Par Nango (le jeton OAuth ne transite jamais par nous ; le webhook nango-webhook enregistre la connexion
 // à la fin du parcours) ou en DIRECT pour les sources absentes de Nango (Foodics : jeton dans Supabase Vault,
-// parcours sur les pages /connect/foodics).
+// parcours sur les pages /connect/foodics). Banques des Émirats en direct par Lean : carte à part (LeanBankCard),
+// plusieurs banques par dossier.
 import { useCallback, useEffect, useState } from 'react';
 import Nango from '@nangohq/frontend';
 import { supabase } from '@/integrations/supabase/client';
@@ -9,14 +10,16 @@ import { invokeFn } from '@/lib/genericApi';
 import { Button } from '@/components/ui/button';
 import { Loader2 } from 'lucide-react';
 import { startFoodicsConnect } from '@/lib/foodicsConnect';
+import { LeanBankCard, type LeanConn } from '@/components/generic/LeanBankCard';
 
-type Conn = { provider: string; status: string; last_synced_at: string | null; created_at: string; updated_at?: string | null; last_error: string | null };
+type Conn = LeanConn & { updated_at?: string | null };
 // sync : fonction appelée par « Synchroniser » (défaut `${key}-sync`) ; body : champs ajoutés à l'appel ;
 // direct : branchement hors Nango (page de l'éditeur, puis retour sur /connect/<key>/callback).
 // grant : la source donne accès depuis SON portail (Eats365) ; l'équipe rattache ensuite le restaurant au dossier.
 type Provider = { key: string; label: string; hint: string; sync?: string; body?: Record<string, unknown>; direct?: boolean; grant?: boolean };
 const BANK_VIA_ACCOUNTING = { sync: 'accounting-bank-sync' };
 const PROVIDERS: Provider[] = [
+  { key: 'lean', label: 'Banque en direct (Lean)', hint: 'banques des Émirats en open finance (Al Tareq) : relevé ligne par ligne et soldes, plusieurs banques par dossier', direct: true },
   { key: 'xero', label: 'Xero', hint: 'relevés et soldes de tous les comptes bancaires (Hong Kong : HSBC, Hang Seng, DBS, Airwallex…)', ...BANK_VIA_ACCOUNTING, body: { provider: 'xero' } },
   { key: 'quickbooks', label: 'QuickBooks', hint: 'mouvements et soldes bancaires (Émirats : Emirates NBD, FAB, ADCB, DIB, RAKBANK…)', ...BANK_VIA_ACCOUNTING, body: { provider: 'quickbooks' } },
   { key: 'zoho-books', label: 'Zoho Books', hint: 'relevés et soldes bancaires (Émirats : Mashreq, Wio…), centre de données .ae compris', ...BANK_VIA_ACCOUNTING, body: { provider: 'zoho-books' } },
@@ -26,8 +29,9 @@ const PROVIDERS: Provider[] = [
   { key: 'shopify', label: 'Shopify', hint: 'ventes, produits, stock, versements Shopify Payments' },
 ];
 // Espace client : le client branche lui-même son logiciel comptable et sa caisse (les autres sources passent par l'équipe).
-const CLIENT_KEYS = new Set(['xero', 'quickbooks', 'zoho-books', 'foodics', 'eats365']);
+const CLIENT_KEYS = new Set(['lean', 'xero', 'quickbooks', 'zoho-books', 'foodics', 'eats365']);
 const CLIENT_HINT: Record<string, string> = {
+  lean: 'ta banque aux Émirats, en direct : mouvements et soldes de tes comptes, sans passer par ton logiciel comptable',
   xero: 'ta banque telle qu\'elle est saisie dans Xero : comptes, mouvements, soldes',
   quickbooks: 'ta banque telle qu\'elle est saisie dans QuickBooks : comptes, mouvements, soldes',
   'zoho-books': 'tes comptes bancaires Zoho Books : mouvements et soldes',
@@ -56,7 +60,7 @@ export function ConnectorsPanel({ clientId, clientMode = false }: { clientId: st
   const [pending, setPending] = useState<Pending[]>([]);
   const load = useCallback(async () => {
     const [{ data }, { data: pend }] = await Promise.all([
-      supabase.from('src_connections' as never).select('provider, status, last_synced_at, created_at, updated_at, last_error').eq('client_id', clientId),
+      supabase.from('src_connections' as never).select('provider, status, external_account_id, meta, last_synced_at, created_at, updated_at, last_error').eq('client_id', clientId),
       clientMode ? Promise.resolve({ data: [] }) // boutiques à rattacher : écran de l'équipe seulement
         : supabase.from('src_pending_connections' as never).select('id, provider, shop, nango_connection_id, created_at').order('created_at', { ascending: false }),
     ]);
@@ -183,6 +187,7 @@ export function ConnectorsPanel({ clientId, clientMode = false }: { clientId: st
     <div>
       <ul className={`grid gap-3 sm:grid-cols-2 xl:grid-cols-3 ${clientMode ? '' : '2xl:grid-cols-4'}`}>
         {providers.map((p) => {
+          if (p.key === 'lean') return <LeanBankCard key={p.key} clientId={clientId} clientMode={clientMode} conns={conns.filter((x) => x.provider === 'lean')} hint={clientMode ? CLIENT_HINT.lean : p.hint} onChanged={load} />;
           const c = conns.find((x) => x.provider === p.key);
           const st = c ? (STATUS[c.status] ?? STATUS.pending) : null;
           return (
@@ -248,8 +253,8 @@ export function ConnectorsPanel({ clientId, clientMode = false }: { clientId: st
       )}
       {msg && <p className={`text-xs mt-2 ${msg.kind === 'err' ? 'text-destructive' : 'text-emerald-700'}`}>{msg.text}</p>}
       <p className="text-xs text-muted-foreground mt-2">{clientMode
-        ? "Tu te connectes directement chez ton logiciel et tu autorises une lecture seule : Daftime ne voit jamais ton mot de passe et ne peut rien modifier. Tu peux couper l'accès à tout moment depuis ton logiciel."
-        : "Le client (ou toi avec ses accès) autorise l'accès en lecture dans la fenêtre Nango, ou chez Foodics pour la caisse ; un restaurant Eats365 donne l'accès depuis son portail, puis tu le rattaches ici. Aucun mot de passe ne transite par Daftime ; le jeton Foodics est gardé chiffré côté serveur."}</p>
+        ? "Tu te connectes directement chez ta banque ou ton logiciel et tu autorises une lecture seule : Daftime ne voit jamais ton mot de passe et ne peut rien modifier. Tu peux couper l'accès à tout moment."
+        : "Le client (ou toi avec ses accès) autorise l'accès en lecture dans la fenêtre Nango, dans la fenêtre Lean pour sa banque aux Émirats (il valide dans l'appli de sa banque), ou chez Foodics pour la caisse ; un restaurant Eats365 donne l'accès depuis son portail, puis tu le rattaches ici. Aucun mot de passe ne transite par Daftime ; le jeton Foodics est gardé chiffré côté serveur."}</p>
     </div>
   );
 }
