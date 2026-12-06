@@ -25,6 +25,23 @@ export const ASSERTIONS: { key: AssertionKey; short: string; label: string; ques
 ];
 export interface Assertion { key: AssertionKey; status: Level; detail: string }
 
+/** Ce sur quoi repose un chiffre : deux pièces qui concordent, une seule pièce, une décision du conseiller appuyée sur
+ *  des pièces, une estimation, une saisie sans pièce, ou rien de rattaché. Les trois derniers sont des preuves faibles. */
+export type Proof = "recoupe" | "piece" | "tranche" | "estime" | "declare" | "sans_piece";
+export const PROOF_LABELS: Record<Proof, string> = {
+  recoupe: "recoupé", piece: "une pièce", tranche: "tranché", estime: "estimé", declare: "saisi à la main", sans_piece: "sans pièce",
+};
+export const PROOF_HINTS: Record<Proof, string> = {
+  recoupe: "Au moins deux pièces donnent le même montant.",
+  piece: "Lu dans une seule pièce, sans autre source pour le recouper.",
+  tranche: "Les pièces différaient : le conseiller a choisi, pièces à l'appui.",
+  estime: "Calculé par hypothèse : aucune pièce du mois ne donne ce montant.",
+  declare: "Saisi par le conseiller, sans pièce du mois pour l'appuyer.",
+  sans_piece: "Aucune pièce du mois n'est rattachée à ce chiffre.",
+};
+const WEAK_PROOF = new Set<Proof>(["estime", "declare", "sans_piece"]);
+export const isWeakProof = (p: Proof) => WEAK_PROOF.has(p);
+
 export type Risk = "eleve" | "moyen" | "faible";
 export const RISK_LABELS: Record<Risk, string> = { eleve: "élevé", moyen: "moyen", faible: "faible" };
 
@@ -32,6 +49,10 @@ export interface Materiality { overall: number; performance: number; trivial: nu
 export interface AuditPost {
   id: string; label: string; value: number | null; unit?: string; money: boolean;
   risk: Risk; significant: boolean;
+  /** Niveau de preuve du chiffre. */
+  proof: Proof;
+  /** Montant au-dessus du seuil de travail qui repose sur une preuve faible : réserve automatique tant que la revue ne la lève pas. */
+  weak: boolean;
   /** Part du seuil de signification (1 = le seuil). null pour un poste qui n'est pas un montant. */
   share: number | null;
   assertions: Assertion[];
@@ -49,7 +70,9 @@ export interface AnalyticLine {
   flag: boolean; why: string[];
 }
 export type CheckStatus = "ok" | "minor" | "material" | "na";
-export interface CrossCheck { id: string; kind: "amount" | "ratio" | "engine"; label: string; expected: number | null; actual: number | null; gap: number | null; unit?: string; status: CheckStatus; detail: string; rowId?: string }
+/** kind : `amount` deux montants qui doivent être égaux, `ratio` un taux plausible, `engine` un contrôle du moteur,
+ *  `variation` un poste qui bouge d'un mois à l'autre (à expliquer, pas un écart de recoupement). */
+export interface CrossCheck { id: string; kind: "amount" | "ratio" | "engine" | "variation"; label: string; expected: number | null; actual: number | null; gap: number | null; unit?: string; status: CheckStatus; detail: string; action?: string; rowId?: string }
 export type Opinion = "sans_reserve" | "avec_reserves" | "defavorable" | "impossible";
 export const OPINION_LABELS: Record<Opinion, string> = {
   sans_reserve: "Sans réserve", avec_reserves: "Avec réserves", defavorable: "Défavorable", impossible: "Impossibilité de conclure",
@@ -84,6 +107,16 @@ function sourcesOf(r: Row): { file: string; loc: string }[] {
 }
 const num = (v: unknown): number | null => (typeof v === "number" && isFinite(v) ? v : null);
 const isDecidedRow = (r: Row) => r.confidence === "manual" && /^correction du conseiller/.test(String(r.source ?? ""));
+/** Niveau de preuve d'un chiffre lu. */
+export function proofOf(r: Row | undefined): Proof {
+  if (!r || num(r.value) == null) return "sans_piece";
+  if (r.confidence === "estimated") return "estime";
+  if (r.confidence === "corroborated") return "recoupe";
+  const pieces = sourcesOf(r).length > 0;
+  if (r.confidence === "manual") return pieces ? "tranche" : "declare";
+  // Une confiance donnée par le moteur (lu ligne à ligne, une pièce, arbitré…) veut dire qu'une pièce a été lue.
+  return pieces || r.confidence ? "piece" : "sans_piece";
+}
 const nice = (x: number) => (x >= 1000 ? Math.round(x / 100) * 100 : x >= 10 ? Math.round(x) : Math.round(x * 100) / 100);
 const nf = (n: number, d = 0) => n.toLocaleString("fr-FR", { maximumFractionDigits: d });
 
@@ -160,7 +193,9 @@ const monthFr = (ym: string) => new Date(`${ym}-01T00:00:00Z`).toLocaleDateStrin
 function existence(r: Row | undefined): Assertion {
   const k = "existence" as const;
   if (!r || num(r.value) == null) return { key: k, status: "ko", detail: "Chiffre absent du mois." };
-  if (isDecidedRow(r)) return { key: k, status: "ok", detail: "Tranché par le conseiller, d'après les pièces." };
+  const proof = proofOf(r);
+  if (proof === "tranche") return { key: k, status: "ok", detail: "Tranché par le conseiller, d'après les pièces." };
+  if (proof === "declare") return { key: k, status: "warn", detail: "Saisi par le conseiller : aucune pièce du mois ne le donne." };
   if (r.confidence === "estimated") return { key: k, status: "ko", detail: "Estimé : aucune pièce du mois ne le donne." };
   const file = sourcesOf(r)[0]?.file;
   if (file || r.source) return { key: k, status: "ok", detail: file ? `Pièce : ${file}.` : `Origine : ${String(r.source).slice(0, 120)}.` };
@@ -173,7 +208,9 @@ function exactitude(r: Row | undefined, significant: boolean): Assertion {
   switch (r.confidence) {
     case "corroborated": return { key: k, status: "ok", detail: `${n || 2} pièces concordent.` };
     case "parsed": return { key: k, status: "ok", detail: "Lu ligne à ligne dans le relevé." };
-    case "manual": return { key: k, status: "ok", detail: "Valeur arrêtée par le conseiller." };
+    case "manual": return proofOf(r) === "tranche"
+      ? { key: k, status: "ok", detail: "Valeur arrêtée par le conseiller, pièces à l'appui." }
+      : { key: k, status: significant ? "warn" : "ok", detail: "Valeur saisie par le conseiller, sans pièce pour la recouper." };
     case "arbitrated": return { key: k, status: "warn", detail: "Les pièces diffèrent : le moteur a choisi la plus fiable, sans décision humaine." };
     case "conflict": return { key: k, status: "ko", detail: "Les pièces se contredisent : à trancher dans Données." };
     case "estimated": return { key: k, status: "ko", detail: "Valeur estimée : rien à recouper." };
@@ -230,6 +267,8 @@ const FORECAST_RATIOS: Record<string, [string[], string]> = {
   food_cost_rate: [["food_cost"], "ca"], payroll_rate: [["payroll"], "ca"], rent_rate: [["rent"], "ca"],
   prime_cost_rate: [["food_cost", "payroll"], "ca"], cogs_rate: [["cogs"], "ca"],
 };
+/** Contrôles du moteur qui signalent une variation ou une couverture, pas deux montants qui devraient être égaux. */
+const ENGINE_VARIATIONS = new Set(["history", "returns", "ticket", "food_cost", "payroll", "rent", "logistics", "cogs_cov"]);
 const UNIT_KPIS = new Set(["ticket_moyen", "food_cost_per_cover", "payroll_per_cover", "ca_par_heure", "seat_turnover", "covers_per_day", "revpash", "aov"]);
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -245,7 +284,7 @@ export interface AuditInput {
   forecast?: Record<string, number> | null;
   cashEvents?: CashEvent[];
   benchOverrides?: Record<string, BenchOverride>;
-  controls?: { id: string; label: string; status: string; detail: string }[];
+  controls?: { id: string; label: string; status: string; detail: string; action?: string }[];
   documents?: { file: string; kind?: string | null }[];
   materiality?: number | null;
 }
@@ -277,8 +316,10 @@ export function runAudit(inp: AuditInput): AuditFile {
     const risk: Risk = bad || (HIGH_RISK.has(id) && (warn || significant)) || (money && Math.abs(value ?? 0) >= m.overall * 10) ? "eleve"
       : significant || warn ? "moyen" : "faible";
     const files = r ? [...new Set(sourcesOf(r).map((x) => x.file))] : [];
+    const proof = proofOf(r);
     return {
-      id, label, value, unit, money, risk, significant,
+      id, label, value, unit, money, risk, significant, proof,
+      weak: money && value != null && Math.abs(value) >= m.performance && isWeakProof(proof),
       share: money && value != null && m.overall > 0 ? Math.abs(value) / m.overall : null,
       assertions, procedures: PROCEDURES[id] ?? GENERIC_PROCEDURES, files, history,
       forecast: num(inp.forecast?.[id]),
@@ -326,10 +367,25 @@ export function runAudit(inp: AuditInput): AuditFile {
   const gapTxt = (g: number) => `Écart de ${g > 0 ? "+" : "−"}${fmtM(Math.abs(g))}`;
   const same = (g: number) => Math.abs(g) < 1;
 
-  // Pont du CA : ventes brutes − remises − offerts (+ service charge) = CA net.
+  // Pont du CA. Restauration : brut − remises − offerts + service charge. E-commerce : brut − remises − retours.
+  // Sans poste « remises » ni « offerts », le pont ne peut pas se vérifier au montant près : on mesure ce qui sépare le
+  // brut du net (les remises implicites) et on vérifie que c'est plausible.
   if (v("gross_sales") != null && v("ca") != null) {
-    const exp = v("gross_sales")! - (v("discounts") ?? 0) - (v("comps") ?? 0) + (v("service_charge") ?? 0);
-    money("ca_bridge", "Pont du CA : brut − remises − offerts + service = CA net", exp, v("ca"), (g) => (same(g) ? "Le CA net se reconstitue exactement depuis les ventes brutes." : `${gapTxt(g)} entre le CA net et sa reconstitution : remise, offert ou service charge mal lu ?`), "ca");
+    const hasCuts = v("discounts") != null || v("comps") != null;
+    const parts = ["brut", v("discounts") != null ? "− remises" : "", v("comps") != null ? "− offerts" : "", v("refunds") != null ? "− retours" : "", v("service_charge") != null ? "+ service" : ""].filter(Boolean).join(" ");
+    const base = v("gross_sales")! - (v("discounts") ?? 0) - (v("comps") ?? 0) - (v("refunds") ?? 0) + (v("service_charge") ?? 0);
+    if (hasCuts) {
+      money("ca_bridge", `Pont du CA : ${parts} = CA net`, base, v("ca"), (g) => (same(g) ? "Le CA net se reconstitue exactement depuis les ventes brutes." : `${gapTxt(g)} entre le CA net et sa reconstitution : remise, offert, retour ou service charge mal lu ?`), "ca");
+    } else {
+      const implied = base - v("ca")!;
+      const rate = v("gross_sales")! > 0 ? (implied / v("gross_sales")!) * 100 : null;
+      const neg = implied < -Math.max(m.trivial, 1);
+      checks.push({ id: "ca_bridge", kind: "ratio", label: `Pont du CA : ${parts} − remises = CA net`, expected: null, actual: rate, gap: null, unit: "%", rowId: "ca",
+        status: rate == null ? "na" : neg ? "material" : rate <= 30 ? "ok" : rate <= 45 ? "minor" : "material",
+        detail: neg
+          ? `Le CA net dépasse ${parts} de ${fmtM(Math.abs(implied))} : impossible, un des trois chiffres est mal lu.`
+          : `${parts} − CA net = ${fmtM(Math.max(0, implied))} de remises implicites (${nf(rate ?? 0, 1)} % du brut). Les remises ne sont pas lues comme un poste : à rapprocher de la colonne des remises de la boutique.` });
+    }
   }
   // Ventes par famille.
   if (v("food_sales") != null && v("beverage_sales") != null && v("ca") != null) {
@@ -381,8 +437,11 @@ export function runAudit(inp: AuditInput): AuditFile {
   perUnit("cost_per_fte", "Coût par salarié stable", "payroll", "headcount", `${currency}/ETP`, "payroll");
   if (v("payment_fees") != null && v("ca")) {
     const base = v("ca")! - (v("delivery_sales") ?? 0);
-    if (base > 0) ratio("psp_rate", "Frais de paiement / ventes encaissées en salle", (v("payment_fees")! / base) * 100, 0.5, 3.5, "%",
-      (x) => `${nf(x, 2)} % (contrats usuels 1 à 3 % des paiements carte ; plus bas si beaucoup d'espèces).`, "payment_fees", 0.2, 4.5);
+    const online = v("delivery_sales") == null && v("covers") == null;
+    if (base > 0) ratio("psp_rate", online ? "Frais de paiement / CA net" : "Frais de paiement / ventes encaissées en salle", (v("payment_fees")! / base) * 100, 0.5, 3.5, "%",
+      (x) => (online
+        ? `${nf(x, 2)} % (vente en ligne : 1,5 à 3 % par carte, 3 à 5 % en paiement fractionné).`
+        : `${nf(x, 2)} % (contrats usuels 1 à 3 % des paiements carte ; plus bas si beaucoup d'espèces).`), "payment_fees", 0.2, 4.5);
   }
   if (v("delivery_fees") != null && v("delivery_sales"))
     ratio("delivery_rate", "Commissions / ventes en livraison", (v("delivery_fees")! / v("delivery_sales")!) * 100, 15, 35, "%",
@@ -394,10 +453,14 @@ export function runAudit(inp: AuditInput): AuditFile {
   }
 
   // Contrôles du moteur (banque, encaissements, TVA…) repris tels quels.
+  // Un poste qui bouge d'un mois à l'autre (retours, ticket, loyer, ratios…) est une variation à expliquer, pas un
+  // écart de recoupement : il ne pèse pas sur l'avis. Une couverture incomplète (coûts d'achat) relève de la preuve.
   for (const c of inp.controls ?? []) {
     if (checks.some((x) => x.id === c.id)) continue;
-    checks.push({ id: `ctl_${c.id}`, kind: "engine", label: c.label, expected: null, actual: null, gap: null,
-      status: c.status === "ok" ? "ok" : c.status === "ecart" ? "material" : "na", detail: c.detail });
+    const soft = ENGINE_VARIATIONS.has(c.id);
+    checks.push({ id: `ctl_${c.id}`, kind: soft ? "variation" : "engine", label: c.label, expected: null, actual: null, gap: null,
+      status: c.status === "ok" ? "ok" : c.status === "ecart" ? (soft ? "minor" : "material") : "na", detail: c.detail,
+      ...(c.status !== "ok" && c.action ? { action: c.action } : {}) });
   }
   const order: Record<CheckStatus, number> = { material: 0, minor: 1, na: 3, ok: 2 };
   checks.sort((a, b) => order[a.status] - order[b.status]);
@@ -417,8 +480,10 @@ export function openPoints(file: AuditFile, review: AuditReview | null | undefin
   const reserved = file.posts.filter((p) => review?.posts?.[p.id]?.status === "reserve");
   const analytics = file.analytics.filter((a) => a.flag && !review?.analytics?.[a.id]?.note?.trim());
   const checks = file.checks.filter((c) => c.status === "material");
-  const missing = file.posts.filter((p) => p.assertions.some((a) => a.key === "existence" && a.status === "ko"));
-  return { posts, reserved, analytics, checks, missing };
+  // Estimé = pas de pièce : déjà compté dans la preuve faible quand le montant est significatif.
+  const weak = file.posts.filter((p) => p.weak && !review?.posts?.[p.id]);
+  const missing = file.posts.filter((p) => !p.weak && p.assertions.some((a) => a.key === "existence" && a.status === "ko"));
+  return { posts, reserved, analytics, checks, missing, weak };
 }
 
 /** Avis proposé : impossibilité si le CA manque, défavorable si un écart dépasse le seuil global, réserves s'il reste
@@ -427,9 +492,10 @@ export function suggestOpinion(file: AuditFile, review: AuditReview | null | und
   const o = openPoints(file, review);
   const reasons: string[] = [];
   const ca = file.posts.find((p) => p.id === "ca");
-  if (!ca || ca.value == null) return { opinion: "impossible", reasons: ["Le CA du mois n'est pas lu : pas de rapport de caisse."] };
+  if (!ca || ca.value == null) return { opinion: "impossible", reasons: ["Le CA du mois n'est pas lu : il manque le rapport de ventes."] };
   const big = file.checks.filter((c) => c.status === "material" && c.kind === "amount" && c.gap != null && Math.abs(c.gap) > file.materiality.overall);
   if (big.length) return { opinion: "defavorable", reasons: big.map((c) => `${c.label} : ${c.detail}`) };
+  if (o.weak.length) reasons.push(`Preuve insuffisante sur ${o.weak.map((p) => `${p.label} (${PROOF_LABELS[p.proof]})`).join(", ")}.`);
   if (o.missing.length) reasons.push(`${o.missing.length} poste${o.missing.length > 1 ? "s" : ""} sans pièce : ${o.missing.map((p) => p.label).join(", ")}.`);
   if (o.checks.length) reasons.push(`${o.checks.length} recoupement${o.checks.length > 1 ? "s" : ""} en écart significatif.`);
   if (o.reserved.length) reasons.push(`Réserve sur ${o.reserved.map((p) => p.label).join(", ")}.`);

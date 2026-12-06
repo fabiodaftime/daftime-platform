@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyAuditPatch, materialityOf, monthsIn, openPoints, runAudit, suggestOpinion, type AuditInput } from "../audit";
+import { applyAuditPatch, materialityOf, monthsIn, openPoints, proofOf, runAudit, suggestOpinion, type AuditInput } from "../audit";
 
 const R = (id: string, value: number | null, o: Record<string, unknown> = {}) => ({ id, label: id, value, unit: "HKD", ...o });
 const ref = (file: string, loc = "") => ({ refs: [{ file, loc }] });
@@ -165,5 +165,83 @@ describe("notes d'audit appliquées à l'écran", () => {
     const a = runAudit(base);
     expect(a.checks.find((x) => x.id === "ca_bridge")!.detail).toBe("Le CA net se reconstitue exactement depuis les ventes brutes.");
     expect(a.checks.find((x) => x.id === "sales_mix")!.detail).toBe("Les ventes par famille redonnent exactement le CA net.");
+  });
+});
+
+// Error Paris (e-commerce Shopify), août 2026 : les chiffres lus en prod, données moins propres que la démo.
+const E = (id: string, value: number | null, o: Record<string, unknown> = {}) => ({ id, label: id, value, unit: "EUR", ...o });
+const tr = (src: string) => ({ trace: [{ src }] });
+const shop = [
+  E("gross_sales", 453493.44, { confidence: "corroborated", ...tr("Total sales over time - 2026-01-01 - 2026-08-31.csv — colonne «Gross sales», ligne Month=2026-08") }),
+  E("refunds", 60215.09, { confidence: "parsed", ...tr("Total sales over time - 2026-01-01 - 2026-08-31.csv — colonne «Sales reversals», ligne Month=2026-08") }),
+  E("ca", 334526.19, { confidence: "parsed", ...tr("Total sales over time - 2026-01-01 - 2026-08-31.csv — colonne «Net sales», ligne Month=2026-08") }),
+  E("cogs", 110288.4, { confidence: "estimated", source: "Σ «Cost of goods sold» + complément coûts SKU", ...tr("Cost of goods sold by order - 2026-01-01 - 2026-08-31.csv — Σ «Cost of goods sold»") }),
+  E("shipping_cost", 32835.65, { confidence: "parsed", ...tr("FA-ERRO0022-details-3imptycf8t.csv — Σ «Price» des prestations datées de 2026-08") }),
+  E("payment_fees", 10953.58, { confidence: "estimated", source: "encaissements du mois par prestataire × tarifs standards (hypothèse)" }),
+  E("ads_total", 147659.28, { source: "dépense des plateformes du mois (Triple Whale)" }),
+  E("other_opex", 1200, { source: "saisi au dossier" }),
+  E("cash_start", 139675.34, { confidence: "manual", source: "trésorerie de fin 2026-07 déclarée par le conseiller" }),
+  E("cash_end", 99235.74, { confidence: "manual", source: "correction du conseiller : réponse du conseiller : trésorerie fin de mois août" }),
+  E("orders", 4553, { unit: "", confidence: "corroborated", ...tr("Total sales over time - 2026-01-01 - 2026-08-31.csv — colonne «Orders»") }),
+];
+const controls = [
+  { id: "cash", label: "Trésorerie vs flux bancaire", status: "ecart", detail: "écart -13 787 €.", action: "Un compte manque au relevé." },
+  { id: "returns", label: "Retours du mois", status: "ecart", detail: "Retours 13,3 % du CA brut (mois précédent 5,5 %)." },
+  { id: "history", label: "Mois vs mois précédent", status: "ecart", detail: "pub +49 %" },
+  { id: "vat", label: "TVA collectée vs reversée", status: "ok", detail: "ok" },
+];
+const eshop: AuditInput = { rows: shop, period: "2026-08-01", prev: [{ period: "2026-07-01", rows: [E("ca", 347320.82), E("cash_end", 139675.34)] }], activity: "ecommerce", currency: "EUR", controls };
+
+describe("e-commerce : recoupements adaptés au secteur", () => {
+  const a = runAudit(eshop);
+  const c = (id: string) => a.checks.find((x) => x.id === id)!;
+  it("ne prend pas les remises non lues pour un écart du pont du CA", () => {
+    expect(c("ca_bridge")).toMatchObject({ kind: "ratio", status: "ok", label: "Pont du CA : brut − retours − remises = CA net" });
+    expect(c("ca_bridge").detail).toMatch(/58.752 EUR de remises implicites \(13 % du brut\)/);
+    expect(suggestOpinion(a, null).opinion).toBe("avec_reserves"); // et plus « défavorable »
+  });
+  it("signale un CA net supérieur au brut moins les retours", () => {
+    const b = runAudit({ ...eshop, rows: shop.map((r) => (r.id === "ca" ? { ...r, value: 420000 } : r)) });
+    expect(b.checks.find((x) => x.id === "ca_bridge")!.status).toBe("material");
+  });
+  it("garde le pont au montant près quand les remises sont lues", () => {
+    const b = runAudit({ ...eshop, rows: [...shop, E("discounts", 58752.16, { confidence: "parsed" })] });
+    expect(b.checks.find((x) => x.id === "ca_bridge")).toMatchObject({ kind: "amount", status: "ok", label: "Pont du CA : brut − remises − retours = CA net" });
+  });
+  it("parle de vente en ligne pour les frais de paiement", () => {
+    expect(c("psp_rate").label).toBe("Frais de paiement / CA net");
+    expect(c("psp_rate").detail).toMatch(/vente en ligne/);
+  });
+  it("sépare les variations des écarts de recoupement", () => {
+    expect(c("ctl_cash")).toMatchObject({ kind: "engine", status: "material", action: "Un compte manque au relevé." });
+    expect(c("ctl_returns")).toMatchObject({ kind: "variation", status: "minor" });
+    expect(c("ctl_history")).toMatchObject({ kind: "variation", status: "minor" });
+    expect(openPoints(a, null).checks.map((x) => x.id)).toEqual(["ctl_cash"]);
+  });
+});
+
+describe("niveau de preuve et réserves automatiques", () => {
+  const a = runAudit(eshop);
+  const p = (id: string) => a.posts.find((x) => x.id === id)!;
+  it("classe chaque chiffre selon ce qui l'appuie", () => {
+    expect(p("gross_sales").proof).toBe("recoupe");
+    expect(p("ca").proof).toBe("piece");
+    expect(p("cogs").proof).toBe("estime");
+    expect(p("cash_end").proof).toBe("declare");     // saisi par le conseiller, sans pièce
+    expect(p("ads_total").proof).toBe("sans_piece");
+    expect(proofOf(nov.find((r) => r.id === "food_cost"))).toBe("tranche"); // décision appuyée sur l'inventaire
+  });
+  it("pose une réserve sur un montant significatif sans preuve solide, pas sur un petit", () => {
+    expect(a.posts.filter((x) => x.weak).map((x) => x.id).sort()).toEqual(["ads_total", "cash_end", "cash_start", "cogs", "payment_fees"]);
+    expect(p("other_opex").weak).toBe(false);          // 1 200 EUR : sous le seuil de travail
+    expect(suggestOpinion(a, null).reasons[0]).toMatch(/^Preuve insuffisante sur .*cogs \(estimé\)/);
+  });
+  it("lève la réserve quand la revue justifie le chiffre, la garde si la revue la confirme", () => {
+    const o = openPoints(a, { posts: { cogs: { status: "ok", note: "coûts confirmés par le client" }, cash_end: { status: "reserve", note: "relevé manquant" } } });
+    expect(o.weak.map((x) => x.id).sort()).toEqual(["ads_total", "cash_start", "payment_fees"]);
+    expect(o.reserved.map((x) => x.id)).toEqual(["cash_end"]);
+  });
+  it("ne pose aucune réserve automatique sur le dossier de démonstration", () => {
+    expect(runAudit(base).posts.filter((x) => x.weak)).toHaveLength(0);
   });
 });
