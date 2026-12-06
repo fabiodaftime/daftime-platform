@@ -6,11 +6,12 @@ import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
 import { Button } from '@/components/ui/button';
-import { Sigma, Globe, Search, FileUp, Wand2, LayoutDashboard, BookOpen, Palette, Trash2, Eye, Loader2, Check, CheckCircle2, AlertCircle, ArrowRight, Home, Activity, ChevronLeft, ChevronRight, SlidersHorizontal, Waypoints, KeyRound, CalendarRange, CalendarClock, ListOrdered, MessageSquare, LayoutTemplate, PlugZap, Mic, ShieldCheck, PencilLine } from 'lucide-react';
+import { Sigma, Globe, Search, FileUp, Wand2, LayoutDashboard, BookOpen, Palette, Trash2, Eye, Loader2, Check, CheckCircle2, AlertCircle, ArrowRight, Home, Activity, ChevronLeft, ChevronRight, SlidersHorizontal, Waypoints, KeyRound, CalendarRange, CalendarClock, ListOrdered, MessageSquare, LayoutTemplate, PlugZap, Mic, ShieldCheck, PencilLine, FileQuestion } from 'lucide-react';
 import { FlowMapPanel } from '@/components/flows/FlowMapPanel';
 import { RestaurantSetupPanel } from '@/components/generic/RestaurantSetupPanel';
 import { ShopOnboardingPanel } from '@/components/generic/ShopOnboardingPanel';
 import { DocRequestsPanel } from '@/components/generic/DocRequestsPanel';
+import { piecesToRequest } from '../../../supabase/functions/_shared/reliability';
 import { PaymentPanel } from '@/components/generic/PaymentPanel';
 import { AppShell, type ShellNavItem } from '@/components/layout/AppShell';
 import { PageFade } from '@/components/motion';
@@ -743,6 +744,17 @@ export default function AdminClientCockpit() {
     if (next) setSelRow({ id: next.id, ref: 0 });
   };
   // Contrôle qualité → le chiffre dans Données › Vérifier, ouvert à côté de sa pièce.
+  // Pièces à demander au client pour justifier les chiffres fragiles du mois (même règle que les marques du rapport).
+  const pieceAsks = useMemo(
+    () => (sd?.data ? piecesToRequest(sd.data, client?.currency ?? 'EUR', auditReview, periodLabel(period)) : []),
+    [sd?.data, client?.currency, auditReview, period],
+  );
+  const [asksFocus, setAsksFocus] = useState(false);
+  const asksShown = useCallback(() => setAsksFocus(false), []);
+  const goAsks = () => {
+    setAsksFocus(true);
+    setSearchParams((prev) => { const p = new URLSearchParams(prev); p.set('tab', 'data'); p.set('step', 'pieces'); return p; }, { replace: true });
+  };
   const openRow = (rowId: string) => {
     setFigFilter('all'); setSelRow({ id: rowId, ref: 0 });
     setSearchParams((prev) => { const p = new URLSearchParams(prev); p.set('tab', 'data'); p.set('step', 'review'); return p; }, { replace: true });
@@ -1193,7 +1205,8 @@ export default function AdminClientCockpit() {
                   </aside>
                 </div>
                 {/* Demandes au client (phase 59), repliées : la liste, le lien de dépôt et les relances. */}
-                <DocRequestsPanel collapsible clientId={id!} clientName={client.name} activitySlug={(client as any)?.activity_types?.slug} userId={user?.id ?? null} onChange={loadFiles} />
+                <DocRequestsPanel collapsible clientId={id!} clientName={client.name} activitySlug={(client as any)?.activity_types?.slug} userId={user?.id ?? null} onChange={loadFiles}
+                  asks={pieceAsks} asksMonth={periodLabel(period)} focusAsks={asksFocus} onAsksShown={asksShown} />
               </>
             )}
 
@@ -1387,6 +1400,16 @@ export default function AdminClientCockpit() {
                 </button>
               ))}
             </div>
+            {pieceAsks.length > 0 && (
+              <div className="mb-4 rounded-lg border border-amber-200 bg-amber-50/60 px-4 py-3 text-sm flex items-center gap-x-4 gap-y-2 flex-wrap">
+                <FileQuestion className="w-4 h-4 text-amber-600 shrink-0" />
+                <p className="min-w-0 flex-1">
+                  <b>{pieceAsks.length} pièce{pieceAsks.length > 1 ? 's' : ''} du client</b> justifierai{pieceAsks.length > 1 ? 'ent' : 't'} les chiffres fragiles de {periodLabel(period)}
+                  <span className="text-muted-foreground"> (estimés, déclarés ou sans pièce).</span>
+                </p>
+                <Button size="sm" variant="outline" onClick={goAsks}>Voir les pièces à demander<ArrowRight className="w-3.5 h-3.5 ml-1.5" /></Button>
+              </div>
+            )}
             <div className={`grid gap-5 items-start ${qcView === 'deep' ? '' : 'xl:grid-cols-[minmax(0,1fr)_320px]'}`}>
               <div className="min-w-0">
                 {sd?.data && (qcInputsFor !== period || String((sd as any).period ?? period).slice(0, 7) !== period.slice(0, 7))

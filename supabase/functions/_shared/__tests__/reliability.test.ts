@@ -1,7 +1,7 @@
 // @vitest-environment node
 // Fiabilité des chiffres dans le rapport : quels montants sont signalés au lecteur, et comment.
 import { describe, expect, it } from "vitest";
-import { fragileCited, qualifyReading, reliabilityBrief, reportReliability } from "../reliability.ts";
+import { fragileCited, piecesToRequest, qualifyReading, reliabilityBrief, reportReliability } from "../reliability.ts";
 import { renderDashboard } from "../dashboardRender.ts";
 
 const R = (id: string, value: number, o: Record<string, unknown> = {}) => ({ id, label: id.toUpperCase(), value, unit: "EUR", ...o });
@@ -116,5 +116,39 @@ describe("textes écrits par l'IA", () => {
     const q = qualifyReading("Trésorerie 139 675 €, marchandises 116 752 €, pub 110 370 €.", "warn", rel);
     expect(q.text).toMatch(/À lire avec prudence, CASH_END : déclarée, non rapprochée des relevés bancaires ; COGS : estimé, des articles vendus n'ont pas de coût d'achat renseigné\.$/);
     expect(q.text).not.toMatch(/ADS_TOTAL/);
+  });
+});
+
+describe("pièces à demander au client", () => {
+  const asks = piecesToRequest(sd, "EUR", null, "juillet 2026");
+  it("donne une pièce par besoin, la plus utile d'abord, sans doublon", () => {
+    expect(asks.map((a) => a.key)).toEqual(["bank", "cogs", "ads", "psp"]);
+  });
+  it("dit à l'équipe ce que chaque pièce justifierait, écarts de trésorerie compris", () => {
+    const by = Object.fromEntries(asks.map((a) => [a.key, a]));
+    expect(by.bank.lifts).toEqual(["CASH_END (déclaré)", "Écart avec les relevés bancaires", "Encaissements absents des relevés"]);
+    expect(by.psp.lifts).toEqual(["PAYMENT_FEES (estimé)", "Encaissements absents des relevés"]);
+    expect(by.cogs.lifts).toEqual(["COGS (estimé)"]);
+  });
+  it("écrit pour le client : le mois, pas de tiret long, pas de tutoiement", () => {
+    expect(asks.find((a) => a.key === "bank")!.label).toBe("Relevés bancaires de tous les comptes, du premier au dernier jour de juillet 2026");
+    expect(asks.find((a) => a.key === "ads")!.label).toBe("Factures publicitaires de juillet 2026");
+    for (const a of asks) { expect(`${a.label} ${a.note}`).not.toMatch(/[—–]/); expect(`${a.label} ${a.note}`).not.toMatch(/\b(tu|ton|ta|tes)\b/i); }
+  });
+  it("nomme les plateformes publicitaires quand le détail existe", () => {
+    const withAds = { sections: [{ rows: [R("ca", 300_000, { confidence: "parsed", ...file("v.csv") }), R("ads_meta", 44_000, { source: "plateforme" }), R("ads_google", 22_000, { source: "plateforme" })] }] };
+    expect(piecesToRequest(withAds, "EUR", null, "août 2026").map((a) => a.label)).toEqual(["Factures publicitaires d'août 2026 (Meta, Google)"]);
+  });
+  it("demande un justificatif générique pour un poste sans règle, et rien quand la revue justifie le chiffre", () => {
+    const other = { sections: [{ rows: [R("ca", 300_000, { confidence: "parsed", ...file("v.csv") }), R("rent", 40_000, { confidence: "estimated" })] }] };
+    const a = piecesToRequest(other, "EUR", null, "mai 2026");
+    expect(a).toHaveLength(1);
+    expect(a[0].key).toBe("fig:rent");
+    expect(a[0].label).toBe("Justificatif de « RENT » pour mai 2026 (facture, relevé ou export)");
+    expect(piecesToRequest(other, "EUR", { posts: { rent: { status: "ok" } } }, "mai 2026")).toEqual([]);
+  });
+  it("ne demande rien sur des données propres", () => {
+    const clean = { sections: [{ rows: [R("ca", 100_000, { confidence: "corroborated" })] }], controls: [{ id: "cash", status: "ok", detail: "ok" }] };
+    expect(piecesToRequest(clean, "EUR", null, "mai 2026")).toEqual([]);
   });
 });

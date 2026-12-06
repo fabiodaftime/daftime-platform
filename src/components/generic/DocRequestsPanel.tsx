@@ -5,18 +5,19 @@
 // Phase 61 : après un call, l'IA propose ce qu'elle a entendu (ajouter, préciser, pas disponible), avec la phrase du
 // prospect ; rien ne bouge dans la liste tant que le directeur financier n'a pas accepté.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, ChevronRight, Copy, ExternalLink, Link2, Mail, MessageCircle, Pencil, Plus, RefreshCw, Sparkles, Star, Trash2, X } from 'lucide-react';
+import { Check, ChevronRight, Copy, ExternalLink, FileQuestion, Link2, Mail, MessageCircle, Pencil, Plus, RefreshCw, Sparkles, Star, Trash2, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { DOC_CHECKLIST } from '@/lib/docChecklist';
 import {
-  STATUS_LABEL, acceptSuggestion, addRequest, autoRemindPatch, createLink, deleteRequest, depotUrl, initFromTemplate, leadOf, loadLink, loadRequests,
+  STATUS_LABEL, acceptSuggestion, addAsks, addRequest, askRequest, autoRemindPatch, createLink, deleteRequest, depotUrl, initFromTemplate, leadOf, loadLink, loadRequests,
   loadSuggestions, noteManualReminder, rejectSuggestion, updateLink, updateRequest, type DocRequest, type DocStatus, type DocSuggestion, type LeadContact,
   type UploadLink,
 } from '@/lib/docRequests';
 import { MAX_REMINDERS, progress, reminderText } from '../../../supabase/functions/_shared/docRequests';
 import { useGmailCompose } from '@/lib/gmail';
+import type { PieceAsk } from '../../../supabase/functions/_shared/reliability';
 
 const VIA: Record<string, string> = { lien: 'déposé par le lien', auto: 'fichier reconnu', equipe: "coché par l'équipe" };
 const STATUS_TONE: Record<DocStatus, string> = {
@@ -100,10 +101,57 @@ function Suggestions({ list, busy, onAccept, onReject, templateLabel, listEmpty 
   );
 }
 
+const ASK_STATE: Record<DocStatus, string> = { attendu: 'Demandée', recu: 'Reçue', non_dispo: 'Pas disponible' };
+
+/** Pièces qui justifieraient les chiffres fragiles du mois : l'équipe les ajoute à la liste, elles suivent alors le lien et les relances. */
+function Asks({ asks, month, items, busy, onAdd }: {
+  asks: PieceAsk[]; month?: string; items: DocRequest[]; busy: boolean; onAdd: (list: PieceAsk[]) => void;
+}) {
+  if (!asks.length) return null;
+  const todo = asks.filter((a) => !askRequest(items, a.label));
+  return (
+    <div className="rounded-xl border border-amber-200 bg-amber-50/40 p-3 sm:p-4 space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2 text-sm font-medium">
+          <FileQuestion className="w-4 h-4 text-amber-600" /> À demander pour justifier les chiffres{month ? `, ${month}` : ''}
+          <span className="text-muted-foreground font-normal">({todo.length ? `${todo.length} à ajouter` : 'tout est demandé'})</span>
+        </div>
+        {todo.length > 1 && <Button size="sm" variant="outline" className="h-7 text-xs" disabled={busy} onClick={() => onAdd(todo)}>Tout ajouter</Button>}
+      </div>
+      <p className="text-xs text-muted-foreground">
+        Ces montants sont estimés, déclarés ou sans pièce dans le rapport. Une fois ajoutée, la demande est obligatoire : le client la voit sur son lien de dépôt et elle entre dans les relances.
+      </p>
+      <ul className="space-y-2">
+        {asks.map((a) => {
+          const r = askRequest(items, a.label);
+          return (
+            <li key={a.key} className="rounded-lg border bg-background px-3 py-2.5 text-sm">
+              <div className="flex flex-wrap items-start gap-x-3 gap-y-1.5">
+                <div className="min-w-[12rem] flex-1">
+                  <span className="font-medium">{a.label}</span>
+                  <span className="block text-xs text-muted-foreground">{a.note}</span>
+                  <span className="block text-xs text-amber-800 mt-0.5">Justifierait : {a.lifts.join(' · ')}</span>
+                </div>
+                {r
+                  ? <span className={`shrink-0 rounded-md border px-1.5 py-0.5 text-xs font-medium ${STATUS_TONE[r.status]}`}>{ASK_STATE[r.status]}</span>
+                  : <Button size="sm" variant="outline" className="h-7 px-2 text-xs shrink-0" disabled={busy} onClick={() => onAdd([a])}><Plus className="w-3.5 h-3.5 mr-1" /> Ajouter à la liste</Button>}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
 const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' }) : '');
 
-export function DocRequestsPanel({ clientId, clientName, activitySlug, userId, onChange, collapsible = false }: {
+export function DocRequestsPanel({ clientId, clientName, activitySlug, userId, onChange, collapsible = false, asks, asksMonth, focusAsks, onAsksShown }: {
   clientId: string; clientName: string; activitySlug?: string | null; userId: string | null; onChange?: () => void;
+  /** Pièces qui justifieraient les chiffres fragiles du mois ouvert (et ce mois, en clair). */
+  asks?: PieceAsk[]; asksMonth?: string;
+  /** Vrai quand on arrive ici pour ces pièces (depuis le contrôle qualité) : le panneau s'ouvre et se montre. */
+  focusAsks?: boolean; onAsksShown?: () => void;
   /** Page Données : un bandeau replié (progression des demandes) qui s'ouvre au clic. */
   collapsible?: boolean;
 }) {
@@ -120,6 +168,8 @@ export function DocRequestsPanel({ clientId, clientName, activitySlug, userId, o
   const [copied, setCopied] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);   // message de relance, modifiable avant envoi
   const gmail = useGmailCompose();
+  const [addingAsks, setAddingAsks] = useState(false);
+  const root = useRef<HTMLElement>(null);
 
   const reload = useCallback(async () => {
     try {
@@ -145,6 +195,18 @@ export function DocRequestsPanel({ clientId, clientName, activitySlug, userId, o
     try { await navigator.clipboard.writeText(text); setCopied(key); setTimeout(() => setCopied(null), 2000); } catch { /* presse-papiers indisponible */ }
   };
 
+  // Arrivée depuis le contrôle qualité : on ouvre le panneau et on l'amène à l'écran, une fois la liste chargée.
+  const loaded = items !== null;
+  useEffect(() => {
+    if (!focusAsks || !loaded) return;
+    setOpen(true);
+    // Minuterie plutôt que requestAnimationFrame : elle part aussi quand l'onglet n'est pas au premier plan.
+    const t = setTimeout(() => { root.current?.scrollIntoView({ block: 'start' }); onAsksShown?.(); }, 60);
+    return () => clearTimeout(t);
+  }, [focusAsks, loaded, onAsksShown]);
+  const asksTodo = useMemo(() => (asks ?? []).filter((a) => !askRequest(items ?? [], a.label)), [asks, items]);
+  const addAsk = (list: PieceAsk[]) => { setAddingAsks(true); act(() => addAsks(clientId, list, items ?? [])).finally(() => setAddingAsks(false)); };
+
   const p = useMemo(() => progress(items ?? []), [items]);
   const groups = useMemo(() => {
     const m = new Map<string, DocRequest[]>();
@@ -162,13 +224,14 @@ export function DocRequestsPanel({ clientId, clientName, activitySlug, userId, o
   if (items === null) return <div className="surface p-5 text-sm text-muted-foreground">Chargement des données attendues…</div>;
 
   return (
-    <section className="surface p-5 sm:p-6 min-w-0">
+    <section ref={root} className="surface p-5 sm:p-6 min-w-0 scroll-mt-24">
       <div className={`flex items-start justify-between gap-3 flex-wrap ${open ? 'mb-4' : ''}`}>
         <div className="min-w-0">
           {collapsible
             ? <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="font-semibold inline-flex items-center gap-1.5 hover:text-primary">
                 <ChevronRight className={`w-4 h-4 transition-transform ${open ? 'rotate-90' : ''}`} />Demandes au client, lien de dépôt et relances
                 {sugg.length > 0 && <span className="ml-1 text-[11px] font-medium rounded-full px-1.5 py-0.5 bg-violet-100 text-violet-800">{sugg.length} proposée{sugg.length > 1 ? 's' : ''} par l'IA</span>}
+                {asksTodo.length > 0 && <span className="ml-1 text-[11px] font-medium rounded-full px-1.5 py-0.5 bg-amber-100 text-amber-800">{asksTodo.length} pièce{asksTodo.length > 1 ? 's' : ''} à demander</span>}
               </button>
             : <h2 className="font-semibold">Données attendues</h2>}
           {(open || !collapsible) && <p className="text-sm text-muted-foreground">Ce qu'il nous faut du client pour son tableau de bord. Il dépose par son lien, sans compte ; la liste se coche seule.</p>}
@@ -185,6 +248,7 @@ export function DocRequestsPanel({ clientId, clientName, activitySlug, userId, o
       {open && <div className="grid gap-6 xl:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] items-start">
         {/* ── La liste ── */}
         <div className="min-w-0 space-y-4">
+          <Asks asks={asks ?? []} month={asksMonth} items={items} busy={addingAsks} onAdd={addAsk} />
           <Suggestions list={sugg} busy={deciding} templateLabel={template?.label} listEmpty={items.length === 0}
             onAccept={(s, edit) => decide(s, () => acceptSuggestion(s, { clientId, activitySlug, userId }, edit))}
             onReject={(s) => decide(s, () => rejectSuggestion(s.id, userId))} />
