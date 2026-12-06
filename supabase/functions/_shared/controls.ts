@@ -26,7 +26,8 @@ export function runControls(v: V, prev: V | null, kept: ParsedExtract[], currenc
 // CROISEMENT DES SOURCES : un même chiffre vu par plusieurs sources (caisse ou boutique, comptabilité, banque) est
 // posé côte à côte, écart compris. Une source ne dispense jamais de lire les autres : c'est l'écart qui renseigne.
 export type CaSource = { label: string; value: number; retained: boolean; accounting?: boolean };
-export type CrossOpts = { costKeys?: string[]; revenueDocs?: ParsedExtract[]; caSources?: CaSource[] };
+/** costsFromAccounting : part des charges retenues qui vient de la comptabilité elle-même (aucune autre source). */
+export type CrossOpts = { costKeys?: string[]; revenueDocs?: ParsedExtract[]; caSources?: CaSource[]; costsFromAccounting?: number };
 
 /** Sources du CA d'un secteur sans table : les pièces de facturation s'additionnent (retenues) et les rapports
  *  servent de contrôle ; sinon le rapport le plus prioritaire est retenu et les autres le recoupent. */
@@ -70,10 +71,15 @@ export function crossSourceControls(v: V, kept: ParsedExtract[], currency: strin
     if (!read.length || acc <= 0) out.push({ id: "acc_costs", label: "Charges : lecture vs comptabilité", status: "non_controlable",
       detail: acc <= 0 ? "La comptabilité n'a aucune charge ce mois." : `La comptabilité compte ${money(acc)} de charges ; aucune charge lue dans le mois.`,
       action: acc <= 0 ? "Vérifie que la comptabilité du mois est tenue." : "Classe les débits bancaires du mois (Contreparties) ou dépose les factures fournisseurs." });
+    // Charges reprises de la comptabilité faute d'autre source : les comparer à la comptabilité ne prouve rien.
+    else if ((opts.costsFromAccounting ?? 0) >= total * 0.95) out.push({ id: "acc_costs", label: "Charges : lecture vs comptabilité", status: "non_controlable",
+      detail: `Les charges retenues (${money(total)}) viennent de la comptabilité elle-même : aucune autre source ne les recoupe ce mois.`,
+      action: "Classe les débits bancaires du mois (Contreparties) ou dépose le journal de paie et les factures fournisseurs : la comptabilité sera alors comparée à une source indépendante." });
     else {
       const ok = Math.abs(total / acc - 1) <= 0.1;
+      const part = opts.costsFromAccounting ? `, dont ${money(opts.costsFromAccounting)} repris de la comptabilité faute d'autre source` : "";
       out.push({ id: "acc_costs", label: "Charges : lecture vs comptabilité", status: ok ? "ok" : "ecart",
-        detail: `Charges retenues ${money(total)} vs ${money(acc)} dans la comptabilité (${gapPct(total, acc)})${accCogs != null && accOpex != null ? ` : coût des ventes ${money(accCogs)}, charges d'exploitation ${money(accOpex)}` : ""}.`,
+        detail: `Charges retenues ${money(total)}${part} vs ${money(acc)} dans la comptabilité (${gapPct(total, acc)})${accCogs != null && accOpex != null ? ` : coût des ventes ${money(accCogs)}, charges d'exploitation ${money(accOpex)}` : ""}.`,
         ...(ok ? {} : { action: total < acc
           ? "Des charges de la comptabilité ne sont pas dans la lecture : débits non classés, factures non déposées, charges sans décaissement (amortissements, provisions)."
           : "La lecture compte plus de charges que la comptabilité : écritures pas encore saisies, achat d'immobilisation ou remboursement d'emprunt classé en charge, pièce en double." }) });
