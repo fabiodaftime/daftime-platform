@@ -178,6 +178,9 @@ export default function AdminClientCockpit() {
   const [guidanceText, setGuidanceText] = useState('');
   const [prevMonths, setPrevMonths] = useState<{ period: string; data: any }[]>([]); // Contrôle qualité : 3 mois précédents
   const [forecastMonth, setForecastMonth] = useState<Record<string, number> | null>(null); // Audit approfondi : le prévu du mois
+  // Mois pour lequel les mois précédents et le prévu ont été chargés : à l'ouverture, la page part du mois courant avant
+  // d'aller sur le mois demandé ; tant que ce n'est pas le bon mois, on n'affiche pas le contrôle (sinon faux écarts).
+  const [qcInputsFor, setQcInputsFor] = useState<string | null>(null);
   const [auditLocal, setAuditLocal] = useState<AuditReview | null | undefined>(undefined); // notes affichées avant la fin de l'enregistrement
   const auditQueue = useRef<Promise<void>>(Promise.resolve());
   const auditPending = useRef(0);
@@ -740,7 +743,7 @@ export default function AdminClientCockpit() {
       const vals = ((fc.data as { values?: Record<string, unknown> } | null)?.values ?? null);
       setForecastMonth(vals ? Object.fromEntries(Object.entries(vals).filter(([, x]) => typeof x === 'number' && isFinite(x as number))) as Record<string, number> : null);
       if (!ev.error) setCashEvents(cleanEvents(ev.data ?? []));
-    })();
+    })().catch(() => {}).finally(() => { if (!gone) setQcInputsFor(period); });
     return () => { gone = true; };
   }, [tab, id, period, sd]);
   // À l'ouverture de Vérifier : le premier chiffre à vérifier (sinon le premier) s'ouvre à côté.
@@ -1327,7 +1330,13 @@ export default function AdminClientCockpit() {
             </div>
             <div className={`grid gap-5 items-start ${qcView === 'deep' ? '' : 'xl:grid-cols-[minmax(0,1fr)_320px]'}`}>
               <div className="min-w-0">
-                {sd?.data && qcView === 'deep'
+                {sd?.data && (qcInputsFor !== period || String((sd as any).period ?? period).slice(0, 7) !== period.slice(0, 7))
+                  ? (
+                    <div className="surface p-8 text-sm text-muted-foreground flex items-center gap-3">
+                      <Loader2 className="w-4 h-4 animate-spin" />Chargement des mois précédents et du prévisionnel…
+                    </div>
+                  )
+                  : sd?.data && qcView === 'deep'
                   ? <AuditDeep data={sd.data} period={period} prevMonths={prevMonths} activity={activitySlug} currency={client?.currency ?? 'EUR'}
                       forecast={forecastMonth} cashEvents={cashEvents} benchOverrides={(client as any)?.benchmarks ?? {}} review={auditReview}
                       busy={!!busy} onSave={saveAudit} onOpenRow={openRow} />
