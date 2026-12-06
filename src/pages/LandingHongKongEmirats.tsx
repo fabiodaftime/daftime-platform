@@ -8,8 +8,8 @@
 //  Recette de /consultation-ecommerce, la LP « dashboards » qui convertit :
 //   - hero navy, accroche de la pub (?a=1|2) avec la fin surlignée en jaune,
 //     le visage de Fabio : on réserve avec une personne, pas avec un cabinet ;
-//   - sur mobile / webview Instagram-Facebook, le bouton ouvre DIRECTEMENT
-//     cal.com (un vrai lien) ; sur ordinateur il fait défiler jusqu'au calendrier ;
+//   - le bouton fait défiler jusqu'au calendrier intégré, préchargé, sur tous les
+//     appareils (6 déc. 2026 : sortir vers cal.com à part convertissait moins) ;
 //   - cinq lignes « ça te parle ? », trois bénéfices, trois étapes, puis LE
 //     CALENDRIER en position 4 ; qui est derrière, FAQ courte et CTA de fin après ;
 //   - plus de tableau comparatif ni de liste d'objections : ils retardaient l'action.
@@ -20,7 +20,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, CalendarCheck, Check } from 'lucide-react';
 import daftimeLogoWhite from '@/assets/daftime-logo-white-sm.png';
-import { isInAppBrowser } from '@/lib/inApp';
 import { trackFaqOpen, trackLead, trackViewContent } from '@/lib/tracking';
 
 import { FLAGS, HOST, LEGAL, LINKS, calFor } from '@/landing-hong-kong/config';
@@ -35,10 +34,6 @@ const BOOKING_ANCHOR = 'reserver';
 /** Même photo que /consultation-ecommerce (public/consultation/fabio.webp). */
 const ADVISOR = { name: 'Fabio Vieira', role: 'Partner', photo: '/consultation/fabio.webp' } as const;
 
-/** Mobile ou webview : on réserve sur la page cal.com elle-même (fiable, rapide, bouton retour natif). */
-const directBooking = () =>
-  isInAppBrowser() || (typeof window !== 'undefined' && window.matchMedia('(max-width: 767px)').matches);
-
 /** `?a=1|2` → accroche de la pub. Absent ou inconnu → variante 1. */
 function useHero() {
   return useMemo(() => {
@@ -47,12 +42,12 @@ function useHero() {
   }, []);
 }
 
-/** Le CTA unique : un vrai lien vers cal.com (marche sans JS, appui long, webview) ;
- *  sur ordinateur, il fait défiler jusqu'au calendrier intégré. */
+/** Le CTA unique : fait défiler jusqu'au calendrier intégré, sur tous les appareils
+ *  (retour Fabio du 6 déc. 2026 : sortir vers cal.com à part convertit moins). Le href
+ *  cal.com reste en secours : sans JS, appui long, ou si l'ancre manque. */
 function Cta({ placement, href, className = '' }: { placement: string; href: string; className?: string }) {
   const go = (e: React.MouseEvent<HTMLAnchorElement>) => {
     trackLead(`${PAGE}_${placement}`);
-    if (directBooking()) return; // navigation normale vers cal.com
     const target = document.getElementById(BOOKING_ANCHOR);
     if (!target) return;
     e.preventDefault();
@@ -220,7 +215,7 @@ export default function LandingHongKongEmirats() {
             </p>
           )}
           <div className="mt-7">
-            <CalEmbed cal={cal} page={PAGE} preloadDesktop onBooked={() => setBooked(true)} />
+            <CalEmbed cal={cal} page={PAGE} preload onBooked={() => setBooked(true)} />
           </div>
         </div>
       </section>
