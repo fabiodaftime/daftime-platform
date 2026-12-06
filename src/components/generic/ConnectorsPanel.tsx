@@ -30,7 +30,7 @@ const PROVIDERS: Provider[] = [
   { key: 'airwallex', label: 'Airwallex', hint: 'compte Airwallex en direct (Hong Kong, Émirats…) : mouvements et soldes de toutes les devises, sans passer par le logiciel comptable', direct: true, bank: true, removable: true, token: true },
   { key: 'xero', label: 'Xero', hint: 'relevés et soldes de tous les comptes bancaires (Hong Kong : HSBC, Hang Seng, DBS, Airwallex…)', ...BANK_VIA_ACCOUNTING, body: { provider: 'xero' } },
   { key: 'quickbooks', label: 'QuickBooks', hint: 'mouvements et soldes bancaires (Émirats : Emirates NBD, FAB, ADCB, DIB, RAKBANK…)', ...BANK_VIA_ACCOUNTING, body: { provider: 'quickbooks' } },
-  { key: 'zoho-books', label: 'Zoho Books', hint: 'relevés et soldes bancaires (Émirats : Mashreq, Wio…), centre de données .ae compris', ...BANK_VIA_ACCOUNTING, body: { provider: 'zoho-books' } },
+  { key: 'zoho-books', label: 'Zoho Books', hint: 'relevés et soldes bancaires (Émirats : Mashreq, Wio…), ventes et charges du compte de résultat pour recouper le mois, centre de données .ae compris', ...BANK_VIA_ACCOUNTING, body: { provider: 'zoho-books' } },
   { key: 'foodics', label: 'Foodics', hint: 'caisse : CA net, remises, livraison, couverts et jours d\'ouverture, mois par mois (Émirats, Arabie saoudite)', direct: true },
   { key: 'eats365', label: 'Eats365', hint: 'caisse (Hong Kong) : CA net, service charge, livraison, couverts et jours d\'ouverture, recalculés ticket par ticket', direct: true, grant: true },
   { key: 'loyverse', label: 'Loyverse', hint: 'caisse (cafés, petits restaurants, Émirats et Hong Kong) : CA net, remises, livraison et jours d\'ouverture, recalculés reçu par reçu', direct: true, token: true },
@@ -204,7 +204,7 @@ export function ConnectorsPanel({ clientId, clientMode = false }: { clientId: st
     const provider = p.key;
     setBusy(`sync:${provider}`); setMsg(null); setChoose(null);
     try {
-      type SyncRes = { ok?: boolean; more?: boolean; read?: number; months?: string[]; facts?: number; error?: string; hint?: string; org?: string | null; choose?: { id: string; name: string }[] };
+      type SyncRes = { ok?: boolean; more?: boolean; read?: number; months?: string[]; facts?: number; error?: string; hint?: string; org?: string | null; choose?: { id: string; name: string }[]; sales_months?: string[]; warnings?: string[] };
       // Eats365 : rattachement du restaurant choisi, puis lecture par lots (« more » tant qu'il reste des ventes).
       if (p.grant && org) {
         const a = await invokeFn<{ ok?: boolean; restaurant?: string; error?: string }>('eats365-connect', { action: 'attach', client_id: clientId, restaurant_code: org });
@@ -223,9 +223,11 @@ export function ConnectorsPanel({ clientId, clientMode = false }: { clientId: st
       if (r?.ok === false || r?.error) throw new Error(`${r.error}${r.hint ? ` — ${r.hint}` : ''}`);
       const ms = r?.months ?? [];
       const who = r?.org ? `${r.org} : ` : '';
+      // Logiciel comptable : dit si les ventes du compte de résultat ont été lues (elles recoupent la caisse et la banque).
+      const sales = r?.sales_months?.length ? ` ; ventes du compte de résultat lues sur ${r.sales_months.length} mois` : r?.warnings?.length ? ` ; ${r.warnings[0]}` : '';
       setMsg({ kind: 'ok', text: clientMode
         ? `${who}c'est bon, ${p.bank ? 'ton compte est relié' : p.direct ? 'ta caisse est reliée' : 'tes comptes sont reliés'}${ms.length ? ` (${ms.length} mois récupérés)` : ''}. Ton conseiller s'en sert pour ton prochain rapport.`
-        : who + (ms.length ? `${ms.length} mois synchronisés (${ms[0].slice(0, 7)} → ${ms[ms.length - 1].slice(0, 7)}). Relance la standardisation d'un mois pour l'utiliser.` : 'synchronisé, rien de nouveau sur la période.') });
+        : who + (ms.length ? `${ms.length} mois synchronisés (${ms[0].slice(0, 7)} → ${ms[ms.length - 1].slice(0, 7)})${sales}. Relance la standardisation d'un mois pour l'utiliser.` : `synchronisé, rien de nouveau sur la période${sales}.`) });
       await load();
     } catch (e) { setMsg({ kind: 'err', text: e instanceof Error ? e.message : String(e) }); }
     finally { setBusy(null); }
