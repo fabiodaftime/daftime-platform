@@ -152,9 +152,13 @@ export function SourceDocPane({ refs, index = 0, title, value, unit, actions, cl
 
   return (
     <div className={`flex flex-col min-h-0 ${className}`}>
-      <div className="px-4 py-3 border-b space-y-1.5 text-left">
-        <div className="text-base font-semibold">{title ?? 'Origine du chiffre'}{typeof value === 'number' && <span className="ml-2 tabular-nums">{nf(value)}{unit ? ` ${unit}` : ''}</span>}</div>
-        {refs.length > 1 && (
+      {/* En-tête court : la place va à la pièce. Avec plusieurs pièces, les pastilles disent déjà fichier, endroit et montant. */}
+      <div className="px-4 py-2.5 border-b space-y-1.5 text-left">
+        <div className="flex items-baseline gap-3">
+          <div className="min-w-0 text-base font-semibold">{title ?? 'Origine du chiffre'}{typeof value === 'number' && <span className="ml-2 tabular-nums">{nf(value)}{unit ? ` ${unit}` : ''}</span>}</div>
+          {doc && <a href={doc.url} target="_blank" rel="noopener noreferrer" className="ml-auto shrink-0 inline-flex items-center gap-1 text-xs underline text-muted-foreground hover:text-foreground"><ExternalLink className="w-3 h-3" /> Ouvrir dans un onglet</a>}
+        </div>
+        {refs.length > 1 ? (
           <div className="flex flex-wrap gap-1">
             {refs.map((r, i) => (
               <button key={i} type="button" onClick={() => setCur(i)}
@@ -163,13 +167,11 @@ export function SourceDocPane({ refs, index = 0, title, value, unit, actions, cl
               </button>
             ))}
           </div>
-        )}
-        {ref && (
+        ) : ref && (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px]">
             <span className="font-medium inline-flex items-center gap-1"><FileText className="w-3.5 h-3.5" />{ref.file}</span>
             {where(ref) && <span className="text-muted-foreground">{where(ref)}</span>}
             {typeof ref.value === 'number' && <span>montant lu : <b className="tabular-nums">{nf(ref.value)}</b></span>}
-            {doc && <a href={doc.url} target="_blank" rel="noopener noreferrer" className="ml-auto inline-flex items-center gap-1 text-xs underline text-muted-foreground hover:text-foreground"><ExternalLink className="w-3 h-3" /> Ouvrir dans un onglet</a>}
           </div>
         )}
         {ref?.loc && <p className="text-xs text-muted-foreground">Lu : {ref.loc}</p>}

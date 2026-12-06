@@ -1,7 +1,7 @@
 // Données › Vérifier : trancher le chiffre ouvert à côté de sa pièce. Les valeurs lues dans chaque pièce, celle que le
 // moteur a retenue et pourquoi ; « Retenir celle-ci », « Confirmer ce chiffre », ou revenir au choix automatique.
 // Une décision est enregistrée tout de suite : le poste sort des chiffres « à vérifier » et reste dans « Tous ».
-import { Check, GitMerge, Info, Scale, Undo2, UserCheck } from 'lucide-react';
+import { Check, ChevronDown, GitMerge, Info, Scale, Undo2, UserCheck } from 'lucide-react';
 import { KIND_LABELS, divergenceHints, isDocKind, type DocKind } from '../../../supabase/functions/_shared/docKinds';
 import { isDecided } from '../../../supabase/functions/_shared/dataGuide';
 
@@ -52,6 +52,56 @@ export function RowDecision({ row, activity, busy, onDecide, meta }: {
           ? { cls: 'bg-amber-50 text-amber-900 border-amber-200', Icon: Info, text: <>Chiffre <b>estimé</b>, aucune pièce du mois ne le donne. Confirme-le, ou corrige-le dans le tableau.</> }
           : { cls: 'bg-muted/40 text-foreground border-border', Icon: Info, text: <>Plusieurs pièces donnent ce chiffre ; elles concordent avec la valeur retenue.</> };
 
+  const pieces = cands.length > 0 && (
+    <div className="border rounded divide-y">
+      {cands.map((c, i) => {
+        // En conflit, aucune valeur n'est encore retenue : chacune se choisit, même celle déjà affichée.
+        const isCur = same(c.value, current) && (decided || conf !== 'conflict');
+        return (
+          <div key={i} className={`px-2.5 py-1.5 flex items-center gap-x-2.5 gap-y-1 flex-wrap ${isCur ? 'bg-emerald-50/70' : ''}`}>
+            <span className="min-w-0 flex-1">
+              <span className="font-medium">{natureOf(c)}</span>
+              <span className="block text-muted-foreground truncate" title={`${c.file}${c.loc ? ` — ${c.loc}` : ''}`}>{c.file}{c.loc ? ` — ${c.loc}` : ''}</span>
+            </span>
+            <span className="num font-semibold whitespace-nowrap">{nf(c.value)}{unit}</span>
+            {isCur
+              ? <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 whitespace-nowrap"><Check className="w-3 h-3" />{c.summed && !decided ? 'additionné' : 'retenu'}</span>
+              : <button type="button" disabled={busy} onClick={() => onDecide(row.id, c.value, `${c.file} (${natureOf(c).toLowerCase()}), choisi à la vérification`)}
+                  className="px-2 py-0.5 rounded border bg-background hover:bg-muted disabled:opacity-50 whitespace-nowrap">Retenir celle-ci</button>}
+          </div>
+        );
+      })}
+    </div>
+  );
+  const reasons = !decided && (
+    <>
+      {row.why && <p><span className="text-muted-foreground">Pourquoi ce choix : </span>{row.why}</p>}
+      {hints.length > 0 && (
+        <details>
+          <summary className="cursor-pointer text-muted-foreground hover:text-foreground">Comment trancher</summary>
+          <ul className="mt-1 list-disc pl-4 space-y-0.5">{hints.map((h, i) => <li key={i}>{h}</li>)}</ul>
+        </details>
+      )}
+    </>
+  );
+
+  // Rien à trancher (les pièces concordent) : une ligne repliée, pour laisser la place à la pièce en dessous.
+  if (!decided && !toDecide) {
+    return (
+      <details className="group border-b text-xs">
+        <summary className="flex items-center gap-2 px-3 py-2 cursor-pointer list-none [&::-webkit-details-marker]:hidden hover:bg-muted/40">
+          <Info className="w-3.5 h-3.5 shrink-0 text-muted-foreground" />
+          <span className="min-w-0 flex-1">{cands.length} pièces donnent ce chiffre et concordent avec la valeur retenue.</span>
+          <span className="inline-flex items-center gap-1 text-muted-foreground whitespace-nowrap">
+            <span className="group-open:hidden">Détail</span><span className="hidden group-open:inline">Replier</span>
+            <ChevronDown className="w-3.5 h-3.5 transition-transform group-open:rotate-180" />
+          </span>
+        </summary>
+        <div className="px-3 pb-3 space-y-2.5">{pieces}{reasons}</div>
+      </details>
+    );
+  }
+
   return (
     <div className="p-3 border-b space-y-2.5 text-xs">
       <div className={`flex items-start gap-2 rounded-md border px-2.5 py-2 ${head.cls}`}>
@@ -59,37 +109,9 @@ export function RowDecision({ row, activity, busy, onDecide, meta }: {
       </div>
       {decided && meta?.source && <p className="text-muted-foreground">Motif : {decisionReason(meta.source)}</p>}
 
-      {cands.length > 0 && (
-        <div className="border rounded divide-y">
-          {cands.map((c, i) => {
-            // En conflit, aucune valeur n'est encore retenue : chacune se choisit, même celle déjà affichée.
-            const isCur = same(c.value, current) && (decided || conf !== 'conflict');
-            return (
-              <div key={i} className={`px-2.5 py-1.5 flex items-center gap-x-2.5 gap-y-1 flex-wrap ${isCur ? 'bg-emerald-50/70' : ''}`}>
-                <span className="min-w-0 flex-1">
-                  <span className="font-medium">{natureOf(c)}</span>
-                  <span className="block text-muted-foreground truncate" title={`${c.file}${c.loc ? ` — ${c.loc}` : ''}`}>{c.file}{c.loc ? ` — ${c.loc}` : ''}</span>
-                </span>
-                <span className="num font-semibold whitespace-nowrap">{nf(c.value)}{unit}</span>
-                {isCur
-                  ? <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 whitespace-nowrap"><Check className="w-3 h-3" />{c.summed && !decided ? 'additionné' : 'retenu'}</span>
-                  : <button type="button" disabled={busy} onClick={() => onDecide(row.id, c.value, `${c.file} (${natureOf(c).toLowerCase()}), choisi à la vérification`)}
-                      className="px-2 py-0.5 rounded border bg-background hover:bg-muted disabled:opacity-50 whitespace-nowrap">Retenir celle-ci</button>}
-              </div>
-            );
-          })}
-        </div>
-      )}
+      {pieces}
+      {reasons}
 
-      {!decided && row.why && <p><span className="text-muted-foreground">Pourquoi ce choix : </span>{row.why}</p>}
-      {!decided && hints.length > 0 && (
-        <details>
-          <summary className="cursor-pointer text-muted-foreground hover:text-foreground">Comment trancher</summary>
-          <ul className="mt-1 list-disc pl-4 space-y-0.5">{hints.map((h, i) => <li key={i}>{h}</li>)}</ul>
-        </details>
-      )}
-
-      {/* Rien à trancher quand les pièces concordent (corroboré) : le bloc ne fait qu'informer. */}
       {(decided || toDecide) && (
         <div className="flex flex-wrap items-center gap-2">
           {!decided && current != null && (conf === 'arbitrated' || conf === 'estimated') && (
