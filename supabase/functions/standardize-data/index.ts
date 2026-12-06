@@ -21,7 +21,7 @@ import { getCatalog, inputLines, type CatalogLine } from "../_shared/templates.t
 import { type FileExtract } from "../_shared/reconcile.ts";
 import { ratesToReporting } from "../_shared/fx.ts";
 import { classifyDebit, parseFile, pennylaneTransactions, type ParsedExtract } from "../_shared/parsers.ts";
-import { API_BANK_LABELS, API_BANK_SOURCES, bankRows, bankTxsToPennylaneCsv, extractToFacts, isApiBankSource, preferLeanBank, readFacts, type Fact } from "../_shared/registry.ts";
+import { API_BANK_LABELS, API_BANK_SOURCES, bankRows, bankTxsToPennylaneCsv, extractToFacts, isApiBankSource, preferDirectBank, readFacts, type Fact } from "../_shared/registry.ts";
 import { connectorFactsToExtract } from "../_shared/shopifyql.ts";
 import { forecastCash, type CashForecast } from "../_shared/cashForecast.ts";
 import { leverScenario, paymentLevers, type PaymentLevers } from "../_shared/paymentLevers.ts";
@@ -446,7 +446,7 @@ Deno.serve(async (req) => {
       const { data: connRaw } = await admin.from("std_facts").select("*").eq("client_id", client_id).eq("period", period).is("file_id", null);
       const connFacts = ((connRaw ?? []) as Fact[]).map((f) => ({ ...f, amount: Number(f.amount), priority: Number(f.priority) })); // numeric → nombre
       const connectorExtracts = connectorFactsToExtract((connFacts ?? []) as Fact[]) as unknown as ParsedExtract[];
-      // BANQUE via un connecteur (Pennylane, Xero, QuickBooks, Zoho Books, Lean en direct — préféré au relevé déposé,
+      // BANQUE via un connecteur (Pennylane, Xero, QuickBooks, Zoho Books, Lean et Airwallex en direct — préféré au relevé déposé,
       // jamais les deux) : transactions du registre depuis le mois précédent (soldes de début) jusqu'à la
       // dernière connue (soldes de référence).
       try {
@@ -459,7 +459,7 @@ Deno.serve(async (req) => {
           apiTx.push(...((pg ?? []) as typeof apiTx).map((t) => ({ ...t, amount: Number(t.amount) })));
           if (!pg || pg.length < 1000) break;
         }
-        apiTx = preferLeanBank(apiTx);
+        apiTx = preferDirectBank(apiTx);
         if (apiTx.length) {
           const p = parseFile("API Pennylane.csv", bankTxsToPennylaneCsv(apiTx), pctx);
           if (p) {
@@ -682,8 +682,8 @@ Deno.serve(async (req) => {
             if (!page || page.length < 1000) break;
           }
           // Connecteur comptable préféré au relevé déposé (jamais les deux : pas de double comptage).
-          // Banque reliée par Lean (relevé en direct) : préférée aussi aux banques lues dans un logiciel comptable.
-          txsUsed = preferLeanBank(txs.some((t) => isApiBankSource(t.source)) ? txs.filter((t) => t.source !== "pennylane_file") : txs);
+          // Banque reliée en direct (Lean, Airwallex) : préférée aussi aux mêmes comptes lus dans un logiciel comptable.
+          txsUsed = preferDirectBank(txs.some((t) => isApiBankSource(t.source)) ? txs.filter((t) => t.source !== "pennylane_file") : txs);
         } catch (e) { console.warn("registre bancaire :", e instanceof Error ? e.message : String(e)); }
       }
       const classOf = (t: RegTx) => classifyDebit(`${t.label ?? ""} ${t.counterparty ?? ""}`, categoryRules, t.amount);

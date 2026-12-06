@@ -1,7 +1,8 @@
 // Sources CONNECTÉES d'un dossier : état des connexions + bouton pour en brancher une.
 // Par Nango (le jeton OAuth ne transite jamais par nous ; le webhook nango-webhook enregistre la connexion
 // à la fin du parcours) ou en DIRECT pour les sources absentes de Nango (Foodics : jeton dans Supabase Vault,
-// parcours sur les pages /connect/foodics ; Loyverse : jeton collé par le restaurant). Banques des Émirats en direct par Lean : carte à part (LeanBankCard),
+// parcours sur les pages /connect/foodics ; Airwallex : compte relié en OAuth, retour sur /connect/airwallex/callback ;
+// Loyverse : jeton collé par le restaurant ; Airwallex peut aussi être relié par une clé API en lecture seule). Banques des Émirats en direct par Lean : carte à part (LeanBankCard),
 // plusieurs banques par dossier.
 import { useCallback, useEffect, useState } from 'react';
 import Nango from '@nangohq/frontend';
@@ -10,6 +11,7 @@ import { invokeFn } from '@/lib/genericApi';
 import { Button } from '@/components/ui/button';
 import { Loader2 } from 'lucide-react';
 import { startFoodicsConnect } from '@/lib/foodicsConnect';
+import { startAirwallexConnect } from '@/lib/airwallexConnect';
 import { LOYVERSE_TOKEN_PAGE } from '@/lib/loyverse';
 import { LeanBankCard, type LeanConn } from '@/components/generic/LeanBankCard';
 
@@ -18,10 +20,12 @@ type Conn = LeanConn & { updated_at?: string | null };
 // direct : branchement hors Nango (page de l'éditeur, puis retour sur /connect/<key>/callback).
 // grant : la source donne accès depuis SON portail (Eats365) ; l'équipe rattache ensuite le restaurant au dossier.
 // token : le restaurant crée un jeton dans son logiciel et le colle ici (Loyverse) ; il est gardé chiffré côté serveur.
-type Provider = { key: string; label: string; hint: string; sync?: string; body?: Record<string, unknown>; direct?: boolean; grant?: boolean; token?: boolean };
+// bank : banque en direct (Airwallex) ; removable : bouton « Délier » (mouvements, ventes et soldes lus retirés du dossier).
+type Provider = { key: string; label: string; hint: string; sync?: string; body?: Record<string, unknown>; direct?: boolean; grant?: boolean; token?: boolean; bank?: boolean; removable?: boolean };
 const BANK_VIA_ACCOUNTING = { sync: 'accounting-bank-sync' };
 const PROVIDERS: Provider[] = [
   { key: 'lean', label: 'Banque en direct (Lean)', hint: 'banques des Émirats en open finance (Al Tareq) : relevé ligne par ligne et soldes, plusieurs banques par dossier', direct: true },
+  { key: 'airwallex', label: 'Airwallex', hint: 'compte Airwallex en direct (Hong Kong, Émirats…) : mouvements et soldes de toutes les devises, sans passer par le logiciel comptable', direct: true, bank: true, removable: true, token: true },
   { key: 'xero', label: 'Xero', hint: 'relevés et soldes de tous les comptes bancaires (Hong Kong : HSBC, Hang Seng, DBS, Airwallex…)', ...BANK_VIA_ACCOUNTING, body: { provider: 'xero' } },
   { key: 'quickbooks', label: 'QuickBooks', hint: 'mouvements et soldes bancaires (Émirats : Emirates NBD, FAB, ADCB, DIB, RAKBANK…)', ...BANK_VIA_ACCOUNTING, body: { provider: 'quickbooks' } },
   { key: 'zoho-books', label: 'Zoho Books', hint: 'relevés et soldes bancaires (Émirats : Mashreq, Wio…), centre de données .ae compris', ...BANK_VIA_ACCOUNTING, body: { provider: 'zoho-books' } },
@@ -32,9 +36,10 @@ const PROVIDERS: Provider[] = [
   { key: 'shopify', label: 'Shopify', hint: 'ventes, produits, stock, versements Shopify Payments' },
 ];
 // Espace client : le client branche lui-même son logiciel comptable et sa caisse (les autres sources passent par l'équipe).
-const CLIENT_KEYS = new Set(['lean', 'xero', 'quickbooks', 'zoho-books', 'foodics', 'eats365', 'loyverse']);
+const CLIENT_KEYS = new Set(['lean', 'airwallex', 'xero', 'quickbooks', 'zoho-books', 'foodics', 'eats365', 'loyverse']);
 const CLIENT_HINT: Record<string, string> = {
   lean: 'ta banque aux Émirats, en direct : mouvements et soldes de tes comptes, sans passer par ton logiciel comptable',
+  airwallex: 'ton compte Airwallex, en direct : mouvements et soldes de toutes tes devises',
   xero: 'ta banque telle qu\'elle est saisie dans Xero : comptes, mouvements, soldes',
   quickbooks: 'ta banque telle qu\'elle est saisie dans QuickBooks : comptes, mouvements, soldes',
   'zoho-books': 'tes comptes bancaires Zoho Books : mouvements et soldes',
@@ -64,6 +69,8 @@ export function ConnectorsPanel({ clientId, clientMode = false }: { clientId: st
   // Loyverse : formulaire où le restaurant colle son jeton d'accès.
   const [tokenFor, setTokenFor] = useState<string | null>(null);
   const [tokenValue, setTokenValue] = useState('');
+  // Airwallex : identifiant de la clé API (Client ID), la clé elle-même est dans tokenValue.
+  const [keyId, setKeyId] = useState('');
   const [pending, setPending] = useState<Pending[]>([]);
   const load = useCallback(async () => {
     const [{ data }, { data: pend }] = await Promise.all([
@@ -95,6 +102,13 @@ export function ConnectorsPanel({ clientId, clientMode = false }: { clientId: st
   };
   useEffect(() => { load(); }, [load]);
 
+  const startDirect = async (provider: string) => {
+    setBusy(provider); setMsg(null);
+    const start = provider === 'airwallex' ? startAirwallexConnect : startFoodicsConnect;
+    try { await start(clientId, window.location.pathname + window.location.search); }
+    catch (e) { setMsg({ kind: 'err', text: e instanceof Error ? e.message : String(e) }); setBusy(null); }
+  };
+
   const connect = async (provider: string) => {
     setBusy(provider); setMsg(null);
     // Eats365 : le restaurant a donné accès depuis son portail → on choisit lequel rattacher à ce dossier.
@@ -112,13 +126,9 @@ export function ConnectorsPanel({ clientId, clientMode = false }: { clientId: st
       return;
     }
     // Jeton collé par le restaurant (Loyverse) : on affiche le formulaire.
-    if (PROVIDERS.find((x) => x.key === provider)?.token) { setTokenFor(provider); setTokenValue(''); setBusy(null); return; }
+    if (PROVIDERS.find((x) => x.key === provider)?.token) { setTokenFor(provider); setTokenValue(''); setKeyId(''); setBusy(null); return; }
     // Hors Nango : on part chez l'éditeur ; le retour se fait sur /connect/<provider>/callback puis ici.
-    if (PROVIDERS.find((x) => x.key === provider)?.direct) {
-      try { await startFoodicsConnect(clientId, window.location.pathname + window.location.search); }
-      catch (e) { setMsg({ kind: 'err', text: e instanceof Error ? e.message : String(e) }); setBusy(null); }
-      return;
-    }
+    if (PROVIDERS.find((x) => x.key === provider)?.direct) { await startDirect(provider); return; }
     try {
       const res = await invokeFn<{ token: string }>('nango-connect-session', { client_id: clientId, provider });
       if (!res?.token) throw new Error('Session Nango indisponible.');
@@ -156,20 +166,22 @@ export function ConnectorsPanel({ clientId, clientMode = false }: { clientId: st
   };
 
   // Loyverse : jeton vérifié chez Loyverse et rangé côté serveur, puis première lecture des reçus.
+  // Airwallex : identifiant + clé API vérifiés chez Airwallex (lecture des soldes), puis première lecture du compte.
   const saveToken = async (p: Provider) => {
     setBusy(`token:${p.key}`); setMsg(null);
     try {
-      const r = await invokeFn<{ ok?: boolean; merchant?: string; stores?: string[]; error?: string }>(`${p.key}-connect`, { action: 'save', client_id: clientId, token: tokenValue });
-      if (!r?.ok) throw new Error(r?.error ?? 'Jeton refusé.');
-      setTokenFor(null); setTokenValue('');
-      setMsg({ kind: 'ok', text: `${r.merchant ?? p.label} relié${r.stores?.length ? ` (${r.stores.join(', ')})` : ''}. Lecture des reçus…` });
+      const body = p.key === 'airwallex' ? { aw_client_id: keyId.trim(), api_key: tokenValue.trim() } : { token: tokenValue };
+      const r = await invokeFn<{ ok?: boolean; merchant?: string; account?: string; stores?: string[]; error?: string }>(`${p.key}-connect`, { action: 'save', client_id: clientId, ...body });
+      if (!r?.ok) throw new Error(r?.error ?? (p.key === 'airwallex' ? 'Clé refusée.' : 'Jeton refusé.'));
+      setTokenFor(null); setTokenValue(''); setKeyId('');
+      setMsg({ kind: 'ok', text: `${r.merchant ?? r.account ?? p.label} relié${r.stores?.length ? ` (${r.stores.join(', ')})` : ''}. ${p.bank ? 'Lecture des mouvements…' : 'Lecture des reçus…'}` });
       await load();
       await sync(p);
     } catch (e) { setMsg({ kind: 'err', text: e instanceof Error ? e.message : String(e) }); setBusy(null); }
   };
 
   const unlink = async (p: Provider) => {
-    if (!window.confirm(`Délier ${p.label} ? Ses ventes lues seront retirées du dossier.`)) return;
+    if (!window.confirm(`Délier ${p.label} ? ${p.bank ? 'Ses mouvements et soldes lus' : 'Ses ventes lues'} seront retirés du dossier.`)) return;
     setBusy(`remove:${p.key}`); setMsg(null);
     try {
       const r = await invokeFn<{ ok?: boolean; error?: string }>(`${p.key}-connect`, { action: 'remove', client_id: clientId });
@@ -209,7 +221,7 @@ export function ConnectorsPanel({ clientId, clientMode = false }: { clientId: st
       const ms = r?.months ?? [];
       const who = r?.org ? `${r.org} : ` : '';
       setMsg({ kind: 'ok', text: clientMode
-        ? `${who}c'est bon, ${p.direct ? 'ta caisse est reliée' : 'tes comptes sont reliés'}${ms.length ? ` (${ms.length} mois récupérés)` : ''}. Ton conseiller s'en sert pour ton prochain rapport.`
+        ? `${who}c'est bon, ${p.bank ? 'ton compte est relié' : p.direct ? 'ta caisse est reliée' : 'tes comptes sont reliés'}${ms.length ? ` (${ms.length} mois récupérés)` : ''}. Ton conseiller s'en sert pour ton prochain rapport.`
         : who + (ms.length ? `${ms.length} mois synchronisés (${ms[0].slice(0, 7)} → ${ms[ms.length - 1].slice(0, 7)}). Relance la standardisation d'un mois pour l'utiliser.` : 'synchronisé, rien de nouveau sur la période.') });
       await load();
     } catch (e) { setMsg({ kind: 'err', text: e instanceof Error ? e.message : String(e) }); }
@@ -241,7 +253,26 @@ export function ConnectorsPanel({ clientId, clientMode = false }: { clientId: st
                   </> : <p>Ton conseiller t'envoie le code à saisir dans ton portail Eats365.</p>}
                 </div>
               )}
-              {tokenFor === p.key && (
+              {tokenFor === p.key && p.key === 'airwallex' && (
+                <form className="rounded-md border bg-muted/40 p-2 text-xs space-y-1.5" onSubmit={(e) => { e.preventDefault(); void saveToken(p); }}>
+                  <p>1. {clientMode ? 'Dans ton' : 'Dans le'} compte Airwallex : <b>Settings → Developer → API keys</b>, crée une clé <b>restreinte (scoped)</b> nommée « Daftime ».</p>
+                  <p>2. Coche seulement <b>Read</b> sur <b>Balances</b>, rien en Write. Jamais une clé « admin » : elle permettrait de payer et de virer.</p>
+                  <p>3. Colle ici l'identifiant (Client ID) et la clé :</p>
+                  <input value={keyId} onChange={(e) => setKeyId(e.target.value)} autoComplete="off" spellCheck={false} placeholder="Client ID"
+                    className="w-full h-7 rounded border bg-background px-2 font-mono text-[11px]" />
+                  <input value={tokenValue} onChange={(e) => setTokenValue(e.target.value)} type="password" autoComplete="new-password" spellCheck={false} placeholder="Clé API"
+                    className="w-full h-7 rounded border bg-background px-2 font-mono text-[11px]" />
+                  <div className="flex items-center gap-2">
+                    <Button type="submit" size="sm" className="h-7" disabled={!!busy || !keyId.trim() || tokenValue.trim().length < 20}>
+                      {busy === `token:${p.key}` ? <><Loader2 className="w-3.5 h-3.5 mr-1 animate-spin" />Vérification…</> : 'Relier'}
+                    </Button>
+                    <button type="button" className="text-[11px] text-muted-foreground underline" onClick={() => setTokenFor(null)}>Annuler</button>
+                    <button type="button" className="ml-auto text-[11px] text-muted-foreground underline disabled:opacity-50" disabled={!!busy} onClick={() => { setTokenFor(null); void startDirect(p.key); }}>Autoriser chez Airwallex (partenaire)</button>
+                  </div>
+                  <p className="text-[11px] text-muted-foreground">La clé est vérifiée auprès d'Airwallex puis gardée chiffrée : elle ne sert qu'à lire les mouvements et les soldes. {clientMode ? 'Tu peux' : 'Le client peut'} la supprimer à tout moment dans Airwallex pour couper l'accès.</p>
+                </form>
+              )}
+              {tokenFor === p.key && p.key !== 'airwallex' && (
                 <form className="rounded-md border bg-muted/40 p-2 text-xs space-y-1.5" onSubmit={(e) => { e.preventDefault(); void saveToken(p); }}>
                   <p>1. {clientMode ? 'Dans ton' : 'Dans le'} back-office Loyverse : <a href={LOYVERSE_TOKEN_PAGE} target="_blank" rel="noreferrer" className="underline">Paramètres → Intégrations → Jetons d'accès</a>, bouton <b>+ Ajouter un jeton</b>, nom « Daftime », sans date d'expiration.</p>
                   <p>2. Copie le jeton et colle-le ici :</p>
@@ -275,10 +306,10 @@ export function ConnectorsPanel({ clientId, clientMode = false }: { clientId: st
                   <Button size="sm" variant="outline" className="h-7" disabled={!!busy} onClick={showGrant}>Comment donner l'accès</Button>
                 )) : tokenFor === p.key ? null : (
                   <Button size="sm" variant="outline" className="h-7" disabled={!!busy} onClick={() => connect(p.key)}>
-                    {busy === p.key ? <><Loader2 className="w-3.5 h-3.5 mr-1 animate-spin" />Connexion…</> : c ? (p.grant ? 'Changer de restaurant' : p.token ? 'Changer de jeton' : 'Reconnecter') : 'Connecter'}
+                    {busy === p.key ? <><Loader2 className="w-3.5 h-3.5 mr-1 animate-spin" />Connexion…</> : c ? (p.grant ? 'Changer de restaurant' : p.key === 'airwallex' ? 'Changer de clé' : p.token ? 'Changer de jeton' : 'Reconnecter') : 'Connecter'}
                   </Button>
                 )}
-                {p.token && c && (
+                {(p.token || p.removable) && c && (
                   <button type="button" className="ml-auto text-[11px] text-muted-foreground underline disabled:opacity-50" disabled={!!busy} onClick={() => unlink(p)}>
                     {busy === `remove:${p.key}` ? 'Suppression…' : 'Délier'}
                   </button>
@@ -307,7 +338,7 @@ export function ConnectorsPanel({ clientId, clientMode = false }: { clientId: st
       {msg && <p className={`text-xs mt-2 ${msg.kind === 'err' ? 'text-destructive' : 'text-emerald-700'}`}>{msg.text}</p>}
       <p className="text-xs text-muted-foreground mt-2">{clientMode
         ? "Tu te connectes directement chez ta banque ou ton logiciel et tu autorises une lecture seule : Daftime ne voit jamais ton mot de passe et ne peut rien modifier. Tu peux couper l'accès à tout moment."
-        : "Le client (ou toi avec ses accès) autorise l'accès en lecture dans la fenêtre Nango, dans la fenêtre Lean pour sa banque aux Émirats (il valide dans l'appli de sa banque), ou chez Foodics pour la caisse ; un restaurant Eats365 donne l'accès depuis son portail, puis tu le rattaches ici ; un restaurant Loyverse colle un jeton créé dans son back-office. Aucun mot de passe ne transite par Daftime ; les jetons Foodics et Loyverse sont gardés chiffrés côté serveur."}</p>
+        : "Le client (ou toi avec ses accès) autorise l'accès en lecture dans la fenêtre Nango, dans la fenêtre Lean pour sa banque aux Émirats (il valide dans l'appli de sa banque), chez Airwallex pour son compte Airwallex (ou par une clé API en lecture seule), ou chez Foodics pour la caisse ; un restaurant Eats365 donne l'accès depuis son portail, puis tu le rattaches ici ; un restaurant Loyverse colle un jeton créé dans son back-office. Aucun mot de passe ne transite par Daftime ; les jetons Foodics, Airwallex et Loyverse sont gardés chiffrés côté serveur."}</p>
     </div>
   );
 }
