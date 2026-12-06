@@ -94,7 +94,7 @@ export default function AdminClientSettings() {
     <StaffShell
       title={`Réglages — ${client.name}`}
       maxWidth="max-w-3xl"
-      onBack={() => ((window.history.state?.idx ?? 0) > 0 ? navigate(-1) : navigate('/'))}
+      onBack={() => navigate(`/admin/clients/${id}`)}
       actions={
         <Button variant="ghost" size="sm" onClick={openDashboard} className="text-primary-foreground hover:bg-white/10">
           {legacy ? <ExternalLink className="w-4 h-4 mr-1" /> : <Eye className="w-4 h-4 mr-1" />}

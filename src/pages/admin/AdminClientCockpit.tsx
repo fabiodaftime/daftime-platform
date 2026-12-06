@@ -800,10 +800,12 @@ export default function AdminClientCockpit() {
       nav={shellNav}
       active={tab}
       onNav={(k) => setTab(k as typeof tab)}
-      onBack={() => ((window.history.state?.idx ?? 0) > 0 ? navigate(-1) : navigate('/'))}
+      // Retour = accueil, jamais « page précédente » : venant de l'aperçu client, l'historique renvoyait à la vue
+      // client, dont « Retour au dossier » ramenait ici (boucle sans sortie).
+      onBack={() => navigate('/')}
       actions={
         <>
-          <Button variant="ghost" size="sm" onClick={() => navigate(`/client/${id}`)} className="text-primary-foreground hover:bg-white/10">
+          <Button variant="ghost" size="sm" onClick={() => navigate(`/client/${id}`, { state: { fromCockpit: true } })} className="text-primary-foreground hover:bg-white/10">
             <Eye className="w-4 h-4 mr-1" /> Aperçu
           </Button>
           {isSuperAdmin && (

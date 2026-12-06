@@ -2,7 +2,7 @@
 // rapport complet, flux, questions, envoi de document. Navigation via le shell (menu latéral / onglets mobiles).
 // RLS = isolation + « publié uniquement ». Ton : tutoiement (doctrine Daftime).
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useLocation, useParams, useNavigate } from 'react-router-dom';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
 import { AppShell, type ShellNavItem } from '@/components/layout/AppShell';
@@ -259,6 +259,7 @@ export default function ClientSpace() {
   const { user, roles } = useAuth();
   const isStaff = (roles ?? []).some((r: { role: string }) => STAFF_ROLES.includes(r.role));
   const navigate = useNavigate();
+  const location = useLocation();
   const [, setLegacyRedirecting] = useState(false);
 
   // ?tab=connexions : retour d'une connexion faite hors de la page (caisse Foodics).
@@ -561,7 +562,9 @@ export default function ClientSpace() {
       {isStaff && (
         <div className="mb-5 flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 rounded-lg border border-dashed bg-muted/50 px-3.5 py-2 text-sm">
           <span className="inline-flex items-center gap-2 text-muted-foreground"><Eye className="w-4 h-4 shrink-0" /> Aperçu : tu vois l'espace tel que {client.name} le voit.</span>
-          <button onClick={() => navigate(`/admin/clients/${id}`)} className="inline-flex items-center gap-1 font-medium hover:underline underline-offset-4">
+          {/* Venue du dossier (bouton Aperçu) : on y revient par l'historique, sans empiler une page de plus ; sinon le
+              dossier remplace la vue client, pour que son « Retour » ne ramène jamais ici. */}
+          <button onClick={() => ((location.state as { fromCockpit?: boolean } | null)?.fromCockpit && (window.history.state?.idx ?? 0) > 0 ? navigate(-1) : navigate(`/admin/clients/${id}`, { replace: true }))} className="inline-flex items-center gap-1 font-medium hover:underline underline-offset-4">
             <ChevronLeft className="w-4 h-4" /> Retour au dossier
           </button>
         </div>
