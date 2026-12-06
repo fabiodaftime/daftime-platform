@@ -1,7 +1,8 @@
 // Revue des CONTREPARTIES bancaires d'un dossier : propositions de l'IA à valider (< 90 %),
 // qualifications automatiques de l'IA (hypothèses, révocables) et règles du conseiller.
 // Une décision = une règle valable pour tous les mois ; la standardisation du mois est relancée.
-import { useMemo, useState } from 'react';
+// Les propositions se valident une à une, ou à plusieurs : on coche des lignes, puis « Valider la sélection ».
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Check, X, Loader2, Globe, Trash2 } from 'lucide-react';
 import { CP_CATEGORIES, CP_CATEGORY_LABELS, type BankRule, type CpCategory, type Proposal } from '../../../supabase/functions/_shared/counterparties';
@@ -30,8 +31,28 @@ export function CounterpartiesPanel({ context, busy, onApply }: {
   const iaRules = rules.filter((r) => r.source === 'ia');
   const staffRules = rules.filter((r) => r.source !== 'ia');
   const [choice, setChoice] = useState<Record<string, string>>({});
+  // Lignes cochées pour une validation groupée (par `match`) ; `lastPick` sert au Maj + clic (cocher une suite de lignes).
+  const [picked, setPicked] = useState<Set<string>>(() => new Set());
+  const lastPick = useRef<number | null>(null);
+  // Une proposition validée ou écartée quitte la liste : elle quitte aussi la sélection.
+  useEffect(() => {
+    const live = new Set(proposals.map((p) => p.match));
+    setPicked((prev) => ([...prev].every((m) => live.has(m)) ? prev : new Set([...prev].filter((m) => live.has(m)))));
+    lastPick.current = null;
+  }, [proposals]);
   if (!proposals.length && !rules.length) return null;
   const catOf = (p: Proposal) => choice[p.match] ?? p.category;
+  const acceptOp = (p: Proposal): CpOp => ({ op: 'accept', match: p.match, category: catOf(p), label: p.label });
+  const selected = proposals.filter((p) => picked.has(p.match));
+  const allPicked = proposals.length > 0 && selected.length === proposals.length;
+  const toggle = (i: number, shift: boolean) => {
+    const on = !picked.has(proposals[i].match);
+    const from = shift && lastPick.current != null ? lastPick.current : i;
+    const next = new Set(picked);
+    for (let k = Math.min(from, i); k <= Math.max(from, i); k++) { if (on) next.add(proposals[k].match); else next.delete(proposals[k].match); }
+    lastPick.current = i;
+    setPicked(next);
+  };
 
   return (
     <details className="mb-4 border rounded-lg bg-background" open={proposals.length > 0}>
@@ -46,11 +67,26 @@ export function CounterpartiesPanel({ context, busy, onApply }: {
         {proposals.length > 0 && (
           <div>
             <p className="text-xs text-muted-foreground mb-1.5">Débits que le moteur ne sait pas classer. Tant qu'ils ne sont pas qualifiés, ils restent <b>hors charges</b> : le résultat peut être surestimé. Choisis la catégorie puis valide — la règle vaut pour tous les mois.</p>
+            {proposals.length > 1 && (
+              <label className="flex w-fit items-center gap-2 py-1 text-xs text-muted-foreground">
+                <input type="checkbox" checked={allPicked} disabled={busy}
+                  ref={(el) => { if (el) el.indeterminate = selected.length > 0 && !allPicked; }}
+                  onChange={() => { lastPick.current = null; setPicked(allPicked ? new Set() : new Set(proposals.map((p) => p.match))); }} />
+                Tout cocher
+                <span>· coche les lignes à valider ensemble (Maj + clic pour une suite de lignes)</span>
+              </label>
+            )}
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <tbody>
-                  {proposals.map((p) => (
-                    <tr key={p.match} className="border-t">
+                  {proposals.map((p, i) => (
+                    <tr key={p.match} className={`border-t ${picked.has(p.match) ? 'bg-primary/5' : ''}`}>
+                      {proposals.length > 1 && (
+                        <td className="py-1.5 pr-2 w-6">
+                          <input type="checkbox" className="align-middle" aria-label={`Cocher ${p.label}`} checked={picked.has(p.match)} disabled={busy}
+                            onChange={(e) => toggle(i, (e.nativeEvent as MouseEvent).shiftKey === true)} />
+                        </td>
+                      )}
                       <td className="py-1.5 pr-2 max-w-[260px]">
                         <div className="truncate font-medium" title={p.label}>{p.label}</div>
                         {p.reason && <div className="text-[11px] text-muted-foreground truncate" title={p.reason}>{p.reason}</div>}
@@ -62,7 +98,7 @@ export function CounterpartiesPanel({ context, busy, onApply }: {
                       </td>
                       <td className="py-1.5 whitespace-nowrap text-right">
                         <Button size="sm" variant="outline" className="h-7 px-2" disabled={busy}
-                          onClick={() => onApply([{ op: 'accept', match: p.match, category: catOf(p), label: p.label }])}>
+                          onClick={() => onApply([acceptOp(p)])}>
                           <Check className="w-3.5 h-3.5 mr-1" />Valider
                         </Button>
                         <button className="ml-1 text-muted-foreground hover:text-destructive align-middle" disabled={busy} title="Écarter (ne plus demander)"
@@ -75,9 +111,20 @@ export function CounterpartiesPanel({ context, busy, onApply }: {
             </div>
             {proposals.some((p) => p.confidence >= 0.3) && (
               <Button size="sm" variant="ghost" className="mt-1 h-7 text-xs" disabled={busy}
-                onClick={() => onApply(proposals.filter((p) => p.confidence >= 0.3 || choice[p.match]).map((p) => ({ op: 'accept' as const, match: p.match, category: catOf(p), label: p.label })))}>
+                onClick={() => onApply(proposals.filter((p) => p.confidence >= 0.3 || choice[p.match]).map(acceptOp))}>
                 Valider toutes les propositions affichées
               </Button>
+            )}
+            {selected.length > 0 && (
+              <div className="sticky bottom-3 z-10 mt-2 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border bg-card px-3 py-2 shadow-md">
+                <span className="text-sm"><b className="tabular-nums">{selected.length}</b> cochée{selected.length > 1 ? 's' : ''} sur {proposals.length}
+                  <span className="text-muted-foreground"> · {fmt(selected.reduce((t, p) => t + p.amount, 0))} au total</span></span>
+                <Button size="sm" className="h-8" disabled={busy} onClick={() => onApply(selected.map(acceptOp))}>
+                  {busy ? <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" /> : <Check className="w-3.5 h-3.5 mr-1.5" />}
+                  Valider la sélection ({selected.length})
+                </Button>
+                <Button size="sm" variant="ghost" className="h-8 text-xs" disabled={busy} onClick={() => { lastPick.current = null; setPicked(new Set()); }}>Tout décocher</Button>
+              </div>
             )}
           </div>
         )}
