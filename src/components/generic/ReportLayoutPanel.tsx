@@ -94,6 +94,18 @@ export function ReportLayoutPanel({ clientId, dash, onSaved, onPage }: {
   const [sel, setSel] = useState(0);
   const [ptsDraft, setPtsDraft] = useState<Point[] | null>(null); // texte des 3 points en cours (null : celui du rapport)
   const ptsOpen = useRef(true); const selRef = useRef(0);
+  // À l'arrivée sur la vue, la colonne qui défile (celle du cockpit) est amenée sur le bloc des 3 points : c'est la
+  // première chose à relire, et les onglets de pages au-dessus le poussaient sous le bas de l'écran. Sans colonne qui
+  // défile (écran étroit, blocs empilés), rien ne bouge.
+  const ptsRow = useRef<HTMLLIElement | null>(null);
+  useEffect(() => {
+    const raf = requestAnimationFrame(() => {
+      const el = ptsRow.current; let sc = el?.parentElement ?? null;
+      while (sc && !(sc.scrollHeight > sc.clientHeight + 1 && /(auto|scroll)/.test(getComputedStyle(sc).overflowY))) sc = sc.parentElement;
+      if (el && sc && sc !== document.documentElement && sc !== document.body) sc.scrollTop += el.getBoundingClientRect().top - sc.getBoundingClientRect().top - 8;
+    });
+    return () => cancelAnimationFrame(raf);
+  }, []);
   // Les points du rapport ont changé (autre mois, régénération, enregistrement) : le texte en cours ne vaut plus. Une
   // application de la mise en page crée une nouvelle version sans toucher aux points : le texte en cours est gardé.
   const ptsSig = JSON.stringify(dj.points ?? []);
@@ -286,7 +298,7 @@ export function ReportLayoutPanel({ clientId, dash, onSaved, onPage }: {
               const sub = [name.startsWith(kind) ? null : kind, wl ? `largeur : ${wl}` : null, tag,
                 pts ? (dj.points_manual ? 'réécrits à la main, à relire avant l\'envoi' : 'calculés par le moteur, à relire avant l\'envoi') : null].filter(Boolean).join(' · '); // pas de sous-titre qui répète le titre
               return (
-                <li key={wi} className={isOpen ? 'bg-muted/20' : ''}>
+                <li key={wi} ref={pts ? ptsRow : undefined} className={isOpen ? 'bg-muted/20' : ''}>
                   <div className="flex items-center gap-1 px-3 py-2.5">
                     <span className="num w-5 shrink-0 text-xs text-muted-foreground">{wi + 1}</span>
                     <div className="min-w-0 flex-1">

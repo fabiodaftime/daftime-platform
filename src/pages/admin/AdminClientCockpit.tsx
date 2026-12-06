@@ -1704,7 +1704,8 @@ function TailoringNote({ note }: { note?: { extras?: string[]; kpis?: string[]; 
   if (!note || (!note.extras?.length && !note.unmet?.length)) return null;
   const unmet = note.unmet ?? [];
   return (
-    <details className="mb-3 rounded-md border bg-muted/30 px-3 py-2 text-sm" open={unmet.length > 0}>
+    // Repliée à l'arrivée : la ligne dit déjà combien de demandes ne sont pas servies, et le rapport garde la hauteur de l'écran.
+    <details className="mb-3 rounded-md border bg-muted/30 px-3 py-2 text-sm">
       <summary className="cursor-pointer font-medium">
         Adapté au dossier{note.source === 'ia' ? '' : ' (mots-clés)'} : {note.extras?.length ? note.extras.map((x) => EXTRA_LABELS[x] ?? x).join(' · ') : 'aucun bloc ajouté'}
         {unmet.length > 0 && <span className="text-amber-700"> — {unmet.length} demande{unmet.length > 1 ? 's' : ''} non servie{unmet.length > 1 ? 's' : ''}</span>}
