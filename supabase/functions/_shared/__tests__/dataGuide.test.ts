@@ -72,3 +72,34 @@ describe("monthGuide", () => {
     expect(s.map((x) => x.state)).toEqual(["done", "done", "done", "done"]);
   });
 });
+
+describe("page Données en 3 vues", () => {
+  it("regroupe rassembler et classer dans Pièces, et ouvre sur l'étape à faire", async () => {
+    const { monthViews, defaultView } = await import("../dataGuide");
+    const steps = monthGuide({ ...base, files: [f("a", "pos"), f("b", null)] });
+    const views = monthViews(steps);
+    expect(views.map((v) => v.key)).toEqual(["pieces", "read", "review"]);
+    expect(views[0].steps.map((s) => s.key)).toEqual(["gather", "classify"]);
+    expect(views[0].state).toBe("warn"); // pièces essentielles manquantes
+    expect(defaultView(steps)).toBe("pieces");
+  });
+  it("ouvre sur Vérifier quand tout est fait", async () => {
+    const { defaultView } = await import("../dataGuide");
+    const done = monthGuide({ ...base, files: [f("a", "pos"), f("b", "inventory"), f("c", "payroll"), f("d", "bank")],
+      sd: { created_at: "2026-12-02T10:00:00Z" }, validated: true });
+    expect(defaultView(done)).toBe("review");
+  });
+  it("signale à vérifier les conflits, arbitrages, estimations et postes vides, jamais les calculés", async () => {
+    const { needsCheck } = await import("../dataGuide");
+    expect(needsCheck({ value: 10, confidence: "parsed" })).toBe(false);
+    expect(needsCheck({ value: 10, confidence: "conflict" })).toBe(true);
+    expect(needsCheck({ value: 10, confidence: "estimated" })).toBe(true);
+    expect(needsCheck({ value: null })).toBe(true);
+    expect(needsCheck({ value: null, derived: true })).toBe(false);
+  });
+  it("écrit une formule en mots", async () => {
+    const { formulaInWords } = await import("../dataGuide");
+    expect(formulaInWords("coalesce(food_cost, purchases) / ca * 100", { food_cost: "Coût matière", purchases: "Achats", ca: "CA" }))
+      .toBe("le premier disponible parmi (« Coût matière », « Achats ») ÷ « CA » × 100");
+  });
+});

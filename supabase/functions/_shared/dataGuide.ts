@@ -113,3 +113,51 @@ export function monthGuide(i: GuideInput): GuideStep[] {
 
 /** L'étape à faire maintenant : la première qui n'est pas faite (sinon aucune). */
 export const currentStep = (steps: GuideStep[]): GuideStep | null => steps.find((s) => s.state !== "done") ?? null;
+
+// ── Page Données en 3 vues (refonte du 6 déc. 2026) ─────────────────────────────────────────────────────────────
+// Le collaborateur travaille une vue à la fois : Pièces (rassembler et classer), Lecture (questions de l'IA),
+// Vérifier (chiffres à côté de leur pièce, puis valider). Les 4 étapes du guide restent la source de vérité.
+export type DataViewKey = "pieces" | "read" | "review";
+export interface DataView { key: DataViewKey; title: string; state: StepState; detail: string; cta: string; steps: GuideStep[] }
+
+const VIEW_OF: Record<GuideStep["key"], DataViewKey> = { gather: "pieces", classify: "pieces", read: "read", review: "review" };
+export const viewOfStep = (k: GuideStep["key"]): DataViewKey => VIEW_OF[k];
+const SEVERITY: Record<StepState, number> = { done: 0, todo: 1, warn: 2, blocked: 3 };
+
+/** Les 3 vues et leur état : celui de l'étape la moins avancée qu'elles regroupent. */
+export function monthViews(steps: GuideStep[]): DataView[] {
+  const titles: Record<DataViewKey, string> = { pieces: "Pièces", read: "Lecture", review: "Vérifier et valider" };
+  return (["pieces", "read", "review"] as DataViewKey[]).map((key) => {
+    const own = steps.filter((s) => VIEW_OF[s.key] === key);
+    const open = own.find((s) => s.state !== "done");
+    const worst = own.reduce<StepState>((w, s) => (SEVERITY[s.state] > SEVERITY[w] ? s.state : w), "done");
+    const lead = open ?? own[own.length - 1];
+    // Une étape « à faire » derrière une étape faite ne rend pas la vue « à reprendre » : on garde l'état du 1er pas ouvert.
+    return { key, title: titles[key], state: open ? (worst === "todo" ? "todo" : worst) : "done", detail: lead?.detail ?? "", cta: lead?.cta ?? "", steps: own };
+  });
+}
+
+/** La vue où ouvrir la page : celle de l'étape à faire maintenant, sinon Vérifier. */
+export function defaultView(steps: GuideStep[]): DataViewKey {
+  const now = currentStep(steps);
+  return now ? VIEW_OF[now.key] : "review";
+}
+
+/** Un chiffre à vérifier à l'œil : sources en conflit ou arbitrées, valeur estimée, ou poste saisi resté vide. */
+export function needsCheck(row: { derived?: boolean; value?: unknown; confidence?: string | null }): boolean {
+  if (row.derived) return false;
+  if (row.value == null || row.value === "") return true;
+  return row.confidence === "conflict" || row.confidence === "arbitrated" || row.confidence === "estimated";
+}
+
+const FN_WORDS: Record<string, string> = {
+  coalesce: "le premier disponible parmi", present: "présent", min: "le plus petit de", max: "le plus grand de",
+  abs: "la valeur absolue de", round: "l'arrondi de", sum: "la somme de",
+};
+/** Une formule écrite en mots : postes par leur libellé, fonctions et opérateurs en français. */
+export function formulaInWords(formula: string, labelById: Record<string, string>): string {
+  return String(formula ?? "")
+    .replace(/[a-zA-Z_][a-zA-Z0-9_]*/g, (tok) => (FN_WORDS[tok] ? `${FN_WORDS[tok]} ` : null) ?? (labelById[tok] ? `« ${labelById[tok]} »` : tok))
+    .replace(/\s*\*\s*/g, " × ").replace(/\s*\/\s*/g, " ÷ ").replace(/\s*-\s*/g, " − ").replace(/\s*\+\s*/g, " + ")
+    .replace(/\s{2,}/g, " ").trim();
+}

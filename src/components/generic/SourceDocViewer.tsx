@@ -1,7 +1,7 @@
 // Origine d'un chiffre : les pièces qui l'ont donné, cliquables, et un panneau qui ouvre la pièce à côté du tableau
 // (PDF à la bonne page, image, tableur avec la ligne surlignée). Le collaborateur vérifie sans quitter la fiche.
 // Les références viennent de rows[].refs (moteur) ou, pour un mois lu avant, sont retrouvées depuis les traces.
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import * as XLSX from 'xlsx';
 import Papa from 'papaparse';
 import { ExternalLink, FileText, Loader2 } from 'lucide-react';
@@ -39,7 +39,7 @@ export function rowRefs(row: RowLike, files: FileLite[]): SourceRef[] {
 }
 
 /** Pastilles cliquables « fichier · p. 2 » ; un clic ouvre la pièce dans le panneau. */
-export function SourceRefChips({ row, files, className = '' }: { row: RowLike; files: FileLite[]; className?: string }) {
+export function SourceRefChips({ row, files, className = '', onOpen }: { row: RowLike; files: FileLite[]; className?: string; onOpen?: (refs: SourceRef[], index: number) => void }) {
   const refs = useMemo(() => rowRefs(row, files), [row, files]);
   const [open, setOpen] = useState<number | null>(null);
   if (!refs.length) return null;
@@ -47,7 +47,7 @@ export function SourceRefChips({ row, files, className = '' }: { row: RowLike; f
     <>
       <span className={`flex flex-wrap gap-1 ${className}`}>
         {refs.map((r, i) => (
-          <button key={i} type="button" onClick={() => setOpen(i)} title={`Ouvrir ${r.file}${where(r) ? ` (${where(r)})` : ''}${r.loc ? ` : ${r.loc}` : ''}`}
+          <button key={i} type="button" onClick={(e) => { e.stopPropagation(); if (onOpen) onOpen(refs, i); else setOpen(i); }} title={`Ouvrir ${r.file}${where(r) ? ` (${where(r)})` : ''}${r.loc ? ` : ${r.loc}` : ''}`}
             className={`inline-flex max-w-full items-center gap-1 rounded border px-1.5 py-0.5 text-[11px] hover:ring-2 hover:ring-primary/25 ${ROLE[r.role].cls}`}>
             <FileText className="w-3 h-3 shrink-0" />
             <span className="truncate max-w-[14rem]">{r.file}</span>
@@ -56,7 +56,7 @@ export function SourceRefChips({ row, files, className = '' }: { row: RowLike; f
           </button>
         ))}
       </span>
-      <SourceDocViewer open={open !== null} onOpenChange={(o) => !o && setOpen(null)} refs={refs} index={open ?? 0} title={row.label} value={typeof row.value === 'number' ? row.value : null} unit={row.unit ?? null} />
+      {!onOpen && <SourceDocViewer open={open !== null} onOpenChange={(o) => !o && setOpen(null)} refs={refs} index={open ?? 0} title={row.label} value={typeof row.value === 'number' ? row.value : null} unit={row.unit ?? null} />}
     </>
   );
 }
@@ -64,20 +64,38 @@ export function SourceRefChips({ row, files, className = '' }: { row: RowLike; f
 type FileMeta = { id: string; original_name: string | null; storage_path: string | null };
 type Loaded = { kind: 'pdf' | 'image' | 'table' | 'other'; url: string; rows?: string[][]; sheets?: { name: string; start: number }[] };
 
-/** Panneau latéral : la pièce elle-même, à l'endroit d'où vient le chiffre. */
+/** Panneau latéral (tiroir) : la pièce elle-même, à l'endroit d'où vient le chiffre. */
 export function SourceDocViewer({ open, onOpenChange, refs, index, title, value, unit }: {
   open: boolean; onOpenChange: (o: boolean) => void; refs: SourceRef[]; index: number; title?: string; value?: number | null; unit?: string | null;
+}) {
+  return (
+    <Sheet open={open} onOpenChange={onOpenChange}>
+      <SheetContent side="right" className="w-full sm:max-w-[min(56rem,62vw)] p-0 flex flex-col gap-0">
+        <SheetHeader className="sr-only">
+          <SheetTitle>{title ?? 'Origine du chiffre'}</SheetTitle>
+          <SheetDescription>La pièce d'où vient ce chiffre. Vérifie le montant à l'endroit indiqué.</SheetDescription>
+        </SheetHeader>
+        {open && <SourceDocPane refs={refs} index={index} title={title} value={value} unit={unit} className="flex-1" />}
+      </SheetContent>
+    </Sheet>
+  );
+}
+
+/** La pièce, dans la page (vue Vérifier) ou dans le tiroir. `actions` : boutons ajoutés sous le titre (corriger, suivant). */
+export function SourceDocPane({ refs, index = 0, title, value, unit, actions, className = '', empty }: {
+  refs: SourceRef[]; index?: number; title?: string; value?: number | null; unit?: string | null;
+  actions?: ReactNode; className?: string; empty?: ReactNode;
 }) {
   const [cur, setCur] = useState(index);
   const [doc, setDoc] = useState<Loaded | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const hitRef = useRef<HTMLTableRowElement | null>(null);
-  useEffect(() => { if (open) setCur(index); }, [open, index]);
+  useEffect(() => { setCur(index); }, [index, refs]);
   const ref = refs[cur];
 
   useEffect(() => {
-    if (!open || !ref) return;
+    if (!ref) { setDoc(null); setError(null); setLoading(false); return; }
     let gone = false;
     setDoc(null); setError(null); setLoading(true);
     (async () => {
@@ -100,7 +118,7 @@ export function SourceDocViewer({ open, onOpenChange, refs, index, title, value,
       return { kind: 'other', url: signed.signedUrl } as Loaded;
     })().then((d) => { if (!gone) setDoc(d); }).catch((e) => { if (!gone) setError(e instanceof Error ? e.message : String(e)); }).finally(() => { if (!gone) setLoading(false); });
     return () => { gone = true; };
-  }, [open, ref]);
+  }, [ref]);
 
   // Lignes à surligner dans un tableur : la ligne citée (dans sa feuille), sinon les cellules égales au montant.
   const hits = useMemo(() => {
@@ -123,57 +141,56 @@ export function SourceDocViewer({ open, onOpenChange, refs, index, title, value,
   const firstHit = hits.size ? Math.min(...hits) : -1;
 
   return (
-    <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="right" className="w-full sm:max-w-[min(56rem,62vw)] p-0 flex flex-col gap-0">
-        <SheetHeader className="px-5 py-4 border-b space-y-1 text-left">
-          <SheetTitle className="text-base">{title ?? 'Origine du chiffre'}{typeof value === 'number' && <span className="ml-2 tabular-nums font-semibold">{nf(value)}{unit ? ` ${unit}` : ''}</span>}</SheetTitle>
-          <SheetDescription className="text-xs">La pièce d'où vient ce chiffre. Vérifie le montant à l'endroit indiqué.</SheetDescription>
-          {refs.length > 1 && (
-            <div className="flex flex-wrap gap-1 pt-1">
-              {refs.map((r, i) => (
-                <button key={i} type="button" onClick={() => setCur(i)}
-                  className={`rounded border px-2 py-0.5 text-[11px] ${i === cur ? 'border-primary ring-2 ring-primary/20' : ''} ${ROLE[r.role].cls}`}>
-                  {r.file}{where(r) ? ` · ${where(r)}` : ''}{typeof r.value === 'number' ? ` · ${nf(r.value)}` : ''} ({ROLE[r.role].label})
-                </button>
-              ))}
-            </div>
-          )}
-          {ref && (
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] pt-1">
-              <span className="font-medium">{ref.file}</span>
-              {where(ref) && <span className="text-muted-foreground">{where(ref)}</span>}
-              {typeof ref.value === 'number' && <span>montant lu : <b className="tabular-nums">{nf(ref.value)}</b></span>}
-              {doc && <a href={doc.url} target="_blank" rel="noopener noreferrer" className="ml-auto inline-flex items-center gap-1 text-xs underline text-muted-foreground hover:text-foreground"><ExternalLink className="w-3 h-3" /> Ouvrir dans un onglet</a>}
-            </div>
-          )}
-          {ref?.loc && <p className="text-xs text-muted-foreground">Lu : {ref.loc}</p>}
-        </SheetHeader>
-        <div className="flex-1 min-h-0 overflow-auto bg-muted/30">
-          {loading && <p className="p-5 text-sm text-muted-foreground flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" /> Ouverture de la pièce…</p>}
-          {error && <p className="p-5 text-sm text-destructive">{error}</p>}
-          {doc?.kind === 'pdf' && <iframe key={`${doc.url}-${ref?.page ?? 1}`} title={ref?.file} src={`${doc.url}#page=${ref?.page ?? 1}`} className="w-full h-full min-h-[70vh] bg-background" />}
-          {doc?.kind === 'image' && <div className="p-4"><img src={doc.url} alt={ref?.file} className="max-w-full mx-auto rounded border bg-background" /></div>}
-          {doc?.kind === 'other' && <p className="p-5 text-sm">Aperçu impossible pour ce format. <a href={doc.url} target="_blank" rel="noopener noreferrer" className="underline">Ouvrir la pièce</a></p>}
-          {doc?.kind === 'table' && (
-            <div className="p-3">
-              {!hits.size && ref && (ref.line || typeof ref.value === 'number') && (
-                <p className="mb-2 text-xs text-amber-700">Montant introuvable tel quel dans le fichier : c'est sans doute un total calculé à partir de plusieurs lignes ({ref.loc ?? 'voir le détail de la lecture'}).</p>
-              )}
-              <table className="text-[12px] border-collapse bg-background">
-                <tbody>
-                  {doc.rows!.map((r, i) => (
-                    <tr key={i} ref={i === firstHit ? hitRef : undefined} className={hits.has(i) ? 'bg-amber-100 outline outline-2 outline-amber-400' : /^# Feuille:/i.test(r[0] ?? '') ? 'bg-muted font-semibold' : ''}>
-                      <td className="sticky left-0 bg-inherit px-2 py-0.5 text-right text-muted-foreground border-r select-none">{i + 1}</td>
-                      {r.map((c, j) => <td key={j} className="px-2 py-0.5 border-b border-r whitespace-nowrap max-w-[22rem] truncate">{c}</td>)}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              {doc.rows!.length >= 3000 && <p className="mt-2 text-xs text-muted-foreground">Aperçu limité aux 3 000 premières lignes : ouvre la pièce pour la suite.</p>}
-            </div>
-          )}
-        </div>
-      </SheetContent>
-    </Sheet>
+    <div className={`flex flex-col min-h-0 ${className}`}>
+      <div className="px-4 py-3 border-b space-y-1.5 text-left">
+        <div className="text-base font-semibold">{title ?? 'Origine du chiffre'}{typeof value === 'number' && <span className="ml-2 tabular-nums">{nf(value)}{unit ? ` ${unit}` : ''}</span>}</div>
+        {refs.length > 1 && (
+          <div className="flex flex-wrap gap-1">
+            {refs.map((r, i) => (
+              <button key={i} type="button" onClick={() => setCur(i)}
+                className={`rounded border px-2 py-0.5 text-[11px] ${i === cur ? 'border-primary ring-2 ring-primary/20' : ''} ${ROLE[r.role].cls}`}>
+                {r.file}{where(r) ? ` · ${where(r)}` : ''}{typeof r.value === 'number' ? ` · ${nf(r.value)}` : ''} ({ROLE[r.role].label})
+              </button>
+            ))}
+          </div>
+        )}
+        {ref && (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px]">
+            <span className="font-medium inline-flex items-center gap-1"><FileText className="w-3.5 h-3.5" />{ref.file}</span>
+            {where(ref) && <span className="text-muted-foreground">{where(ref)}</span>}
+            {typeof ref.value === 'number' && <span>montant lu : <b className="tabular-nums">{nf(ref.value)}</b></span>}
+            {doc && <a href={doc.url} target="_blank" rel="noopener noreferrer" className="ml-auto inline-flex items-center gap-1 text-xs underline text-muted-foreground hover:text-foreground"><ExternalLink className="w-3 h-3" /> Ouvrir dans un onglet</a>}
+          </div>
+        )}
+        {ref?.loc && <p className="text-xs text-muted-foreground">Lu : {ref.loc}</p>}
+        {actions}
+      </div>
+      <div className="flex-1 min-h-0 overflow-auto bg-muted/30">
+        {!ref && <div className="p-5 text-sm text-muted-foreground">{empty ?? 'Ce chiffre ne vient pas d\'une pièce.'}</div>}
+        {loading && <p className="p-5 text-sm text-muted-foreground flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" /> Ouverture de la pièce…</p>}
+        {error && <p className="p-5 text-sm text-destructive">{error}</p>}
+        {doc?.kind === 'pdf' && <iframe key={`${doc.url}-${ref?.page ?? 1}`} title={ref?.file} src={`${doc.url}#page=${ref?.page ?? 1}`} className="w-full h-full min-h-[60vh] bg-background" />}
+        {doc?.kind === 'image' && <div className="p-4"><img src={doc.url} alt={ref?.file} className="max-w-full mx-auto rounded border bg-background" /></div>}
+        {doc?.kind === 'other' && <p className="p-5 text-sm">Aperçu impossible pour ce format. <a href={doc.url} target="_blank" rel="noopener noreferrer" className="underline">Ouvrir la pièce</a></p>}
+        {doc?.kind === 'table' && (
+          <div className="p-3">
+            {!hits.size && ref && (ref.line || typeof ref.value === 'number') && (
+              <p className="mb-2 text-xs text-amber-700">Montant introuvable tel quel dans le fichier : c'est sans doute un total calculé à partir de plusieurs lignes ({ref.loc ?? 'voir le détail de la lecture'}).</p>
+            )}
+            <table className="text-[12px] border-collapse bg-background">
+              <tbody>
+                {doc.rows!.map((r, i) => (
+                  <tr key={i} ref={i === firstHit ? hitRef : undefined} className={hits.has(i) ? 'bg-amber-100 outline outline-2 outline-amber-400' : /^# Feuille:/i.test(r[0] ?? '') ? 'bg-muted font-semibold' : ''}>
+                    <td className="sticky left-0 bg-inherit px-2 py-0.5 text-right text-muted-foreground border-r select-none">{i + 1}</td>
+                    {r.map((c, j) => <td key={j} className="px-2 py-0.5 border-b border-r whitespace-nowrap max-w-[22rem] truncate">{c}</td>)}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {doc.rows!.length >= 3000 && <p className="mt-2 text-xs text-muted-foreground">Aperçu limité aux 3 000 premières lignes : ouvre la pièce pour la suite.</p>}
+          </div>
+        )}
+      </div>
+    </div>
   );
 }

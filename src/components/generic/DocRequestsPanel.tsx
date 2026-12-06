@@ -5,7 +5,7 @@
 // Phase 61 : après un call, l'IA propose ce qu'elle a entendu (ajouter, préciser, pas disponible), avec la phrase du
 // prospect ; rien ne bouge dans la liste tant que le directeur financier n'a pas accepté.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Copy, ExternalLink, Link2, Mail, MessageCircle, Pencil, Plus, RefreshCw, Sparkles, Star, Trash2, X } from 'lucide-react';
+import { Check, ChevronRight, Copy, ExternalLink, Link2, Mail, MessageCircle, Pencil, Plus, RefreshCw, Sparkles, Star, Trash2, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
@@ -102,9 +102,12 @@ function Suggestions({ list, busy, onAccept, onReject, templateLabel, listEmpty 
 
 const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' }) : '');
 
-export function DocRequestsPanel({ clientId, clientName, activitySlug, userId, onChange }: {
+export function DocRequestsPanel({ clientId, clientName, activitySlug, userId, onChange, collapsible = false }: {
   clientId: string; clientName: string; activitySlug?: string | null; userId: string | null; onChange?: () => void;
+  /** Page Données : un bandeau replié (progression des demandes) qui s'ouvre au clic. */
+  collapsible?: boolean;
 }) {
+  const [open, setOpen] = useState(!collapsible);
   const [items, setItems] = useState<DocRequest[] | null>(null);
   const [sugg, setSugg] = useState<DocSuggestion[]>([]);
   const [deciding, setDeciding] = useState<string | null>(null);
@@ -160,10 +163,15 @@ export function DocRequestsPanel({ clientId, clientName, activitySlug, userId, o
 
   return (
     <section className="surface p-5 sm:p-6 min-w-0">
-      <div className="flex items-start justify-between gap-3 flex-wrap mb-4">
+      <div className={`flex items-start justify-between gap-3 flex-wrap ${open ? 'mb-4' : ''}`}>
         <div className="min-w-0">
-          <h2 className="font-semibold">Données attendues</h2>
-          <p className="text-sm text-muted-foreground">Ce qu'il nous faut du client pour son tableau de bord. Il dépose par son lien, sans compte ; la liste se coche seule.</p>
+          {collapsible
+            ? <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="font-semibold inline-flex items-center gap-1.5 hover:text-primary">
+                <ChevronRight className={`w-4 h-4 transition-transform ${open ? 'rotate-90' : ''}`} />Demandes au client, lien de dépôt et relances
+                {sugg.length > 0 && <span className="ml-1 text-[11px] font-medium rounded-full px-1.5 py-0.5 bg-violet-100 text-violet-800">{sugg.length} proposée{sugg.length > 1 ? 's' : ''} par l'IA</span>}
+              </button>
+            : <h2 className="font-semibold">Données attendues</h2>}
+          {(open || !collapsible) && <p className="text-sm text-muted-foreground">Ce qu'il nous faut du client pour son tableau de bord. Il dépose par son lien, sans compte ; la liste se coche seule.</p>}
         </div>
         {items.length > 0 && (
           <div className="min-w-[200px]">
@@ -174,7 +182,7 @@ export function DocRequestsPanel({ clientId, clientName, activitySlug, userId, o
       </div>
       {error && <p className="mb-3 text-sm text-destructive">{error}</p>}
 
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] items-start">
+      {open && <div className="grid gap-6 xl:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] items-start">
         {/* ── La liste ── */}
         <div className="min-w-0 space-y-4">
           <Suggestions list={sugg} busy={deciding} templateLabel={template?.label} listEmpty={items.length === 0}
@@ -310,7 +318,7 @@ export function DocRequestsPanel({ clientId, clientName, activitySlug, userId, o
             </div>
           )}
         </div>
-      </div>
+      </div>}
     </section>
   );
 }

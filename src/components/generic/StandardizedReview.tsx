@@ -2,12 +2,13 @@
 // analysés (rôle + source), détail des calculs (formule + substitution), inputs éditables.
 // Le recalcul des dérivés + la validation sont gérés par le parent (édition → nouvelle version → régénération).
 import { AlertTriangle, Info, ShieldCheck, CircleHelp, GitMerge, FileText, FunctionSquare } from 'lucide-react';
-import { SourceRefChips } from './SourceDocViewer';
-import type { FileLite } from '../../../supabase/functions/_shared/provenance';
+import { SourceRefChips, rowRefs } from './SourceDocViewer';
+import type { FileLite, SourceRef } from '../../../supabase/functions/_shared/provenance';
+import { formulaInWords, needsCheck } from '../../../supabase/functions/_shared/dataGuide';
 
-interface Row {
+export interface Row {
   id: string; label: string; value: number | string | null; unit?: string;
-  derived?: boolean; formula?: string; type?: string; note?: string; source?: string;
+  derived?: boolean; formula?: string; type?: string; note?: string; source?: string; refs?: SourceRef[];
   confidence?: 'parsed' | 'single' | 'corroborated' | 'arbitrated' | 'conflict' | 'manual' | 'estimated';
 }
 interface Section { key: string; label: string; rows: Row[] }
@@ -51,11 +52,21 @@ export function StandardizedReview({
   data,
   onInputChange,
   files = [],
+  onlyIds = null,
+  selectedId = null,
+  onSelect,
+  onOpenSource,
 }: {
   data: any;
   onInputChange: (id: string, value: number | null) => void;
   /** Pièces du mois : rendent l'origine de chaque chiffre cliquable (ouverture de la pièce à la bonne page). */
   files?: FileLite[];
+  /** Seulement ces postes (les chiffres à vérifier, figés à l'ouverture : une ligne corrigée ne disparaît pas sous la main). */
+  onlyIds?: Set<string> | null;
+  selectedId?: string | null;
+  /** Clic sur une ligne : la pièce s'ouvre à côté du tableau (vue Vérifier). */
+  onSelect?: (row: Row) => void;
+  onOpenSource?: (row: Row, refs: SourceRef[], index: number) => void;
 }) {
   const sections: Section[] = Array.isArray(data?.sections) ? data.sections : [];
   const flags: Flag[] = Array.isArray(data?.flags) ? data.flags : [];
@@ -68,33 +79,116 @@ export function StandardizedReview({
   const classif: Classif[] = Array.isArray(meta.classification) ? meta.classification : [];
   const fx = meta.fx as { reporting?: string; source?: string; detected?: string[] } | undefined;
 
-  // Carte id → valeur (pour développer les formules).
+  // Valeurs et libellés par id (pour écrire les calculs en clair).
   const valById: Record<string, number> = {};
-  for (const s of sections) for (const r of s.rows) if (typeof r.value === 'number') valById[r.id] = r.value;
+  const labelById: Record<string, string> = {};
+  for (const s of sections) for (const r of s.rows) { labelById[r.id] = r.label; if (typeof r.value === 'number') valById[r.id] = r.value; }
+  const shown = sections.map((s) => ({ ...s, rows: onlyIds ? s.rows.filter((r) => onlyIds.has(r.id)) : s.rows })).filter((s) => s.rows.length);
 
   return (
-    <div className="space-y-4">
-      {/* Alertes */}
+    <div className="space-y-3">
       {(errors.length > 0 || warns.length > 0) && (
-        <div className="space-y-2">
+        <div className="space-y-1.5">
           {errors.map((f, i) => (
-            <div key={`e${i}`} className="flex items-start gap-2 text-sm rounded-md border border-red-200 bg-red-50 text-red-800 px-3 py-2">
+            <div key={`e${i}`} className="flex items-start gap-2 text-sm rounded-md border border-red-200 bg-red-50 text-red-800 px-3 py-1.5">
               <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" /> {f.label}
             </div>
           ))}
           {warns.map((f, i) => (
-            <div key={`w${i}`} className="flex items-start gap-2 text-sm rounded-md border border-amber-200 bg-amber-50 text-amber-800 px-3 py-2">
+            <div key={`w${i}`} className="flex items-start gap-2 text-sm rounded-md border border-amber-200 bg-amber-50 text-amber-800 px-3 py-1.5">
               <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" /> {f.label}
             </div>
           ))}
         </div>
       )}
 
-      {/* Documents analysés (provenance au niveau fichier) */}
+      {shown.length === 0 && (
+        <p className="rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-800 px-3 py-2 text-sm flex items-center gap-2">
+          <ShieldCheck className="w-4 h-4" /> Rien à vérifier : chaque chiffre vient d'une pièce, sans conflit ni estimation.
+        </p>
+      )}
+
+      <div className="border rounded-lg overflow-hidden">
+        <table className="w-full text-sm table-fixed">
+          <colgroup><col /><col className="w-32" /><col className="w-[6.75rem]" /><col className="w-[34%]" /></colgroup>
+          <thead className="bg-muted/40">
+            <tr className="text-[11px] text-muted-foreground border-b">
+              <th className="text-left px-3 py-1.5 font-medium">Poste</th>
+              <th className="text-right px-3 py-1.5 font-medium">Valeur</th>
+              <th className="text-left px-3 py-1.5 font-medium">Fiabilité</th>
+              <th className="text-left px-3 py-1.5 font-medium">Origine</th>
+            </tr>
+          </thead>
+          {shown.map((section, si) => (
+            <tbody key={`${section.key ?? ''}-${si}`}>
+              <tr><td colSpan={4} className="bg-muted/60 px-3 py-1 text-xs font-semibold text-muted-foreground border-b">{section.label}</td></tr>
+              {section.rows.map((row, ri) => {
+                const conf = row.confidence ? CONF[row.confidence] : null;
+                const sel = selectedId === row.id;
+                const check = needsCheck(row);
+                return (
+                  <tr key={`${row.id}-${ri}`} onClick={onSelect ? () => onSelect(row) : undefined}
+                    className={`border-b last:border-0 align-top ${onSelect ? 'cursor-pointer hover:bg-muted/40' : ''} ${sel ? 'bg-primary/[0.07] shadow-[inset_3px_0_0_hsl(var(--primary))]' : ''} ${row.type === 'total' ? 'font-semibold' : ''}`}>
+                    <td className="px-3 py-1.5" title={row.id}>
+                      <span className="inline-flex items-center gap-1.5">
+                        {check && <span className="w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0" aria-label="à vérifier" />}
+                        {row.label}
+                        {row.note && <span title={row.note}><Info className="w-3.5 h-3.5 text-muted-foreground/60" /></span>}
+                      </span>
+                    </td>
+                    <td className="px-3 py-1.5 text-right" onClick={(e) => !row.derived && e.stopPropagation()}>
+                      {row.derived ? (
+                        <span className="tabular-nums">{fmt(row.value, row.unit)}</span>
+                      ) : (
+                        <span className="inline-flex items-center justify-end gap-1">
+                          <input
+                            className="w-24 bg-background border rounded px-2 py-0.5 text-right tabular-nums outline-none focus:ring-2 focus:ring-primary/30"
+                            value={row.value ?? ''} aria-label={row.label}
+                            onFocus={() => onSelect?.(row)}
+                            onChange={(e) => {
+                              const raw = e.target.value.replace(',', '.');
+                              const n = Number(raw);
+                              onInputChange(row.id, raw !== '' && Number.isFinite(n) ? n : null);
+                            }}
+                          />
+                          {row.unit && <span className="text-xs text-muted-foreground w-7 text-left truncate">{row.unit}</span>}
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-3 py-1.5">
+                      {conf && (
+                        <span className={`inline-flex items-center gap-1 text-[11px] px-1.5 py-0.5 rounded-full whitespace-nowrap ${conf.cls}`}>
+                          <conf.Icon className="w-3 h-3" /> {conf.label}
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-3 py-1.5 text-xs text-muted-foreground min-w-0">
+                      {row.derived && row.formula ? (
+                        <details onClick={(e) => e.stopPropagation()}>
+                          <summary className="cursor-pointer inline-flex items-center gap-1 hover:text-foreground"><FunctionSquare className="w-3.5 h-3.5" /> calculé · voir le calcul</summary>
+                          <span className="block mt-1 text-foreground/80">{formulaInWords(row.formula, labelById)}</span>
+                          {typeof row.value === 'number' && <span className="block text-[11px]">= {expand(row.formula, valById)} = <b className="text-foreground">{nf(row.value)}</b></span>}
+                        </details>
+                      ) : (
+                        <span className="block space-y-0.5">
+                          <SourceRefChips row={row} files={files} onOpen={onOpenSource ? (refs, i) => onOpenSource(row, refs, i) : undefined} />
+                          {row.source && !rowRefs(row, files).length && <span className="block truncate" title={row.source}>{row.source}</span>}
+                          {!row.source && !rowRefs(row, files).length && <span>—</span>}
+                        </span>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          ))}
+        </table>
+      </div>
+
       {(classif.length > 0 || fx) && (
-        <details className="border rounded-lg overflow-hidden" open>
-          <summary className="bg-muted/50 px-3 py-2 border-b font-semibold text-sm cursor-pointer flex items-center gap-2">
-            <FileText className="w-4 h-4" /> Documents analysés ({classif.length}) {meta.sources_count ? `· ${meta.sources_count} source(s)` : ''}
+        <details className="border rounded-lg overflow-hidden">
+          <summary className="bg-muted/40 px-3 py-2 text-sm cursor-pointer flex items-center gap-2 text-muted-foreground">
+            <FileText className="w-4 h-4" /> Documents analysés ({classif.length}){meta.sources_count ? ` · ${meta.sources_count} source(s)` : ''}
           </summary>
           <div className="divide-y">
             {classif.map((c, i) => (
@@ -114,90 +208,12 @@ export function StandardizedReview({
           </div>
         </details>
       )}
-
-      {/* Tableau par section : valeur éditable, confiance, origine / calcul */}
-      {sections.map((section, si) => (
-        <div key={si} className="border rounded-lg overflow-hidden">
-          <div className="bg-muted/50 px-3 py-2 border-b font-semibold text-sm">{section.label}</div>
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="text-[10px] uppercase tracking-wide text-muted-foreground border-b">
-                <th className="text-left px-3 py-1.5 font-semibold">Indicateur</th>
-                <th className="text-right px-3 py-1.5 font-semibold w-40">Valeur</th>
-                <th className="text-left px-3 py-1.5 font-semibold w-28">Fiabilité</th>
-                <th className="text-left px-3 py-1.5 font-semibold">Origine / calcul</th>
-              </tr>
-            </thead>
-            <tbody>
-              {section.rows.map((row, ri) => {
-                const conf = row.confidence ? CONF[row.confidence] : null;
-                return (
-                  <tr key={ri} className={`border-b last:border-0 align-top ${row.type === 'total' ? 'font-semibold bg-muted/20' : ''}`}>
-                    <td className="px-3 py-1.5">
-                      <span className="inline-flex items-center gap-1.5">
-                        {row.label}
-                        {row.note && <span title={row.note}><Info className="w-3.5 h-3.5 text-muted-foreground/60" /></span>}
-                      </span>
-                      <span className="block text-[10px] text-muted-foreground/70 font-normal">{row.id}</span>
-                    </td>
-                    <td className="px-3 py-1.5 text-right">
-                      {row.derived ? (
-                        <span className="tabular-nums">{fmt(row.value, row.unit)}</span>
-                      ) : (
-                        <span className="inline-flex items-center justify-end gap-1">
-                          <input
-                            className="w-24 bg-background border rounded px-2 py-0.5 text-right tabular-nums outline-none focus:ring-2 focus:ring-primary/30"
-                            value={row.value ?? ''}
-                            onChange={(e) => {
-                              const raw = e.target.value.replace(',', '.');
-                              const n = Number(raw);
-                              onInputChange(row.id, raw !== '' && Number.isFinite(n) ? n : null);
-                            }}
-                          />
-                          {row.unit && <span className="text-xs text-muted-foreground w-8 text-left">{row.unit}</span>}
-                        </span>
-                      )}
-                    </td>
-                    <td className="px-3 py-1.5">
-                      {conf && (
-                        <span className={`inline-flex items-center gap-1 text-[11px] px-1.5 py-0.5 rounded-full ${conf.cls}`}>
-                          <conf.Icon className="w-3 h-3" /> {conf.label}
-                        </span>
-                      )}
-                    </td>
-                    <td className="px-3 py-1.5 text-xs text-muted-foreground">
-                      {row.derived && row.formula ? (
-                        <span className="inline-flex items-start gap-1.5">
-                          <FunctionSquare className="w-3.5 h-3.5 mt-0.5 shrink-0 text-muted-foreground/60" />
-                          <span>
-                            <code className="text-[11px] text-foreground/80">{row.formula}</code>
-                            {typeof row.value === 'number' && <span className="block text-[11px]">= {expand(row.formula, valById)} = <b className="text-foreground">{nf(row.value)}</b></span>}
-                          </span>
-                        </span>
-                      ) : (
-                        <span className="block space-y-1">
-                          <SourceRefChips row={row} files={files} />
-                          <span className="block" title={row.source ?? ''}>{row.source ?? '—'}</span>
-                        </span>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      ))}
-
       {infos.length > 0 && (
         <details className="text-xs text-muted-foreground">
-          <summary className="cursor-pointer">Notes & informations ({infos.length})</summary>
+          <summary className="cursor-pointer">Notes et informations ({infos.length})</summary>
           <ul className="mt-1 space-y-1 list-disc pl-5">{infos.map((f, i) => <li key={i}>{f.label}</li>)}</ul>
         </details>
       )}
-      <p className="text-xs text-muted-foreground flex items-center gap-1.5">
-        <Info className="w-3.5 h-3.5" /> Les lignes calculées affichent leur formule et le détail du calcul. Modifiez un chiffre saisi → les dérivés se recalculent, et le dashboard se met à jour à la régénération.
-      </p>
     </div>
   );
 }
