@@ -175,11 +175,12 @@ export function SourceDocPane({ refs, index = 0, title, value, unit, actions, cl
         {ref?.loc && <p className="text-xs text-muted-foreground">Lu : {ref.loc}</p>}
         {actions}
       </div>
-      <div ref={boxRef} className="flex-1 min-h-0 overflow-auto bg-muted/30">
+      {/* Un PDF défile dans son propre lecteur : il remplit la zone au pixel près, sans seconde barre autour. */}
+      <div ref={boxRef} className={`relative flex-1 min-h-0 bg-muted/30 ${doc?.kind === 'pdf' ? 'overflow-hidden' : 'overflow-auto'}`}>
         {!ref && <div className="p-5 text-sm text-muted-foreground">{empty ?? 'Ce chiffre ne vient pas d\'une pièce.'}</div>}
         {loading && <p className="p-5 text-sm text-muted-foreground flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" /> Ouverture de la pièce…</p>}
         {error && <p className="p-5 text-sm text-destructive">{error}</p>}
-        {doc?.kind === 'pdf' && <iframe key={`${doc.url}-${ref?.page ?? 1}`} title={ref?.file} src={`${doc.url}#page=${ref?.page ?? 1}`} className="w-full h-full min-h-[60vh] bg-background" />}
+        {doc?.kind === 'pdf' && <iframe key={`${doc.url}-${ref?.page ?? 1}`} title={ref?.file} src={`${doc.url}#page=${ref?.page ?? 1}`} className="absolute inset-0 w-full h-full bg-background" />}
         {doc?.kind === 'image' && <div className="p-4"><img src={doc.url} alt={ref?.file} className="max-w-full mx-auto rounded border bg-background" /></div>}
         {doc?.kind === 'other' && <p className="p-5 text-sm">Aperçu impossible pour ce format. <a href={doc.url} target="_blank" rel="noopener noreferrer" className="underline">Ouvrir la pièce</a></p>}
         {doc?.kind === 'table' && (
