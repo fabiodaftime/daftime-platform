@@ -73,6 +73,7 @@ export function poorerStandardized(cand: Record<string, unknown>, cur: Record<st
 // Une version créée par une ÉDITION n'hérite jamais d'un statut déjà validé : ce qui était « valide »,
 // « supervision » ou « publie » repasse en « revue ». Sinon la modification (texte IA compris) serait en
 // ligne côté client sans nouvelle validation. Avant validation, le statut est conservé.
+// La version publiée avant l'édition reste celle que voit le client (voir publishedReport.ts).
 export const VALIDATED_STATUSES = ["valide", "supervision", "publie"] as const;
 export const EDIT_REVIEW_STATUS = "revue";
 
@@ -87,7 +88,7 @@ export function statusAfterEdit(current: string | null | undefined): { status: s
 export function revalidationNotice(previous: string | null | undefined, revalidate: boolean): string {
   if (!revalidate) return "";
   return previous === "publie"
-    ? " Le rapport repasse en revue : il n'est plus visible du client tant qu'il n'est pas revalidé et republié."
+    ? " Le rapport repasse en revue : le client garde la version publiée jusqu'ici, la nouvelle est à revalider et à republier."
     : " Le rapport repasse en revue : il est à revalider.";
 }
 

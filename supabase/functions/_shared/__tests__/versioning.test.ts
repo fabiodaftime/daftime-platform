@@ -15,7 +15,7 @@ describe("statut après édition", () => {
     expect(statusAfterEdit("")).toEqual({ status: "draft_ia", revalidate: false });
   });
   it("le conseiller est prévenu que le client ne voit plus le rapport", () => {
-    expect(revalidationNotice("publie", true)).toMatch(/plus visible du client/);
+    expect(revalidationNotice("publie", true)).toMatch(/le client garde la version publiée/);
     expect(revalidationNotice("valide", true)).toMatch(/à revalider/);
     expect(revalidationNotice("draft_ia", false)).toBe("");
   });

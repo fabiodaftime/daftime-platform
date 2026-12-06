@@ -50,6 +50,7 @@ import { ClientRatiosPanel } from '@/components/generic/ClientRatiosPanel';
 import { invokeFn, currentPeriod, shiftPeriod, periodLabel, DASHBOARD_STATUSES, STATUS_LABELS, logActivity, deleteClient } from '@/lib/genericApi';
 import { CLIENT_CATEGORIES } from '@/lib/staff';
 import { extractTextFromFile } from '@/lib/extractText';
+import { otherPublished } from '../../../supabase/functions/_shared/publishedReport';
 
 const BUCKET = 'client-files';
 // Période couverte par un fichier : « 31/07 → 20/08/26 » ou « janv. → août 2026 » pour les exports mensuels.
@@ -176,6 +177,8 @@ export default function AdminClientCockpit() {
   const [dragging, setDragging] = useState(false);
   const [dash, setDash] = useState<any>(null);
   const [history, setHistory] = useState<any[]>([]);
+  // Version publiée que le client voit pour ce mois (la plus récente) : peut être plus ancienne que la version affichée ici.
+  const [clientSees, setClientSees] = useState<{ id: string; version: number } | null>(null);
   const [guidanceText, setGuidanceText] = useState('');
   const [prevMonths, setPrevMonths] = useState<{ period: string; data: any }[]>([]); // Contrôle qualité : 3 mois précédents
   const [forecastMonth, setForecastMonth] = useState<Record<string, number> | null>(null); // Audit approfondi : le prévu du mois
@@ -265,6 +268,9 @@ export default function AdminClientCockpit() {
   const loadDashboard = useCallback(async () => {
     const { data } = await supabase.from('dashboards' as any).select('*').eq('client_id', id).eq('period', period).eq('is_current', true).maybeSingle();
     setDash(data);
+    const { data: pub } = await supabase.from('dashboards' as any).select('id, version')
+      .eq('client_id', id).eq('period', period).eq('status', 'publie').order('version', { ascending: false }).limit(1).maybeSingle();
+    setClientSees((pub as any) ?? null);
     if (data) {
       const { data: h } = await supabase.from('dashboard_status_history' as any).select('*').eq('dashboard_id', (data as any).id).order('created_at', { ascending: false });
       setHistory((h as any[]) ?? []);
@@ -633,10 +639,26 @@ export default function AdminClientCockpit() {
     setGenActive(false);
   });
 
+  // Le client voit une version publiée plus ancienne que celle affichée ici (brouillon ou revue en cours).
+  const olderLive = clientSees && dash && clientSees.id !== dash.id ? clientSees : null;
   const changeStatus = (to: string) => {
     // Publier = le client le voit tout de suite : on demande confirmation (c'était un simple changement de liste).
-    if (to === 'publie' && !window.confirm('Publier ce rapport ? Le client le verra immédiatement dans son espace.')) return;
+    if (to === 'publie' && !window.confirm(`Publier ce rapport ? Le client le verra immédiatement dans son espace${olderLive ? `, à la place de la version ${olderLive.version}` : ''}.`)) return;
+    // Dépublier = le client n'a plus de rapport pour ce mois.
+    if (dash.status === 'publie' && to !== 'publie' && !window.confirm('Retirer ce rapport de l\'espace client ? Le client ne verra plus de rapport pour ce mois tant qu\'il n\'est pas republié.')) return;
     return changeStatusNow(to);
+  };
+  // Les autres versions publiées du mois passent en « validé » : une seule version publiée par mois, et dépublier la
+  // version courante ne fait pas réapparaître une ancienne version chez le client.
+  const retireOthers = async (keepId: string | null, note: string) => {
+    const { data: rows, error } = await supabase.from('dashboards' as any).select('id, status').eq('client_id', id).eq('period', period).eq('status', 'publie');
+    if (error) throw error;
+    const others = otherPublished((rows as any[]) ?? [], keepId);
+    if (!others.length) return;
+    const down = await supabase.from('dashboards' as any).update({ status: 'valide' }).in('id', others.map((o) => o.id));
+    if (down.error) throw down.error;
+    const hist = await supabase.from('dashboard_status_history' as any).insert(others.map((o) => ({ dashboard_id: o.id, from_status: 'publie', to_status: 'valide', changed_by: user?.id ?? null, note })));
+    if (hist.error) console.warn('dashboard_status_history', hist.error);
   };
   const changeStatusNow = (to: string) => run('status', async () => {
     // Supabase ne lève pas d'exception : sans ces contrôles, un refus (droits) affichait quand même « terminé ».
@@ -644,9 +666,18 @@ export default function AdminClientCockpit() {
     if (up.error) throw up.error;
     const hist = await supabase.from('dashboard_status_history' as any).insert({ dashboard_id: dash.id, from_status: dash.status, to_status: to, changed_by: user?.id ?? null });
     if (hist.error) console.warn('dashboard_status_history', hist.error);
+    if (to === 'publie') await retireOthers(dash.id, `Remplacée par la version ${dash.version}`);
+    else if (dash.status === 'publie') await retireOthers(dash.id, `Retirée de l'espace client avec la version ${dash.version}`);
     if (to === 'publie') await logActivity(id!, 'dashboard_published', { entity_type: 'dashboard', entity_id: dash.id });
     await loadDashboard();
   });
+
+  // Retirer de l'espace client la version publiée encore en ligne pendant qu'une version plus récente est en préparation.
+  const withdrawLive = () => {
+    if (!olderLive) return;
+    if (!window.confirm(`Retirer la version ${olderLive.version} de l'espace client ? Le client ne verra plus de rapport pour ce mois tant que la nouvelle version n'est pas publiée.`)) return;
+    return run('status', async () => { await retireOthers(null, 'Retirée de l\'espace client'); await loadDashboard(); });
+  };
 
   // Consignes de l'équipe (reprises chaque mois) : édition directe. Les retours relevés dans les calls vivent dans l'onglet Calls.
   const saveGuidance = () => run('guidance', async () => {
@@ -844,7 +875,9 @@ export default function AdminClientCockpit() {
     { label: 'Dashboard généré', done: !!dash, tab: 'dashboard', cta: 'Générer le dashboard',
       detail: dash ? `Version ${dash.version} · ${STATUS_LABELS[dash.status] ?? dash.status}` : 'Pas encore généré pour ce mois' },
     { label: 'Publié', done: published, tab: 'dashboard', cta: 'Relire et publier le rapport',
-      detail: published ? 'Visible par le client dans son espace' : 'Le client ne voit rien tant que le rapport n\'est pas publié' },
+      detail: published ? 'Visible par le client dans son espace'
+        : olderLive ? `Le client voit encore la version ${olderLive.version} ; la nouvelle reste à publier`
+        : 'Le client ne voit rien tant que le rapport n\'est pas publié' },
   ];
   const nextStep = steps.find((s) => !s.done) ?? null;
   if (nextStep) nextStep.current = true;
@@ -1654,6 +1687,12 @@ export default function AdminClientCockpit() {
                 <Button size="sm" onClick={() => changeStatus('publie')} disabled={!!busy}>Publier</Button>
               )}
             </TabHead>
+            {olderLive && (
+              <div className="text-sm text-muted-foreground flex items-center gap-3 flex-wrap">
+                <span>Le client voit toujours la <b className="text-foreground">version {olderLive.version}</b> de ce rapport, déjà publiée. Celle-ci (v{dash.version}) ne la remplacera qu'une fois publiée.</span>
+                <Button size="sm" variant="outline" onClick={withdrawLive} disabled={!!busy}>Retirer de l'espace client</Button>
+              </div>
+            )}
             {genActive && <p className="text-sm text-primary flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />L'IA construit le dashboard et rédige l'analyse — ≈ 1 min. Vous pouvez quitter la page, il se chargera tout seul.</p>}
             {!sd && (
               <div className="text-sm text-muted-foreground flex items-center gap-3 flex-wrap">
@@ -1739,7 +1778,7 @@ export default function AdminClientCockpit() {
             <TabHead title="Accès client"
               hint="Invite une personne du client (fondateur, associé…) : un lien d'accès à usage unique est créé, tu le lui envoies toi-même. Elle choisit son mot de passe et arrive sur l'espace de ce dossier, et seulement celui-ci." />
             <PaymentPanel clientId={id!} clientName={client.name} userId={user?.id ?? null} canSend={false} />
-            <ClientAccessPanel clientId={id!} published={published} />
+            <ClientAccessPanel clientId={id!} published={published || !!clientSees} />
           </div>
         )}
           </PageFade>
