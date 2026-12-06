@@ -104,3 +104,55 @@ export function qualifyReading(text: string, tone: string | undefined, rel: Reli
   const said = cited.slice(0, 2).map((f) => `${lowerFirst(f.label)} : ${f.why}`).join(" ; ");
   return { text: `${t}${/[.!?…]$/.test(t) ? "" : "."} À lire avec prudence, ${said}.`, tone: safeTone };
 }
+
+// --- Pièces à demander au client -------------------------------------------------------------------------------------
+// Chaque montant fragile dit quelle pièce le justifierait. Le libellé et la note partent chez le client (liste des
+// données attendues, page de dépôt, relances) : vouvoiement, pas de tiret long, pas de vocabulaire d'audit.
+
+export interface PieceAsk {
+  key: string;
+  /** Libellé de la demande, tel que le client le lira. */
+  label: string;
+  /** Pourquoi on la demande, dit au client. */
+  note: string;
+  /** Côté équipe : les chiffres (ou écarts) que cette pièce justifierait. */
+  lifts: string[];
+}
+
+const ADS_NAMES: Record<string, string> = { ads_meta: "Meta", ads_google: "Google", ads_tiktok: "TikTok", ads_pinterest: "Pinterest", ads_snapchat: "Snapchat" };
+const ASK_OF: Record<string, "bank" | "psp" | "cogs" | "inventory" | "ads"> = {
+  cash_start: "bank", cash_end: "bank", payment_fees: "psp", cogs: "cogs", food_cost: "inventory", ads_total: "ads",
+};
+const askOf = (id: string) => ASK_OF[id] ?? (/^ads_/.test(id) ? "ads" : null);
+// Contrôles de trésorerie en écart → pièces qui l'expliqueraient.
+const ASKS_OF_CONTROL: Record<string, ("bank" | "psp")[]> = { cash: ["bank"], psp_payouts: ["psp", "bank"] };
+
+/** Pièces à demander au client pour justifier les montants fragiles du mois, la plus utile d'abord. */
+export function piecesToRequest(sdData: unknown, currency: string, review: AuditReview | null | undefined, month: string): PieceAsk[] {
+  const rel = reportReliability(sdData, currency, review);
+  if (!rel) return [];
+  const controls = (((sdData ?? {}) as SdData).controls ?? []).filter((c) => c.status === "ecart" && c.id && ASKS_OF_CONTROL[c.id]);
+  const ads = rel.figures.map((f) => ADS_NAMES[f.id]).filter(Boolean);
+  const of = /^[aeiouyhàâéèêîôû]/i.test(month) ? `d'${month}` : `de ${month}`; // « d'août », « de juillet »
+  const text: Record<string, { label: string; note: string }> = {
+    bank: { label: `Relevés bancaires de tous les comptes, du premier au dernier jour ${of}`, note: "Pour confirmer la trésorerie, aujourd'hui déclarée sans relevé complet." },
+    psp: { label: `Relevés des prestataires de paiement ${of} (Shopify Payments, PayPal, Stripe), avec les frais et les versements`, note: "Pour reprendre les frais réels et retrouver les versements sur vos comptes." },
+    cogs: { label: "Coût d'achat de chaque article vendu (export des produits avec leur coût, ou factures d'achat)", note: "Pour calculer vos marges sur les coûts réels plutôt que sur une estimation." },
+    inventory: { label: `Inventaire de fin de mois et factures fournisseurs ${of}`, note: "Pour calculer le coût matières réel plutôt qu'une estimation." },
+    ads: { label: `Factures publicitaires ${of}${ads.length ? ` (${ads.join(", ")})` : ""}`, note: "Pour confirmer les dépenses publicitaires relevées sur les plateformes." },
+  };
+  const out = new Map<string, PieceAsk>();
+  const add = (key: string, t: { label: string; note: string }, lift: string) => {
+    const a = out.get(key) ?? { key, ...t, lifts: [] };
+    if (!a.lifts.includes(lift)) a.lifts.push(lift);
+    out.set(key, a);
+  };
+  for (const f of rel.figures) {
+    const k = askOf(f.id);
+    const lift = `${f.label} (${FRAGILE_TAGS[f.proof]})`;
+    if (k) add(k, text[k], lift);
+    else add(`fig:${f.id}`, { label: `Justificatif de « ${f.label} » pour ${month} (facture, relevé ou export)`, note: "Pour confirmer ce montant, aujourd'hui sans justificatif." }, lift);
+  }
+  for (const c of controls) for (const k of ASKS_OF_CONTROL[c.id!]) add(k, text[k], CASH_CONTROLS[c.id!]);
+  return [...out.values()];
+}

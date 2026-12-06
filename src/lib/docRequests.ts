@@ -51,6 +51,21 @@ export async function addRequest(clientId: string, label: string, required: bool
   const { error } = await requests().insert({ client_id: clientId, label: label.trim(), required, position, grp: 'Ajouté', kinds: kindsForLabel(label) });
   if (error) throw error;
 }
+/** Groupe des pièces demandées pour justifier un chiffre fragile (lu par le client sur sa page de dépôt). */
+export const ASK_GROUP = 'Pour fiabiliser vos chiffres';
+/** Une pièce à demander est-elle déjà dans la liste ? (même libellé, à la casse et aux accents près) */
+export const askRequest = (items: DocRequest[], label: string) => items.find((r) => norm(r.label) === norm(label)) ?? null;
+/**
+ * Ajoute à la liste les pièces qui justifieraient un chiffre fragile. Sans nature de fichier : un relevé déjà au dossier
+ * ne doit pas cocher la demande d'un relevé complet ; elle se coche au dépôt par le lien ou à la main.
+ */
+export async function addAsks(clientId: string, asks: { label: string; note: string }[], items: DocRequest[]): Promise<void> {
+  const fresh = asks.filter((a) => !askRequest(items, a.label));
+  if (!fresh.length) return;
+  let position = Math.max(-1, ...items.map((r) => r.position)) + 1;
+  const { error } = await requests().insert(fresh.map((a) => ({ client_id: clientId, label: a.label, note: a.note, required: true, status: 'attendu', position: position++, grp: ASK_GROUP, kinds: [] })));
+  if (error) throw error;
+}
 export async function updateRequest(id: string, patch: Partial<Pick<DocRequest, 'status' | 'required' | 'label' | 'note' | 'received_via'>>): Promise<void> {
   const { error } = await requests().update(patch).eq('id', id);
   if (error) throw error;
