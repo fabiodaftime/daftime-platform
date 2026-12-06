@@ -176,3 +176,14 @@ export function uniqueKeys(txs: AccTx[]): AccTx[] {
   const n = new Map<string, number>();
   return txs.map((t) => { const k = n.get(t.key) ?? 0; n.set(t.key, k + 1); return k ? { ...t, key: `${t.key}#${k}` } : t; });
 }
+
+// ───────────────────────────── Nango ─────────────────────────────
+/** Réponse d'erreur de Nango → une phrase courte : code et message, sans le reste de la charge utile. */
+export function nangoError(status: number, body: string): string {
+  let detail = "";
+  try {
+    const e = (JSON.parse(body) as { error?: { code?: unknown; message?: unknown } | string })?.error;
+    detail = typeof e === "string" ? e : [e?.code, e?.message].filter((x) => typeof x === "string" && x).join(" : ");
+  } catch { detail = body; }
+  return `Nango ${status}${detail ? ` : ${detail.replace(/\s+/g, " ").slice(0, 160)}` : ""}`;
+}

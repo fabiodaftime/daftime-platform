@@ -15,7 +15,7 @@ import { requireDossierAccess } from "../_shared/guard.ts";
 import { counterparty } from "../_shared/parsers.ts";
 import {
   type AccBalance, type AccTx, qboLedgerRows, uniqueKeys, xeroBankSummaryBalances, xeroBankTransactionRows,
-  xeroPaymentRows, xeroTransferRows, zohoBalance, zohoBankRows, pickOrg, type Org,
+  xeroPaymentRows, xeroTransferRows, zohoBalance, zohoBankRows, pickOrg, type Org, nangoError,
 } from "../_shared/accountingBank.ts";
 import { monthRanges, pnlFacts, pnlSkeleton, qboPnl, qboPnlCurrency, sameEveryMonth, xeroPnl, zohoPnl, type PnlMonth } from "../_shared/accountingPnl.ts";
 import { ratesToReporting } from "../_shared/fx.ts";
@@ -46,7 +46,9 @@ function nango(connectionId: string, configKey: string, label: string): Get {
 async function connectionConfig(connectionId: string, configKey: string): Promise<Record<string, any>> {
   const r = await fetch(`${NANGO_API_URL}/connection/${encodeURIComponent(connectionId)}?provider_config_key=${encodeURIComponent(configKey)}`,
     { headers: { Authorization: `Bearer ${NANGO_SECRET_KEY}` } });
-  if (!r.ok) return {};
+  // Connexion illisible chez Nango (jeton expiré ou révoqué, connexion supprimée…) : la cause est gardée pour être
+  // dite telle quelle, au lieu de laisser croire qu'il manque seulement un réglage.
+  if (!r.ok) return { _error: nangoError(r.status, await r.text().catch(() => "")) };
   const c = await r.json().catch(() => ({}));
   return (c?.connection_config ?? {}) as Record<string, any>;
 }
@@ -88,7 +90,9 @@ async function xero(get: Get, cfg: Record<string, any>, from: string, to: string
 // ───────────── QuickBooks Online : grand livre de chaque compte bancaire + CurrentBalance ─────────────
 async function quickbooks(get: Get, cfg: Record<string, any>, from: string, to: string): Promise<Got> {
   const realm = String(cfg.realmId ?? "");
-  if (!/^\d+$/.test(realm)) throw new Error("QuickBooks : identifiant de société (realmId) absent de la connexion — reconnecte la source.");
+  if (!/^\d+$/.test(realm)) throw new Error(cfg._error
+    ? `QuickBooks : la connexion ne répond plus (${cfg._error}) — reconnecte la source.`
+    : "QuickBooks : identifiant de société (realmId) absent de la connexion — reconnecte la source.");
   const base = `/v3/company/${realm}`;
   const q = encodeURIComponent("select * from Account where AccountType = 'Bank'");
   const res = await get(`${base}/query?query=${q}&minorversion=75`, { Accept: "application/json" });

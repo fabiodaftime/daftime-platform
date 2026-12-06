@@ -4,7 +4,7 @@
 import { describe, expect, it } from "vitest";
 import {
   isOpeningBalance, pickOrg, qboLedgerRows, uniqueKeys, xeroBankSummaryBalances, xeroBankTransactionRows, xeroDate, xeroPaymentRows,
-  xeroTransferRows, zohoBalance, zohoBankRows,
+  xeroTransferRows, zohoBalance, zohoBankRows, nangoError,
 } from "../accountingBank.ts";
 import { bankTxsToPennylaneCsv, isApiBankSource } from "../registry.ts";
 import { counterparty, parseFile } from "../parsers.ts";
@@ -174,5 +174,19 @@ describe("registre et moteur", () => {
     const p = parseFile("API Pennylane.csv", bankTxsToPennylaneCsv(rows.map((r) => ({ tx_date: r.date, amount: r.amount, label: r.label, account: r.account, currency: r.currency }))), F.ctx("2026-08-01"));
     expect(p).toBeTruthy();
     expect(p!.parser).toBe("pennylane_bank");
+  });
+});
+
+describe("connexion illisible chez Nango", () => {
+  it("le code et le message de Nango sont dits, pas le reste de la réponse", () => {
+    expect(nangoError(424, JSON.stringify({ error: { code: "refresh_token_external_error", message: "The external API returned an error when trying to refresh the access token.", payload: { secret: "x" } } })))
+      .toBe("Nango 424 : refresh_token_external_error : The external API returned an error when trying to refresh the access token.");
+    expect(nangoError(404, JSON.stringify({ error: "unknown_connection" }))).toBe("Nango 404 : unknown_connection");
+  });
+  it("réponse vide ou illisible : le statut seul, ou le début du texte", () => {
+    expect(nangoError(502, "")).toBe("Nango 502");
+    expect(nangoError(400, "{}")).toBe("Nango 400");
+    expect(nangoError(500, "Bad\n  Gateway")).toBe("Nango 500 : Bad Gateway");
+    expect(nangoError(500, "x".repeat(400)).length).toBeLessThanOrEqual("Nango 500 : ".length + 160);
   });
 });
