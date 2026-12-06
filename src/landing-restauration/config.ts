@@ -30,16 +30,43 @@ export const CAL: Cal = { url: BOOKINGS.default.url, fullUrl: BOOKINGS.default.f
 /**
  * Ce que la page transmet à cal.com avec la réservation, pour le suivi commercial (onglet Commercial
  * de la plateforme). cal.com recopie les `metadata[...]` tels quels dans son webhook ; Make les passe à
- * l'edge function lead-intake. Le lead sait ainsi qu'il vient de /restauration, de quelle pub (`?a=`)
+ * l'edge function lead-intake. Le lead sait ainsi qu'il vient de /restauration, de quelle pub (`?a=`,
+ * ou la pub statique reconnue par son identifiant)
  * et de quelle campagne (utm_*). Une adresse illisible ne doit jamais empêcher la prise de rendez-vous.
  */
 const FORWARDED_UTM = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_id', 'utm_content', 'utm_term'] as const;
+
+/**
+ * Pubs statiques de l'ensemble « Restauration Statique » : leur lien ne porte pas forcément de `?a=`,
+ * mais Meta y met l'identifiant de la publicité (utm_content). On retrouve ainsi l'accroche du visuel
+ * sans rien modifier côté Meta. Une pub dupliquée change d'identifiant : l'ajouter ici, ou mettre
+ * `?a=5..8` dans son lien.
+ */
+export const AD_VARIANTS: Record<string, number> = {
+  '120250976502820352': 5, // Ordonnance
+  '120250974608510352': 6, // CA mais pas de cash
+  '120250976578330352': 7, // Point mort
+  '120250976561980352': 8, // Conversation avec client
+};
+
+/** Numéro de variante du hero : `?a=N` s'il est là, sinon la pub reconnue par utm_content, sinon 0. */
+export function heroVariantOf(search?: string): number {
+  try {
+    const from = new URLSearchParams(search ?? window.location.search);
+    const a = Number(from.get('a'));
+    if (Number.isInteger(a) && a >= 1) return a;
+    return AD_VARIANTS[from.get('utm_content')?.trim() ?? ''] ?? 0;
+  } catch {
+    return 0;
+  }
+}
 export function withLeadContext(url: string, search?: string): string {
   try {
     const from = new URLSearchParams(search ?? window.location.search);
     const u = new URL(url);
     u.searchParams.set('metadata[origin]', PAGE_KEY);
-    const variant = from.get('a')?.trim().slice(0, 8);
+    const fromAd = AD_VARIANTS[from.get('utm_content')?.trim() ?? ''];
+    const variant = from.get('a')?.trim().slice(0, 8) || (fromAd ? String(fromAd) : '');
     if (variant) u.searchParams.set('metadata[variant]', variant);
     for (const k of FORWARDED_UTM) {
       const v = from.get(k)?.trim().slice(0, 200);

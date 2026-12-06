@@ -1,5 +1,6 @@
 // Prise de RDV cal.com INLINE dans la page (pas de modale, pas de redirection).
-// Iframe cal.com brute, montée à l'approche du viewport ; la confirmation est
+// Iframe cal.com brute, montée 2,5 s après l'arrivée (ou dès que la section approche) pour
+// être prête quand un bouton y fait défiler ; la confirmation est
 // captée via le postMessage « bookingSuccessful » émis par cal.com → conversion
 // Meta « Schedule » sur le VRAI rendez-vous pris. Pas d'embed.js (son listener
 // global casse avec une iframe qu'il n'a pas créée).
@@ -17,11 +18,14 @@ export function CalEmbed({ cal, page, onBooked }: { cal: Cal; page: string; onBo
   const onBookedRef = useRef(onBooked);
   onBookedRef.current = onBooked;
 
-  // Montage paresseux : rien n'est chargé tant que la section n'approche pas.
+  // Montage différé : le calendrier se charge en tâche de fond 2,5 s après l'arrivée, sur tous
+  // les appareils (6 déc. 2026 : arriver sur un calendrier encore en chargement fait perdre des
+  // rendez-vous), ou plus tôt si la section approche de l'écran.
   useEffect(() => {
     const host = hostRef.current;
     if (!host) return;
-    if (!('IntersectionObserver' in window)) { setVisible(true); return; }
+    const t = window.setTimeout(() => setVisible(true), 2500);
+    if (!('IntersectionObserver' in window)) { setVisible(true); return () => window.clearTimeout(t); }
     const observer = new IntersectionObserver(
       (entries) => {
         if (entries.some((e) => e.isIntersecting)) { setVisible(true); observer.disconnect(); }
@@ -29,7 +33,7 @@ export function CalEmbed({ cal, page, onBooked }: { cal: Cal; page: string; onBo
       { rootMargin: '600px 0px' },
     );
     observer.observe(host);
-    return () => observer.disconnect();
+    return () => { observer.disconnect(); window.clearTimeout(t); };
   }, []);
 
   // Confirmation de réservation → conversion (no-op tant que le pixel n'est pas chargé).

@@ -12,7 +12,7 @@ import { useRef, useState } from 'react';
 import { Check, FileText, Loader2, Paperclip, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { trackSubmitApplication } from '@/lib/tracking';
-import { INTAKE_URL, KINDS, LEGAL, LINKS, PAGE_KEY, UPLOAD } from './config';
+import { AD_VARIANTS, INTAKE_URL, KINDS, LEGAL, LINKS, PAGE_KEY, UPLOAD } from './config';
 import { DOCS } from './content';
 
 type Fields = { name: string; establishment: string; kind: string; city: string; email: string; whatsapp: string; message: string; website: string };
@@ -31,7 +31,9 @@ function attribution() {
     const v = q.get(k);
     if (v) utm[k] = v.slice(0, 120);
   }
-  return { variant: (q.get('a') ?? '').slice(0, 8), utm };
+  // Comme pour le rendez-vous : `?a=`, sinon la pub statique reconnue par son identifiant.
+  const fromAd = AD_VARIANTS[utm.utm_content ?? ''];
+  return { variant: (q.get('a') ?? '').slice(0, 8) || (fromAd ? String(fromAd) : ''), utm };
 }
 
 /** Dépôt d'un fichier sur son adresse signée, avec progression (même forme d'envoi que supabase-js). */
