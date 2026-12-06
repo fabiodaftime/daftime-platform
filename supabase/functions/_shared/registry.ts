@@ -73,9 +73,14 @@ export function readFacts(facts: Fact[]): Record<string, number> {
 
 // Sources bancaires LUES PAR API (connecteurs comptables) : préférées au relevé déposé, jamais les deux.
 // Chaque connecteur écrit ses transactions brutes sous sa propre source, puis le moteur les relit toutes pareil.
-export const API_BANK_SOURCES = ["pennylane_api", "xero_api", "quickbooks_api", "zoho_books_api"] as const;
-export const API_BANK_LABELS: Record<string, string> = { pennylane_api: "Pennylane", xero_api: "Xero", quickbooks_api: "QuickBooks", zoho_books_api: "Zoho Books" };
+export const API_BANK_SOURCES = ["pennylane_api", "xero_api", "quickbooks_api", "zoho_books_api", "lean_api"] as const;
+export const API_BANK_LABELS: Record<string, string> = { pennylane_api: "Pennylane", xero_api: "Xero", quickbooks_api: "QuickBooks", zoho_books_api: "Zoho Books", lean_api: "Lean (banque en direct)" };
 export const isApiBankSource = (s: string | null | undefined): boolean => (API_BANK_SOURCES as readonly string[]).includes(String(s ?? ""));
+// Banque reliée en direct par Lean (relevé de la banque) : préférée aux banques lues dans un logiciel comptable
+// (écritures) et au relevé déposé, jamais les deux (pas de double comptage). Sans Lean, rien ne change.
+export function preferLeanBank<T extends { source: string }>(txs: T[]): T[] {
+  return txs.some((t) => t.source === "lean_api") ? txs.filter((t) => t.source === "lean_api" || (!isApiBankSource(t.source) && t.source !== "pennylane_file")) : txs;
+}
 
 // Transactions brutes → lignes à écrire (clé stable par client).
 export function bankRows(txs: BankTx[], ctx: { client_id: string; source: string; file_id: string | null }) {

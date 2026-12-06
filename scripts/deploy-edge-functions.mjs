@@ -37,6 +37,8 @@ const PLATFORM = {
   "client-upload": false, // page publique /depot/<jeton> : dépôt de documents sans compte, jeton du lien vérifié dans le code (phase 59)
   "doc-reminders": false, // relances des documents manquants et e-mails de bienvenue, appelée par Make : jeton d'intégration vérifié dans le code (phases 59-60)
   "eats365-connect": true, "eats365-sync": true, // caisse Eats365 (Hong Kong), appli Daftime en client_credentials, ventes rangées dans src_pos_sales : phase 63
+  "lean-connect": true, "lean-sync": true, // banques des Émirats en direct par Lean (open finance), équipe ou client du dossier : phase 64
+  "lean-webhook": false, // avis de Lean (banque reliée, données prêtes) : signature lean-signature (HMAC-SHA512) vérifiée dans le code (phase 64)
   "foodics-connect": true, "foodics-sync": true, // caisse Foodics branchée en direct (hors Nango), jeton dans Supabase Vault : phase 62
   "stripe-advisory-webhook": false, // paiements Stripe du compte Daftime Advisory : signature Stripe-Signature vérifiée dans le code (phase 60)
 };
