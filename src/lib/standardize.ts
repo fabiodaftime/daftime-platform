@@ -173,3 +173,12 @@ export function coveredMonths(names: (string | null | undefined)[]): string[] {
   while ((y < ty || (y === ty && mo <= tm)) && out.length < 36) { out.push(`${y}-${String(mo).padStart(2, '0')}-01`); mo++; if (mo > 12) { mo = 1; y++; } }
   return out;
 }
+
+// Mois d'origine des pièces d'un mois qui n'en a aucune à lui (export multi-mois déposé une seule fois, sur un autre mois) :
+// celui de la dernière lecture ; pour un mois jamais lu, le mois le plus récent dont un export couvre ce mois. null si aucun.
+export function lendingPeriod(period: string, others: { period?: string | null; original_name?: string | null }[], lastOrigin?: string | null): string | null {
+  const same = (a: string, b: string) => a.slice(0, 7) === b.slice(0, 7);
+  if (lastOrigin && !same(lastOrigin, period)) return lastOrigin;
+  return others.filter((f) => f.period && !same(f.period, period) && coveredMonths([f.original_name]).some((m) => same(m, period)))
+    .map((f) => f.period as string).sort().pop() ?? null;
+}
