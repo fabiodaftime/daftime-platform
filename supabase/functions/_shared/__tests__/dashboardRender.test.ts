@@ -39,3 +39,15 @@ describe("rendu doctrinal", () => {
     expect(html).toMatch(/repère 15-30 %/);
   });
 });
+
+describe("devise du client (unité CUR des catalogues)", () => {
+  it("un montant en CUR s'affiche dans la devise du dossier, jamais « CUR »", () => {
+    const h = renderDashboard({ client: "Le Pavillon", period: "2026-11-01", currency: "HKD", activity: "restaurant",
+      metrics: { ticket: { value: 401, label: "Ticket moyen", unit: "CUR", change_pct: 2.1 }, ca_jour: { value: 56_154, label: "CA moyen par jour", unit: "CUR", change_pct: 2.1 } },
+      history: { months: [], series: {}, labels: {} } },
+      { pages: [{ title: "Salle & ventes", widgets: [{ type: "kpi_row", items: [{ metric: "ticket" }, { metric: "ca_jour" }] }] }] });
+    expect(h).not.toMatch(/\d[\s\u00a0\u202f]*CUR/);
+    expect(h).toMatch(/401[\s\u00a0\u202f]*HKD/);
+  });
+});
+

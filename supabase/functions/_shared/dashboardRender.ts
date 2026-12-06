@@ -96,7 +96,8 @@ function fmt(value: number | null | undefined, unit = "", currency = "EUR"): str
   if (unit === "x") return `${value.toLocaleString("fr-FR", { maximumFractionDigits: 2 })}×`;
   if (unit === "j") return `${value.toLocaleString("fr-FR", { maximumFractionDigits: 0 })} j`;
   if (unit === "" || unit == null) return value.toLocaleString("fr-FR", { maximumFractionDigits: 0 });
-  const cur = unit && unit.length === 3 ? unit : currency;
+  // « CUR » = devise du client (unité des catalogues), pas un code devise : sinon les montants sortent en « 401 CUR ».
+  const cur = unit && unit.length === 3 && unit !== "CUR" ? unit : currency;
   try { const out = new Intl.NumberFormat("fr-FR", { style: "currency", currency: cur, maximumFractionDigits: 0 }).format(value); return `[[CV:${cur}:${value}:${out}]]`; }
   catch { return `${value.toLocaleString("fr-FR", { maximumFractionDigits: 0 })} ${unit}`; }
 }
