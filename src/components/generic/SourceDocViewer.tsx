@@ -91,6 +91,7 @@ export function SourceDocPane({ refs, index = 0, title, value, unit, actions, cl
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const hitRef = useRef<HTMLTableRowElement | null>(null);
+  const boxRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => { setCur(index); }, [index, refs]);
   const ref = refs[cur];
 
@@ -137,7 +138,16 @@ export function SourceDocPane({ refs, index = 0, title, value, unit, actions, cl
     }
     return out;
   }, [doc, ref]);
-  useEffect(() => { if (hits.size) setTimeout(() => hitRef.current?.scrollIntoView({ block: 'center' }), 50); }, [hits]);
+  // Fait défiler la pièce seule jusqu'à la ligne surlignée (scrollIntoView ferait aussi défiler toute la page).
+  useEffect(() => {
+    if (!hits.size) return;
+    setTimeout(() => {
+      const box = boxRef.current, row = hitRef.current;
+      if (!box || !row) return;
+      const top = row.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop;
+      box.scrollTop = Math.max(0, top - box.clientHeight / 2);
+    }, 50);
+  }, [hits]);
   const firstHit = hits.size ? Math.min(...hits) : -1;
 
   return (
@@ -165,7 +175,7 @@ export function SourceDocPane({ refs, index = 0, title, value, unit, actions, cl
         {ref?.loc && <p className="text-xs text-muted-foreground">Lu : {ref.loc}</p>}
         {actions}
       </div>
-      <div className="flex-1 min-h-0 overflow-auto bg-muted/30">
+      <div ref={boxRef} className="flex-1 min-h-0 overflow-auto bg-muted/30">
         {!ref && <div className="p-5 text-sm text-muted-foreground">{empty ?? 'Ce chiffre ne vient pas d\'une pièce.'}</div>}
         {loading && <p className="p-5 text-sm text-muted-foreground flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" /> Ouverture de la pièce…</p>}
         {error && <p className="p-5 text-sm text-destructive">{error}</p>}
