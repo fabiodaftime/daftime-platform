@@ -323,18 +323,19 @@ export function runAudit(inp: AuditInput): AuditFile {
       status: a <= Math.max(m.trivial, 1) ? "ok" : a <= m.performance ? "minor" : "material", detail: detail(gap) });
   };
   const fmtM = (x: number) => `${nf(x)} ${currency}`;
-  const gapTxt = (g: number) => (Math.abs(g) < 1 ? "concorde" : `écart de ${g > 0 ? "+" : "−"}${fmtM(Math.abs(g))}`);
+  const gapTxt = (g: number) => `Écart de ${g > 0 ? "+" : "−"}${fmtM(Math.abs(g))}`;
+  const same = (g: number) => Math.abs(g) < 1;
 
   // Pont du CA : ventes brutes − remises − offerts (+ service charge) = CA net.
   if (v("gross_sales") != null && v("ca") != null) {
     const exp = v("gross_sales")! - (v("discounts") ?? 0) - (v("comps") ?? 0) + (v("service_charge") ?? 0);
-    money("ca_bridge", "Pont du CA : brut − remises − offerts + service = CA net", exp, v("ca"), (g) => `${gapTxt(g)} entre le CA net et sa reconstitution.`, "ca");
+    money("ca_bridge", "Pont du CA : brut − remises − offerts + service = CA net", exp, v("ca"), (g) => (same(g) ? "Le CA net se reconstitue exactement depuis les ventes brutes." : `${gapTxt(g)} entre le CA net et sa reconstitution : remise, offert ou service charge mal lu ?`), "ca");
   }
   // Ventes par famille.
   if (v("food_sales") != null && v("beverage_sales") != null && v("ca") != null) {
     const exp = v("food_sales")! + v("beverage_sales")! + (v("service_charge") ?? 0);
     money("sales_mix", "Ventes par famille (nourriture + boissons + service) = CA net", exp, v("ca"),
-      (g) => `${gapTxt(g)}${Math.abs(g) >= 1 ? " : livraison comptée à part, ou famille manquante au détail ?" : "."}`, "food_sales");
+      (g) => (same(g) ? "Les ventes par famille redonnent exactement le CA net." : `${gapTxt(g)} : livraison comptée à part, ou famille manquante au détail ?`), "food_sales");
   }
   // Continuité de la trésorerie.
   const prevEnd = num(prevBy[0]?.get("cash_end")?.value);
@@ -345,7 +346,7 @@ export function runAudit(inp: AuditInput): AuditFile {
   const rentEvents = spreadShares(inp.cashEvents ?? [], `${period.slice(0, 7)}-01`).filter((s) => /loyer|rent|bail|lease/i.test(s.event.label));
   if (v("rent") != null && rentEvents.length) {
     const exp = rentEvents.reduce((s, x) => s + x.share, 0);
-    money("rent_lease", "Loyer du mois = part mensuelle de l'échéance notée au dossier", exp, v("rent"), (g) => `${gapTxt(g)} (${rentEvents.map((x) => x.event.label).join(", ")}).`, "rent");
+    money("rent_lease", "Loyer du mois = part mensuelle de l'échéance notée au dossier", exp, v("rent"), (g) => `${same(g) ? "Le loyer du mois correspond à la part mensuelle de l'échéance" : `${gapTxt(g)} face à l'échéance`} (${rentEvents.map((x) => x.event.label).join(", ")}).`, "rent");
   }
   // Loyer : charge fixe, stable d'un mois à l'autre.
   const rentPrev = num(prevBy[0]?.get("rent")?.value);
@@ -435,4 +436,37 @@ export function suggestOpinion(file: AuditFile, review: AuditReview | null | und
   if (o.analytics.length) reasons.push(`${o.analytics.length} ratio${o.analytics.length > 1 ? "s" : ""} hors repère sans explication.`);
   if (o.posts.length) reasons.push(`${o.posts.length} poste${o.posts.length > 1 ? "s" : ""} à revoir.`);
   return { opinion: reasons.length ? "avec_reserves" : "sans_reserve", reasons };
+}
+
+/** Une modification des notes d'audit, telle que l'écran l'envoie (null efface). */
+export type AuditPatch = {
+  materiality?: number | null;
+  posts?: Record<string, { status: "ok" | "reserve"; note?: string } | null>;
+  analytics?: Record<string, { note: string } | null>;
+  conclusion?: { opinion: Opinion; note?: string } | null;
+};
+/** Applique une modification aux notes du mois, comme le serveur le fera : l'écran l'affiche sans attendre. */
+export function applyAuditPatch(review: AuditReview | null | undefined, patch: AuditPatch, stamp: { by?: string; at: string }): AuditReview {
+  const out: AuditReview = { ...(review ?? {}) };
+  const meta = { ...(stamp.by ? { by: stamp.by } : {}), at: stamp.at };
+  if ("materiality" in patch) { if (patch.materiality && patch.materiality > 0) out.materiality = patch.materiality; else delete out.materiality; }
+  if (patch.posts) {
+    const p = { ...(out.posts ?? {}) };
+    for (const [id, v] of Object.entries(patch.posts)) {
+      if (!v) delete p[id]; else p[id] = { status: v.status, ...(v.note?.trim() ? { note: v.note.trim() } : {}), ...meta };
+    }
+    if (Object.keys(p).length) out.posts = p; else delete out.posts;
+  }
+  if (patch.analytics) {
+    const a = { ...(out.analytics ?? {}) };
+    for (const [id, v] of Object.entries(patch.analytics)) {
+      if (!v || !v.note.trim()) delete a[id]; else a[id] = { note: v.note.trim(), ...meta };
+    }
+    if (Object.keys(a).length) out.analytics = a; else delete out.analytics;
+  }
+  if ("conclusion" in patch) {
+    if (!patch.conclusion) delete out.conclusion;
+    else out.conclusion = { opinion: patch.conclusion.opinion, ...(patch.conclusion.note?.trim() ? { note: patch.conclusion.note.trim() } : {}), ...meta };
+  }
+  return out;
 }

@@ -5,7 +5,7 @@
 import { useMemo, useState } from 'react';
 import { AlertTriangle, ArrowRight, CheckCircle2, ChevronDown, ChevronRight, CircleDashed, Gavel, Link2, ListChecks, Scale, ShieldCheck, TrendingUp, XCircle } from 'lucide-react';
 import { ASSERTIONS, OPINION_HINTS, OPINION_LABELS, RISK_LABELS, needsReview, openPoints, runAudit, suggestOpinion,
-  type AuditPost, type AuditReview, type CheckStatus, type Level, type Opinion } from '../../../supabase/functions/_shared/audit';
+  type AuditPatch, type AuditPost, type AuditReview, type CheckStatus, type Level, type Opinion } from '../../../supabase/functions/_shared/audit';
 import type { BenchOverride } from '../../../supabase/functions/_shared/benchmarks';
 import type { CashEvent } from '../../../supabase/functions/_shared/cashEvents';
 import { dateFr } from './RowDecision';
@@ -34,12 +34,7 @@ const CHECK: Record<CheckStatus, { cls: string; label: string }> = {
 const RISK_CLS = { eleve: 'bg-red-50 text-red-800', moyen: 'bg-amber-50 text-amber-800', faible: 'bg-muted text-muted-foreground' } as const;
 const BENCH_CLS = { good: 'bg-emerald-50 text-emerald-800', warn: 'bg-amber-50 text-amber-800', bad: 'bg-red-50 text-red-800' } as const;
 
-export type AuditPatch = {
-  materiality?: number | null;
-  posts?: Record<string, { status: 'ok' | 'reserve'; note?: string } | null>;
-  analytics?: Record<string, { note: string } | null>;
-  conclusion?: { opinion: Opinion; note?: string } | null;
-};
+export type { AuditPatch };
 
 function Block({ icon, title, hint, right, children }: { icon: React.ReactNode; title: React.ReactNode; hint?: React.ReactNode; right?: React.ReactNode; children: React.ReactNode }) {
   return (

@@ -18,7 +18,7 @@ import { BrandPanel } from '@/components/generic/BrandPanel';
 import { BenchmarksPanel } from '@/components/generic/BenchmarksPanel';
 import { QualityCheck } from '@/components/generic/QualityCheck';
 import { AuditDeep, type AuditPatch } from '@/components/generic/AuditDeep';
-import type { AuditReview } from '../../../supabase/functions/_shared/audit';
+import { applyAuditPatch, type AuditReview } from '../../../supabase/functions/_shared/audit';
 import { RowDecision, hasDecision, type DecisionMeta } from '@/components/generic/RowDecision';
 import { StandardizedTableEditor } from '@/components/generic/StandardizedTableEditor';
 import { DataStepBar, SectorChecklist } from '@/components/generic/DataGuide';
@@ -178,6 +178,9 @@ export default function AdminClientCockpit() {
   const [guidanceText, setGuidanceText] = useState('');
   const [prevMonths, setPrevMonths] = useState<{ period: string; data: any }[]>([]); // Contrôle qualité : 3 mois précédents
   const [forecastMonth, setForecastMonth] = useState<Record<string, number> | null>(null); // Audit approfondi : le prévu du mois
+  const [auditLocal, setAuditLocal] = useState<AuditReview | null | undefined>(undefined); // notes affichées avant la fin de l'enregistrement
+  const auditQueue = useRef<Promise<void>>(Promise.resolve());
+  const auditPending = useRef(0);
   const [correctionNote, setCorrectionNote] = useState('');
   // Demandes de pièces du dossier (Données attendues) : leur réception compte dans l'étape « Rassembler ».
   const [docReqs, setDocReqs] = useState<{ required: boolean | null; status: string | null; label: string | null }[]>([]);
@@ -192,7 +195,7 @@ export default function AdminClientCockpit() {
   const OP_LABELS: Record<string, string> = {
     standardize: 'Standardisation des données', generate: 'Génération du dashboard', validate: 'Validation',
     'save-sd': 'Enregistrement', 'save-corrections': 'Enregistrement des corrections', status: 'Changement de statut',
-    files: 'Mise à jour des fichiers', classify: 'Classement des fichiers', decide: 'Enregistrement de ta décision', audit: 'Enregistrement de l\'audit', 'answer-missing': 'Mise à jour des données', counterparties: 'Qualification des contreparties', structured: 'Enregistrement des réponses',
+    files: 'Mise à jour des fichiers', classify: 'Classement des fichiers', decide: 'Enregistrement de ta décision', 'answer-missing': 'Mise à jour des données', counterparties: 'Qualification des contreparties', structured: 'Enregistrement des réponses',
     guidance: 'Enregistrement des consignes', ingest: 'Analyse de la transcription',
     'extract-file': 'Extraction du fichier', context: 'Lecture du contexte', 'context-site': 'Lecture du site du client', 'context-web': 'Recherche sur le web',
   };
@@ -684,15 +687,27 @@ export default function AdminClientCockpit() {
   }, [reviewRows, checkIds, selRow]);
   // Décisions du mois (contexte du dossier) : qui a tranché, quand, pourquoi.
   const decisionsMeta = ((currentContext as any)?.data?.value_overrides?.[period] ?? {}) as Record<string, DecisionMeta>;
-  const auditReview = ((currentContext as any)?.data?.audit_reviews?.[period] ?? null) as AuditReview | null;
+  const ctxAudit = ((currentContext as any)?.data?.audit_reviews?.[period] ?? null) as AuditReview | null;
+  const auditReview = auditLocal !== undefined ? auditLocal : ctxAudit;
   const qcView = (searchParams.get('qc') === 'deep' ? 'deep' : 'check') as 'check' | 'deep';
   const setQcView = (v: 'check' | 'deep') => setSearchParams((prev) => { const p = new URLSearchParams(prev); if (v === 'deep') p.set('qc', 'deep'); else p.delete('qc'); return p; }, { replace: true });
-  // Audit approfondi : les notes de l'équipe (revue des postes, explications, avis), gardées avec le mois. Aucun chiffre ne change.
-  const saveAudit = (patch: AuditPatch) => run('audit', async () => {
-    await invokeFn('standardize-data', { client_id: id, period, files_period: stdFilesPeriod(), mode: 'audit', patch });
-    await loadContext();
-    return 'Audit enregistré.';
-  });
+  // Audit approfondi : les notes de l'équipe (revue des postes, explications, avis), gardées avec le mois. Aucun chiffre
+  // ne change. La note s'affiche tout de suite ; l'enregistrement part en arrière-plan, un à la fois (chaque appel écrit
+  // une version du contexte : en parallèle, l'un écraserait l'autre). En cas d'échec, l'écran revient à l'état enregistré.
+  const saveAudit = (patch: AuditPatch) => {
+    const stamp = { by: (user?.user_metadata as { full_name?: string } | undefined)?.full_name || user?.email?.split('@')[0], at: new Date().toISOString() };
+    setAuditLocal((prev) => applyAuditPatch(prev !== undefined ? prev : ctxAudit, patch, stamp));
+    auditPending.current += 1;
+    const p = period, fp = stdFilesPeriod();
+    auditQueue.current = auditQueue.current.then(async () => {
+      try { await invokeFn('standardize-data', { client_id: id, period: p, files_period: fp, mode: 'audit', patch }); }
+      catch (e) { setNotice({ kind: 'error', text: `Enregistrement de l'audit : échec — ${e instanceof Error ? e.message : String(e)}` }); }
+      finally {
+        auditPending.current -= 1;
+        if (!auditPending.current) { await loadContext(); setAuditLocal(undefined); }
+      }
+    });
+  };
   // Trancher depuis Vérifier : une fois la décision enregistrée, le chiffre suivant à vérifier s'ouvre.
   const decideInReview = async (lineId: string, value: number | null, source: string) => {
     const next = value != null ? nextToCheck : null;
@@ -734,7 +749,7 @@ export default function AdminClientCockpit() {
     const first = reviewRows.find((r) => checkIds.has(r.id)) ?? reviewRows.find((r) => !r.derived) ?? reviewRows[0];
     setSelRow({ id: first.id, ref: 0 });
   }, [dataView, selected, reviewRows, checkIds]);
-  useEffect(() => { setSelRow(null); setFigFilter('check'); }, [period]);
+  useEffect(() => { setSelRow(null); setFigFilter('check'); setAuditLocal(undefined); }, [period]);
   const guideAction = (st: GuideStep) => {
     setDataView(viewOfStep(st.key));
     if (busy) return;
