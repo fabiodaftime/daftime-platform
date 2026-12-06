@@ -279,6 +279,55 @@ Deno.serve(async (req) => {
       return json({ ok: true, ratios });
     }
 
+    // MODE « AUDIT » (Contrôle qualité › Audit approfondi) : ce que l'équipe note pour le mois, rangé dans la fiche de
+    // contexte (une version) : seuil de signification, revue de chaque poste, explication des ratios hors repère, avis.
+    // Une valeur null efface la note. Rien n'est relu : l'audit ne change aucun chiffre et ne bloque pas l'envoi.
+    if (body.mode === "audit") {
+      const patch = (body.patch ?? {}) as Record<string, unknown>;
+      const { data: prof } = await admin.from("profiles").select("full_name, email").eq("id", user.id).maybeSingle();
+      const by = String((prof as { full_name?: string | null } | null)?.full_name || ((prof as { email?: string | null } | null)?.email ?? "").split("@")[0] || "").slice(0, 80) || undefined;
+      const at = new Date().toISOString();
+      const txt = (x: unknown) => String(x ?? "").trim().slice(0, 1000);
+      const key = (x: string) => /^[a-z0-9_]{1,64}$/.test(x);
+      const cur = { ...((ctx?.data as Record<string, unknown>) ?? {}) } as Record<string, unknown> & { audit_reviews?: Record<string, Record<string, unknown>> };
+      const all = { ...(cur.audit_reviews ?? {}) };
+      const month = { ...(all[period] ?? {}) } as Record<string, unknown>;
+      if ("materiality" in patch) {
+        const m = Number(patch.materiality);
+        if (patch.materiality == null || !(m > 0)) delete month.materiality; else month.materiality = m;
+      }
+      for (const part of ["posts", "analytics"] as const) {
+        const p = patch[part];
+        if (!p || typeof p !== "object") continue;
+        const cur2 = { ...((month[part] as Record<string, unknown>) ?? {}) };
+        for (const [id, val] of Object.entries(p as Record<string, unknown>)) {
+          if (!key(id)) continue;
+          if (val == null) { delete cur2[id]; continue; }
+          const o = val as Record<string, unknown>;
+          if (part === "posts") {
+            if (o.status !== "ok" && o.status !== "reserve") return json({ error: "revue de poste : statut ok ou reserve" }, 400);
+            cur2[id] = { status: o.status, ...(txt(o.note) ? { note: txt(o.note) } : {}), ...(by ? { by } : {}), at };
+          } else {
+            if (!txt(o.note)) { delete cur2[id]; continue; }
+            cur2[id] = { note: txt(o.note), ...(by ? { by } : {}), at };
+          }
+        }
+        if (Object.keys(cur2).length) month[part] = cur2; else delete month[part];
+      }
+      if ("conclusion" in patch) {
+        const c = patch.conclusion as Record<string, unknown> | null;
+        if (!c) delete month.conclusion;
+        else {
+          if (!["sans_reserve", "avec_reserves", "defavorable", "impossible"].includes(String(c.opinion))) return json({ error: "avis inconnu" }, 400);
+          month.conclusion = { opinion: c.opinion, ...(txt(c.note) ? { note: txt(c.note) } : {}), ...(by ? { by } : {}), at };
+        }
+      }
+      if (Object.keys(month).length) all[period] = month; else delete all[period];
+      cur.audit_reviews = all;
+      await insertVersion(admin, "contexts", { client_id }, { data: cur, created_by: user.id });
+      return json({ ok: true, review: month });
+    }
+
     // MODE « CLASSER » : l'IA regarde les documents que ni le nom ni le contenu n'ont permis de classer (PDF, images,
     // noms neutres) et enregistre leur nature. Aucun chiffre n'est lu ici ; un classement manuel n'est jamais écrasé.
     if (body.mode === "classify") {

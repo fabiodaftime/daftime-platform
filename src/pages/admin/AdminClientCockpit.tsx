@@ -17,6 +17,8 @@ import { PageFade } from '@/components/motion';
 import { BrandPanel } from '@/components/generic/BrandPanel';
 import { BenchmarksPanel } from '@/components/generic/BenchmarksPanel';
 import { QualityCheck } from '@/components/generic/QualityCheck';
+import { AuditDeep, type AuditPatch } from '@/components/generic/AuditDeep';
+import type { AuditReview } from '../../../supabase/functions/_shared/audit';
 import { RowDecision, hasDecision, type DecisionMeta } from '@/components/generic/RowDecision';
 import { StandardizedTableEditor } from '@/components/generic/StandardizedTableEditor';
 import { DataStepBar, SectorChecklist } from '@/components/generic/DataGuide';
@@ -28,7 +30,7 @@ import { DashboardFrame } from '@/components/generic/DashboardFrame';
 import { useFitHeight } from '@/hooks/useFitHeight';
 import { ForecastPanel } from '@/components/generic/ForecastPanel';
 import { CashEventsPanel } from '@/components/generic/CashEventsPanel';
-import type { CashEvent } from '../../../supabase/functions/_shared/cashEvents';
+import { cleanEvents, type CashEvent } from '../../../supabase/functions/_shared/cashEvents';
 import { ForcedWidgetsPanel } from '@/components/generic/ForcedWidgetsPanel';
 import { AssistantChat } from '@/components/generic/AssistantChat';
 import { ClientCallsPanel } from '@/components/calls/ClientCallsPanel';
@@ -175,6 +177,7 @@ export default function AdminClientCockpit() {
   const [history, setHistory] = useState<any[]>([]);
   const [guidanceText, setGuidanceText] = useState('');
   const [prevMonths, setPrevMonths] = useState<{ period: string; data: any }[]>([]); // Contrôle qualité : 3 mois précédents
+  const [forecastMonth, setForecastMonth] = useState<Record<string, number> | null>(null); // Audit approfondi : le prévu du mois
   const [correctionNote, setCorrectionNote] = useState('');
   // Demandes de pièces du dossier (Données attendues) : leur réception compte dans l'étape « Rassembler ».
   const [docReqs, setDocReqs] = useState<{ required: boolean | null; status: string | null; label: string | null }[]>([]);
@@ -189,7 +192,7 @@ export default function AdminClientCockpit() {
   const OP_LABELS: Record<string, string> = {
     standardize: 'Standardisation des données', generate: 'Génération du dashboard', validate: 'Validation',
     'save-sd': 'Enregistrement', 'save-corrections': 'Enregistrement des corrections', status: 'Changement de statut',
-    files: 'Mise à jour des fichiers', classify: 'Classement des fichiers', decide: 'Enregistrement de ta décision', 'answer-missing': 'Mise à jour des données', counterparties: 'Qualification des contreparties', structured: 'Enregistrement des réponses',
+    files: 'Mise à jour des fichiers', classify: 'Classement des fichiers', decide: 'Enregistrement de ta décision', audit: 'Enregistrement de l\'audit', 'answer-missing': 'Mise à jour des données', counterparties: 'Qualification des contreparties', structured: 'Enregistrement des réponses',
     guidance: 'Enregistrement des consignes', ingest: 'Analyse de la transcription',
     'extract-file': 'Extraction du fichier', context: 'Lecture du contexte', 'context-site': 'Lecture du site du client', 'context-web': 'Recherche sur le web',
   };
@@ -681,6 +684,15 @@ export default function AdminClientCockpit() {
   }, [reviewRows, checkIds, selRow]);
   // Décisions du mois (contexte du dossier) : qui a tranché, quand, pourquoi.
   const decisionsMeta = ((currentContext as any)?.data?.value_overrides?.[period] ?? {}) as Record<string, DecisionMeta>;
+  const auditReview = ((currentContext as any)?.data?.audit_reviews?.[period] ?? null) as AuditReview | null;
+  const qcView = (searchParams.get('qc') === 'deep' ? 'deep' : 'check') as 'check' | 'deep';
+  const setQcView = (v: 'check' | 'deep') => setSearchParams((prev) => { const p = new URLSearchParams(prev); if (v === 'deep') p.set('qc', 'deep'); else p.delete('qc'); return p; }, { replace: true });
+  // Audit approfondi : les notes de l'équipe (revue des postes, explications, avis), gardées avec le mois. Aucun chiffre ne change.
+  const saveAudit = (patch: AuditPatch) => run('audit', async () => {
+    await invokeFn('standardize-data', { client_id: id, period, files_period: stdFilesPeriod(), mode: 'audit', patch });
+    await loadContext();
+    return 'Audit enregistré.';
+  });
   // Trancher depuis Vérifier : une fois la décision enregistrée, le chiffre suivant à vérifier s'ouvre.
   const decideInReview = async (lineId: string, value: number | null, source: string) => {
     const next = value != null ? nextToCheck : null;
@@ -704,6 +716,15 @@ export default function AdminClientCockpit() {
       const { data } = await supabase.from('standardized_data' as any).select('period, data').eq('client_id', id).eq('is_current', true)
         .lt('period', period).order('period', { ascending: false }).limit(3);
       if (!gone) setPrevMonths(((data ?? []) as any[]).map((r) => ({ period: r.period, data: r.data })));
+      // Audit approfondi : le prévisionnel du mois et les échéances notées au dossier (loyer payé d'avance…).
+      const [fc, ev] = await Promise.all([
+        supabase.from('client_forecasts' as never).select('values').eq('client_id', id).eq('period', `${period.slice(0, 7)}-01`).maybeSingle(),
+        supabase.from('client_cash_events' as never).select('id, label, amount, direction, first_date, every_months, until_date, spread_months, note').eq('client_id', id),
+      ]);
+      if (gone) return;
+      const vals = ((fc.data as { values?: Record<string, unknown> } | null)?.values ?? null);
+      setForecastMonth(vals ? Object.fromEntries(Object.entries(vals).filter(([, x]) => typeof x === 'number' && isFinite(x as number))) as Record<string, number> : null);
+      if (!ev.error) setCashEvents(cleanEvents(ev.data ?? []));
     })();
     return () => { gone = true; };
   }, [tab, id, period, sd]);
@@ -1279,10 +1300,23 @@ export default function AdminClientCockpit() {
         {tab === 'audit' && (
           <>
             <TabHead title="Contrôle qualité"
-              hint="La relecture avant d'envoyer le rapport au client : fiabilité du mois, contrôles croisés, variations inhabituelles et décisions prises. Rien ne se corrige ici : chaque point ouvre le chiffre dans Données." />
-            <div className="grid gap-5 items-start xl:grid-cols-[minmax(0,1fr)_320px]">
+              hint={qcView === 'deep'
+                ? "La vérification interne, comme un auditeur : seuil de signification, revue de chaque poste, ratios face au secteur, recoupements, puis un avis. Elle ne bloque pas l'envoi du rapport."
+                : "La relecture avant d'envoyer le rapport au client : fiabilité du mois, contrôles croisés, variations inhabituelles et décisions prises. Rien ne se corrige ici : chaque point ouvre le chiffre dans Données."} />
+            <div className="inline-flex rounded-md border p-0.5 text-sm mb-4">
+              {([['check', 'Relecture avant envoi'], ['deep', 'Audit approfondi']] as const).map(([k, l]) => (
+                <button key={k} type="button" onClick={() => setQcView(k)} className={`px-3 py-1 rounded ${qcView === k ? 'bg-primary text-primary-foreground' : 'hover:bg-muted'}`}>
+                  {l}{k === 'deep' && auditReview?.conclusion ? ' ✓' : ''}
+                </button>
+              ))}
+            </div>
+            <div className={`grid gap-5 items-start ${qcView === 'deep' ? '' : 'xl:grid-cols-[minmax(0,1fr)_320px]'}`}>
               <div className="min-w-0">
-                {sd?.data
+                {sd?.data && qcView === 'deep'
+                  ? <AuditDeep data={sd.data} period={period} prevMonths={prevMonths} activity={activitySlug} currency={client?.currency ?? 'EUR'}
+                      forecast={forecastMonth} cashEvents={cashEvents} benchOverrides={(client as any)?.benchmarks ?? {}} review={auditReview}
+                      busy={!!busy} onSave={saveAudit} onOpenRow={openRow} />
+                  : sd?.data
                   ? <QualityCheck data={sd.data} period={period} prevMonths={prevMonths} decisions={decisionsMeta} activity={activitySlug} files={files}
                       busy={!!busy} onOpenRow={openRow} onRevert={(rowId) => decideValue(rowId, null, '')} onGoCheck={goCheck} />
                   : (
@@ -1292,7 +1326,7 @@ export default function AdminClientCockpit() {
                     </div>
                   )}
               </div>
-              <aside className="space-y-5 xl:sticky xl:top-20 min-w-0">
+              {qcView === 'check' && <aside className="space-y-5 xl:sticky xl:top-20 min-w-0">
                 <Section icon={<ArrowRight className="w-4 h-4" />} title="Ensuite">
                   <div className="space-y-2">
                     <Button size="sm" variant="outline" className="w-full justify-start" onClick={() => setTab('data')}><Wand2 className="w-4 h-4 mr-2" />Revenir aux données</Button>
@@ -1308,7 +1342,7 @@ export default function AdminClientCockpit() {
                   </div>
                   <p className="text-[11px] text-muted-foreground mt-3">Un chiffre faux ou à trancher se règle dans Données › Vérifier, à côté de sa pièce. Une lecture à refaire : Données › Lecture, en langage naturel.</p>
                 </Section>
-              </aside>
+              </aside>}
             </div>
           </>
         )}
