@@ -1,5 +1,5 @@
 // Retour de FINVERSE après la connexion d'une banque de Hong Kong (/connect/finverse/callback?code=…&state=…,
-// relayé par la fonction finverse-callback). Le code est échangé côté serveur (finverse-connect), première lecture
+// ou ?ok=1&client_id=… quand finverse-callback a déjà terminé la connexion). Sinon le code est échangé côté serveur (finverse-connect), première lecture
 // de la banque (finverse-sync), puis retour au dossier. Page réservée aux comptes connectés.
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -24,11 +24,14 @@ export default function ConnectFinverse() {
     ran.current = true;
     const q = new URLSearchParams(window.location.search);
     const code = q.get('code'), state = q.get('state');
-    if (!code || !state) { setErr('Connexion annulée : rien n’a été lu. Tu peux la relancer depuis ton dossier.'); return; }
+    // Retour déjà traité par finverse-callback (ok, dossier, banque) ; sinon ancien retour avec code et state.
+    const relayed = q.get('ok') === '1' && q.get('client_id') ? { client_id: q.get('client_id')!, bank: q.get('bank') ?? undefined, login_identity_id: q.get('login_identity_id') ?? undefined } : null;
+    if (!relayed && (!code || !state)) { setErr(q.get('error') || 'Connexion annulée : rien n’a été lu. Tu peux la relancer depuis ton dossier.'); return; }
     (async () => {
       try {
-        const c = await invokeFn<{ ok?: boolean; client_id?: string; bank?: string; login_identity_id?: string; error?: string }>('finverse-connect', { action: 'callback', code, state });
-        if (!c?.ok || !c.client_id) throw new Error(c?.error ?? 'Connexion refusée.');
+        type Res = { ok?: boolean; client_id?: string; bank?: string; login_identity_id?: string; error?: string };
+        const c: Res | null = relayed ?? await invokeFn<Res>('finverse-connect', { action: 'callback', code, state });
+        if (!c?.client_id || (!relayed && !c.ok)) throw new Error(c?.error ?? 'Connexion refusée.');
         const back = sessionStorage.getItem(RETURN_KEY) ?? backTo(c.client_id);
         sessionStorage.removeItem(RETURN_KEY);
         let months = 0, accounts: string[] = [], pending = false;

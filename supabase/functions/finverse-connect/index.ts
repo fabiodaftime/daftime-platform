@@ -15,9 +15,8 @@
 import { corsHeaders, json } from "../_shared/cors.ts";
 import { requireDossierAccess } from "../_shared/guard.ts";
 import { serviceClient, userClient } from "../_shared/supabaseClients.ts";
-import { describeLogin, exchangeCode, FinverseError, finverseConfigured, linkUrl, NOT_CONFIGURED, removeLogin, saveTokens, type Conn } from "../_shared/finverseApi.ts";
+import { FinverseError, finishLink, finverseConfigured, linkUrl, NOT_CONFIGURED, removeLogin, STATE_TTL_MS, StateError, type Conn } from "../_shared/finverseApi.ts";
 
-const STATE_TTL_MS = 15 * 60_000;
 const randomState = () => Array.from(crypto.getRandomValues(new Uint8Array(24)), (b) => b.toString(16).padStart(2, "0")).join("");
 
 Deno.serve(async (req) => {
@@ -48,37 +47,14 @@ Deno.serve(async (req) => {
       const { data: u } = authHeader ? await userClient(authHeader).auth.getUser() : { data: { user: null } };
       if (!u?.user) return json({ error: "Connecte-toi à la plateforme, puis relance la connexion de ta banque." }, 401);
       if (!finverseConfigured()) return json({ error: NOT_CONFIGURED }, 409);
-      const admin = serviceClient();
-
-      const { data: st } = await admin.from("src_oauth_states").select("*").eq("state", state).maybeSingle();
-      if (!st || st.provider !== "finverse") return json({ error: "Lien de connexion expiré ou déjà utilisé. Relance la connexion depuis la plateforme." }, 400);
-      await admin.from("src_oauth_states").delete().eq("state", state); // usage unique
-      if (st.user_id !== u.user.id) return json({ error: "Cette connexion a été lancée depuis un autre compte." }, 403);
-      if (Date.now() - new Date(st.created_at).getTime() > STATE_TTL_MS) return json({ error: "Lien de connexion expiré. Relance la connexion depuis la plateforme." }, 400);
-      const { data: allowed } = await admin.rpc("has_client_access", { _user_id: u.user.id, _client_id: st.client_id });
-      if (allowed !== true) return json({ error: "Accès refusé à ce dossier" }, 403);
-
-      let tokens;
-      try { tokens = await exchangeCode(code); }
-      catch (e) {
+      try {
+        const a = await finishLink(serviceClient(), code, state, u.user.id);
+        return json({ ok: true, client_id: a.client_id, bank: a.bank, login_identity_id: a.login_identity_id });
+      } catch (e) {
+        if (e instanceof StateError) return json({ error: e.message }, e.message.includes("autre compte") || e.message.includes("refusé") ? 403 : 400);
         console.error("finverse token :", e instanceof FinverseError ? `${e.status} ${JSON.stringify(e.body).slice(0, 300)}` : e);
         return json({ error: `Finverse a refusé la connexion${e instanceof FinverseError ? ` (${e.status})` : ""}. Relance-la depuis la plateforme.` }, 502);
       }
-      let bank = "Banque", institution_id = "";
-      try { ({ bank, institution_id } = await describeLogin(tokens.access_token)); }
-      catch (e) { console.warn("finverse login_identity :", e instanceof Error ? e.message : e); } // nom relu à la première lecture
-
-      const { data: old } = await admin.from("src_connections").select("id, meta").eq("client_id", st.client_id).eq("provider", "finverse")
-        .eq("external_account_id", tokens.login_identity_id).maybeSingle();
-      const row = { client_id: st.client_id, provider: "finverse", nango_connection_id: null, external_account_id: tokens.login_identity_id, scopes: [], status: "active",
-        last_error: null, meta: { ...((old?.meta as Record<string, unknown> | null) ?? {}), bank_name: bank, institution_id } };
-      const { data: saved, error: se } = old
-        ? await admin.from("src_connections").update(row).eq("id", old.id).select("id").single()
-        : await admin.from("src_connections").insert(row).select("id").single();
-      if (se || !saved) throw se ?? new Error("connexion non enregistrée");
-      try { await saveTokens(admin, saved.id, tokens); }
-      catch (e) { if (!old) await admin.from("src_connections").delete().eq("id", saved.id); throw e; }
-      return json({ ok: true, client_id: st.client_id, bank, login_identity_id: tokens.login_identity_id });
     }
 
     if (body.action === "remove") {
