@@ -21,14 +21,24 @@ export type HeroVariant = { eyebrow: string; title: string };
 
 const EYEBROW = 'Restaurants, cafés, hôtels';
 
-/** `?a=N` → titre du hero. 0 = arrivée sans paramètre. */
+/** `?a=N` (ou la pub reconnue par son identifiant, voir config.ts) → titre du hero. 0 = arrivée sans paramètre. */
 export const HERO_VARIANTS: Record<number, HeroVariant> = {
   0: { eyebrow: EYEBROW, title: 'Pilote ton établissement avec des chiffres fiables, pas avec ton solde bancaire.' },
   1: { eyebrow: EYEBROW, title: 'Ta caisse, ta banque et ton comptable ne te donnent pas le même chiffre. Lequel croire ?' },
   2: { eyebrow: EYEBROW, title: 'Ta caisse te donne 50 chiffres. Un seul peut te coûter 3 000 € par mois.' },
   3: { eyebrow: EYEBROW, title: 'Salle pleine tous les soirs, et pourtant la marge fond.' },
   4: { eyebrow: EYEBROW, title: 'En mars, elle a vu le trou de trésorerie de juillet.' },
+  // Pubs statiques (affiche et carrousels du 3 déc. 2026) : l'accroche du visuel, au « tu » de la page.
+  5: { eyebrow: EYEBROW, title: 'Salle pleine, compte vide ? Ton diagnostic financier en 48 heures.' }, // Ordonnance
+  6: { eyebrow: EYEBROW, title: 'Pourquoi tu as du chiffre, mais pas de cash ?' }, // CA mais pas de cash
+  7: { eyebrow: EYEBROW, title: 'À partir de combien de couverts ton restaurant est-il rentable ?' }, // Point mort
+  8: { eyebrow: EYEBROW, title: 'Pourquoi un DAF pour ton restaurant ? Ta caisse, ta banque et ton comptable ne disent pas la même chose.' }, // Conversation avec client
 };
+/** À partir de ce numéro, la variante vient d'une pub statique : son visuel n'est pas l'écran de caisse. */
+export const FIRST_STATIC_VARIANT = 5;
+
+/** La personne avec qui on prend rendez-vous (ligne sous le sous-titre du hero). */
+export const ADVISOR = { name: 'Fabio Vieira', role: 'Partner', photo: '/consultation/fabio.webp' } as const;
 
 export const HERO_SUBTITLE =
   'Un directeur financier audite tes chiffres, te livre ton dashboard et te dit quoi décider. ' +

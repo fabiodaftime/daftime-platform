@@ -3,8 +3,10 @@
 //  hospitality (restaurants, cafés, hôtels ; aucun marché annoncé : bureaux à
 //  Dubaï, Paris, Lisbonne et Hong Kong).
 //
-//    /restauration          `?a=1..4` change UNIQUEMENT le titre du hero, pour
-//                           que chaque vidéo retrouve sa promesse à l'arrivée.
+//    /restauration          `?a=1..8` change UNIQUEMENT le titre du hero, pour
+//                           que chaque pub retrouve sa promesse à l'arrivée
+//                           (1 à 4 : vidéos ; 5 à 8 : statiques, aussi reconnues
+//                           par leur identifiant Meta, voir config.ts).
 //
 //  DEUX actions, comme annoncé dans les vidéos (« vous avez deux options ») :
 //    1. prendre rendez-vous  → section #reserver  (cal.com, RDV découverte 30 min)
@@ -12,7 +14,9 @@
 //  Textes dans src/landing-restauration/content.ts, valeurs dans config.ts.
 //
 //  PAGE COURTE (retours de Fabio, 3 déc. 2026) : hero, preuve, les deux options,
-//  l'offre, puis directement le calendrier et le formulaire ; la FAQ passe après.
+//  puis directement le calendrier et le formulaire ; l'offre et la FAQ passent après.
+//  6 déc. 2026, recette de la page Hong Kong Émirats : visage dans le hero, calendrier
+//  préchargé et remonté avant l'offre, accroches des quatre pubs statiques (?a=5..8).
 //  Plus de tableau comparatif ni de liste d'objections : ils retardaient l'action.
 //  Les deux boutons SUIVENT le visiteur : dans l'en-tête collant sur ordinateur,
 //  dans une barre en bas d'écran sur téléphone.
@@ -30,9 +34,9 @@ import daftimeLogo from '@/assets/daftime-logo-trans.png';
 import daftimeLogoWhite from '@/assets/daftime-logo-white-en.png';
 import { Button } from '@/components/ui/button';
 
-import { CAL, FLAGS, HOST, LEGAL, LINKS, PAGE_KEY } from '@/landing-restauration/config';
+import { CAL, FLAGS, HOST, LEGAL, LINKS, PAGE_KEY, heroVariantOf } from '@/landing-restauration/config';
 import {
-  BOOKING, CTA_REASSURANCE, DOCS, DOC_TITLE, FAQ, HEADER_LABEL,
+  ADVISOR, BOOKING, CTA_REASSURANCE, DOCS, DOC_TITLE, FAQ, FIRST_STATIC_VARIANT, HEADER_LABEL,
   HERO_REASSURANCE, HERO_SUBTITLE, HERO_VARIANTS, KPI_PREVIEW, OFFER, OPTIONS, PROOF,
 } from '@/landing-restauration/content';
 import { BOOKING_ANCHOR, CtaButtons, DOCS_ANCHOR } from '@/landing-restauration/CtaButtons';
@@ -40,11 +44,14 @@ import { CalEmbed } from '@/landing-restauration/CalEmbed';
 import { DocsForm } from '@/landing-restauration/DocsForm';
 import { trackFaqOpen, trackViewContent } from '@/lib/tracking';
 
-/** `?a=1..4` → variante de hero. Paramètre absent ou invalide → titre générique. */
+/** `?a=1..8`, ou la pub statique reconnue par son identifiant → variante de hero.
+ *  Paramètre absent ou invalide → titre générique. `fromStatic` : l'arrivée vient d'une pub
+ *  statique, dont le visuel n'est pas l'écran de caisse. */
 function useHeroVariant() {
   return useMemo(() => {
-    const n = Number(new URLSearchParams(window.location.search).get('a'));
-    return HERO_VARIANTS[n] ?? HERO_VARIANTS[0];
+    const n = heroVariantOf();
+    const known = n in HERO_VARIANTS;
+    return { ...(known ? HERO_VARIANTS[n] : HERO_VARIANTS[0]), fromStatic: known && n >= FIRST_STATIC_VARIANT };
   }, []);
 }
 
@@ -149,7 +156,15 @@ export default function LandingRestauration() {
             {hero.title}
           </h1>
           <p className="mt-6 max-w-xl text-[17px] leading-relaxed text-muted-foreground sm:text-lg">{HERO_SUBTITLE}</p>
-          <div className="mt-9" ref={heroCta}>
+          {/* Le visage : on prend rendez-vous avec une personne, pas avec un cabinet. */}
+          <div className="mt-6 flex items-center gap-3">
+            <img src={ADVISOR.photo} alt="" width={44} height={44} decoding="async"
+              className="h-11 w-11 flex-shrink-0 rounded-full object-cover ring-2 ring-accent" />
+            <p className="text-[14px] leading-snug text-muted-foreground">
+              Avec <span className="font-semibold text-foreground">{ADVISOR.name}</span>, {ADVISOR.role} chez Daftime Advisory
+            </p>
+          </div>
+          <div className="mt-7" ref={heroCta}>
             <CtaButtons placement="hero" />
             <p className="mt-3.5 flex items-start gap-2 text-[15px] leading-relaxed text-muted-foreground">
               <Check className="mt-1 h-4 w-4 flex-shrink-0 text-emerald-600" aria-hidden />
@@ -157,7 +172,11 @@ export default function LandingRestauration() {
             </p>
           </div>
         </div>
-        <KpiPreview />
+        {/* Arrivée d'une pub statique : l'écran de caisse n'est pas son visuel. Sur téléphone il
+            n'occupe pas un écran entier avant la preuve ; sur ordinateur il reste à droite. */}
+        <div className={hero.fromStatic ? 'hidden lg:block' : undefined}>
+          <KpiPreview />
+        </div>
       </section>
 
       {/* ──────────────────────────────────────────── Preuve (position 2) ── */}
@@ -192,32 +211,6 @@ export default function LandingRestauration() {
               </div>
             </div>
           ))}
-        </div>
-      </section>
-
-      {/* ──────────────────────────────────────────────────────────── Offre ──
-          LE seul objet éditorial encadré de la page, en navy. */}
-      <section className="border-y bg-secondary">
-        <div className="mx-auto max-w-5xl px-5 py-12 sm:py-16">
-          <SectionTitle>{OFFER.title}</SectionTitle>
-          <p className="mt-4 max-w-xl text-[15px] leading-relaxed text-muted-foreground">{OFFER.intro}</p>
-
-          <div className="mt-9 rounded-2xl bg-primary p-7 text-primary-foreground sm:p-10">
-            <p className="text-[22px] font-semibold leading-snug tracking-tight sm:text-[28px]">{OFFER.headline}</p>
-            <ul className="mt-7 space-y-3.5 border-t border-white/15 pt-7">
-              {OFFER.included.map((x) => (
-                <li key={x} className="flex items-start gap-3 text-[15px] leading-relaxed">
-                  <Check className="mt-1 h-4 w-4 flex-shrink-0 text-accent" aria-hidden />
-                  {x}
-                </li>
-              ))}
-            </ul>
-            <p className="mt-7 text-[13px] leading-relaxed text-primary-foreground/60">{OFFER.footnote}</p>
-            <div className="mt-8">
-              <CtaButtons placement="offre" onDark />
-              <p className="mt-3.5 text-[15px] leading-relaxed text-primary-foreground/70">{CTA_REASSURANCE}</p>
-            </div>
-          </div>
         </div>
       </section>
 
@@ -262,6 +255,33 @@ export default function LandingRestauration() {
                 ))}
               </ul>
             </aside>
+          </div>
+        </div>
+      </section>
+
+      {/* ──────────────────────────────────────────────────────────── Offre ──
+          LE seul objet éditorial encadré de la page, en navy. Placée APRÈS le calendrier et le
+          formulaire (6 déc. 2026) : sur téléphone le calendrier était à plus de quatre écrans du haut. */}
+      <section className="border-y bg-secondary">
+        <div className="mx-auto max-w-5xl px-5 py-12 sm:py-16">
+          <SectionTitle>{OFFER.title}</SectionTitle>
+          <p className="mt-4 max-w-xl text-[15px] leading-relaxed text-muted-foreground">{OFFER.intro}</p>
+
+          <div className="mt-9 rounded-2xl bg-primary p-7 text-primary-foreground sm:p-10">
+            <p className="text-[22px] font-semibold leading-snug tracking-tight sm:text-[28px]">{OFFER.headline}</p>
+            <ul className="mt-7 space-y-3.5 border-t border-white/15 pt-7">
+              {OFFER.included.map((x) => (
+                <li key={x} className="flex items-start gap-3 text-[15px] leading-relaxed">
+                  <Check className="mt-1 h-4 w-4 flex-shrink-0 text-accent" aria-hidden />
+                  {x}
+                </li>
+              ))}
+            </ul>
+            <p className="mt-7 text-[13px] leading-relaxed text-primary-foreground/60">{OFFER.footnote}</p>
+            <div className="mt-8">
+              <CtaButtons placement="offre" onDark />
+              <p className="mt-3.5 text-[15px] leading-relaxed text-primary-foreground/70">{CTA_REASSURANCE}</p>
+            </div>
           </div>
         </div>
       </section>
