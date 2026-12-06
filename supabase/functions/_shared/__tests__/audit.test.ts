@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { materialityOf, monthsIn, openPoints, runAudit, suggestOpinion, type AuditInput } from "../audit";
+import { applyAuditPatch, materialityOf, monthsIn, openPoints, runAudit, suggestOpinion, type AuditInput } from "../audit";
 
 const R = (id: string, value: number | null, o: Record<string, unknown> = {}) => ({ id, label: id, value, unit: "HKD", ...o });
 const ref = (file: string, loc = "") => ({ refs: [{ file, loc }] });
@@ -147,5 +147,23 @@ describe("revue analytique et avis", () => {
     expect(suggestOpinion(runAudit({ ...base, rows: nov.filter((r) => r.id !== "ca") }), null).opinion).toBe("impossible");
     const b = runAudit({ ...base, prev: [{ period: "2026-10-01", rows: oct.map((r) => (r.id === "cash_end" ? { ...r, value: 700000 } : r)) }] });
     expect(suggestOpinion(b, null).opinion).toBe("defavorable");
+  });
+});
+
+describe("notes d'audit appliquées à l'écran", () => {
+  it("ajoute, remplace et efface comme le serveur", () => {
+    const at = "2026-12-06T12:00:00Z";
+    let r = applyAuditPatch(null, { posts: { ca: { status: "ok", note: "  vu " } }, materiality: 20000 }, { by: "Fabio", at });
+    expect(r).toEqual({ materiality: 20000, posts: { ca: { status: "ok", note: "vu", by: "Fabio", at } } });
+    r = applyAuditPatch(r, { posts: { ca: null }, analytics: { prime_cost_rate: { note: "saison" } }, conclusion: { opinion: "avec_reserves" } }, { at });
+    expect(r.posts).toBeUndefined();
+    expect(r.analytics).toEqual({ prime_cost_rate: { note: "saison", at } });
+    expect(r.conclusion).toEqual({ opinion: "avec_reserves", at });
+    expect(applyAuditPatch(r, { materiality: null, analytics: { prime_cost_rate: { note: " " } }, conclusion: null }, { at })).toEqual({});
+  });
+  it("décrit un recoupement juste sans jargon", () => {
+    const a = runAudit(base);
+    expect(a.checks.find((x) => x.id === "ca_bridge")!.detail).toBe("Le CA net se reconstitue exactement depuis les ventes brutes.");
+    expect(a.checks.find((x) => x.id === "sales_mix")!.detail).toBe("Les ventes par famille redonnent exactement le CA net.");
   });
 });
