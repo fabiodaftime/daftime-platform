@@ -27,6 +27,7 @@ import { forecastCash, type CashForecast } from "../_shared/cashForecast.ts";
 import { leverScenario, paymentLevers, type PaymentLevers } from "../_shared/paymentLevers.ts";
 import { sectorOf } from "../_shared/sector.ts";
 import { applyAdsSpend, applyCostParams, channelMargin, cohortMetrics, completeLogistics, estimatePaymentFees, finalize, guardComponents, mergeParsed, netShippingBilled, returnsByProduct, stockByProduct, type AdsSpend, type CostParams } from "../_shared/standardizeCore.ts";
+import { diffSummary, referenceDiff } from "../_shared/referenceDiff.ts";
 import { reliabilityIndex, runControls, type Control } from "../_shared/controls.ts";
 import { sanitizeFlowMap, type FlowMap } from "../_shared/flowMap.ts";
 import { isOutOfTreasury, leverDefsFromMap, mapDiscrepancies, rulesFromMap, treasuryPerimeter } from "../_shared/flowRules.ts";
@@ -783,6 +784,16 @@ Deno.serve(async (req) => {
     }
 
     // Diagnostic : calcule tout SANS enregistrer de version (le cache d'extraction, lui, est alimenté).
+    // Avec `compare_version` (cas de test réel) : la relecture est comparée à cette version figée du même mois, et
+    // seule la liste des écarts est renvoyée. `ignore` : chiffres à ne pas comparer (écarts connus du cas de test).
+    if (body.dry_run && body.compare_version != null) {
+      const { data: ref } = await admin.from("standardized_data").select("version, data, created_at")
+        .eq("client_id", client_id).eq("period", period).eq("version", Number(body.compare_version)).maybeSingle();
+      if (!ref) return json({ error: `version ${body.compare_version} introuvable pour ce mois` }, 404);
+      const diff = referenceDiff(ref.data, dataToSave, Array.isArray(body.ignore) ? body.ignore.slice(0, 200) : null);
+      return json({ ok: true, dry_run: true, usage, compare: { version: ref.version, saved_at: ref.created_at,
+        engine_ref: (ref.data as { meta?: { engine?: string } } | null)?.meta?.engine ?? null, engine_now: ENGINE_VERSION, summary: diffSummary(diff), ...diff } });
+    }
     if (body.dry_run) return json({ ok: true, partial: false, dry_run: true, data: dataToSave, missing_items: missing, usage, qualification });
 
     const saved = await insertVersion(admin, "standardized_data", { client_id, period }, {

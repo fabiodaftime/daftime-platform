@@ -1,0 +1,15 @@
+{
+  "_doc": "Cas de test réels : des mois validés de vrais dossiers, figés par leur numéro de version en base. Aucun chiffre du client ici. Rejouer : node scripts/replay-reference.mjs (voir l'en-tête du script). Après une évolution voulue, valider le mois dans la plateforme puis mettre le nouveau numéro de version ici. « ignore » : chiffres à ne pas comparer, pour un écart connu et expliqué.",
+  "cases": [
+    {
+      "label": "E-commerce réel, juillet 2026 (lu depuis des exports multi-mois rangés en août)",
+      "client_id": "ba19c40e-194d-47af-95f9-b452e6d2edc5", "period": "2026-07-01", "files_period": "2026-08-01", "version": 18
+    },
+    {
+      "label": "E-commerce réel, août 2026 (mois publié)",
+      "client_id": "ba19c40e-194d-47af-95f9-b452e6d2edc5", "period": "2026-08-01", "files_period": "2026-08-01", "version": 65,
+      "ignore": ["impressions", "clicks", "sessions", "add_to_carts", "cpc", "cpm", "ctr", "conversion_rate", "add_to_cart_rate"],
+      "ignore_reason": "indicateurs de trafic lus en septembre 2026 sur une capture d'écran sans période ; la relecture ne les attribue plus à août. À trancher : capture d'août seul, ou cumul."
+    }
+  ]
+}
