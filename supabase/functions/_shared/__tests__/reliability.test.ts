@@ -79,6 +79,30 @@ describe("rendu de la fiabilité", () => {
   });
 });
 
+describe("fourchette des montants estimés", () => {
+  const withTrace = { ...sd, flags: [{ id: "_cogs_gap", label: "COGS : 259 ligne(s) de vente sans coût" }], sections: [{ rows: sd.sections[0].rows.map((r) => r.id !== "cogs" ? r : { ...r, trace: [
+    { src: "cogs.csv — Σ «Cost of goods sold» · 8631 ligne(s) de vente", value: 106_447.45 },
+    { src: "complément coûts SKU (onboarding) : 1085 ligne(s) sans coût Shopify × coût de revient, 1 unité par ligne (estimation)", value: 10_304.55 },
+  ] }) }] };
+  const rel = reportReliability(withTrace, "EUR")!;
+  const cogs = rel.figures.find((f) => f.id === "cogs")!;
+  it("donne la fourchette du montant dont la trace dit la part estimée, pas des autres", () => {
+    expect(cogs.range).toMatchObject({ low: 114_176, high: 123_111 });
+    expect(cogs.range!.swing).toBeCloseTo(1.83, 1);
+    expect(rel.figures.find((f) => f.id === "payment_fees")!.range).toBeUndefined();
+    expect(rel.figures.find((f) => f.id === "cash_end")!.range).toBeUndefined();
+  });
+  it("la dit au lecteur (survol et note de page) et à l'IA", () => {
+    const M = (id: string, value: number) => ({ value, label: id.toUpperCase(), unit: "EUR", change_pct: null });
+    const ctx = { client: "Test", period: "2026-07-01", currency: "EUR", activity: "ecommerce",
+      metrics: { ca: M("ca", 347_320), cogs: M("cogs", 116_752) }, history: { months: ["juil. 26"], series: {}, labels: {} } };
+    const html = renderDashboard({ ...ctx, reliability: rel }, { pages: [{ title: "Marge", widgets: [{ type: "kpi_row" as const, items: [{ metric: "cogs" }] }] }] });
+    expect(html).toMatch(/title="estimé, des articles vendus n&#39;ont pas de coût d&#39;achat renseigné\. Fourchette : 114.176.€ à 123.111.€, soit jusqu&#39;à 1,8 % du chiffre d&#39;affaires"/);
+    expect(html).toMatch(/COGS \(116.752.€\) : estimé, des articles vendus n&#39;ont pas de coût d&#39;achat renseigné\. Fourchette : 114.176.€ à 123.111.€, soit jusqu&#39;à 1,8 % du chiffre d&#39;affaires\./);
+    expect(reliabilityBrief(rel)).toMatch(/- cogs \(COGS\) : estimé, des articles vendus n'ont pas de coût d'achat renseigné\. Fourchette : 114.176 à 123.111, soit jusqu'à 1,8 % du chiffre d'affaires/);
+  });
+});
+
 describe("textes écrits par l'IA", () => {
   const rel = reportReliability(sd, "EUR")!;
   it("donne à l'IA la liste des montants fragiles et la règle, rien sur des données propres", () => {

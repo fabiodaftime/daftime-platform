@@ -11,7 +11,7 @@ import type { CashOutlook } from "./cashOutlook.ts";
 import { rhythmLabel } from "./cashEvents.ts";
 import type { PaymentLevers } from "./paymentLevers.ts";
 import { monthShort, type FcRow, type ForecastView } from "./forecast.ts";
-import { FRAGILE_TAGS, type Reliability } from "./reliability.ts";
+import { FRAGILE_TAGS, rangeText, type FragileFigure, type Reliability } from "./reliability.ts";
 
 export interface Metric { value: number | null; label: string; unit: string; change_pct?: number | null }
 // Colonne d'un breakdown MULTI-COLONNES (ex. perf par canal : CA, commission, marge…).
@@ -265,7 +265,8 @@ export function renderDashboard(ctx: RenderCtx, plan: DashPlan): string {
   const has = (id: string) => M[id] && M[id].value != null;
   // FIABILITÉ : un montant estimé, déclaré ou sans pièce porte une marque à côté de son libellé (raison au survol).
   const fragile = new Map((ctx.reliability?.figures ?? []).map((f) => [f.id, f]));
-  const fra = (id?: string): string => { const f = id ? fragile.get(id) : undefined; return f ? ` <span class="fra" title="${esc(f.why)}">${esc(FRAGILE_TAGS[f.proof])}</span>` : ""; };
+  const rangeOf = (f: FragileFigure): string => rangeText(f, (n) => fmtPlain(n, f.unit, ctx.currency));
+  const fra = (id?: string): string => { const f = id ? fragile.get(id) : undefined; return f ? ` <span class="fra" title="${esc(f.why + (f.range ? `. ${rangeOf(f)}` : ""))}">${esc(FRAGILE_TAGS[f.proof])}</span>` : ""; };
   // "full" = toujours pleine largeur (tableaux, bandeaux, tuiles) ; "wide" = graphique qui a besoin de place (2 par rangée
   // au plus) ; les autres se partagent les rangées jusqu'à 3 de front sur grand écran (layoutCells).
   // callout = bandeau d'analyse → TOUJOURS pleine largeur (bande fine sur toute la largeur, jamais un bloc 1/3 épais).
@@ -1120,7 +1121,7 @@ export function renderDashboard(ctx: RenderCtx, plan: DashPlan): string {
     const figs = rel.figures.filter((f) => ids.has(f.id));
     const cash = shown.some((w) => CASH_WIDGETS.has(w.type)) || (!anyCashWidget && ids.has("cash_end")) ? rel.cash : [];
     if (!figs.length && !cash.length) return "";
-    const lines = figs.map((f) => `${f.label} (${fmtPlain(f.value, f.unit, ctx.currency)}) : ${f.why}.`);
+    const lines = figs.map((f) => `${f.label} (${fmtPlain(f.value, f.unit, ctx.currency)}) : ${f.why}.${f.range ? ` ${rangeOf(f)}.` : ""}`);
     if (figs.some((f) => !/^cash_/.test(f.id))) lines.push("Les marges et les ratios calculés avec ces montants portent la même incertitude.");
     return `<div class="rel"><div class="rel-t">Fiabilité des chiffres</div>${[...lines, ...cash].map((l) => `<div>${esc(l)}</div>`).join("")}</div>`;
   };
