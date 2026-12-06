@@ -261,5 +261,15 @@ export async function finishLink(admin: SupabaseClient, code: string, state: str
   if (se || !saved) throw se ?? new Error("connexion non enregistrée");
   try { await saveTokens(admin, saved.id, tokens); }
   catch (e) { if (!old) await admin.from("src_connections").delete().eq("id", saved.id); throw e; }
+  // Banque RECONNECTÉE (accès expiré, nouvelle connexion) : Finverse crée une nouvelle connexion ; l'ancienne de la
+  // même banque sur ce dossier est retirée (ses mouvements seraient sinon comptés deux fois).
+  if (institution_id) {
+    const { data: olds } = await admin.from("src_connections").select("id, client_id, external_account_id, meta").eq("client_id", st.client_id)
+      .eq("provider", "finverse").neq("id", saved.id);
+    for (const o of (olds ?? []) as Conn[]) {
+      if (((o.meta ?? {}) as Meta).institution_id !== institution_id) continue;
+      try { await removeLogin(admin, o); } catch (e) { console.warn("finverse ancienne connexion :", e instanceof Error ? e.message : e); }
+    }
+  }
   return { client_id: st.client_id, user_id: st.user_id, bank, login_identity_id: tokens.login_identity_id };
 }

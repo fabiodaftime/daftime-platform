@@ -67,6 +67,8 @@ export interface GuideInput {
   requests?: { required?: boolean | null; status?: string | null; label?: string | null }[];
   sd?: { created_at?: string | null } | null; missingCount: number;
   isTemplate: boolean; validated: boolean; blocking: string[]; gaps: string[]; pendingEdits: number;
+  /** Sources connectées actives (banque en direct, logiciel comptable…) : lues sans pièce déposée. */
+  liveSources?: string[];
 }
 
 /** Les 4 étapes du mois et leur état. La première étape non faite est « à faire maintenant ». */
@@ -75,8 +77,11 @@ export function monthGuide(i: GuideInput): GuideStep[] {
   const missEss = (cov ?? []).filter((c) => c.essential && c.state === "missing");
   const partial = (cov ?? []).filter((c) => c.state === "partial" || (!c.essential && c.state === "missing"));
   const reqMissing = (i.requests ?? []).filter((r) => r.required && r.status === "attendu");
+  const live = i.liveSources ?? [];
   let gather: GuideStep;
-  if (!i.files.length) gather = { key: "gather", title: "Rassembler les pièces", state: "todo", detail: "Aucune pièce pour ce mois.", cta: "Déposer les pièces du mois" };
+  if (!i.files.length && live.length) gather = { key: "gather", title: "Rassembler les pièces", state: "done",
+    detail: `Aucune pièce déposée · ${live.length > 1 ? "sources connectées" : "source connectée"} : ${live.join(", ")}.`, cta: "Déposer des pièces" };
+  else if (!i.files.length) gather = { key: "gather", title: "Rassembler les pièces", state: "todo", detail: "Aucune pièce pour ce mois.", cta: "Déposer les pièces du mois" };
   else if (missEss.length || reqMissing.length) gather = { key: "gather", title: "Rassembler les pièces", state: "warn",
     detail: [missEss.length ? `Manque : ${missEss.map((c) => c.label.toLowerCase()).join(", ")}` : "", reqMissing.length ? `${plural(reqMissing.length, "pièce demandée")} au client pas encore ${reqMissing.length > 1 ? "reçues" : "reçue"}` : ""].filter(Boolean).join(" · ") + ".",
     cta: "Compléter les pièces" };
@@ -85,14 +90,16 @@ export function monthGuide(i: GuideInput): GuideStep[] {
 
   const unc = unclassified(i.files, i.hasKinds);
   const classify: GuideStep = !i.files.length
-    ? { key: "classify", title: "Classer les pièces", state: "todo", detail: "Après le dépôt.", cta: "Classer" }
+    ? live.length
+      ? { key: "classify", title: "Classer les pièces", state: "done", detail: "Rien à classer : les sources connectées sont lues directement.", cta: "Classer" }
+      : { key: "classify", title: "Classer les pièces", state: "todo", detail: "Après le dépôt.", cta: "Classer" }
     : unc.length
       ? { key: "classify", title: "Classer les pièces", state: "todo", detail: `${plural(unc.length, "pièce")} sans nature : ${unc.slice(0, 3).map((f) => f.original_name).join(", ")}${unc.length > 3 ? "…" : ""}.`, cta: i.hasKinds ? "Classer avec l'IA" : "Préciser le rôle des pièces" }
       : { key: "classify", title: "Classer les pièces", state: "done", detail: "Chaque pièce a sa nature : on sait ce qu'elle renseigne.", cta: "Voir le classement" };
 
   const fresh = filesSinceRead(i.files, i.sd?.created_at);
   const read: GuideStep = !i.sd
-    ? { key: "read", title: "Lecture par l'IA", state: "todo", detail: i.files.length ? "Les pièces sont là : lance la lecture." : "Après le dépôt et le classement.", cta: "Lancer la lecture" }
+    ? { key: "read", title: "Lecture par l'IA", state: "todo", detail: i.files.length ? "Les pièces sont là : lance la lecture." : live.length ? `Sources connectées (${live.join(", ")}) : lance la lecture.` : "Après le dépôt et le classement.", cta: "Lancer la lecture" }
     : fresh.length
       ? { key: "read", title: "Lecture par l'IA", state: "warn", detail: `${plural(fresh.length, "pièce")} ${fresh.length > 1 ? "arrivées" : "arrivée"} depuis la lecture : relance-la.`, cta: "Relancer la lecture" }
       : i.missingCount

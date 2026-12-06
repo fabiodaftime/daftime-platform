@@ -459,6 +459,18 @@ export default function AdminClientCockpit() {
   }, [id, period, files.length, filesOrigin]);
   // Les pièces dont le mois est lu : les siennes, sinon celles prêtées par le mois d'origine.
   const pieces = useMemo<any[]>(() => (files.length ? files : lent?.files ?? []), [files, lent]);
+  // Sources connectées actives (Connecteurs) : le moteur les lit à chaque lecture, même sans pièce déposée.
+  const [liveSources, setLiveSources] = useState<string[]>([]);
+  useEffect(() => {
+    if (!id) return;
+    let gone = false;
+    const NAMES: Record<string, string> = { lean: 'Lean', finverse: 'Finverse', airwallex: 'Airwallex', xero: 'Xero', quickbooks: 'QuickBooks', 'zoho-books': 'Zoho Books',
+      pennylane: 'Pennylane', shopify: 'Shopify', foodics: 'Foodics', eats365: 'Eats365', loyverse: 'Loyverse' };
+    supabase.from('src_connections' as never).select('provider').eq('client_id', id).eq('status', 'active')
+      .then(({ data }) => { if (!gone) setLiveSources([...new Set(((data ?? []) as { provider: string }[]).map((c) => NAMES[c.provider] ?? c.provider))]); });
+    return () => { gone = true; };
+  }, [id, tab]);
+  const canRead = pieces.length > 0 || liveSources.length > 0;
   const lentFrom = !files.length && lent ? lent.from : null;
   // Mois où sont déposés les fichiers que la lecture reprend.
   const stdFilesPeriod = () => (files.length ? period : lent?.from ?? filesOrigin ?? period);
@@ -691,8 +703,8 @@ export default function AdminClientCockpit() {
     sd: sd ? { created_at: (sd as any).created_at } : null, missingCount: (sd?.missing_items ?? []).length,
     isTemplate, validated: !!editData?.meta?.validated, blocking: (sd?.data?.meta?.validation?.blocking ?? []) as string[],
     gaps: ((sd?.data?.controls ?? []) as { label: string; status: string }[]).filter((c) => c.status === 'ecart').map((c) => c.label),
-    pendingEdits: pendingEdits.length,
-  }), [activitySlug, pieces, docReqs, sd, isTemplate, editData, pendingEdits]);
+    pendingEdits: pendingEdits.length, liveSources,
+  }), [activitySlug, pieces, docReqs, sd, isTemplate, editData, pendingEdits, liveSources]);
   // Bouton « à faire maintenant » du guide : lance l'action de l'étape quand elle est évidente, sinon y mène.
   const dataViews = useMemo(() => monthViews(guideSteps), [guideSteps]);
   const nowStep = currentStep(guideSteps);
@@ -794,7 +806,7 @@ export default function AdminClientCockpit() {
     setDataView(viewOfStep(st.key));
     if (busy) return;
     if (st.key === 'classify' && st.state !== 'done' && hasKinds && files.length) return classify();
-    if (st.key === 'read' && pieces.length && (!sd || st.cta === 'Relancer la lecture')) return standardize();
+    if (st.key === 'read' && canRead && (!sd || st.cta === 'Relancer la lecture')) return standardize();
     if (st.key === 'review' && pendingEdits.length) return saveCorrections();
     if (st.key === 'review' && st.state === 'done' && isTemplate) setTab('dashboard');
   };
@@ -1227,7 +1239,7 @@ export default function AdminClientCockpit() {
                         Tous les mois ({months.length})
                       </Button>
                     )}
-                    <Button size="sm" variant={sd ? 'outline' : 'default'} onClick={() => standardize()} disabled={!!busy || !pieces.length}
+                    <Button size="sm" variant={sd ? 'outline' : 'default'} onClick={() => standardize()} disabled={!!busy || !canRead}
                       title={lentFrom ? `Lecture de ${periodLabel(period)} depuis les pièces déposées sur ${periodLabel(lentFrom)}` : undefined}>
                       {busy === 'standardize' ? <><Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />Lecture…</> : <><Wand2 className="w-3.5 h-3.5 mr-1.5" />{sd ? 'Relancer la lecture' : 'Lancer la lecture'}</>}
                     </Button>
@@ -1243,8 +1255,8 @@ export default function AdminClientCockpit() {
                     </div>
                   )}
                   {!sd && busy !== 'standardize' && (
-                    <p className="text-sm text-muted-foreground mb-4">{pieces.length
-                      ? 'Les pièces sont là : lance la lecture. Les questions de l\'IA (pièces manquantes, soldes, contreparties à qualifier) s\'afficheront ici.'
+                    <p className="text-sm text-muted-foreground mb-4">{canRead
+                      ? `${pieces.length ? 'Les pièces sont là' : `Sources connectées (${liveSources.join(', ')})`} : lance la lecture. Les questions de l'IA (pièces manquantes, soldes, contreparties à qualifier) s'afficheront ici.`
                       : 'Dépose d\'abord les pièces du mois, puis lance la lecture.'}</p>
                   )}
                   {sd && missing.length === 0 && (
@@ -1289,7 +1301,7 @@ export default function AdminClientCockpit() {
               !sd ? (
                 <div className="surface p-8 text-center text-sm text-muted-foreground">
                   Les chiffres de {periodLabel(period)} s'afficheront ici après la lecture.
-                  <div className="mt-3"><Button size="sm" onClick={() => setDataView(pieces.length ? 'read' : 'pieces')}>{pieces.length ? 'Aller à la lecture' : 'Déposer les pièces'}</Button></div>
+                  <div className="mt-3"><Button size="sm" onClick={() => setDataView(canRead ? 'read' : 'pieces')}>{canRead ? 'Aller à la lecture' : 'Déposer les pièces'}</Button></div>
                 </div>
               ) : !isTemplate ? (
                 <section className="surface p-5 min-w-0"><StandardizedTableEditor value={editData} onChange={setEditData} /></section>
