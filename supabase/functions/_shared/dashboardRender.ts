@@ -58,6 +58,7 @@ export interface Widget {
     | "forecast_plan"  // l'exercice mois par mois : réalisé sur les mois clos, prévu ensuite
     | "forecast_cash"; // trésorerie réalisée puis projetée sur l'exercice
   title?: string; metrics?: string[]; items?: { metric: string }[]; breakdown?: string;
+  width?: "full" | "half" | "third" | "two_thirds"; // largeur choisie par l'équipe (sinon automatique, selon le type)
   line?: string; // widget "combo" : id de la métrique tracée en courbe (2e axe)
   rows?: { label: string; value: number | null; unit?: string; type?: string; change_pct?: number | null }[];
   text?: string; tone?: "info" | "warn" | "good";
@@ -208,19 +209,39 @@ export function rowSizes(run: string[]): number[] {
   if (last > 0 && rows[last] === 1 && rows[last - 1] === 3) { rows[last - 1] = 2; rows[last] = 2; }
   return rows;
 }
-export function layoutCells(cells: { html: string; cls: string }[]): string {
+// Largeur choisie à la main (mise en page du dossier), en sixièmes de la largeur : les blocs qui se suivent
+// remplissent une rangée tant qu'ils y tiennent, dans l'ordre ; une rangée incomplète garde sa place vide
+// (un bloc « la moitié » seul reste à la moitié). Sur petit écran, chaque bloc reprend toute la largeur.
+export const WIDTH_SIXTHS: Record<string, number> = { half: 3, third: 2, two_thirds: 4 };
+export function layoutCells(cells: { html: string; cls: string; width?: string }[]): string {
   const out: string[] = [];
   let run: { html: string; cls: string }[] = [];
+  let row: { html: string; w: number }[] = [];
   const flush = () => {
     let i = 0;
     for (const size of rowSizes(run.map((c) => c.cls))) for (let k = 0; k < size; k++) out.push(`<div class="cell r${size}">${run[i++].html}</div>`);
     run = [];
   };
+  const close = () => {
+    if (!row.length) return;
+    const used = row.reduce((n, c) => n + c.w, 0);
+    out.push(`<div class="cell-row">${row.map((c) => `<div class="cell fx" style="flex:${c.w} 1 0">${c.html}</div>`).join("")}${used < 6 ? `<div class="cell-sp" style="flex:${6 - used} 1 0"></div>` : ""}</div>`);
+    row = [];
+  };
   for (const c of cells) {
     if (!c.html.trim()) continue;
-    if (c.cls === "full") { flush(); out.push(`<div class="cell full">${c.html}</div>`); }
+    const w = c.width && Object.prototype.hasOwnProperty.call(WIDTH_SIXTHS, c.width) ? WIDTH_SIXTHS[c.width] : undefined;
+    if (w) {
+      flush();
+      if (row.reduce((n, x) => n + x.w, 0) + w > 6) close();
+      row.push({ html: c.html, w });
+      continue;
+    }
+    close();
+    if (c.cls === "full" || c.width === "full") { flush(); out.push(`<div class="cell full">${c.html}</div>`); }
     else run.push(c);
   }
+  close();
   flush();
   return out.join("");
 }
@@ -1082,7 +1103,7 @@ export function renderDashboard(ctx: RenderCtx, plan: DashPlan): string {
   };
 
   const rendered = (plan.pages ?? [])
-    .map((p) => ({ title: p.title, cells: layoutCells((p.widgets ?? []).map((w) => ({ html: widgetHtml(w), cls: cellCls(w.type) }))) }))
+    .map((p) => ({ title: p.title, cells: layoutCells((p.widgets ?? []).map((w) => ({ html: widgetHtml(w), cls: cellCls(w.type), width: w.width }))) }))
     .filter((p) => p.cells.trim().length > 0);
   const nav = rendered.map((p, i) => `<button class="tab ${i === 0 ? "on" : ""}" data-i="${i}">${esc(p.title)}</button>`).join("");
   const main = rendered.map((p, i) =>
@@ -1225,6 +1246,9 @@ header.hero h1{margin:0;font-size:clamp(21px,1.5vw+1rem,28px);font-weight:700;le
 .cell>.chartcard{display:flex;flex-direction:column}.cell>.chartcard>.echart{flex:1 1 auto;min-height:0}
 @media(min-width:761px){.cell.r2,.cell.r3{flex-basis:42%}}
 @media(min-width:1151px){.cell.r3{flex-basis:28%}}
+.cell-row{flex:1 1 100%;display:flex;gap:inherit;min-width:0;align-items:stretch}
+.cell-row>.cell>.kpis{flex:1 1 auto}
+@media(max-width:760px){.cell-row{flex-wrap:wrap}.cell-row>.cell.fx{flex:1 1 100%!important}.cell-row>.cell-sp{display:none}}
 .foot{margin-top:30px;padding-top:18px;border-top:1px solid var(--bd);font-size:11px;color:var(--mut);text-transform:uppercase;letter-spacing:.12em;text-align:center}
 .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,168px),1fr));gap:14px}
 .kpi{background:var(--card);border:1px solid var(--bd);border-radius:var(--r);padding:17px 19px;position:relative;overflow:hidden;transition:transform .15s,box-shadow .15s;display:flex;gap:14px;align-items:center}

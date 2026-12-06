@@ -8,9 +8,18 @@
 //  2. Un bloc standard apparu depuis l'enregistrement du modèle (nouvelle donnée : relevés bancaires, prévisionnel…)
 //     s'ajoute seul à sa page ; un bloc que l'équipe a retiré reste retiré (`base` garde ce qu'elle avait sous les yeux).
 //  3. Les lectures du mois (notes écrites par l'IA) ne font jamais partie du modèle ; une « note fixe » (`keep`) si.
+//  4. La largeur d'un bloc (`width`) est gardée telle quelle, y compris sur un bloc qui suit le standard.
+
+/** Largeur d'un bloc à l'écran, choisie par l'équipe (absente = automatique, selon le type de bloc). */
+export type BlockWidth = "full" | "half" | "third" | "two_thirds";
+export const WIDTHS: { value: BlockWidth | ""; label: string }[] = [
+  { value: "", label: "Automatique" }, { value: "full", label: "Toute la largeur" }, { value: "half", label: "La moitié" },
+  { value: "third", label: "Un tiers" }, { value: "two_thirds", label: "Deux tiers" },
+];
+const WIDTH_SET = new Set<string>(["full", "half", "third", "two_thirds"]);
 
 export interface ModelWidget {
-  type: string; title?: string; metrics?: string[]; items?: { metric: string }[]; breakdown?: string; text?: string;
+  type: string; title?: string; width?: BlockWidth; metrics?: string[]; items?: { metric: string }[]; breakdown?: string; text?: string;
   custom?: boolean; // modifié ou ajouté à la main : repris tel quel, jamais remplacé par le standard du mois
   keep?: boolean;   // note fixe (callout) : fait partie du modèle
   [k: string]: unknown;
@@ -85,6 +94,7 @@ export function cleanPages(input: unknown): ModelPage[] {
         if (o.breakdown != null) w.breakdown = str(o.breakdown, 80);
         if (o.custom !== true) delete w.custom;
         if (o.keep !== true) delete w.keep;
+        if (typeof o.width === "string" && WIDTH_SET.has(o.width)) w.width = o.width as BlockWidth; else delete w.width;
         return w;
       });
     return { ...(typeof p.key === "string" && p.key ? { key: str(p.key, 40) } : {}), title: str(p.title, 200).trim() || "Page", widgets };
@@ -96,7 +106,8 @@ export const planPages = (input: unknown): ModelPage[] =>
   cleanPages(input).map((p) => ({ ...p, widgets: p.widgets.map(({ custom: _c, ...w }) => w as ModelWidget) })).filter((p) => p.widgets.length);
 
 const same = (a: ModelWidget, b: ModelWidget) => {
-  const flat = ({ custom: _c, title, ...w }: ModelWidget) => { const o: Record<string, unknown> = { ...w, title: norm(title) }; return JSON.stringify(Object.keys(o).sort().map((k) => [k, o[k]])); };
+  // La largeur est de la mise en page : un bloc standard rétréci reste standard (il suit le standard du mois).
+  const flat = ({ custom: _c, width: _w, title, ...w }: ModelWidget) => { const o: Record<string, unknown> = { ...w, title: norm(title) }; return JSON.stringify(Object.keys(o).sort().map((k) => [k, o[k]])); };
   return flat(a) === flat(b);
 };
 
@@ -134,7 +145,7 @@ export function applyModel(model: ReportModel, standardInput: unknown, labels: R
   const pages: ModelPage[] = cleanPages(model.pages).map((p) => ({ ...p, widgets: p.widgets.filter((w) => !isNote(w)).map((w) => {
     const k = widgetKey(w); inModel.add(k);
     const { custom, ...rest } = w; const s = std.get(k);
-    return (!custom && s ? { ...s } : rest) as ModelWidget;
+    return (!custom && s ? { ...s, ...(rest.width ? { width: rest.width } : {}) } : rest) as ModelWidget;
   }) }));
   // Repères de placement : les blocs que l'équipe a rangés elle-même (jamais ceux ajoutés ici pour une autre page).
   const placed = new Set<ModelWidget>(pages.flatMap((p) => p.widgets));
