@@ -44,7 +44,6 @@ import { lineSources, type DocKind } from '../../../supabase/functions/_shared/d
 import { SourceCoverage } from '@/components/generic/SourceCoverage';
 import { ConnectorsPanel } from '@/components/generic/ConnectorsPanel';
 import { ClientAccessPanel } from '@/components/generic/ClientAccessPanel';
-import { PointsEditor } from '@/components/generic/PointsEditor';
 import { ReportLayoutPanel } from '@/components/generic/ReportLayoutPanel';
 import { ClientRatiosPanel } from '@/components/generic/ClientRatiosPanel';
 import { invokeFn, currentPeriod, shiftPeriod, periodLabel, DASHBOARD_STATUSES, STATUS_LABELS, logActivity, deleteClient } from '@/lib/genericApi';
@@ -130,11 +129,10 @@ function TabHead({ title, hint, children }: { title: ReactNode; hint?: ReactNode
 const KEEP_NOTICE = '__keep_notice__';
 
 // Onglet Dashboard : le travail sur le rapport, dans l'ordre. Chaque vue montre UN outil, avec le rapport à côté.
-type DashView = 'read' | 'points' | 'layout' | 'settings';
+type DashView = 'read' | 'layout' | 'settings';
 const DASH_VIEWS: { key: DashView; label: string; step?: number }[] = [
   { key: 'read', label: 'Relire le rapport', step: 1 },
-  { key: 'points', label: 'Les 3 points du mois', step: 2 },
-  { key: 'layout', label: 'Mise en page', step: 3 },
+  { key: 'layout', label: '3 points et mise en page', step: 2 },
   { key: 'settings', label: 'Réglages' },
 ];
 // Rapport à gauche (collé en haut quand on descend), outil de la vue à droite, dans TOUTES les vues : la colonne de
@@ -604,7 +602,10 @@ export default function AdminClientCockpit() {
     markBg('generate');
     setGenActive(true);
     const since = Date.now();
-    const res = await invokeFn<{ dashboard?: any; status?: string }>('generate-dashboard', { client_id: id, period });
+    let res: { dashboard?: any; status?: string } | null = null;
+    // Génération refusée (mois non validé, données absentes) ou appel en échec : rien ne tourne, le bouton redevient cliquable.
+    try { res = await invokeFn<{ dashboard?: any; status?: string }>('generate-dashboard', { client_id: id, period }); }
+    catch (e) { clearBg(); setGenActive(false); throw e; }
     if (res?.status === 'processing') {
       // tâche de fond : on suit jusqu'à l'apparition de la nouvelle version (marqueur conservé pour reprise au retour).
       setNotice({ kind: 'running', text: 'Génération du dashboard en cours en arrière-plan (≈ 1 min) — vous pouvez quitter la page.' });
@@ -1649,14 +1650,8 @@ export default function AdminClientCockpit() {
                       </section>
                     </aside>
 
-                    {dashView === 'points' && (
-                      <Section icon={<ListOrdered className="w-4 h-4" />} title="Les 3 points du mois" hint="Ce que le client lit en premier : à relire avant l'envoi.">
-                        <PointsEditor dash={dash} onSaved={(d) => { setDash(d); loadDashboard(); }} />
-                      </Section>
-                    )}
-
                     {dashView === 'layout' && (
-                      <Section icon={<LayoutTemplate className="w-4 h-4" />} title="Mise en page du rapport" hint="Pages, blocs et titres : à la main, sans IA, et repris d'un mois sur l'autre si tu le décides.">
+                      <Section icon={<LayoutTemplate className="w-4 h-4" />} title="3 points et mise en page" hint="Les 3 points du mois, les pages, les blocs et les titres : à la main, sans IA. La mise en page est reprise d'un mois sur l'autre si tu le décides.">
                         <ReportLayoutPanel clientId={id!} dash={dash} onSaved={(d) => { setDash(d); loadDashboard(); }} onPage={setPreviewPage} />
                       </Section>
                     )}

@@ -1,36 +1,55 @@
 // LES 3 POINTS DU MOIS — relecture et réécriture par le conseiller avant envoi au client.
 // Enregistrer re-rend le rapport (même mise en page) ; « Revenir aux points calculés » remet ceux du moteur.
-import { useEffect, useState } from 'react';
+// Affiché dans le bloc « Les 3 points du mois » de la mise en page : le texte en cours peut être tenu par le parent
+// (`draft` / `onDraft`), pour ne pas le perdre quand le bloc se referme ou que la mise en page est appliquée.
+import { useEffect, useRef, useState } from 'react';
 import { invokeFn } from '@/lib/genericApi';
 import { Button } from '@/components/ui/button';
 import { Loader2, RotateCcw } from 'lucide-react';
 
 type Tone = 'good' | 'warn' | 'info';
-type Point = { text: string; tone: Tone };
+export type Point = { text: string; tone: Tone };
+/** Les 3 points du rapport, complétés à 3 lignes. */
+type PointsData = { points?: { text?: string; tone?: string }[] | null; points_manual?: boolean } | null | undefined;
+export const pointsOf = (dj: PointsData): Point[] => {
+  const pts = (dj?.points ?? []).slice(0, 3).map((p) => ({ text: p.text ?? '', tone: (['good', 'warn', 'info'].includes(p.tone ?? '') ? p.tone : 'info') as Tone }));
+  while (pts.length < 3) pts.push({ text: '', tone: 'info' });
+  return pts;
+};
+const filled = (pts: Point[]) => JSON.stringify(pts.filter((p) => p.text.trim()));
+/** Vrai si le texte en cours diffère de celui du rapport. */
+export const pointsDirty = (dj: PointsData, draft: Point[] | null | undefined) => !!draft && filled(draft) !== filled(pointsOf(dj));
 const TONES: { k: Tone; label: string; dot: string }[] = [
   { k: 'good', label: 'Positif', dot: 'bg-[hsl(var(--good))]' },
   { k: 'warn', label: 'À surveiller', dot: 'bg-[hsl(var(--warn))]' },
   { k: 'info', label: 'Info', dot: 'bg-sky-400' },
 ];
 
-export function PointsEditor({ dash, onSaved }: { dash: { id: string; data_json?: any }; onSaved: (d: any) => void }) {
-  const dj = dash.data_json ?? {};
-  const fromDash = (): Point[] => {
-    const pts = ((dj.points ?? []) as { text?: string; tone?: string }[]).slice(0, 3).map((p) => ({ text: p.text ?? '', tone: (['good', 'warn', 'info'].includes(p.tone ?? '') ? p.tone : 'info') as Tone }));
-    while (pts.length < 3) pts.push({ text: '', tone: 'info' });
-    return pts;
-  };
-  const [pts, setPts] = useState<Point[]>(fromDash);
+export function PointsEditor({ dash, onSaved, draft, onDraft }: {
+  dash: { id: string; data_json?: unknown }; onSaved: (d: unknown) => void;
+  /** Texte en cours tenu par le parent (null : celui du rapport). Sans ces deux propriétés, l'éditeur le tient lui-même. */
+  draft?: Point[] | null; onDraft?: (p: Point[] | null) => void;
+}) {
+  const dj = (dash.data_json ?? {}) as NonNullable<PointsData>;
+  const [own, setOwn] = useState<Point[] | null>(null);
+  const cur = onDraft ? draft ?? null : own;
+  const setCur = onDraft ?? setOwn;
+  const pts = cur ?? pointsOf(dj);
+  const setPts = (next: Point[]) => setCur(next);
   const [busy, setBusy] = useState<'save' | 'reset' | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
-  useEffect(() => { setPts(fromDash()); setMsg(null); }, [dash.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Autre version du rapport : le message ne vaut plus. Le texte en cours tenu par le parent est remis par le parent
+  // (il survit à une application de la mise en page, qui crée une nouvelle version sans toucher aux points).
+  const seen = useRef(dash.id);
+  useEffect(() => { if (seen.current === dash.id) return; seen.current = dash.id; setMsg(null); if (!onDraft) setOwn(null); }, [dash.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const dirty = JSON.stringify(pts.filter((p) => p.text.trim())) !== JSON.stringify(fromDash().filter((p) => p.text.trim()));
+  const dirty = pointsDirty(dj, cur);
   const run = async (action: 'set_points' | 'reset_points') => {
     setBusy(action === 'set_points' ? 'save' : 'reset'); setMsg(null);
     try {
-      const r = await invokeFn<{ dashboard: any; summary: string }>('dashboard-chat', { dashboard_id: dash.id, action, ...(action === 'set_points' ? { points: pts.filter((p) => p.text.trim()) } : {}) });
-      setMsg(r.summary); onSaved(r.dashboard);
+      const r = await invokeFn<{ dashboard: { id?: string } | null; summary: string }>('dashboard-chat', { dashboard_id: dash.id, action, ...(action === 'set_points' ? { points: pts.filter((p) => p.text.trim()) } : {}) });
+      if (r.dashboard?.id) seen.current = r.dashboard.id; // la version qu'on vient d'enregistrer : son message reste affiché
+      setMsg(r.summary); setCur(null); onSaved(r.dashboard);
     } catch (e) { setMsg(e instanceof Error ? e.message : String(e)); }
     finally { setBusy(null); }
   };

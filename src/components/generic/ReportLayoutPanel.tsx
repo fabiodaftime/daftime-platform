@@ -4,10 +4,13 @@
 // « Appliquer à ce mois » refait le rapport tout de suite (mêmes chiffres, même thème). « Garder pour les mois suivants »
 // enregistre le modèle du dossier : chaque génération le reprend, et les nouvelles données s'y ajoutent seules.
 // Aucun chiffre n'est saisi ici : le modèle ne décrit que la structure (règles dans _shared/reportModel.ts).
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+// LES 3 POINTS DU MOIS se relisent et se réécrivent dans leur bloc (page 1, ouvert à l'arrivée) : ce bloc ne se retire
+// pas du rapport et ne change pas de page. Leur texte s'enregistre à part de la mise en page (il ne vaut que pour ce mois).
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { invokeFn } from '@/lib/genericApi';
 import { Button } from '@/components/ui/button';
+import { PointsEditor, pointsDirty, type Point } from '@/components/generic/PointsEditor';
 import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Loader2, Pencil, Plus, RotateCcw, Trash2, Undo2, X } from 'lucide-react';
 import {
   ADDABLE, BLOCK_LABELS, WIDTHS, blockLabel, customCheck, modelFromPlan, newBlock, planPages, unusedStandard,
@@ -21,11 +24,14 @@ type ReportData = {
   plan?: { pages?: unknown }; standard_plan?: { pages?: unknown }; sections?: { rows?: Row[] }[];
   history?: { labels?: Record<string, string> }; breakdowns?: Record<string, { label?: string }>;
   model?: { added?: { page: string; label: string }[] } | null;
+  points?: { text?: string; tone?: string }[] | null; points_manual?: boolean;
 };
 type AddForm = { pick: string; title: string; metrics: string[]; breakdown: string; text: string };
 
 const field = 'h-9 w-full rounded-md border bg-background px-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30';
 const widthLabel = (w: ModelWidget) => (w.width ? WIDTHS.find((x) => x.value === w.width)?.label.toLowerCase() ?? null : null);
+const isPoints = (w?: ModelWidget) => w?.type === 'points';
+const pointsAt = (p?: ModelPage) => { const i = p ? p.widgets.findIndex(isPoints) : -1; return i >= 0 ? i : null; };
 const idsOf = (w: ModelWidget): string[] | null => (Array.isArray(w.items) ? w.items.map((i) => i.metric) : Array.isArray(w.metrics) ? w.metrics : null);
 
 function IconBtn({ title, onClick, disabled, children, danger }: { title: string; onClick: () => void; disabled?: boolean; children: ReactNode; danger?: boolean }) {
@@ -82,12 +88,23 @@ export function ReportLayoutPanel({ clientId, dash, onSaved, onPage }: {
   const [busy, setBusy] = useState<'apply' | 'keep' | 'reset' | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const [edit, setEdit] = useState<number | null>(null); // bloc de la page ouverte en cours de modification
+  // Bloc de la page ouverte en cours de modification. À l'arrivée : les 3 points du mois (page 1), à relire avant l'envoi.
+  const [edit, setEdit] = useState<number | null>(() => pointsAt(planPages(dj.plan?.pages)[0]));
   const [add, setAdd] = useState<AddForm | null>(null);
   const [sel, setSel] = useState(0);
+  const [ptsDraft, setPtsDraft] = useState<Point[] | null>(null); // texte des 3 points en cours (null : celui du rapport)
+  const ptsOpen = useRef(true); const selRef = useRef(0);
+  // Les points du rapport ont changé (autre mois, régénération, enregistrement) : le texte en cours ne vaut plus. Une
+  // application de la mise en page crée une nouvelle version sans toucher aux points : le texte en cours est gardé.
+  const ptsSig = JSON.stringify(dj.points ?? []);
+  useEffect(() => { setPtsDraft(null); }, [ptsSig]);
 
-  // Le rapport a changé (régénération, assistant, application) : on repart de sa mise en page.
-  useEffect(() => { setPages(JSON.parse(planSig)); setEdit(null); setAdd(null); }, [planSig]);
+  // Le rapport a changé (régénération, assistant, application) : on repart de sa mise en page. Les 3 points restent ouverts s'ils l'étaient.
+  useEffect(() => {
+    const ps = JSON.parse(planSig) as ModelPage[];
+    setPages(ps); setAdd(null);
+    setEdit(ptsOpen.current ? pointsAt(ps[Math.min(selRef.current, Math.max(0, ps.length - 1))]) : null);
+  }, [planSig]);
 
   useEffect(() => {
     let alive = true;
@@ -128,6 +145,9 @@ export function ReportLayoutPanel({ clientId, dash, onSaved, onPage }: {
 
   const pi = Math.min(sel, Math.max(0, pages.length - 1));
   const page: ModelPage | undefined = pages[pi];
+  selRef.current = pi; ptsOpen.current = edit != null && isPoints(page?.widgets[edit]);
+  const hasPoints = pages.some((p) => p.widgets.some(isPoints));
+  const ptsDirty = pointsDirty(dj, ptsDraft);
   const open = (i: number) => { setSel(i); setEdit(null); setAdd(null); };
   const movePage = (d: number) => { if (pi + d < 0 || pi + d >= pages.length) return; upd((ps) => swap(ps, pi, pi + d)); open(pi + d); };
   const removePage = () => { upd((ps) => { ps.splice(pi, 1); }); open(Math.max(0, pi - 1)); };
@@ -191,11 +211,16 @@ export function ReportLayoutPanel({ clientId, dash, onSaved, onPage }: {
 
   return (
     <div className="space-y-4">
-      <ol className="space-y-1 text-sm text-muted-foreground">
-        <li><b className="text-foreground">1 · Ouvre une page</b> et arrange ses blocs : renommer, déplacer, retirer, ajouter. Aucun chiffre ne se saisit ici.</li>
-        <li><b className="text-foreground">2 · Applique à ce mois</b> : le rapport d'à côté est refait tout de suite, sans IA, avec les mêmes chiffres.</li>
-        <li><b className="text-foreground">3 · Garde pour la suite</b> : les prochains rapports reprennent cette mise en page ; les nouvelles données s'y ajoutent seules.</li>
-      </ol>
+      {/* Mode d'emploi replié : les 3 points du mois (page 1) doivent se voir sans descendre. */}
+      <details className="text-sm">
+        <summary className="cursor-pointer text-muted-foreground hover:text-foreground">Comment ça marche</summary>
+        <ol className="mt-2 space-y-1 text-sm text-muted-foreground">
+          <li><b className="text-foreground">1 · Relis les 3 points du mois</b>, dans leur bloc en page 1 : c'est ce que le client lit en premier.</li>
+          <li><b className="text-foreground">2 · Ouvre une page</b> et arrange ses blocs : renommer, déplacer, retirer, ajouter. Aucun chiffre ne se saisit ici.</li>
+          <li><b className="text-foreground">3 · Applique à ce mois</b> : le rapport d'à côté est refait tout de suite, sans IA, avec les mêmes chiffres.</li>
+          <li><b className="text-foreground">4 · Garde pour la suite</b> : les prochains rapports reprennent cette mise en page ; les nouvelles données s'y ajoutent seules.</li>
+        </ol>
+      </details>
 
       <div className="rounded-md border bg-muted/40 px-3 py-2 text-sm">
         {loading ? <span className="flex items-center gap-2 text-muted-foreground"><Loader2 className="h-3.5 w-3.5 animate-spin" />Lecture du modèle du dossier…</span>
@@ -230,6 +255,13 @@ export function ReportLayoutPanel({ clientId, dash, onSaved, onPage }: {
         </div>
       </div>
 
+      {!hasPoints && (dj.points?.length ?? 0) > 0 && pages.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          <span className="min-w-0 flex-1">Les 3 points du mois ne sont plus dans ce rapport.</span>
+          <Button size="sm" variant="outline" className="bg-white" onClick={() => { upd((ps) => { ps[0].widgets.unshift({ type: 'points', title: 'Les 3 points du mois' }); }); setSel(0); setAdd(null); setEdit(0); }}>Les remettre en tête de la page 1</Button>
+        </div>
+      )}
+
       {page ? (
         <div className="rounded-lg border bg-card">
           <div className="flex flex-wrap items-end gap-2 border-b bg-muted/30 px-3 py-3">
@@ -240,7 +272,7 @@ export function ReportLayoutPanel({ clientId, dash, onSaved, onPage }: {
             <div className="flex items-center gap-0.5">
               <IconBtn title="Placer cette page avant" onClick={() => movePage(-1)} disabled={pi === 0}><ChevronLeft className="h-4 w-4" /></IconBtn>
               <IconBtn title="Placer cette page après" onClick={() => movePage(1)} disabled={pi === pages.length - 1}><ChevronRight className="h-4 w-4" /></IconBtn>
-              <IconBtn title="Retirer cette page et ses blocs" danger onClick={removePage}><Trash2 className="h-4 w-4" /></IconBtn>
+              <IconBtn title={page.widgets.some(isPoints) ? 'Cette page porte les 3 points du mois : elle ne se retire pas' : 'Retirer cette page et ses blocs'} danger onClick={removePage} disabled={page.widgets.some(isPoints)}><Trash2 className="h-4 w-4" /></IconBtn>
             </div>
           </div>
 
@@ -250,7 +282,9 @@ export function ReportLayoutPanel({ clientId, dash, onSaved, onPage }: {
               const isOpen = edit === wi; const ids = idsOf(w); const tag = tagOf(w);
               const name = blockLabel(w, labels); const kind = BLOCK_LABELS[w.type] ?? w.type;
               const wl = widthLabel(w);
-              const sub = [name.startsWith(kind) ? null : kind, wl ? `largeur : ${wl}` : null, tag].filter(Boolean).join(' · '); // pas de sous-titre qui répète le titre
+              const pts = isPoints(w);
+              const sub = [name.startsWith(kind) ? null : kind, wl ? `largeur : ${wl}` : null, tag,
+                pts ? (dj.points_manual ? 'réécrits à la main, à relire avant l\'envoi' : 'calculés par le moteur, à relire avant l\'envoi') : null].filter(Boolean).join(' · '); // pas de sous-titre qui répète le titre
               return (
                 <li key={wi} className={isOpen ? 'bg-muted/20' : ''}>
                   <div className="flex items-center gap-1 px-3 py-2.5">
@@ -258,14 +292,21 @@ export function ReportLayoutPanel({ clientId, dash, onSaved, onPage }: {
                     <div className="min-w-0 flex-1">
                       <p className="text-sm font-medium leading-snug">{name}</p>
                       {sub && <p className="text-xs leading-snug text-muted-foreground">{sub}</p>}
+                      {pts && ptsDirty && <p className="text-xs leading-snug text-amber-700">Texte modifié, pas encore enregistré</p>}
                     </div>
                     <IconBtn title="Monter ce bloc" onClick={() => moveBlock(wi, -1)} disabled={wi === 0}><ArrowUp className="h-4 w-4" /></IconBtn>
                     <IconBtn title="Descendre ce bloc" onClick={() => moveBlock(wi, 1)} disabled={wi === page.widgets.length - 1}><ArrowDown className="h-4 w-4" /></IconBtn>
-                    <IconBtn title={isOpen ? 'Fermer' : 'Modifier ce bloc'} onClick={() => { setAdd(null); setEdit(isOpen ? null : wi); }}>{isOpen ? <X className="h-4 w-4" /> : <Pencil className="h-4 w-4" />}</IconBtn>
-                    <IconBtn title="Retirer ce bloc" danger onClick={() => { setEdit(null); upd((ps) => { ps[pi].widgets.splice(wi, 1); }); }}><Trash2 className="h-4 w-4" /></IconBtn>
+                    <IconBtn title={isOpen ? 'Fermer' : pts ? 'Relire ou réécrire les 3 points' : 'Modifier ce bloc'} onClick={() => { setAdd(null); setEdit(isOpen ? null : wi); }}>{isOpen ? <X className="h-4 w-4" /> : <Pencil className="h-4 w-4" />}</IconBtn>
+                    {pts ? <span className="h-8 w-8 shrink-0" title="Les 3 points du mois restent dans le rapport" />
+                      : <IconBtn title="Retirer ce bloc" danger onClick={() => { setEdit(null); upd((ps) => { ps[pi].widgets.splice(wi, 1); }); }}><Trash2 className="h-4 w-4" /></IconBtn>}
                   </div>
                   {isOpen && (
                     <div className="space-y-3 border-t bg-muted/30 px-3 py-3 sm:pl-9">
+                      {pts && (
+                        <div className="border-b pb-3">
+                          <PointsEditor dash={dash} onSaved={onSaved} draft={ptsDraft} onDraft={setPtsDraft} />
+                        </div>
+                      )}
                       <label className="block text-xs text-muted-foreground">Titre affiché
                         <input className={`${field} mt-1 text-foreground`} value={w.title ?? ''} placeholder="Titre standard du bloc" onChange={(e) => patchBlock(wi, { title: e.target.value })} />
                       </label>
@@ -307,7 +348,7 @@ export function ReportLayoutPanel({ clientId, dash, onSaved, onPage }: {
                           </select>
                         </label>
                       )}
-                      {pages.length > 1 && (
+                      {pages.length > 1 && !pts && (
                         <label className="block text-xs text-muted-foreground">Déplacer vers une autre page
                           <select className={`${field} mt-1 text-foreground`} value={pi} onChange={(e) => sendBlock(wi, Number(e.target.value))}>
                             {pages.map((x, xi) => <option key={xi} value={xi}>{xi + 1} · {x.title}</option>)}
