@@ -100,9 +100,9 @@ export function ReportLayoutPanel({ clientId, dash, onSaved, onPage }: {
   const ptsRow = useRef<HTMLLIElement | null>(null);
   useEffect(() => {
     const raf = requestAnimationFrame(() => {
-      const el = ptsRow.current; let sc = el?.parentElement ?? null;
-      while (sc && !(sc.scrollHeight > sc.clientHeight + 1 && /(auto|scroll)/.test(getComputedStyle(sc).overflowY))) sc = sc.parentElement;
-      if (el && sc && sc !== document.documentElement && sc !== document.body) sc.scrollTop += el.getBoundingClientRect().top - sc.getBoundingClientRect().top - 8;
+      // La colonne qui défile est celle que le cockpit désigne (`data-scroll-col`) ; elle ne défile que sur écran large.
+      const el = ptsRow.current; const sc = el?.closest<HTMLElement>('[data-scroll-col]');
+      if (el && sc && sc.scrollHeight > sc.clientHeight + 1 && /(auto|scroll)/.test(getComputedStyle(sc).overflowY)) sc.scrollTop += el.getBoundingClientRect().top - sc.getBoundingClientRect().top - 8;
     });
     return () => cancelAnimationFrame(raf);
   }, []);
