@@ -470,7 +470,8 @@ export default function AdminClientCockpit() {
       .then(({ data }) => { if (!gone) setLiveSources([...new Set(((data ?? []) as { provider: string }[]).map((c) => NAMES[c.provider] ?? c.provider))]); });
     return () => { gone = true; };
   }, [id, tab]);
-  const canRead = pieces.length > 0 || liveSources.length > 0;
+  // Sans type d'activité, la lecture n'utilise pas les sources connectées (pas de structure de compte de résultat).
+  const canRead = pieces.length > 0 || (!!client?.activity_types?.slug && liveSources.length > 0);
   const lentFrom = !files.length && lent ? lent.from : null;
   // Mois où sont déposés les fichiers que la lecture reprend.
   const stdFilesPeriod = () => (files.length ? period : lent?.from ?? filesOrigin ?? period);
@@ -677,6 +678,8 @@ export default function AdminClientCockpit() {
 
   const docCats = DOC_CATEGORIES[client?.activity_types?.slug as string] ?? DOC_CATEGORIES.default;
   const isResto = ['restaurant', 'restauration'].includes(client?.activity_types?.slug as string);
+  // Paramètres shop (SKU, logistique, stock…) : propres au e-commerce. Autres activités : seulement la trésorerie.
+  const isEcom = String(client?.activity_types?.slug ?? '').startsWith('ecommerce');
   // Secteur doté d'une table « poste → sources » : les fichiers se classent par NATURE (rapport de caisse, inventaire…).
   const hasKinds = !!lineSources(client?.activity_types?.slug as string);
   const statuses = DASHBOARD_STATUSES.filter((s) => s !== 'supervision' || client?.requires_supervision);
@@ -697,13 +700,25 @@ export default function AdminClientCockpit() {
   }, [isTemplate, sd, editData]);
   // Guide du mois : les 4 étapes de la page Données et celle à faire maintenant.
   const activitySlug = (client as any)?.activity_types?.slug as string | undefined;
+  // Sans type d'activité, pas de structure sectorielle : la lecture ignore les sources connectées (banques, caisses,
+  // logiciel comptable) et fait une lecture libre des seules pièces. On le dit avant que l'équipe lance la lecture.
+  const noActivity = client && !activitySlug ? (
+    <div className="surface border-amber-300 bg-amber-50 dark:bg-amber-950/30 p-4 mb-4 flex flex-wrap items-start gap-3">
+      <AlertCircle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+      <div className="flex-1 min-w-[220px] text-sm">
+        <p className="font-medium">Aucun type d'activité sur ce dossier</p>
+        <p className="text-muted-foreground mt-0.5">La lecture n'utilise alors ni les sources connectées (banques, caisse, logiciel comptable) ni la structure du secteur : elle lit seulement les pièces déposées, sans modèle. Choisis l'activité du dossier avant de lancer la lecture.</p>
+      </div>
+      <Button size="sm" variant="outline" className="shrink-0" onClick={() => navigate(`/admin/clients/${id}/settings`)}>Choisir l'activité</Button>
+    </div>
+  ) : null;
   const sectorRows = useMemo(() => sectorCoverage(activitySlug, monthKinds(pieces)), [activitySlug, pieces]);
   const guideSteps = useMemo(() => monthGuide({
     activity: activitySlug, files: pieces, hasKinds: !!lineSources(activitySlug), requests: docReqs,
     sd: sd ? { created_at: (sd as any).created_at } : null, missingCount: (sd?.missing_items ?? []).length,
     isTemplate, validated: !!editData?.meta?.validated, blocking: (sd?.data?.meta?.validation?.blocking ?? []) as string[],
     gaps: ((sd?.data?.controls ?? []) as { label: string; status: string }[]).filter((c) => c.status === 'ecart').map((c) => c.label),
-    pendingEdits: pendingEdits.length, liveSources,
+    pendingEdits: pendingEdits.length, liveSources: activitySlug ? liveSources : [],
   }), [activitySlug, pieces, docReqs, sd, isTemplate, editData, pendingEdits, liveSources]);
   // Bouton « à faire maintenant » du guide : lance l'action de l'étape quand elle est évidente, sinon y mène.
   const dataViews = useMemo(() => monthViews(guideSteps), [guideSteps]);
@@ -846,7 +861,9 @@ export default function AdminClientCockpit() {
     { key: 'flows', label: 'Flux', icon: Waypoints, group: 'Dossier' },
     { key: 'forecast', label: 'Prévisionnel', short: 'Prévu', icon: CalendarRange, group: 'Dossier' },
     { key: 'custom', label: 'Personnalisation', short: 'Perso', icon: Palette, group: 'Dossier' },
-    { key: 'shop', label: isResto ? 'Établissement' : 'Paramètres shop', short: isResto ? 'Salle' : 'Shop', icon: SlidersHorizontal, group: 'Dossier' },
+    ...(isResto ? [{ key: 'shop', label: 'Établissement', short: 'Salle', icon: SlidersHorizontal, group: 'Dossier' }]
+      : isEcom ? [{ key: 'shop', label: 'Paramètres shop', short: 'Shop', icon: SlidersHorizontal, group: 'Dossier' }]
+      : activitySlug ? [{ key: 'shop', label: 'Paramètres', short: 'Param.', icon: SlidersHorizontal, group: 'Dossier' }] : []) as ShellNavItem[],
     { key: 'sources', label: 'Connecteurs', short: 'Sources', icon: PlugZap, group: 'Dossier' },
     { key: 'access', label: 'Accès client', short: 'Accès', icon: KeyRound, group: 'Dossier' },
   ];
@@ -1082,6 +1099,7 @@ export default function AdminClientCockpit() {
 
         {tab === 'data' && (
           <>
+            {noActivity}
             {/* Une barre : le mois, les 3 vues, l'action à faire maintenant. Une vue à la fois, sur toute la largeur. */}
             <DataStepBar month={periodLabel(period)} views={dataViews} active={dataView} onPick={setDataView} now={nowStep} onAction={guideAction} />
 
@@ -1590,8 +1608,9 @@ export default function AdminClientCockpit() {
           </Section>
         )}
 
-        {tab === 'shop' && !isResto && (
-          <Section icon={<SlidersHorizontal className="w-4 h-4" />} title="Paramètres du shop (onboarding)" className="max-w-[1600px]">
+        {tab === 'shop' && !isResto && !activitySlug && noActivity}
+        {tab === 'shop' && !isResto && !!activitySlug && (
+          <Section icon={<SlidersHorizontal className="w-4 h-4" />} title={isEcom ? 'Paramètres du shop (onboarding)' : 'Paramètres du dossier'} className="max-w-[1600px]">
             <ShopOnboardingPanel
               clientId={id!}
               initialProfile={(client?.shop_profile ?? {}) as never}
@@ -1599,6 +1618,7 @@ export default function AdminClientCockpit() {
               productSeed={(((dash?.data_json as any)?.breakdowns?.products_catalog?.rows ?? (dash?.data_json as any)?.breakdowns?.top_products?.rows ?? []) as any[]).map((r) => r?.label).filter(Boolean)}
               bankAccounts={((sd as any)?.data?.meta?.bank_accounts ?? []) as string[]}
               onSaved={(sp, cp) => setClient((c: any) => (c ? { ...c, shop_profile: sp, cost_params: cp } : c))}
+              treasuryOnly={!isEcom}
             />
           </Section>
         )}

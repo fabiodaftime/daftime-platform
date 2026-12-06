@@ -25,8 +25,10 @@ const S = ({ label, children }: { label: string; children: ReactNode }) => (
 );
 const inputCls = 'h-8 w-full rounded border bg-background px-2 text-sm';
 
-export function ShopOnboardingPanel({ clientId, initialProfile, initialCosts, productSeed, bankAccounts, onSaved }: {
-  clientId: string; initialProfile: Profile; initialCosts: Costs; productSeed?: string[]; bankAccounts?: string[]; onSaved?: (p: Profile, c: Costs) => void;
+// treasuryOnly : dossiers hors e-commerce (services, agence, SaaS…) : seule la partie Trésorerie & échéances
+// (soldes bancaires de référence, TVA, délais fournisseurs) les concerne ; profil, SKU, logistique et stock sont propres au e-commerce.
+export function ShopOnboardingPanel({ clientId, initialProfile, initialCosts, productSeed, bankAccounts, onSaved, treasuryOnly = false }: {
+  clientId: string; initialProfile: Profile; initialCosts: Costs; productSeed?: string[]; bankAccounts?: string[]; onSaved?: (p: Profile, c: Costs) => void; treasuryOnly?: boolean;
 }) {
   const [p, setP] = useState<Profile>(initialProfile ?? {});
   const [c, setC] = useState<Costs>(initialCosts ?? {});
@@ -120,7 +122,9 @@ export function ShopOnboardingPanel({ clientId, initialProfile, initialCosts, pr
   return (
     <div className="space-y-5">
       <div className="flex items-center justify-between">
-        <p className="text-sm text-muted-foreground max-w-2xl">Ces paramètres <b>hors-export</b> (coûts réels, grilles, échéances, profil) débloquent la cascade CM1→CM2→CM3, les breakevens et le prévisionnel. Renseignés une fois, éditables.</p>
+        <p className="text-sm text-muted-foreground max-w-2xl">{treasuryOnly
+          ? <>Ces paramètres <b>hors-export</b> (soldes bancaires de référence, TVA, délais fournisseurs) servent à la trésorerie de fin de mois et au prévisionnel. Renseignés une fois, éditables.</>
+          : <>Ces paramètres <b>hors-export</b> (coûts réels, grilles, échéances, profil) débloquent la cascade CM1→CM2→CM3, les breakevens et le prévisionnel. Renseignés une fois, éditables.</>}</p>
         <Button size="sm" onClick={save} disabled={saving}>
           {saving ? <Loader2 className="w-4 h-4 mr-1.5 animate-spin" /> : saved ? <Check className="w-4 h-4 mr-1.5" /> : <Save className="w-4 h-4 mr-1.5" />}
           {saved ? 'Enregistré' : 'Enregistrer'}
@@ -128,6 +132,7 @@ export function ShopOnboardingPanel({ clientId, initialProfile, initialCosts, pr
       </div>
       {err && <p className="text-xs text-destructive">Erreur : {err}</p>}
 
+      {!treasuryOnly && (<>
       {/* 1. Profil */}
       <section className="border rounded-lg p-4">
         <h3 className="text-sm font-medium mb-3">1 · Profil du shop <span className="text-xs text-muted-foreground">— conditionne les benchmarks applicables</span></h3>
@@ -209,9 +214,11 @@ export function ShopOnboardingPanel({ clientId, initialProfile, initialCosts, pr
         </div>
       </section>
 
+      </>)}
+
       {/* 5. Trésorerie / échéances */}
       <section className="border rounded-lg p-4">
-        <h3 className="text-sm font-medium mb-3">5 · Trésorerie &amp; échéances <span className="text-xs text-muted-foreground">— → prévisionnel 13 semaines</span></h3>
+        <h3 className="text-sm font-medium mb-3">{treasuryOnly ? '' : '5 · '}Trésorerie &amp; échéances <span className="text-xs text-muted-foreground">— → prévisionnel 13 semaines</span></h3>
         <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
           <S label="Délai règlement fournisseurs (jours)"><input className={inputCls} type="number" value={c.supplier_terms?.dpo_days ?? ''} onChange={(e) => setF('supplier_terms', { dpo_days: num(e.target.value) })} /></S>
           <S label="Régime TVA"><input className={inputCls} value={c.vat?.regime ?? ''} onChange={(e) => setF('vat', { regime: e.target.value })} placeholder="ex. FR mensuel, UAE 5%" /></S>
@@ -247,7 +254,8 @@ export function ShopOnboardingPanel({ clientId, initialProfile, initialCosts, pr
         </div>
       </section>
 
-      {/* 6. Stock */}
+      {!treasuryOnly && (
+      /* 6. Stock */
       <section className="border rounded-lg p-4">
         <h3 className="text-sm font-medium mb-3">6 · Stock <span className="text-xs text-muted-foreground">— → jours de vente par produit</span></h3>
         <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
@@ -255,6 +263,7 @@ export function ShopOnboardingPanel({ clientId, initialProfile, initialCosts, pr
           <S label="Délai de réappro fournisseur (jours)"><input className={inputCls} type="number" value={c.inventory?.reorder_lead_days ?? ''} onChange={(e) => setF('inventory', { reorder_lead_days: num(e.target.value) })} /></S>
         </div>
       </section>
+      )}
 
       <div className="flex justify-end">
         <Button size="sm" onClick={save} disabled={saving}>{saving ? <Loader2 className="w-4 h-4 mr-1.5 animate-spin" /> : <Save className="w-4 h-4 mr-1.5" />}Enregistrer</Button>
