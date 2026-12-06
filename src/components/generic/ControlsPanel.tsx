@@ -9,13 +9,13 @@ const STATUS: Record<Control['status'], { label: string; cls: string }> = {
 };
 export const reliabilityTone = (s: number) => (s >= 90 ? 'text-emerald-700 bg-emerald-50 border-emerald-200' : s >= 70 ? 'text-amber-800 bg-amber-50 border-amber-200' : 'text-red-700 bg-red-50 border-red-200');
 
-export function ControlsPanel({ controls, reliability }: { controls?: Control[] | null; reliability?: Reliability | null }) {
+export function ControlsPanel({ controls, reliability, bare = false }: { controls?: Control[] | null; reliability?: Reliability | null; bare?: boolean }) {
   if (!controls?.length && !reliability) return null;
   const order = { ecart: 0, non_controlable: 1, ok: 2 } as const;
   const list = [...(controls ?? [])].sort((a, b) => order[a.status] - order[b.status]);
   return (
-    <div className="mb-5 border rounded-lg bg-background">
-      <div className="flex flex-wrap items-center gap-3 px-3 py-2.5 border-b">
+    <div className={`${bare ? 'mb-3' : 'mb-5'} border rounded-lg bg-background`}>
+      {!bare && <div className="flex flex-wrap items-center gap-3 px-3 py-2.5 border-b">
         <div className="text-sm font-medium">Contrôles du mois</div>
         {reliability && (
           <div className={`ml-auto inline-flex items-baseline gap-1.5 px-2.5 py-1 rounded border text-sm ${reliabilityTone(reliability.score)}`}
@@ -23,7 +23,7 @@ export function ControlsPanel({ controls, reliability }: { controls?: Control[] 
             <span className="text-xs">Fiabilité</span><b className="tabular-nums text-base">{reliability.score}</b><span className="text-xs">/100</span>
           </div>
         )}
-      </div>
+      </div>}
       {reliability && reliability.score < 90 && (
         <p className="px-3 pt-2 text-xs text-muted-foreground">
           Cible avant envoi au client : 90. {reliability.missing.length ? <>Sources manquantes : <b>{reliability.missing.join(', ')}</b>. </> : null}

@@ -1,0 +1,193 @@
+// CONTRÔLE QUALITÉ du mois (ancien « Audit ») : la relecture avant d'envoyer le rapport au client. Rien ne s'y corrige :
+// chaque point renvoie au chiffre dans Données › Vérifier. Verdict (fiabilité /100, cible 90), contrôles croisés, points
+// signalés par le moteur, variations inhabituelles sur 4 mois, journal des décisions, documents lus, détails techniques.
+import { AlertTriangle, ArrowRight, CheckCircle2, FileText, History, ListChecks, TrendingUp, Undo2, Wrench } from 'lucide-react';
+import { ControlsPanel, reliabilityTone } from './ControlsPanel';
+import { DataAudit } from './DataAudit';
+import { dateFr, decisionReason, type DecisionMeta } from './RowDecision';
+import { isDecided, monthDrift, needsCheck } from '../../../supabase/functions/_shared/dataGuide';
+import { KIND_LABELS, isDocKind, type DocKind } from '../../../supabase/functions/_shared/docKinds';
+import type { FileLite } from '../../../supabase/functions/_shared/provenance';
+
+type Row = { id: string; label: string; value: number | string | null; unit?: string; derived?: boolean; confidence?: string; source?: string; auto?: number };
+const rowsOf = (data: any): Row[] => ((data?.sections ?? []) as any[]).flatMap((s) => (s.rows ?? []) as Row[]);
+const nf = (n: number, d = 0) => n.toLocaleString('fr-FR', { maximumFractionDigits: d });
+const fmt = (v: unknown, unit?: string) => {
+  if (typeof v !== 'number' || !isFinite(v)) return '—';
+  if (unit === '%') return `${nf(v, 1)} %`;
+  return `${nf(v, Math.abs(v) < 100 ? 2 : 0)}${unit ? ` ${unit}` : ''}`;
+};
+const monthShort = (p: string) => new Date(`${p.slice(0, 7)}-01T00:00:00Z`).toLocaleDateString('fr-FR', { month: 'short', year: '2-digit', timeZone: 'UTC' });
+
+function Block({ icon, title, hint, children }: { icon: React.ReactNode; title: React.ReactNode; hint?: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <section className="surface p-5 min-w-0">
+      <h2 className="font-semibold flex items-center gap-2">{icon}{title}</h2>
+      {hint && <p className="text-xs text-muted-foreground mt-0.5">{hint}</p>}
+      <div className="mt-3">{children}</div>
+    </section>
+  );
+}
+
+export function QualityCheck({ data, period, prevMonths, decisions, activity, files, busy, onOpenRow, onRevert, onGoCheck }: {
+  data: any;
+  period: string;
+  /** Les mois précédents déjà lus, du plus récent au plus ancien (3 au plus). */
+  prevMonths: { period: string; data: any }[];
+  /** Décisions du mois (contexte du dossier) : qui, quand, motif. */
+  decisions: Record<string, DecisionMeta>;
+  activity?: string;
+  files?: FileLite[];
+  busy?: boolean;
+  onOpenRow: (id: string) => void;
+  onRevert: (id: string) => void;
+  onGoCheck: () => void;
+}) {
+  const rows = rowsOf(data);
+  const reliability = data?.reliability as { score: number; missing: string[] } | undefined;
+  const controls = (data?.controls ?? []) as { status: string }[];
+  const gaps = controls.filter((c) => c.status === 'ecart').length;
+  const flags = ((data?.flags ?? []) as { label: string; severity: string }[]).filter((f) => f.severity === 'error' || f.severity === 'warn');
+  const blocking = (data?.meta?.validation?.blocking ?? []) as string[];
+  const toCheck = rows.filter(needsCheck);
+  const decided = rows.filter(isDecided);
+  const ca = rows.find((r) => r.id === 'ca')?.value;
+  const prevRows = prevMonths[0] ? rowsOf(prevMonths[0].data) : [];
+  const drifts = prevMonths[0] ? monthDrift(rows, prevRows, { ca: typeof ca === 'number' ? ca : null }) : [];
+  const history = prevMonths.slice(0, 3).map((m) => ({ period: m.period, byId: new Map(rowsOf(m.data).map((r) => [r.id, r.value])) })).reverse();
+  const documents = (data?.meta?.documents ?? []) as { file: string; kind?: string | null; lines?: string[] }[];
+
+  const score = reliability?.score ?? null;
+  const ready = (score == null || score >= 90) && !toCheck.length && !gaps && !blocking.length;
+  const todo: React.ReactNode[] = [];
+  if (toCheck.length) todo.push(<button key="c" type="button" onClick={onGoCheck} className="underline">{toCheck.length} chiffre{toCheck.length > 1 ? 's' : ''} à trancher dans Données</button>);
+  if (gaps) todo.push(<span key="g">{gaps} contrôle{gaps > 1 ? 's' : ''} en écart (détail plus bas)</span>);
+  if (score != null && score < 90) todo.push(<span key="s">fiabilité sous 90{reliability?.missing?.length ? <> : il manque {reliability.missing.join(', ')}</> : ''}</span>);
+  if (blocking.length) todo.push(<span key="b">points bloquants : {blocking.join(' · ')}</span>);
+
+  return (
+    <div className="space-y-5">
+      {/* Verdict */}
+      <section className={`surface p-5 flex flex-wrap items-center gap-5 border-l-4 ${ready ? 'border-l-emerald-500' : 'border-l-amber-500'}`}>
+        {score != null && (
+          <div className={`rounded-lg border px-4 py-2 text-center ${reliabilityTone(score)}`}>
+            <div className="text-[11px] uppercase tracking-wide">Fiabilité</div>
+            <div className="text-3xl font-semibold num leading-tight">{score}<span className="text-sm font-normal">/100</span></div>
+            <div className="text-[11px]">cible 90</div>
+          </div>
+        )}
+        <div className="flex-1 min-w-[260px]">
+          {ready
+            ? <p className="font-semibold flex items-center gap-2 text-emerald-800"><CheckCircle2 className="w-5 h-5" />Prêt à envoyer au client</p>
+            : <p className="font-semibold flex items-center gap-2 text-amber-900"><AlertTriangle className="w-5 h-5" />Pas encore prêt à envoyer</p>}
+          {todo.length > 0 && <ul className="mt-1.5 text-sm text-muted-foreground list-disc pl-5 space-y-0.5">{todo.map((t, i) => <li key={i}>{t}</li>)}</ul>}
+          <p className="mt-1.5 text-xs text-muted-foreground">
+            {rows.filter((r) => !r.derived && !needsCheck(r)).length} chiffres sûrs · {decided.length} tranché{decided.length > 1 ? 's' : ''} à la main · {controls.length} contrôle{controls.length > 1 ? 's' : ''} croisé{controls.length > 1 ? 's' : ''}
+          </p>
+        </div>
+      </section>
+
+      {/* Contrôles croisés */}
+      {(controls.length > 0 || flags.length > 0) && (
+        <Block icon={<ListChecks className="w-4 h-4" />} title="Contrôles du mois" hint="Les chiffres se recoupent-ils entre eux ? Un écart se règle dans Données : pièce manquante, poste à trancher ou correction.">
+          <ControlsPanel controls={data?.controls} reliability={null} bare />
+          {flags.length > 0 && (
+            <div className="space-y-1.5">
+              {flags.map((f, i) => (
+                <div key={i} className={`flex items-start gap-2 text-xs rounded-md border px-3 py-1.5 ${f.severity === 'error' ? 'border-red-200 bg-red-50 text-red-800' : 'border-amber-200 bg-amber-50 text-amber-800'}`}>
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />{f.label}
+                </div>
+              ))}
+            </div>
+          )}
+        </Block>
+      )}
+
+      {/* Variations inhabituelles */}
+      <Block icon={<TrendingUp className="w-4 h-4" />} title="Variations à regarder"
+        hint={prevMonths[0] ? <>Ce que le client remarquera en premier : les postes qui bougent nettement par rapport à {monthShort(prevMonths[0].period)}. Une hausse réelle se garde ; une erreur de lecture se corrige dans Données.</> : undefined}>
+        {!prevMonths[0]
+          ? <p className="text-sm text-muted-foreground">Pas de mois précédent lu pour ce dossier : la comparaison sera possible le mois prochain.</p>
+          : !drifts.length
+            ? <p className="text-sm text-[hsl(var(--good))] flex items-center gap-1.5"><CheckCircle2 className="w-4 h-4" />Aucune variation inhabituelle par rapport à {monthShort(prevMonths[0].period)}.</p>
+            : (
+              <div className="border rounded-lg overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead className="bg-muted/40">
+                    <tr className="text-[11px] uppercase tracking-wide text-muted-foreground border-b">
+                      <th className="text-left px-3 py-1.5">Poste</th>
+                      {history.map((h) => <th key={h.period} className="text-right px-3 py-1.5 whitespace-nowrap">{monthShort(h.period)}</th>)}
+                      <th className="text-right px-3 py-1.5 whitespace-nowrap">{monthShort(period)}</th>
+                      <th className="text-right px-3 py-1.5">Variation</th>
+                      <th className="px-3 py-1.5" />
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {drifts.map((d) => (
+                      <tr key={d.id} className="border-b last:border-0">
+                        <td className="px-3 py-1.5">{d.label}</td>
+                        {history.map((h) => <td key={h.period} className="px-3 py-1.5 text-right num text-muted-foreground whitespace-nowrap">{fmt(h.byId.get(d.id), d.unit)}</td>)}
+                        <td className="px-3 py-1.5 text-right num font-medium whitespace-nowrap">{d.gone ? 'absent' : fmt(d.cur, d.unit)}</td>
+                        <td className={`px-3 py-1.5 text-right num whitespace-nowrap ${d.gone ? 'text-red-700' : 'text-amber-800'}`}>
+                          {d.gone ? 'plus lu' : d.pct != null ? `${d.pct > 0 ? '+' : '−'}${nf(Math.abs(d.pct))} %` : `${(d.delta ?? 0) > 0 ? '+' : '−'}${nf(Math.abs(d.delta ?? 0), 1)} pts`}
+                        </td>
+                        <td className="px-3 py-1.5 text-right"><button type="button" onClick={() => onOpenRow(d.id)} className="text-xs text-primary hover:underline inline-flex items-center gap-1 whitespace-nowrap">Voir le chiffre<ArrowRight className="w-3 h-3" /></button></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+      </Block>
+
+      {/* Journal des décisions */}
+      <Block icon={<History className="w-4 h-4" />} title={`Décisions du mois (${decided.length})`}
+        hint="Les chiffres tranchés à la main : la trace à montrer si le client demande d'où vient un chiffre.">
+        {!decided.length
+          ? <p className="text-sm text-muted-foreground">Aucun chiffre tranché à la main ce mois : tous viennent des pièces, tels que le moteur les a lus.</p>
+          : (
+            <div className="border rounded-lg divide-y">
+              {decided.map((r) => {
+                const m = decisions[r.id];
+                const changed = typeof r.auto === 'number' && typeof r.value === 'number' && Math.abs(r.auto - r.value) >= 0.005;
+                return (
+                  <div key={r.id} className="px-3 py-2 text-sm flex flex-wrap items-center gap-x-4 gap-y-1">
+                    <span className="font-medium min-w-[160px]">{r.label}</span>
+                    <span className="num">{fmt(r.value, r.unit)}</span>
+                    {changed && <span className="text-xs text-muted-foreground num">moteur : {fmt(r.auto, r.unit)}</span>}
+                    <span className="text-xs text-muted-foreground flex-1 min-w-[200px]">{decisionReason(m?.source ?? r.source)}{m?.by || m?.at ? <> · {m?.by ?? ''}{m?.at ? ` le ${dateFr(m.at)}` : ''}</> : null}</span>
+                    <button type="button" onClick={() => onOpenRow(r.id)} className="text-xs text-primary hover:underline">Voir</button>
+                    <button type="button" disabled={busy} onClick={() => onRevert(r.id)} className="text-xs inline-flex items-center gap-1 text-muted-foreground hover:text-foreground disabled:opacity-50">
+                      <Undo2 className="w-3 h-3" />Annuler
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+      </Block>
+
+      {/* Documents lus */}
+      {documents.length > 0 && (
+        <details className="surface overflow-hidden">
+          <summary className="px-5 py-3 cursor-pointer font-semibold flex items-center gap-2"><FileText className="w-4 h-4" />Documents lus ({documents.length})</summary>
+          <div className="divide-y border-t">
+            {documents.map((d, i) => (
+              <div key={i} className="px-5 py-1.5 text-xs flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span className="font-medium">{d.file}</span>
+                <span className={`px-1.5 py-0.5 rounded-full ${isDocKind(d.kind) && d.kind !== 'other' ? 'bg-primary/10 text-primary' : 'bg-amber-50 text-amber-700'}`}>{isDocKind(d.kind) && d.kind !== 'other' ? KIND_LABELS[d.kind as DocKind] : 'Nature non déterminée'}</span>
+                <span className="text-muted-foreground">{d.lines?.length ? `${d.lines.length} poste${d.lines.length > 1 ? 's' : ''} : ${d.lines.join(', ')}` : 'aucun poste trouvé pour ce mois'}</span>
+              </div>
+            ))}
+          </div>
+        </details>
+      )}
+
+      {/* Détails techniques */}
+      <details className="surface overflow-hidden">
+        <summary className="px-5 py-3 cursor-pointer font-semibold flex items-center gap-2"><Wrench className="w-4 h-4" />Détails techniques<span className="text-xs font-normal text-muted-foreground">tous les postes, formules, copie CSV, données brutes</span></summary>
+        <div className="px-5 pb-5 border-t pt-4"><DataAudit data={data} activity={activity} files={files} /></div>
+      </details>
+    </div>
+  );
+}

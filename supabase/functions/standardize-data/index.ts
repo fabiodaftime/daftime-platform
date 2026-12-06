@@ -240,7 +240,7 @@ Deno.serve(async (req) => {
       return guessKind(f.original_name ?? "")?.kind ?? null;
     };
 
-    // MODE « TRANCHER » (onglet Audit, ou « Enregistrer mes corrections » de l'onglet Données) : le conseiller fixe la
+    // MODE « TRANCHER » (Données › Vérifier : choix entre les valeurs des pièces, confirmation, ou « Enregistrer mes corrections ») : le conseiller fixe la
     // valeur d'un ou plusieurs postes pour ce mois, ou revient au choix automatique (value absente). Écrit la correction
     // durable du contexte (une seule version pour tout le lot) ; le front relance ensuite la standardisation, qui garde
     // contrôles, traces et origines.
@@ -250,11 +250,15 @@ Deno.serve(async (req) => {
       const known = new Set(tpl ? inputLines(tpl).map((l) => l.id) : []);
       const bad = raw.map((d) => String(d.id ?? "")).filter((lid) => !known.has(lid));
       if (!raw.length || bad.length) return json({ error: `poste inconnu : ${bad.join(", ") || "aucun"}` }, 400);
-      const cur = { ...((ctx?.data as Record<string, unknown>) ?? {}) } as Record<string, unknown> & { value_overrides?: Record<string, Record<string, { value: number; source: string }>> };
+      const cur = { ...((ctx?.data as Record<string, unknown>) ?? {}) } as Record<string, unknown> & { value_overrides?: Record<string, Record<string, { value: number; source: string; by?: string; at?: string }>> };
       const vo = { ...(cur.value_overrides ?? {}) }; const month = { ...(vo[period] ?? {}) };
+      // Qui a tranché, et quand : repris dans le journal des décisions de la page « Contrôle qualité ».
+      const { data: prof } = await admin.from("profiles").select("full_name, email").eq("id", user.id).maybeSingle();
+      const by = String((prof as { full_name?: string | null } | null)?.full_name || ((prof as { email?: string | null } | null)?.email ?? "").split("@")[0] || "").slice(0, 80) || undefined;
+      const at = new Date().toISOString();
       for (const d of raw) {
         const lineId = String(d.id);
-        if (typeof d.value === "number" && isFinite(d.value)) month[lineId] = { value: d.value, source: String(d.source ?? "choix du conseiller dans l'Audit").slice(0, 240) };
+        if (typeof d.value === "number" && isFinite(d.value)) month[lineId] = { value: d.value, source: String(d.source ?? "choix du conseiller").slice(0, 240), ...(by ? { by } : {}), at };
         else delete month[lineId];
       }
       if (Object.keys(month).length) vo[period] = month; else delete vo[period];

@@ -1,0 +1,107 @@
+// Données › Vérifier : trancher le chiffre ouvert à côté de sa pièce. Les valeurs lues dans chaque pièce, celle que le
+// moteur a retenue et pourquoi ; « Retenir celle-ci », « Confirmer ce chiffre », ou revenir au choix automatique.
+// Une décision est enregistrée tout de suite : le poste sort des chiffres « à vérifier » et reste dans « Tous ».
+import { Check, GitMerge, Info, Scale, Undo2, UserCheck } from 'lucide-react';
+import { KIND_LABELS, divergenceHints, isDocKind, type DocKind } from '../../../supabase/functions/_shared/docKinds';
+import { isDecided } from '../../../supabase/functions/_shared/dataGuide';
+
+export interface Candidate { value: number; file: string; type?: string; kind?: string; loc?: string; retained: boolean; summed?: boolean }
+export interface DecisionRow {
+  id: string; label: string; value: number | string | null; unit?: string; derived?: boolean;
+  confidence?: string; source?: string; candidates?: Candidate[]; why?: string; auto?: number;
+}
+/** Qui a tranché, et quand (contexte du dossier). */
+export interface DecisionMeta { by?: string; at?: string; source?: string }
+export type Decide = (id: string, value: number | null, source: string) => void;
+
+const nf = (n: number) => n.toLocaleString('fr-FR', { maximumFractionDigits: 2 });
+const natureOf = (c: Candidate) => (isDocKind(c.kind) && c.kind !== 'other' ? KIND_LABELS[c.kind as DocKind] : 'Nature non déterminée');
+export const dateFr = (iso?: string) => (iso ? new Date(iso).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }) : '');
+/** Le motif d'une décision, sans le préfixe technique ajouté par le moteur. */
+export const decisionReason = (source?: string) => String(source ?? '').replace(/^correction du conseiller : /, '');
+
+/** Le chiffre ouvert demande-t-il une décision (ou en a-t-il déjà une) ? */
+export function hasDecision(row: DecisionRow | null): boolean {
+  if (!row || row.derived) return false;
+  return (row.candidates?.length ?? 0) >= 2 || ['arbitrated', 'conflict', 'estimated'].includes(row.confidence ?? '') || isDecided(row);
+}
+
+export function RowDecision({ row, activity, busy, onDecide, meta }: {
+  row: DecisionRow; activity?: string; busy?: boolean; onDecide: Decide; meta?: DecisionMeta | null;
+}) {
+  if (!hasDecision(row)) return null;
+  const cands = row.candidates ?? [];
+  const current = typeof row.value === 'number' ? row.value : null;
+  const decided = isDecided(row);
+  const unit = row.unit ? ` ${row.unit}` : '';
+  const conf = row.confidence ?? '';
+  const hints = cands.length >= 2 ? divergenceHints(row.id, cands.map((c) => (isDocKind(c.kind) ? c.kind : null)), activity) : [];
+  const same = (a: number, b: number | null) => b != null && Math.abs(a - b) < 0.005;
+
+  const head = decided
+    ? { cls: 'bg-blue-50 text-blue-900 border-blue-200', Icon: UserCheck,
+        text: <>Tranché{meta?.by ? <> par <b>{meta.by}</b></> : ''}{meta?.at ? <> le {dateFr(meta.at)}</> : ''} : <b className="num">{current != null ? nf(current) : '—'}{unit}</b>.
+          {typeof row.auto === 'number' && !same(row.auto, current) ? <> Le moteur, seul, retiendrait <span className="num">{nf(row.auto)}{unit}</span>.</> : null}</> }
+    : conf === 'conflict'
+      ? { cls: 'bg-red-50 text-red-900 border-red-200', Icon: GitMerge, text: <>Les pièces se contredisent et aucune ne fait foi : <b>choisis la valeur à retenir</b>.</> }
+      : conf === 'arbitrated'
+        ? { cls: 'bg-amber-50 text-amber-900 border-amber-200', Icon: Scale, text: <>Les pièces diffèrent ; le moteur a retenu <b className="num">{current != null ? nf(current) : '—'}{unit}</b>. Confirme-le, ou retiens l'autre valeur.</> }
+        : conf === 'estimated'
+          ? { cls: 'bg-amber-50 text-amber-900 border-amber-200', Icon: Info, text: <>Chiffre <b>estimé</b>, aucune pièce du mois ne le donne. Confirme-le, ou corrige-le dans le tableau.</> }
+          : { cls: 'bg-muted/40 text-foreground border-border', Icon: Info, text: <>Plusieurs pièces donnent ce chiffre ; elles concordent avec la valeur retenue.</> };
+
+  return (
+    <div className="p-3 border-b space-y-2.5 text-xs">
+      <div className={`flex items-start gap-2 rounded-md border px-2.5 py-2 ${head.cls}`}>
+        <head.Icon className="w-3.5 h-3.5 shrink-0 mt-0.5" /><p>{head.text}</p>
+      </div>
+      {decided && meta?.source && <p className="text-muted-foreground">Motif : {decisionReason(meta.source)}</p>}
+
+      {cands.length > 0 && (
+        <div className="border rounded divide-y">
+          {cands.map((c, i) => {
+            // En conflit, aucune valeur n'est encore retenue : chacune se choisit, même celle déjà affichée.
+            const isCur = same(c.value, current) && (decided || conf !== 'conflict');
+            return (
+              <div key={i} className={`px-2.5 py-1.5 flex items-center gap-x-2.5 gap-y-1 flex-wrap ${isCur ? 'bg-emerald-50/70' : ''}`}>
+                <span className="min-w-0 flex-1">
+                  <span className="font-medium">{natureOf(c)}</span>
+                  <span className="block text-muted-foreground truncate" title={`${c.file}${c.loc ? ` — ${c.loc}` : ''}`}>{c.file}{c.loc ? ` — ${c.loc}` : ''}</span>
+                </span>
+                <span className="num font-semibold whitespace-nowrap">{nf(c.value)}{unit}</span>
+                {isCur
+                  ? <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 whitespace-nowrap"><Check className="w-3 h-3" />{c.summed && !decided ? 'additionné' : 'retenu'}</span>
+                  : <button type="button" disabled={busy} onClick={() => onDecide(row.id, c.value, `${c.file} (${natureOf(c).toLowerCase()}), choisi à la vérification`)}
+                      className="px-2 py-0.5 rounded border bg-background hover:bg-muted disabled:opacity-50 whitespace-nowrap">Retenir celle-ci</button>}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {!decided && row.why && <p><span className="text-muted-foreground">Pourquoi ce choix : </span>{row.why}</p>}
+      {!decided && hints.length > 0 && (
+        <details>
+          <summary className="cursor-pointer text-muted-foreground hover:text-foreground">Comment trancher</summary>
+          <ul className="mt-1 list-disc pl-4 space-y-0.5">{hints.map((h, i) => <li key={i}>{h}</li>)}</ul>
+        </details>
+      )}
+
+      <div className="flex flex-wrap items-center gap-2">
+        {!decided && current != null && conf !== 'conflict' && (
+          <button type="button" disabled={busy} onClick={() => onDecide(row.id, current, conf === 'estimated' ? 'estimation confirmée à la vérification' : 'choix du moteur confirmé à la vérification')}
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-primary text-primary-foreground hover:opacity-90 disabled:opacity-50">
+            <Check className="w-3.5 h-3.5" />Confirmer ce chiffre
+          </button>
+        )}
+        {decided && (
+          <button type="button" disabled={busy} onClick={() => onDecide(row.id, null, '')}
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-md border hover:bg-muted disabled:opacity-50">
+            <Undo2 className="w-3 h-3" />Revenir au choix automatique{typeof row.auto === 'number' ? ` (${nf(row.auto)})` : ''}
+          </button>
+        )}
+        <span className="text-muted-foreground">{decided ? 'Ta décision est gardée à chaque relecture de ce mois.' : 'Ta décision s\'applique à ce mois et sort le chiffre de « À vérifier ».'}</span>
+      </div>
+    </div>
+  );
+}

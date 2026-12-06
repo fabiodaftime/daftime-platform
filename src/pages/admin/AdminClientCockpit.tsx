@@ -6,7 +6,7 @@ import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
 import { Button } from '@/components/ui/button';
-import { Sigma, Globe, Search, FileUp, Wand2, LayoutDashboard, BookOpen, Palette, Trash2, Eye, Loader2, Check, CheckCircle2, AlertCircle, ArrowRight, Home, Activity, FileSearch, ChevronLeft, ChevronRight, SlidersHorizontal, Waypoints, KeyRound, CalendarRange, CalendarClock, ListOrdered, MessageSquare, LayoutTemplate, PlugZap, Mic } from 'lucide-react';
+import { Sigma, Globe, Search, FileUp, Wand2, LayoutDashboard, BookOpen, Palette, Trash2, Eye, Loader2, Check, CheckCircle2, AlertCircle, ArrowRight, Home, Activity, ChevronLeft, ChevronRight, SlidersHorizontal, Waypoints, KeyRound, CalendarRange, CalendarClock, ListOrdered, MessageSquare, LayoutTemplate, PlugZap, Mic, ShieldCheck, PencilLine } from 'lucide-react';
 import { FlowMapPanel } from '@/components/flows/FlowMapPanel';
 import { RestaurantSetupPanel } from '@/components/generic/RestaurantSetupPanel';
 import { ShopOnboardingPanel } from '@/components/generic/ShopOnboardingPanel';
@@ -16,7 +16,8 @@ import { AppShell, type ShellNavItem } from '@/components/layout/AppShell';
 import { PageFade } from '@/components/motion';
 import { BrandPanel } from '@/components/generic/BrandPanel';
 import { BenchmarksPanel } from '@/components/generic/BenchmarksPanel';
-import { DataAudit } from '@/components/generic/DataAudit';
+import { QualityCheck } from '@/components/generic/QualityCheck';
+import { RowDecision, hasDecision, type DecisionMeta } from '@/components/generic/RowDecision';
 import { StandardizedTableEditor } from '@/components/generic/StandardizedTableEditor';
 import { DataStepBar, SectorChecklist } from '@/components/generic/DataGuide';
 import { SourceDocPane, rowRefs } from '@/components/generic/SourceDocViewer';
@@ -173,7 +174,7 @@ export default function AdminClientCockpit() {
   const [dash, setDash] = useState<any>(null);
   const [history, setHistory] = useState<any[]>([]);
   const [guidanceText, setGuidanceText] = useState('');
-  const [auditMsg, setAuditMsg] = useState('');
+  const [prevMonths, setPrevMonths] = useState<{ period: string; data: any }[]>([]); // Contrôle qualité : 3 mois précédents
   const [correctionNote, setCorrectionNote] = useState('');
   // Demandes de pièces du dossier (Données attendues) : leur réception compte dans l'étape « Rassembler ».
   const [docReqs, setDocReqs] = useState<{ required: boolean | null; status: string | null; label: string | null }[]>([]);
@@ -519,21 +520,14 @@ export default function AdminClientCockpit() {
     }));
   };
 
-  // Correction de l'extraction par chat (depuis l'audit) : ré-extrait/corrige via les fichiers, nouvelle version.
-  // Audit : le conseiller choisit la valeur d'un poste (ou revient au choix automatique), puis le mois est recalculé.
-  // Les lectures de l'IA sont reprises telles quelles : seul le poste tranché change.
+  // Trancher un poste (Données › Vérifier, ou « Annuler » dans le journal du Contrôle qualité) : la valeur choisie, la
+  // valeur du moteur confirmée, ou le retour au choix automatique (value null) ; puis le mois est recalculé. Les
+  // lectures de l'IA sont reprises telles quelles : seul le poste tranché change, et il sort des chiffres « à vérifier ».
   const decideValue = (lineId: string, value: number | null, source: string) => run('decide', async () => {
     await invokeFn('standardize-data', { client_id: id, period, files_period: stdFilesPeriod(), mode: 'decide', id: lineId, value, source });
     try { await runStandardize(id!, period, { filesPeriod: stdFilesPeriod(), onProgress: onStdProgress('Mise à jour — ') }); } finally { setStdProgress(null); }
     await Promise.all([loadStandardized(), loadContext()]);
-    return value == null ? 'Choix automatique rétabli pour ce poste.' : 'Décision enregistrée : ce poste garde ta valeur pour ce mois.';
-  });
-  const correctData = () => run('audit-correct', async () => {
-    const message = auditMsg.trim();
-    if (!message) return;
-    const summary = await applyAnswer(message);
-    setAuditMsg('');
-    return summary;
+    return value == null ? 'Choix automatique rétabli pour ce poste.' : 'Décision enregistrée : le chiffre sort de « À vérifier » et garde ta valeur pour ce mois.';
   });
 
   // Corrections saisies dans « Relecture » : enregistrées comme corrections du mois (contexte du dossier), puis le mois
@@ -685,6 +679,34 @@ export default function AdminClientCockpit() {
     const next = order[(i + 1) % order.length];
     return next.id === selRow?.id ? null : next;
   }, [reviewRows, checkIds, selRow]);
+  // Décisions du mois (contexte du dossier) : qui a tranché, quand, pourquoi.
+  const decisionsMeta = ((currentContext as any)?.data?.value_overrides?.[period] ?? {}) as Record<string, DecisionMeta>;
+  // Trancher depuis Vérifier : une fois la décision enregistrée, le chiffre suivant à vérifier s'ouvre.
+  const decideInReview = async (lineId: string, value: number | null, source: string) => {
+    const next = value != null ? nextToCheck : null;
+    await decideValue(lineId, value, source);
+    if (next) setSelRow({ id: next.id, ref: 0 });
+  };
+  // Contrôle qualité → le chiffre dans Données › Vérifier, ouvert à côté de sa pièce.
+  const openRow = (rowId: string) => {
+    setFigFilter('all'); setSelRow({ id: rowId, ref: 0 });
+    setSearchParams((prev) => { const p = new URLSearchParams(prev); p.set('tab', 'data'); p.set('step', 'review'); return p; }, { replace: true });
+  };
+  const goCheck = () => {
+    setFigFilter('check'); setSelRow(null);
+    setSearchParams((prev) => { const p = new URLSearchParams(prev); p.set('tab', 'data'); p.set('step', 'review'); return p; }, { replace: true });
+  };
+  // Contrôle qualité : les trois mois précédents déjà lus, pour les variations.
+  useEffect(() => {
+    if (tab !== 'audit' || !id) return;
+    let gone = false;
+    (async () => {
+      const { data } = await supabase.from('standardized_data' as any).select('period, data').eq('client_id', id).eq('is_current', true)
+        .lt('period', period).order('period', { ascending: false }).limit(3);
+      if (!gone) setPrevMonths(((data ?? []) as any[]).map((r) => ({ period: r.period, data: r.data })));
+    })();
+    return () => { gone = true; };
+  }, [tab, id, period, sd]);
   // À l'ouverture de Vérifier : le premier chiffre à vérifier (sinon le premier) s'ouvre à côté.
   useEffect(() => {
     if (dataView !== 'review' || selected || !reviewRows.length) return;
@@ -728,7 +750,7 @@ export default function AdminClientCockpit() {
   const shellNav: ShellNavItem[] = [
     { key: 'home', label: 'Accueil', icon: Home },
     { key: 'data', label: 'Données', icon: Wand2, group: 'Production du mois', done: dataDone, badge: !dataDone && nextStep?.tab === 'data' },
-    { key: 'audit', label: 'Audit', icon: FileSearch, group: 'Production du mois' },
+    { key: 'audit', label: 'Contrôle qualité', short: 'Contrôle', icon: ShieldCheck, group: 'Production du mois' },
     { key: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, group: 'Production du mois', done: published, badge: !published && nextStep?.tab === 'dashboard' },
     { key: 'context', label: 'Contexte', icon: BookOpen, group: 'Dossier' },
     { key: 'calls', label: 'Calls', icon: Mic, group: 'Dossier' },
@@ -1190,16 +1212,27 @@ export default function AdminClientCockpit() {
                   </section>
                   <aside ref={docRef} className="surface min-w-0 overflow-hidden xl:sticky xl:top-20 h-[70vh] min-h-[420px] flex flex-col"
                     style={docH ? { height: docH - 72 } : undefined}>
+                    {selected && hasDecision(selected) && (
+                      <div className="shrink-0 max-h-[55%] overflow-y-auto">
+                        <RowDecision key={selected.id} row={selected} activity={activitySlug} busy={!!busy} onDecide={decideInReview} meta={decisionsMeta[selected.id]} />
+                      </div>
+                    )}
                     {selected
                       ? <SourceDocPane className="flex-1" refs={selectedRefs} index={selRow?.ref ?? 0} title={selected.label}
                           value={typeof selected.value === 'number' ? selected.value : null} unit={selected.unit ?? null}
                           empty={selected.derived
                             ? <>Chiffre calculé : son détail est dans le tableau, sous « voir le calcul ».</>
                             : <>Ce chiffre ne vient pas d'une pièce{selected.source ? <> : <b className="text-foreground">{selected.source}</b></> : ''}. Corrige-le dans le tableau si besoin.</>}
-                          actions={nextToCheck && (
-                            <div className="pt-1"><Button size="sm" variant="outline" onClick={() => setSelRow({ id: nextToCheck.id, ref: 0 })}>
-                              Chiffre suivant à vérifier : {nextToCheck.label}<ArrowRight className="w-3.5 h-3.5 ml-1.5" />
-                            </Button></div>
+                          actions={(
+                            <div className="pt-1 flex flex-wrap items-center gap-2">
+                              {nextToCheck && <Button size="sm" variant="outline" onClick={() => setSelRow({ id: nextToCheck.id, ref: 0 })}>
+                                Chiffre suivant à vérifier : {nextToCheck.label}<ArrowRight className="w-3.5 h-3.5 ml-1.5" />
+                              </Button>}
+                              {!selected.derived && <Button size="sm" variant="ghost" onClick={() => setDataView('read')}
+                                title="L'IA relit les pièces avec ta consigne (ex. « pour le CA prends la colonne Net »)">
+                                <PencilLine className="w-3.5 h-3.5 mr-1.5" />Lecture fausse ? La corriger
+                              </Button>}
+                            </div>
                           )} />
                       : <div className="p-6 text-sm text-muted-foreground">Clique sur un chiffre : sa pièce s'ouvre ici, à l'endroit d'où il vient.</div>}
                   </aside>
@@ -1224,10 +1257,10 @@ export default function AdminClientCockpit() {
                     {busy === 'save-corrections' ? <><Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />Enregistrement…</> : 'Enregistrer mes corrections'}
                   </Button>
                 </>}
-                {dataDone && <>
-                  {validated && <span className="text-xs inline-flex items-center gap-1 px-2 py-1 rounded-full bg-emerald-100 text-emerald-700"><Check className="w-3 h-3" />Validé</span>}
-                  <Button size="sm" variant="ghost" onClick={() => setTab('audit')}><FileSearch className="w-3.5 h-3.5 mr-1.5" />Auditer</Button>
-                </>}
+                {validated && <span className="text-xs inline-flex items-center gap-1 px-2 py-1 rounded-full bg-emerald-100 text-emerald-700"><Check className="w-3 h-3" />Validé</span>}
+                <Button size="sm" variant="ghost" onClick={() => setTab('audit')} title="Fiabilité, contrôles croisés, variations et décisions du mois, avant d'envoyer au client">
+                  <ShieldCheck className="w-3.5 h-3.5 mr-1.5" />Contrôle qualité
+                </Button>
                 {isTemplate
                   ? validated
                     ? <Button size="sm" onClick={() => setTab('dashboard')}>{dash ? 'Voir le rapport' : 'Générer le rapport'}<ArrowRight className="w-3.5 h-3.5 ml-1.5" /></Button>
@@ -1245,35 +1278,35 @@ export default function AdminClientCockpit() {
 
         {tab === 'audit' && (
           <>
-            <TabHead title="Audit de la donnée"
-              hint="Contrôle d'où vient chaque chiffre avant de générer le rapport. Deux sources se contredisent : choisis la valeur à retenir. Une lecture est fausse : décris la correction à droite." />
-            <div className="grid gap-5 items-start xl:grid-cols-[minmax(0,1fr)_380px]">
-              <Section icon={<FileSearch className="w-4 h-4" />} title="Chiffres et provenance" hint="Chaque indicateur, sa source, sa fiabilité et le détail du calcul.">
+            <TabHead title="Contrôle qualité"
+              hint="La relecture avant d'envoyer le rapport au client : fiabilité du mois, contrôles croisés, variations inhabituelles et décisions prises. Rien ne se corrige ici : chaque point ouvre le chiffre dans Données." />
+            <div className="grid gap-5 items-start xl:grid-cols-[minmax(0,1fr)_320px]">
+              <div className="min-w-0">
                 {sd?.data
-                  ? <DataAudit data={sd.data} activity={client?.activity_types?.slug} busy={!!busy} onDecide={decideValue} files={files} />
+                  ? <QualityCheck data={sd.data} period={period} prevMonths={prevMonths} decisions={decisionsMeta} activity={activitySlug} files={files}
+                      busy={!!busy} onOpenRow={openRow} onRevert={(rowId) => decideValue(rowId, null, '')} onGoCheck={goCheck} />
                   : (
-                    <div className="text-sm text-muted-foreground flex items-center gap-3 flex-wrap">
-                      <span>Rien à auditer pour ce mois : les données ne sont pas encore standardisées.</span>
+                    <div className="surface p-8 text-sm text-muted-foreground flex items-center gap-3 flex-wrap">
+                      <span>Rien à contrôler pour ce mois : les pièces ne sont pas encore lues.</span>
                       <Button size="sm" variant="outline" onClick={() => setTab('data')}>Ouvrir les données</Button>
                     </div>
                   )}
-              </Section>
+              </div>
               <aside className="space-y-5 xl:sticky xl:top-20 min-w-0">
-                <Section icon={<Wand2 className="w-4 h-4" />} title="Corriger une lecture" hint="L'IA relit les fichiers avec ta consigne et enregistre une nouvelle version.">
-                  <textarea value={auditMsg} onChange={(e) => setAuditMsg(e.target.value)} rows={4}
-                    onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); correctData(); } }}
-                    placeholder="Ex : « pour le CA tu as pris la colonne Gross, prends plutôt Net », « le poste pub vient du mauvais fichier »…"
-                    className="w-full bg-background border rounded-md px-2.5 py-2 text-sm outline-none focus:ring-2 focus:ring-primary/30" disabled={busy === 'audit-correct' || !sd?.data} />
-                  <Button size="sm" className="mt-2 w-full" onClick={correctData} disabled={!!busy || !auditMsg.trim() || !sd?.data}>
-                    {busy === 'audit-correct' ? <><Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />Correction…</> : 'Corriger'}
-                  </Button>
-                  {isTemplate && <p className="text-[11px] text-muted-foreground mt-2">Une valeur corrigée à la main dans Données se garde avec « Enregistrer mes corrections » : les ratios sont recalculés.</p>}
-                </Section>
                 <Section icon={<ArrowRight className="w-4 h-4" />} title="Ensuite">
                   <div className="space-y-2">
-                    <Button size="sm" variant="outline" className="w-full justify-start" onClick={() => setTab('data')}><Wand2 className="w-4 h-4 mr-2" />Revenir aux données{isTemplate && !validated ? ' pour valider' : ''}</Button>
-                    <Button size="sm" className="w-full justify-start" onClick={() => setTab('dashboard')} disabled={!sd}><LayoutDashboard className="w-4 h-4 mr-2" />{dash ? 'Voir le dashboard' : 'Générer le dashboard'}</Button>
+                    <Button size="sm" variant="outline" className="w-full justify-start" onClick={() => setTab('data')}><Wand2 className="w-4 h-4 mr-2" />Revenir aux données</Button>
+                    {isTemplate && !validated && sd && (
+                      <Button size="sm" className="w-full justify-start" onClick={validate} disabled={!!busy || pendingEdits.length > 0 || sd?.data?.meta?.validation?.ok === false}
+                        title={pendingEdits.length ? 'Enregistre d\'abord tes corrections dans Données' : sd?.data?.meta?.validation?.ok === false ? `Points bloquants : ${(sd.data.meta.validation.blocking ?? []).join(' · ')}` : undefined}>
+                        {busy === 'validate' ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Check className="w-4 h-4 mr-2" />}Valider le mois
+                      </Button>
+                    )}
+                    {(!isTemplate || validated) && (
+                      <Button size="sm" className="w-full justify-start" onClick={() => setTab('dashboard')} disabled={!sd}><LayoutDashboard className="w-4 h-4 mr-2" />{dash ? 'Voir le rapport' : 'Générer le rapport'}</Button>
+                    )}
                   </div>
+                  <p className="text-[11px] text-muted-foreground mt-3">Un chiffre faux ou à trancher se règle dans Données › Vérifier, à côté de sa pièce. Une lecture à refaire : Données › Lecture, en langage naturel.</p>
                 </Section>
               </aside>
             </div>
