@@ -64,6 +64,7 @@ export function connectorFactsToExtract(facts: Fact[]) {
     let revenueCandidate: number | undefined;
     const label = fs[0].source === "shopify_api" ? `API Shopify (${fs[0].source_doc.replace(/^shopify:/, "")}) · rapport ventes ShopifyQL`
       : fs[0].source === "foodics_api" ? `Caisse Foodics (${fs[0].source_doc.replace(/^foodics:/, "")}) · rapport ventes par type de commande`
+      : fs[0].source === "eats365_api" ? `Caisse Eats365 (${fs[0].source_doc.replace(/^eats365:/, "")}) · ventes du mois recalculées ticket par ticket`
       : `${fs[0].source} (connecteur)`;
     for (const x of fs) {
       if (x.concept === "_sales_ttc") { aux.salesTTC = x.amount; continue; }

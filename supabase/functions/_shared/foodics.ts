@@ -11,6 +11,8 @@
 // Types de commande : 1 sur place, 2 à emporter, 3 livraison, 4 drive.
 
 import type { Fact } from "./registry.ts";
+import { emptyMonth, posFacts, roundMonth, type MonthSales } from "./posFacts.ts";
+export type { MonthSales } from "./posFacts.ts";
 
 export type FoodicsEnv = "production" | "sandbox";
 export const foodicsHosts = (env: FoodicsEnv) => env === "sandbox"
@@ -24,13 +26,7 @@ export const FOODICS_SOURCE = "foodics_api";
 export const ORDER_TYPE = { DINE_IN: 1, PICK_UP: 2, DELIVERY: 3, DRIVE_THRU: 4 } as const;
 
 export type ReportRow = Record<string, unknown>;
-export type MonthSales = {
-  net_sales: number; net_sales_with_tax: number; taxes: number; discounts: number; voids: number;
-  delivery_sales: number; dine_in_guests: number; orders: number; open_days: number;
-};
-
 const num = (v: unknown): number => { const n = typeof v === "number" ? v : parseFloat(String(v ?? "")); return isFinite(n) ? n : 0; };
-const r2 = (x: number) => Math.round(x * 100) / 100;
 
 // Date du groupe « jour » : le nom exact du champ n'est pas documenté → on accepte les variantes plausibles.
 export function rowDay(r: ReportRow): string | null {
@@ -48,7 +44,7 @@ export function aggregateByMonth(rows: ReportRow[]): Record<string, MonthSales> 
   for (const r of rows) {
     const day = rowDay(r); if (!day) continue;
     const period = `${day.slice(0, 7)}-01`;
-    const m = out[period] ??= { net_sales: 0, net_sales_with_tax: 0, taxes: 0, discounts: 0, voids: 0, delivery_sales: 0, dine_in_guests: 0, orders: 0, open_days: 0 };
+    const m = out[period] ??= emptyMonth();
     const type = Number(r.order_type);
     const orders = num(r.order_count ?? r.orders_count);
     m.net_sales += num(r.net_sales);
@@ -63,36 +59,14 @@ export function aggregateByMonth(rows: ReportRow[]): Record<string, MonthSales> 
   }
   for (const [p, m] of Object.entries(out)) {
     m.open_days = days[p]?.size ?? 0;
-    for (const k of Object.keys(m) as (keyof MonthSales)[]) m[k] = r2(m[k]);
+    roundMonth(m);
   }
   return out;
 }
 
-// Mois → faits du registre (source « foodics_api », prioritaire sur un export de caisse déposé : 110 > 100).
-// factor : conversion de la devise Foodics vers la devise de reporting du dossier (1 si identiques).
-export function foodicsFacts(byMonth: Record<string, MonthSales>, ctx: { client_id: string; business: string; factor?: number }): Fact[] {
-  const f = ctx.factor ?? 1;
-  const doc = `foodics:${ctx.business}`;
-  const out: Fact[] = [];
-  const push = (period: string, concept: string, amount: number, money = true) => out.push({
-    client_id: ctx.client_id, period, concept, amount: money ? r2(amount * f) : amount, source: FOODICS_SOURCE, source_doc: doc,
-    role: "revenue", exclusive: true, priority: 110, file_id: null, basis: "engagement",
-    dedup_key: `${ctx.client_id}|${FOODICS_SOURCE}|${doc}|${concept}|${period}` });
-  for (const [period, m] of Object.entries(byMonth)) {
-    if (m.orders <= 0 && m.net_sales === 0) continue; // mois sans activité : rien plutôt que des zéros
-    push(period, "ca", m.net_sales);
-    push(period, "discounts", m.discounts);
-    push(period, "gross_sales", m.net_sales + m.discounts);
-    if (m.voids) push(period, "comps", m.voids);
-    if (m.delivery_sales) push(period, "delivery_sales", m.delivery_sales);
-    if (m.dine_in_guests > 0) push(period, "covers", m.dine_in_guests, false); // couverts non saisis en caisse → pas de 0
-    if (m.open_days > 0) push(period, "open_days", m.open_days, false);
-    // Hors catalogue, pour les contrôles croisés (encaissements, TVA) — même convention que Shopify.
-    push(period, "_sales_ttc", m.net_sales_with_tax);
-    push(period, "_taxes_collected", m.taxes);
-  }
-  return out;
-}
+// Mois → faits du registre (source « foodics_api »), voir posFacts.
+export const foodicsFacts = (byMonth: Record<string, MonthSales>, ctx: { client_id: string; business: string; factor?: number }): Fact[] =>
+  posFacts(byMonth, { client_id: ctx.client_id, source: FOODICS_SOURCE, doc: `foodics:${ctx.business}`, factor: ctx.factor });
 
 // Fenêtre de lecture : première synchro = mois en cours + 13 mois ; ensuite les 3 derniers mois (corrections
 // tardives en caisse) pour ménager la limite de 90 appels par heure.
