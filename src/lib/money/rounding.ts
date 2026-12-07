@@ -35,6 +35,9 @@ export const CURRENCY_DECIMALS: Record<SupportedCurrency, number> = {
 /** Arrondit "half away from zero" à `decimals` décimales. */
 export function roundHalfAwayFromZero(value: number, decimals: number): number {
   if (!Number.isFinite(value)) return 0;
+  // Au-delà de 2^52, un double n'a plus de partie décimale : l'arrondir ne change rien. Le multiplier par 10^decimals
+  // pourrait en revanche déborder vers l'infini (marge divisée par un CA quasi nul, par exemple).
+  if (Math.abs(value) >= 2 ** 52) return value;
   const factor = Math.pow(10, decimals);
   const sign = value < 0 ? -1 : 1;
   // +Number.EPSILON pour neutraliser 0.005 → 0.00499999...
