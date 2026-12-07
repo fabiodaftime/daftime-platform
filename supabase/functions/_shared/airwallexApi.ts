@@ -15,6 +15,7 @@ import { counterparty } from "./parsers.ts";
 import { uniqueKeys } from "./accountingBank.ts";
 import { mergeBankAnchors, replaceBankTransactions } from "./connectorWrites.ts";
 import { clientTimeZone, dayBefore, localDate, type ZoneClient } from "./clientZone.ts";
+import { fetchRetry } from "./httpRetry.ts";
 import {
   AIRWALLEX_API_VERSION, parseSecret, AIRWALLEX_SOURCE, airwallexBalances, airwallexFrom, airwallexHosts, airwallexTxRows, airwallexWindows,
   checkWithBalances, isRevokedGrant, type AirwallexEnv,
@@ -111,7 +112,7 @@ async function freshAccessToken(admin: SupabaseClient, conn: Conn): Promise<stri
 export async function get(token: string, path: string, query: Record<string, string> = {}): Promise<Obj> {
   const q = new URLSearchParams(query);
   const qs = q.toString();
-  const r = await fetch(`${AIRWALLEX_HOSTS.api}${path}${qs ? `?${qs}` : ""}`, {
+  const r = await fetchRetry(`${AIRWALLEX_HOSTS.api}${path}${qs ? `?${qs}` : ""}`, {
     headers: { Authorization: `Bearer ${token}`, Accept: "application/json", ...(API_VERSION ? { "x-api-version": API_VERSION } : {}) },
   });
   const t = await r.text();
@@ -170,6 +171,8 @@ export async function readAirwallex(admin: SupabaseClient, conn: Conn): Promise<
         page = r.has_more && r.page_after ? String(r.page_after) : null;
         if (!page) break;
       }
+      // Plafond atteint : lecture incomplète, rien n'est remplacé (des mouvements réels seraient effacés).
+      if (page) throw new Error(`Airwallex : plus de 400 000 lignes du ${w.from_post_at.slice(0, 10)} au ${w.to_post_at.slice(0, 10)}, lecture incomplète : rien n'a été remplacé.`);
     }
 
     // Sens des montants et frais : vérifiés sur les soldes ; à défaut, la dernière lecture nette fait foi.

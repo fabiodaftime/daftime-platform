@@ -49,7 +49,7 @@ export function checkSale(s: Sale): "ok" | "tips" | "ecart" {
 export function saleToRow(s: Sale, ctx: { client_id: string; account: string; timeZone: string; dayStart: number }): PosSaleRow | null {
   const id = String(s.id ?? ""); const ms = toMs(s.created_at);
   if (!id || ms == null) return null;
-  const tipsInTotal = checkSale(s) === "tips";
+  const check = checkSale(s), tipsInTotal = check === "tips";
   return {
     client_id: ctx.client_id, source: EATS365_SOURCE, account: ctx.account, sale_id: id,
     version: s.version != null ? num(s.version) : null,
@@ -57,7 +57,7 @@ export function saleToRow(s: Sale, ctx: { client_id: string; account: string; ti
     order_type: typeof s.type === "string" ? s.type : null, status: String(s.status ?? "").toUpperCase(),
     net_sales: saleNet(s), discount: r2(num(s.total_discount)), service_charge: r2(num(s.total_service_charge)), tax: r2(num(s.total_tax)),
     tips: r2(num(s.total_tips)), total: r2(num(s.total_price) - (tipsInTotal ? num(s.total_tips) : 0)),
-    party_size: s.party_size != null ? Math.round(num(s.party_size)) : null,
+    party_size: s.party_size != null ? Math.round(num(s.party_size)) : null, read_check: check,
   };
 }
 
