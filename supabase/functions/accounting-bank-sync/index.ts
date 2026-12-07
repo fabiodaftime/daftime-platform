@@ -20,6 +20,7 @@ import {
 import { monthRanges, pnlFacts, pnlSkeleton, qboPnl, qboPnlCurrency, sameEveryMonth, xeroPnl, zohoPnl, type PnlMonth } from "../_shared/accountingPnl.ts";
 import { monthFactors } from "../_shared/fx.ts";
 import { clientTimeZone, localDate, monthStartLocal, type ZoneClient } from "../_shared/clientZone.ts";
+import { fetchRetry } from "../_shared/httpRetry.ts";
 import { mergeBankAnchors, replaceBankTransactions, replaceFacts } from "../_shared/connectorWrites.ts";
 
 const NANGO_API_URL = Deno.env.get("NANGO_API_URL") ?? "https://api.nango.dev";
@@ -39,14 +40,11 @@ function nango(connectionId: string, configKey: string, label: string): Get {
   return async (path, headers = {}) => {
     const h: Record<string, string> = { Authorization: `Bearer ${NANGO_SECRET_KEY}`, "Connection-Id": connectionId, "Provider-Config-Key": configKey };
     for (const [k, v] of Object.entries(headers)) h[`Nango-Proxy-${k}`] = v;
-    for (let attempt = 0; attempt < 4; attempt++) {
-      const r = await fetch(`${NANGO_API_URL}/proxy${path}`, { headers: h });
-      if (r.status === 429 && attempt < 3) { await new Promise((ok) => setTimeout(ok, Math.min(Number(r.headers.get("retry-after") ?? 5), 20) * 1000)); continue; }
-      const t = await r.text();
-      if (!r.ok) throw Object.assign(new Error(`${label} ${r.status} : ${t.slice(0, 300)}`), { status: r.status });
-      return t ? JSON.parse(t) : {};
-    }
-    throw new Error(`${label} : trop de requêtes, réessaie dans une minute.`);
+    const r = await fetchRetry(`${NANGO_API_URL}/proxy${path}`, { headers: h }, { tries: 3 });
+    if (r.status === 429) { await r.body?.cancel(); throw Object.assign(new Error(`${label} : trop de requêtes, réessaie dans une minute.`), { status: 429 }); }
+    const t = await r.text();
+    if (!r.ok) throw Object.assign(new Error(`${label} ${r.status} : ${t.slice(0, 300)}`), { status: r.status });
+    return t ? JSON.parse(t) : {};
   };
 }
 async function connectionConfig(connectionId: string, configKey: string): Promise<Record<string, any>> {
@@ -76,9 +74,10 @@ async function xero(get: Get, cfg: Record<string, any>, from: string, to: string
     for (let page = 1; page <= 200; page++) {
       const res = await get(`${path}${path.includes("?") ? "&" : "?"}page=${page}`, H);
       const items = res[key] ?? []; all.push(...items);
-      if (items.length < 100) break;
+      if (items.length < 100) return all;
     }
-    return all;
+    // Plafond atteint : lecture incomplète, rien n'est remplacé (des mouvements réels seraient effacés).
+    throw new Error(`Xero : plus de 20 000 ${key === "Payments" ? "paiements" : "écritures bancaires"} depuis le ${from}, lecture incomplète : rien n'a été remplacé. Relance avec une date de départ plus récente.`);
   };
   const warnings: string[] = [];
   const txs: AccTx[] = [
@@ -124,12 +123,15 @@ async function zohoBooks(get: Get, cfg: Record<string, any>, from: string, to: s
   const txs: AccTx[] = []; const balances: AccBalance[] = [];
   for (const a of accs) {
     const list: any[] = [];
+    let complete = false;
     for (let page = 1; page <= 300; page++) {
       const res = await get(`/books/v3/banktransactions?organization_id=${oid}&account_id=${encodeURIComponent(a.account_id)}`
         + `&date_start=${from}&date_end=${to}&filter_by=Status.All&sort_column=date&page=${page}&per_page=200`);
       list.push(...(res.banktransactions ?? []));
-      if (!res.page_context?.has_more_page) break;
+      if (!res.page_context?.has_more_page) { complete = true; break; }
     }
+    // Plafond atteint : lecture incomplète, rien n'est remplacé (des mouvements réels seraient effacés).
+    if (!complete) throw new Error(`Zoho Books : plus de 60 000 mouvements sur ${a.account_name} depuis le ${from}, lecture incomplète : rien n'a été remplacé. Relance avec une date de départ plus récente.`);
     const acc = { name: String(a.account_name), currency: a.currency_code ?? null };
     txs.push(...zohoBankRows(list, acc));
     balances.push({ account: acc.name, balance: zohoBalance(a), currency: acc.currency });

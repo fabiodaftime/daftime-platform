@@ -10,6 +10,7 @@ import { counterparty } from "./parsers.ts";
 import { uniqueKeys, type AccBalance } from "./accountingBank.ts";
 import { mergeBankAnchors, replaceBankTransactions } from "./connectorWrites.ts";
 import { clientTimeZone, localDate, type ZoneClient } from "./clientZone.ts";
+import { fetchRetry } from "./httpRetry.ts";
 import {
   accountBalance, accountLabel, checkWithRunningBalance, FINVERSE_API, FINVERSE_PAGE, FINVERSE_SOURCE, finverseSince, finverseTxRows,
   institutionName, loginState, readableAccounts,
@@ -33,7 +34,7 @@ async function call(path: string, init: { method?: string; token: string; json?:
   let body: string | undefined;
   if (init.json !== undefined) { headers["Content-Type"] = "application/json"; body = JSON.stringify(init.json); }
   if (init.form) { headers["Content-Type"] = "application/x-www-form-urlencoded"; body = new URLSearchParams(init.form).toString(); }
-  const r = await fetch(`${API}${path}${qs ? `?${qs}` : ""}`, { method: init.method ?? (body ? "POST" : "GET"), headers, body });
+  const r = await fetchRetry(`${API}${path}${qs ? `?${qs}` : ""}`, { method: init.method ?? (body ? "POST" : "GET"), headers, body });
   const t = await r.text();
   let j: unknown = {}; try { j = t ? JSON.parse(t) : {}; } catch { j = { message: t.slice(0, 300) }; }
   const o = (j && typeof j === "object" && !Array.isArray(j) ? j : { items: j }) as Obj;
@@ -174,13 +175,16 @@ export async function readLogin(admin: SupabaseClient, conn: Conn): Promise<Read
   }
 
   const raw: Obj[] = [];
+  let complete = false;
   for (let offset = 0, n = 0; n < 200; n++) {
     const r = await data(admin, conn, "/transactions", { query: { offset: String(offset), limit: String(FINVERSE_PAGE) } });
     const page = (Array.isArray(r.transactions) ? r.transactions : []) as Obj[];
     raw.push(...page); offset += page.length;
     const total = Number(r.total_transactions);
-    if (!page.length || (isFinite(total) && offset >= total)) break;
+    if (!page.length || (isFinite(total) && offset >= total)) { complete = true; break; }
   }
+  // Plafond atteint : lecture incomplète, rien n'est remplacé (des mouvements réels seraient effacés).
+  if (!complete) throw new Error(`Finverse : plus de ${200 * FINVERSE_PAGE} mouvements, lecture incomplète : rien n'a été remplacé.`);
   const check = checkWithRunningBalance(raw);
   const warnings: string[] = [];
   if (check.verdict !== "unclear") meta.invert = check.invert;

@@ -10,6 +10,7 @@ import { corsHeaders, json } from "../_shared/cors.ts";
 import { requireDossierAccess } from "../_shared/guard.ts";
 import { monthFactors } from "../_shared/fx.ts";
 import { clientTimeZone } from "../_shared/clientZone.ts";
+import { fetchRetry } from "../_shared/httpRetry.ts";
 import { replaceFacts } from "../_shared/connectorWrites.ts";
 import { aggregateByMonth, FOODICS_SOURCE, foodicsFacts, foodicsHosts, foodicsWindow, type FoodicsEnv, type ReportRow } from "../_shared/foodics.ts";
 
@@ -21,23 +22,17 @@ class FoodicsError extends Error { constructor(public status: number, msg: strin
 // Appel Foodics avec respect de la limite (429 → attente Retry-After, 20 s au plus, deux fois).
 type FoodicsJson = { data?: unknown; meta?: { last_page?: number }; business_currency?: string };
 async function foodics(url: string, token: string, init: { method?: string; body?: unknown } = {}): Promise<FoodicsJson> {
-  for (let attempt = 0; ; attempt++) {
-    const r = await fetch(url, {
-      method: init.method ?? "GET",
-      headers: { Authorization: `Bearer ${token}`, Accept: "application/json", "Content-Type": "application/json" },
-      ...(init.body ? { body: JSON.stringify(init.body) } : {}),
-    });
-    if (r.status === 429 && attempt < 2) {
-      const wait = Math.min(20, Number(r.headers.get("retry-after")) || 5);
-      await new Promise((ok) => setTimeout(ok, wait * 1000)); continue;
-    }
-    const text = await r.text();
-    if (!r.ok) {
-      let msg = text.slice(0, 300); try { msg = JSON.parse(text)?.message ?? msg; } catch { /* texte brut */ }
-      throw new FoodicsError(r.status, `Foodics ${r.status} : ${msg}`);
-    }
-    return text ? JSON.parse(text) : {};
+  const r = await fetchRetry(url, {
+    method: init.method ?? "GET",
+    headers: { Authorization: `Bearer ${token}`, Accept: "application/json", "Content-Type": "application/json" },
+    ...(init.body ? { body: JSON.stringify(init.body) } : {}),
+  });
+  const text = await r.text();
+  if (!r.ok) {
+    let msg = text.slice(0, 300); try { msg = JSON.parse(text)?.message ?? msg; } catch { /* texte brut */ }
+    throw new FoodicsError(r.status, `Foodics ${r.status} : ${msg}`);
   }
+  return text ? JSON.parse(text) : {};
 }
 
 Deno.serve(async (req) => {
@@ -67,6 +62,8 @@ Deno.serve(async (req) => {
 
     const win = foodicsWindow(new Date(), conn.last_synced_at, body.from, timeZone);
     const rows: ReportRow[] = [];
+    // Plafond de pages atteint : lecture incomplète, rien n'est remplacé (un mois tronqué effacerait de vrais chiffres).
+    let complete = false;
     for (let page = 1; page <= MAX_PAGES; page++) {
       const res = await foodics(`${hosts.reports}/v2/sales-by-order-type`, token as string, {
         method: "POST", body: { date: `${win.from} - ${win.to}`, group_by: "day_date", page, per_page: PER_PAGE },
@@ -74,8 +71,9 @@ Deno.serve(async (req) => {
       const data: ReportRow[] = Array.isArray(res.data) ? (res.data as ReportRow[]) : [];
       rows.push(...data);
       const last = Number(res.meta?.last_page);
-      if (data.length < PER_PAGE || (last && page >= last)) break;
+      if (data.length < PER_PAGE || (last && page >= last)) { complete = true; break; }
     }
+    if (!complete) throw new Error(`Foodics : plus de ${(MAX_PAGES * PER_PAGE).toLocaleString("fr-FR")} lignes de ventes du ${win.from} au ${win.to}, lecture incomplète : rien n'a été remplacé. Relance avec une date de départ plus récente.`);
     const byMonth = aggregateByMonth(rows);
 
     // Taux de CHAQUE mois (jamais celui du dernier mois pour toute la période) ; sans taux fiable, rien n'est écrit.

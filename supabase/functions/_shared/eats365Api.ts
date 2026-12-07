@@ -1,6 +1,7 @@
 // Appels à l'API Eats365 avec les identifiants de l'appli Daftime (client_credentials, jeton d'une heure gardé
 // en mémoire du worker). Secrets : EATS365_CLIENT_ID, EATS365_CLIENT_SECRET, EATS365_ENV (sandbox | production).
 import { eats365Host, type Eats365Env } from "./eats365.ts";
+import { fetchRetry } from "./httpRetry.ts";
 
 export const EATS365_ENV: Eats365Env = Deno.env.get("EATS365_ENV") === "sandbox" ? "sandbox" : "production";
 const CLIENT_ID = Deno.env.get("EATS365_CLIENT_ID") ?? "";
@@ -35,11 +36,10 @@ async function token(): Promise<string> {
 // POST JSON authentifié ; 429 → attente Retry-After (20 s au plus), deux fois ; 401 → nouveau jeton, une fois.
 export async function eats365Post(path: string, body: Record<string, unknown>): Promise<Record<string, unknown>> {
   for (let attempt = 0; ; attempt++) {
-    const r = await fetch(`${eats365Host(EATS365_ENV)}${path}`, {
+    const r = await fetchRetry(`${eats365Host(EATS365_ENV)}${path}`, {
       method: "POST", headers: { Authorization: `Bearer ${await token()}`, "Content-Type": "application/json", Accept: "application/json" },
       body: JSON.stringify(body),
     });
-    if (r.status === 429 && attempt < 2) { await new Promise((ok) => setTimeout(ok, Math.min(20, Number(r.headers.get("retry-after")) || 5) * 1000)); continue; }
     if (r.status === 401 && attempt === 0) { cached = null; await r.body?.cancel(); continue; }
     return readJson(r);
   }

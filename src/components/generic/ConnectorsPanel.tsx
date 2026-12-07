@@ -51,6 +51,39 @@ const STATUS: Record<string, { label: string; cls: string }> = {
 };
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }) : '—');
 
+// Contrôle de lecture des tickets d'une caisse lue ticket par ticket (Eats365, Loyverse), gardé mois par mois sur la
+// connexion (meta.read_checks) à chaque synchro. Cohérence d'une pièce : le total de chaque ticket doit se recouper avec
+// CA net + taxes (+ arrondi, + pourboires). Équipe seulement.
+type MonthCheck = { lus: number; ecarts: number; sans_lignes: number; exemples: string[] };
+const monthName = (p: string) => new Date(`${p.slice(0, 7)}-15T00:00:00Z`).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+function TicketChecks({ provider, checks }: { provider: string; checks: Record<string, MonthCheck> | undefined }) {
+  const months = Object.entries(checks ?? {}).filter(([, c]) => c && c.lus > 0).sort(([a], [b]) => a.localeCompare(b));
+  if (!months.length) return null;
+  const tool = provider === 'loyverse' ? 'Loyverse' : 'Eats365';
+  const total = months.reduce((n, [, c]) => n + c.lus, 0);
+  const gaps = months.filter(([, c]) => c.ecarts > 0);
+  const bare = months.reduce((n, [, c]) => n + (c.sans_lignes ?? 0), 0);
+  const nature = `Contrôle de cohérence de chaque ticket (pièce ${tool}) : son total = CA net + taxes${provider === 'loyverse' ? ', et le CA net tiré des lignes = celui tiré des totaux' : ' (+ arrondi, + pourboires)'}.`;
+  if (!gaps.length) return (
+    <details className="text-xs text-muted-foreground">
+      <summary className="cursor-pointer">Tickets contrôlés : {total.toLocaleString('fr-FR')} sur {months.length} mois, tous cohérents{bare ? ` (${bare} sans détail de lignes, non vérifiables)` : ''}</summary>
+      <p className="mt-1">{nature}</p>
+    </details>
+  );
+  return (
+    <div className="rounded-md border border-warn/30 bg-warn/[0.07] p-2 text-xs space-y-1">
+      <p className="font-medium text-warn">Tickets à vérifier sur {gaps.length} mois — CA net de ces mois à confirmer</p>
+      <p className="text-muted-foreground">{nature}</p>
+      <ul className="space-y-0.5">
+        {gaps.map(([p, c]) => (
+          <li key={p}><span className="capitalize">{monthName(p)}</span> : {c.ecarts} ticket{c.ecarts > 1 ? 's' : ''} sur {c.lus.toLocaleString('fr-FR')} ne se recoupe{c.ecarts > 1 ? 'nt' : ''} pas{c.exemples.length ? <> (n° <span className="font-mono">{c.exemples.join(', ')}</span>{c.ecarts > c.exemples.length ? '…' : ''})</> : null}</li>
+        ))}
+      </ul>
+      <p>À faire : ouvre ces tickets dans le back-office {tool} et compare leur total à leurs lignes (remise, service, taxe incluse). Tant que l'écart dure, le CA net de ces mois reste à confirmer ; la prochaine synchro refait le contrôle.</p>
+    </div>
+  );
+}
+
 export function ConnectorsPanel({ clientId, clientMode = false }: { clientId: string; clientMode?: boolean }) {
   // Espace client : seules les connexions que le client peut faire lui-même (celles qui ont un guide client).
   const providers = clientMode ? PROVIDERS.filter((p) => p.doc.guide.client) : PROVIDERS;
@@ -258,6 +291,7 @@ export function ConnectorsPanel({ clientId, clientMode = false }: { clientId: st
               <span className="text-xs text-muted-foreground">{hint}</span>
               {c && <span className="text-xs text-muted-foreground">{clientMode ? 'reliée' : 'depuis'} le {when(c.created_at)} · {clientMode ? 'dernière lecture' : 'dernière synchro'} {when(c.last_synced_at)}</span>}
               {c?.last_error && <span className="text-xs text-destructive break-words">{clientMode ? 'Un souci de lecture : ton conseiller est prévenu.' : c.last_error}</span>}
+              {c && !clientMode && (p.key === 'eats365' || p.key === 'loyverse') && <TicketChecks provider={p.key} checks={(c.meta as { read_checks?: Record<string, MonthCheck> } | null)?.read_checks} />}
               {clientMode && p.grant && grantInfo && !c && (
                 <div className="rounded-md border bg-muted/40 p-2 text-xs space-y-1">
                   {grantInfo.production_token ? <>

@@ -11,6 +11,7 @@ import { forbidClient, requireStaff } from "../_shared/guard.ts";
 import { counterparty } from "../_shared/parsers.ts";
 import { mergeBankAnchors, replaceBankTransactions, type BankRow } from "../_shared/connectorWrites.ts";
 import { clientTimeZone, monthStartLocal, type ZoneClient } from "../_shared/clientZone.ts";
+import { fetchRetry } from "../_shared/httpRetry.ts";
 
 const NANGO_API_URL = Deno.env.get("NANGO_API_URL") ?? "https://api.nango.dev";
 const NANGO_SECRET_KEY = Deno.env.get("NANGO_SECRET_KEY") ?? "";
@@ -45,7 +46,7 @@ Deno.serve(async (req) => {
     let prefix = PREFIXES[0];
     const call = async (path: string) => {
       for (const p of [prefix, ...PREFIXES.filter((x) => x !== prefix)]) {
-        const r = await fetch(`${NANGO_API_URL}/proxy${p}${path}`, { headers: { Authorization: `Bearer ${NANGO_SECRET_KEY}`, "Connection-Id": conn.nango_connection_id, "Provider-Config-Key": "pennylane" } });
+        const r = await fetchRetry(`${NANGO_API_URL}/proxy${p}${path}`, { headers: { Authorization: `Bearer ${NANGO_SECRET_KEY}`, "Connection-Id": conn.nango_connection_id, "Provider-Config-Key": "pennylane" } });
         if (r.status === 404) continue;
         const t = await r.text();
         if (!r.ok) throw new Error(`Pennylane ${r.status} : ${t.slice(0, 300)}`);

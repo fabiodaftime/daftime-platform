@@ -9,6 +9,7 @@ import { forbidClient, requireStaff } from "../_shared/guard.ts";
 import { parseSalesTable, salesQuery, salesToFacts, type TableData } from "../_shared/shopifyql.ts";
 import { monthFactors } from "../_shared/fx.ts";
 import { clientTimeZone, monthStartLocal, type ZoneClient } from "../_shared/clientZone.ts";
+import { fetchRetry } from "../_shared/httpRetry.ts";
 import { replaceFacts } from "../_shared/connectorWrites.ts";
 
 const NANGO_API_URL = Deno.env.get("NANGO_API_URL") ?? "https://api.nango.dev";
@@ -19,7 +20,7 @@ const API_VERSIONS = ["2026-07", "2026-04", "2026-01", "2025-10"]; // shopifyqlQ
 async function nangoGraphql(connectionId: string, query: string, variables: Record<string, unknown>) {
   let last = "";
   for (const v of API_VERSIONS) {
-    const r = await fetch(`${NANGO_API_URL}/proxy/admin/api/${v}/graphql.json`, {
+    const r = await fetchRetry(`${NANGO_API_URL}/proxy/admin/api/${v}/graphql.json`, {
       method: "POST",
       headers: { Authorization: `Bearer ${NANGO_SECRET_KEY}`, "Connection-Id": connectionId, "Provider-Config-Key": "shopify", "Content-Type": "application/json" },
       body: JSON.stringify({ query, variables }),
@@ -34,6 +35,7 @@ async function nangoGraphql(connectionId: string, query: string, variables: Reco
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
+  let connId: string | null = null; let adminRef: any = null;
   try {
     const guard = await requireStaff(req);
     if (!guard.ok) return json({ error: guard.error }, guard.status);
@@ -57,6 +59,7 @@ Deno.serve(async (req) => {
     const { data: conn } = await admin.from("src_connections").select("id, nango_connection_id, external_account_id")
       .eq("client_id", client_id).eq("provider", "shopify").eq("status", "active").maybeSingle();
     if (!conn?.nango_connection_id) return json({ error: "Aucune boutique Shopify connectée pour ce client." }, 404);
+    connId = conn.id; adminRef = admin;
 
     const q = `query($q: String!) { shopifyqlQuery(query: $q) { tableData { columns { name dataType } rows } parseErrors } shop { myshopifyDomain currencyCode } }`;
     const { version, body: res } = await nangoGraphql(conn.nango_connection_id, q, { q: salesQuery(from, to) });
@@ -89,6 +92,9 @@ Deno.serve(async (req) => {
     return json({ ok: true, shop, api_version: version, months: Object.keys(byMonth).sort(), facts: facts.length, currency: shopCur, factors: fx.factors });
   } catch (e) {
     console.error("shopify-sync:", e);
-    return json({ error: e instanceof Error ? e.message : String(e) }, 500);
+    const msg = e instanceof Error ? e.message : String(e);
+    // L'erreur reste affichée sur la connexion jusqu'à une synchro réussie.
+    if (connId && adminRef) await adminRef.from("src_connections").update({ last_error: msg.slice(0, 500) }).eq("id", connId);
+    return json({ error: msg }, 500);
   }
 });

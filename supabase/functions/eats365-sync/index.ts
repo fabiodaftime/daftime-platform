@@ -10,7 +10,7 @@
 
 import { corsHeaders, json } from "../_shared/cors.ts";
 import { requireDossierAccess } from "../_shared/guard.ts";
-import { pendingMonths } from "../_shared/posFacts.ts";
+import { mergeMonthChecks, pendingMonths } from "../_shared/posFacts.ts";
 import { recalcPosMonths } from "../_shared/posMonths.ts";
 import { clientTimeZone, monthStartLocal, type ZoneClient } from "../_shared/clientZone.ts";
 import { businessDate, checkSale, dayStartMinutes, EATS365_SOURCE, SALES_PAGE, saleToRow, type PosSaleRow, type Sale } from "../_shared/eats365.ts";
@@ -29,7 +29,7 @@ Deno.serve(async (req) => {
   const client_id: string = body.client_id;
   let connId: string | null = null;
   try {
-    const { data: conn } = await admin.from("src_connections").select("id, external_account_id, sync_cursor")
+    const { data: conn } = await admin.from("src_connections").select("id, external_account_id, sync_cursor, meta")
       .eq("client_id", client_id).eq("provider", "eats365").eq("status", "active").maybeSingle();
     if (!conn?.external_account_id) return json({ error: "Aucun restaurant Eats365 rattaché à ce dossier." }, 404);
     connId = conn.id;
@@ -76,9 +76,12 @@ Deno.serve(async (req) => {
 
     // Mois touchés et mois en attente → recalcul depuis les ventes rangées (une vente modifiée a remplacé l'ancienne).
     const months = pendingMonths(cursor.pending, touched, oldest);
-    const { facts, currency, factors } = await recalcPosMonths(admin, { client_id, source: EATS365_SOURCE, doc: `eats365:${code}`, months, currency: info.currency ?? null });
-    // Recalcul réussi : plus rien en attente, l'erreur éventuelle d'une synchro précédente peut s'effacer.
-    await admin.from("src_connections").update({ sync_cursor: { after, pending: [] }, last_synced_at: new Date().toISOString(), last_error: null }).eq("id", conn.id);
+    const { facts, currency, factors, checks: monthly } = await recalcPosMonths(admin, { client_id, source: EATS365_SOURCE, doc: `eats365:${code}`, months, currency: info.currency ?? null });
+    // Recalcul réussi : plus rien en attente, l'erreur éventuelle d'une synchro précédente peut s'effacer ; le contrôle
+    // des tickets de chaque mois recalculé est gardé sur la connexion (affiché dans l'onglet Connecteurs).
+    const meta = (conn.meta as Record<string, unknown> | null) ?? {};
+    await admin.from("src_connections").update({ sync_cursor: { after, pending: [] }, last_synced_at: new Date().toISOString(), last_error: null,
+      meta: { ...meta, read_checks: mergeMonthChecks(meta.read_checks, months, monthly, oldest) } }).eq("id", conn.id);
     return json({ ok: true, more, read, months, facts, currency, factors, checks, day_start: dayStart, time_zone: timeZone, today: businessDate(Date.now(), timeZone, dayStart) });
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);

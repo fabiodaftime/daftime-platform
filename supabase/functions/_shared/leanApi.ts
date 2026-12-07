@@ -7,6 +7,7 @@ import { counterparty } from "./parsers.ts";
 import { uniqueKeys, type AccBalance, type AccTx } from "./accountingBank.ts";
 import { mergeBankAnchors, replaceBankTransactions } from "./connectorWrites.ts";
 import { clientTimeZone, localDate, type ZoneClient } from "./clientZone.ts";
+import { fetchRetry } from "./httpRetry.ts";
 import { accountLabel, bankName, entityState, LEAN_SOURCE, leanHosts, leanSince, leanTxRows, pickBalance, readableAccount, type LeanEnv } from "./lean.ts";
 
 export const LEAN_ENV: LeanEnv = Deno.env.get("LEAN_ENV") === "sandbox" ? "sandbox" : "production";
@@ -46,7 +47,7 @@ export const customerToken = async (customerId: string) => (await mint(`customer
 // Appel authentifié. Les erreurs de Lean gardent leur corps (status CONSENT_EXPIRED, RECONNECT_REQUIRED…).
 export async function lean(path: string, init: { method?: string; body?: unknown } = {}): Promise<Obj> {
   for (let attempt = 0; ; attempt++) {
-    const r = await fetch(`${HOSTS.api}${path}`, {
+    const r = await fetchRetry(`${HOSTS.api}${path}`, {
       method: init.method ?? "GET",
       headers: { Authorization: `Bearer ${await apiToken()}`, Accept: "application/json", ...(init.body !== undefined ? { "Content-Type": "application/json" } : {}) },
       body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
@@ -117,9 +118,10 @@ async function pages(path: string, key: string, query: Record<string, string>): 
     const data = (r.data ?? {}) as Obj;
     items.push(...((Array.isArray(data[key]) ? data[key] : []) as Obj[]));
     const pg = (data.page ?? {}) as Obj;
-    if (Number(pg.total_pages ?? 1) <= page + 1) break;
+    if (Number(pg.total_pages ?? 1) <= page + 1) return { items, status: "OK", detail: {} };
   }
-  return { items, status: "OK", detail: {} };
+  // Plafond atteint : lecture incomplète, rien n'est remplacé (des mouvements réels seraient effacés).
+  throw new Error(`Lean : plus de 20 000 lignes (${key}), lecture incomplète : rien n'a été remplacé.`);
 }
 
 export type ReadResult = { ok: boolean; pending?: boolean; reconnect?: boolean; revoked?: boolean; transactions: number; accounts: string[]; months: string[]; warnings: string[] };
