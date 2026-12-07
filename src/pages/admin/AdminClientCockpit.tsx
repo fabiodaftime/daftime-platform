@@ -47,6 +47,7 @@ import { ConnectorsPanel } from '@/components/generic/ConnectorsPanel';
 import { ClientAccessPanel } from '@/components/generic/ClientAccessPanel';
 import { ReportLayoutPanel } from '@/components/generic/ReportLayoutPanel';
 import { ClientRatiosPanel } from '@/components/generic/ClientRatiosPanel';
+import { brandIsSet, fullSiteUrl, sameSite, siteFollowUp, type SiteSide } from '@/lib/siteLink';
 import { invokeFn, currentPeriod, shiftPeriod, periodLabel, DASHBOARD_STATUSES, STATUS_LABELS, logActivity, deleteClient } from '@/lib/genericApi';
 import { CLIENT_CATEGORIES } from '@/lib/staff';
 import { extractTextFromFile } from '@/lib/extractText';
@@ -204,7 +205,7 @@ export default function AdminClientCockpit() {
     'save-sd': 'Enregistrement', 'save-corrections': 'Enregistrement des corrections', status: 'Changement de statut',
     files: 'Mise à jour des fichiers', classify: 'Classement des fichiers', decide: 'Enregistrement de ta décision', 'answer-missing': 'Mise à jour des données', counterparties: 'Qualification des contreparties', structured: 'Enregistrement des réponses',
     guidance: 'Enregistrement des consignes', ingest: 'Analyse de la transcription',
-    'extract-file': 'Extraction du fichier', context: 'Lecture du contexte', 'context-site': 'Lecture du site du client', 'context-web': 'Recherche sur le web',
+    'extract-file': 'Extraction du fichier', context: 'Lecture du contexte', 'context-site': 'Lecture du site du client', 'brand-site': 'Analyse de la charte du site', 'context-web': 'Recherche sur le web',
   };
 
   // Extrait le texte d'un fichier joint (txt/md/docx/pdf) et l'ajoute au champ cible.
@@ -280,7 +281,8 @@ export default function AdminClientCockpit() {
   useEffect(() => { loadClient(); loadContext(); }, [loadClient, loadContext]);
   useEffect(() => { loadFiles(); loadStandardized(); loadDashboard(); }, [loadFiles, loadStandardized, loadDashboard]);
   useEffect(() => { setGuidanceText(client?.dashboard_guidance ?? ''); }, [client]);
-  // Adresse du site : celle déjà lue pour le contexte, sinon celle donnée pour la charte graphique (Personnalisation).
+  // Adresse du site : une par dossier. Celle déjà lue pour le contexte, sinon celle donnée pour la charte graphique.
+  useEffect(() => { setSiteUrl(''); }, [id]);
   useEffect(() => { setSiteUrl((u) => u || (currentContext as any)?.data?.site?.url || (client as any)?.brand?.site_url || ''); }, [client, currentContext]);
   // La génération écrit sa note d'adaptation dans le contexte → rechargé à chaque nouvelle version du dashboard.
   useEffect(() => { if (dash?.id) loadContext(); }, [dash?.id, loadContext]);
@@ -346,11 +348,33 @@ export default function AdminClientCockpit() {
     await loadContext();
     return res?.summary;
   });
-  // Étayer le contexte en dehors du call : le site du client (déjà donné pour la charte), puis une recherche sur son nom.
-  const readSite = () => run('context-site', async () => {
-    const res = await invokeFn<{ summary?: string }>('extract-context', { client_id: id, url: siteUrl.trim() });
-    await loadContext();
-    return res?.summary;
+  // Le site du client sert deux fois : au contexte (ce qu'il dit de lui) et à la charte graphique (Personnalisation).
+  // Une seule adresse pour le dossier : donnée d'un côté, elle lance aussi l'autre s'il n'a pas encore été fait.
+  const siteState = { brand: client?.brand, contextSiteUrl: (currentContext as any)?.data?.site?.url as string | undefined };
+  const siteOther = (from: SiteSide) => siteFollowUp(from, siteUrl, siteState);
+  const runSite = (from: SiteSide) => run(from === 'context' ? 'context-site' : 'brand-site', async () => {
+    const url = fullSiteUrl(siteUrl);
+    if (!url) throw new Error('Adresse du site invalide (exemple : https://site-du-client.com).');
+    setSiteUrl(url);
+    const other = siteFollowUp(from, url, siteState);
+    const readForContext = async () => {
+      const res = await invokeFn<{ summary?: string }>('extract-context', { client_id: id, url });
+      await loadContext();
+      return res?.summary || 'Site lu pour le contexte.';
+    };
+    const readForBrand = async () => {
+      const res = await invokeFn<{ brand: Record<string, unknown> }>('extract-brand', { client_id: id, url });
+      setClient((c) => (c ? { ...c, brand: res.brand } : c));
+      return 'Charte graphique déduite du site.';
+    };
+    const job = (side: SiteSide) => (side === 'context' ? readForContext() : readForBrand());
+    // Les deux lectures sont indépendantes (contexte d'un côté, charte de l'autre) : lancées ensemble.
+    const [main, side] = await Promise.allSettled([job(from), other ? job(other) : Promise.resolve('')]);
+    const why = (r: PromiseRejectedResult) => (r.reason instanceof Error ? r.reason.message : String(r.reason));
+    const otherName = other === 'brand' ? 'La charte graphique' : 'Le contexte';
+    if (main.status === 'rejected') throw new Error(why(main) + (other && side.status === 'fulfilled' ? ` En revanche : ${side.value}` : ''));
+    if (!other) return `${main.value} ${from === 'context' ? 'Charte graphique déjà en place : non modifiée.' : 'Ce site était déjà lu pour le contexte.'}`;
+    return side.status === 'fulfilled' ? `${main.value} ${side.value}` : `${main.value} ${otherName} n'a pas suivi : ${why(side)}`;
   });
   const searchWeb = () => run('context-web', async () => {
     const res = await invokeFn<{ summary?: string }>('extract-context', { client_id: id, search: true });
@@ -862,7 +886,7 @@ export default function AdminClientCockpit() {
   const validated = !!editData?.meta?.validated;
   const published = dash?.status === 'publie';
   // Synthèse pour la page d'accueil de la fiche.
-  const charteSet = !!(client?.brand?.colors?.primary || (Array.isArray(client?.brand?.palette) && client.brand.palette.length));
+  const charteSet = brandIsSet(client?.brand);
   // Le fil du mois : les cinq étapes de production, dans l'ordre, avec l'onglet où chacune se fait. Affiché en haut
   // de chaque onglet (on sait toujours où on en est) et détaillé sur l'accueil du dossier.
   type Tab = typeof tab;
@@ -1543,10 +1567,19 @@ export default function AdminClientCockpit() {
                       <div className="mt-2 flex gap-2">
                         <input value={siteUrl} onChange={(e) => setSiteUrl(e.target.value)} placeholder="https://site-du-client.com"
                           className="flex-1 min-w-0 bg-background border rounded px-2.5 py-1.5 text-sm outline-none focus:ring-2 focus:ring-primary/30" />
-                        <Button size="sm" variant="outline" onClick={readSite} disabled={!!busy || !siteUrl.trim()}>
+                        <Button size="sm" variant="outline" onClick={() => runSite('context')} disabled={!!busy || !siteUrl.trim()}>
                           {busy === 'context-site' ? <><Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />Lecture…</> : 'Lire le site'}
                         </Button>
                       </div>
+                      {!!siteUrl.trim() && (
+                        <p className="text-xs text-muted-foreground mt-2">
+                          {siteOther('context') === 'brand'
+                            ? <>Même adresse que dans <button type="button" className="underline hover:text-foreground" onClick={() => setTab('custom')}>Personnalisation</button> : la charte graphique sera déduite du site en même temps.</>
+                            : brandIsSet(client?.brand)
+                              ? <>Même adresse que dans <button type="button" className="underline hover:text-foreground" onClick={() => setTab('custom')}>Personnalisation</button> : {sameSite(client?.brand?.site_url, siteUrl) ? 'la charte graphique vient déjà de ce site.' : 'la charte graphique est déjà en place, elle ne sera pas modifiée.'}</>
+                              : null}
+                        </p>
+                      )}
                     </div>
                     <div className="rounded-lg border p-3">
                       <div className="flex items-center gap-1.5 text-sm font-medium"><Search className="w-4 h-4 text-primary" />Recherche sur le web</div>
@@ -1586,7 +1619,11 @@ export default function AdminClientCockpit() {
             <div className="grid gap-5 items-start 2xl:grid-cols-2">
               <div className="space-y-5 min-w-0">
                 <Section icon={<Palette className="w-4 h-4" />} title="Charte graphique">
-                  <BrandPanel clientId={id!} brand={client.brand} onChange={(b) => setClient({ ...client, brand: b })} />
+                  <BrandPanel clientId={id!} brand={client.brand} onChange={(b) => setClient({ ...client, brand: b })}
+                    siteUrl={siteUrl} onSiteUrl={setSiteUrl} onAnalyzeSite={() => runSite('brand')} siteBusy={busy === 'brand-site'} locked={!!busy}
+                    siteHint={!siteUrl.trim() ? null : siteOther('brand') === 'context'
+                      ? <>Même adresse que dans <button type="button" className="underline hover:text-foreground" onClick={() => setTab('context')}>Contexte</button> : le site sera lu en même temps pour compléter ce que l'on sait du client.</>
+                      : <>Même adresse que dans <button type="button" className="underline hover:text-foreground" onClick={() => setTab('context')}>Contexte</button> : ce site y est déjà lu.</>} />
                 </Section>
                 <Section icon={<BookOpen className="w-4 h-4" />} title="Consignes du rapport (reprises chaque mois)">
                   <p className="text-sm text-muted-foreground mb-3">

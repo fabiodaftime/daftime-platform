@@ -1,14 +1,19 @@
 // Panneau "Charte graphique" : déduit la DA du client (screenshot/PDF/URL) via extract-brand,
 // affiche un aperçu éditable (couleurs + polices) et enregistre dans clients.brand.
-import { useEffect, useState } from 'react';
+// L'adresse du site est celle du dossier, partagée avec l'onglet Contexte : c'est la fiche client qui lance
+// l'analyse (et, du même geste, la lecture du site pour le contexte).
+import { useEffect, useState, type ReactNode } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { invokeFn, fileToBase64 } from '@/lib/genericApi';
 
-export function BrandPanel({ clientId, brand, onChange }: { clientId: string; brand: any; onChange: (b: any) => void }) {
+export function BrandPanel({ clientId, brand, onChange, siteUrl, onSiteUrl, onAnalyzeSite, siteBusy = false, locked = false, siteHint }: {
+  clientId: string; brand: any; onChange: (b: any) => void;
+  siteUrl: string; onSiteUrl: (url: string) => void; onAnalyzeSite: () => void;
+  siteBusy?: boolean; locked?: boolean; siteHint?: ReactNode;
+}) {
   const [local, setLocal] = useState<any>(brand ?? {});
-  const [url, setUrl] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -57,13 +62,14 @@ export function BrandPanel({ clientId, brand, onChange }: { clientId: string; br
           </span>
         </label>
         <div className="flex items-center gap-2">
-          <Input placeholder="https://site-du-client.com" value={url} onChange={(e) => setUrl(e.target.value)} className="w-64" />
-          <Button variant="outline" size="sm" disabled={busy || !url.trim()} onClick={() => runExtract({ url: url.trim() })}>
+          <Input placeholder="https://site-du-client.com" value={siteUrl} onChange={(e) => onSiteUrl(e.target.value)} className="w-64" />
+          <Button variant="outline" size="sm" disabled={busy || locked || !siteUrl.trim()} onClick={onAnalyzeSite}>
             Analyser l'URL
           </Button>
         </div>
-        {busy && <span className="text-sm text-muted-foreground">Analyse de la charte…</span>}
+        {(busy || siteBusy) && <span className="text-sm text-muted-foreground">Analyse de la charte…</span>}
       </div>
+      {siteHint && <p className="text-xs text-muted-foreground">{siteHint}</p>}
       {error && <p className="text-sm text-destructive">{error}</p>}
 
       {/* Aperçu / édition */}
