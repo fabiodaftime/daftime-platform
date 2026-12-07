@@ -74,7 +74,7 @@ export function AuditDeep({ data, period, prevMonths, activity, currency, foreca
   onSave: (patch: AuditPatch) => Promise<void> | void;
   onOpenRow: (id: string, file?: string) => void;
   /** Pièces déposées du mois : une pièce citée par un recoupement s'ouvre dans le tiroir, sans quitter l'écran. */
-  files?: { id: string; original_name: string | null }[];
+  files?: { id: string; original_name: string | null; detected?: { kind?: string | null } | null; doc_role?: string | null }[];
 }) {
   const [doc, setDoc] = useState<{ file_id: string; file: string } | null>(null);
   const fileId = (name: string) => files?.find((f) => f.original_name === name)?.id;
@@ -83,7 +83,9 @@ export function AuditDeep({ data, period, prevMonths, activity, currency, foreca
     rows: rowsOf(data), period, activity, currency,
     prev: prevMonths.map((m) => ({ period: m.period, rows: rowsOf(m.data) })),
     forecast, cashEvents, benchOverrides, controls: data?.controls, documents: data?.meta?.documents, flags: data?.flags, materiality: review?.materiality,
-  }), [data, period, activity, currency, prevMonths, forecast, cashEvents, benchOverrides, review?.materiality]);
+    // Les relevés bancaires sont lus à part : leur type vient de la pièce déposée (ou de son rôle, sur les dossiers anciens).
+    pieces: (files ?? []).filter((f) => f.original_name && f.doc_role !== 'ignore').map((f) => ({ file: f.original_name as string, kind: f.detected?.kind ?? (f.doc_role === 'bank' ? 'bank' : null) })),
+  }), [data, period, activity, currency, prevMonths, forecast, cashEvents, benchOverrides, review?.materiality, files]);
   const open = openPoints(file, review);
   const suggestion = suggestOpinion(file, review);
   const toReview = file.posts.filter(needsReview);
