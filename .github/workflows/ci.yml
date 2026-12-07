@@ -44,6 +44,9 @@ jobs:
       # Lint : avertissement seulement (≈ 800 erreurs anciennes). À resserrer quand le compte sera tombé à zéro.
       - name: Lint (avertissement, non bloquant)
         run: |
+          # Les erreurs anciennes ne deviennent pas des annotations rouges sur la PR : seul le compte est signalé.
+          echo "::remove-matcher owner=eslint-stylish::"
+          echo "::remove-matcher owner=eslint-compact::"
           if npx eslint . > lint.txt 2>&1; then
             echo "Lint : aucune erreur."
           else
@@ -68,6 +71,10 @@ jobs:
       - name: Contrôles Digit, PC Group (cumuls, cohérence, tests)
         run: |
           set +e
+          # Échecs connus : signalés en avertissements, sans annotations rouges sur la PR.
+          echo "::remove-matcher owner=tsc::"
+          echo "::remove-matcher owner=eslint-stylish::"
+          echo "::remove-matcher owner=eslint-compact::"
           echo "### Anciens tableaux (non bloquant)" >> "$GITHUB_STEP_SUMMARY"
           run() {
             label="$1"; shift
@@ -81,5 +88,5 @@ jobs:
           }
           run "Cumuls Digit (validate:ytd)" npm run validate:ytd
           run "Cohérence Digit et PC Group (audit:coherence)" npm run audit:coherence
-          run "Tests des anciens tableaux" env ANCIENS_TABLEAUX=1 npx vitest run
+          run "Tests des anciens tableaux" env ANCIENS_TABLEAUX=1 npx vitest run --reporter=default
           exit 0
