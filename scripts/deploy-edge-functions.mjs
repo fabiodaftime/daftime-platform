@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Déploie les edge functions PLATFORM-ONLY via l'API Management Supabase (la CLI n'est pas requise).
 //   node scripts/deploy-edge-functions.mjs --changed <base-sha>   → seulement celles touchées depuis <base-sha>
+//   node scripts/deploy-edge-functions.mjs --changed <base-sha> a b → celles touchées depuis <base-sha>, plus a et b
 //   node scripts/deploy-edge-functions.mjs standardize-data chat-standardize
 //   node scripts/deploy-edge-functions.mjs --check       → contrôles seuls (toutes les fonctions), sans rien déployer
 //   ajouter --dry pour lister (et compiler) sans déployer.
@@ -105,7 +106,10 @@ if (ci >= 0) {
     process.exit(1);
   }
   const abs = new Set(changed.map((f) => path.resolve(ROOT, f)));
-  slugs = Object.keys(PLATFORM).filter((s) => existsSync(path.join(FN_DIR, s, "index.ts")) && [...depsOf(s)].some((f) => abs.has(f)));
+  const touched = Object.keys(PLATFORM).filter((s) => existsSync(path.join(FN_DIR, s, "index.ts")) && [...depsOf(s)].some((f) => abs.has(f)));
+  // Noms donnés en plus de --changed (lancement manuel) : ajoutés aux fonctions touchées, jamais à leur place.
+  const asked = args.filter((a, i) => !a.startsWith("--") && i !== ci + 1);
+  slugs = [...new Set([...touched, ...asked])];
   console.log(`Fichiers modifiés : ${changed.length} → fonctions à déployer : ${slugs.join(", ") || "aucune"}`);
 } else {
   slugs = args.filter((a) => !a.startsWith("--"));

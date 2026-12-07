@@ -27,9 +27,10 @@ on:
         required: true
 
 # Un verrou par branche : le test d'une PR n'annule jamais un déploiement de main en attente (et une PR
-# relancée annule son propre test précédent). Sur main, une exécution à la fois ; si GitHub annule une
-# exécution en attente (fusions rapprochées), la suivante compare au dernier déploiement réussi et reprend
-# donc aussi les fonctions de l'exécution annulée.
+# relancée annule son propre test précédent). Sur main, une exécution à la fois ; GitHub ne garde qu'une
+# exécution en attente et annule la précédente (fusions rapprochées, ou lancement manuel arrivé derrière un
+# push). La suivante, push ou manuelle, compare au dernier déploiement réussi par push et reprend donc aussi
+# les fonctions de l'exécution annulée.
 concurrency:
   group: edge-functions-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -64,9 +65,10 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: '20', cache: 'npm' }
       - run: npm ci # esbuild et typescript : chaque fonction est recompilée juste avant son envoi
+      # Pas sur un lancement manuel d'une autre branche : seules les fonctions demandées partent alors.
       - name: Retrouver le dernier déploiement réussi
         id: base
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' || github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
           BEFORE: ${{ github.event.before }}
@@ -76,9 +78,11 @@ jobs:
                          --status success --limit 30 --json headSha --jq '.[].headSha'); do
             if git merge-base --is-ancestor "$sha" HEAD 2>/dev/null; then base="$sha"; break; fi
           done
-          if [ -z "$base" ]; then
+          if [ -z "$base" ] && [ -n "$BEFORE" ]; then
             base="$BEFORE"
             echo "::warning title=Déploiement::Aucun déploiement réussi retrouvé : comparaison au commit précédent ($base)."
+          elif [ -z "$base" ]; then
+            echo "::warning title=Déploiement::Aucun déploiement réussi retrouvé : seules les fonctions demandées partent."
           fi
           echo "Base de comparaison : $base (dernier déploiement réussi)"
           echo "sha=$base" >> "$GITHUB_OUTPUT"
@@ -87,8 +91,16 @@ jobs:
         env:
           BASE: ${{ steps.base.outputs.sha }}
         run: node scripts/deploy-edge-functions.mjs --changed "$BASE"
-      - name: Déployer les fonctions demandées
+      # Lancement manuel : les fonctions demandées, plus celles modifiées depuis le dernier déploiement réussi
+      # par push (un push mis en attente puis annulé par ce lancement n'est ainsi jamais perdu).
+      - name: Déployer les fonctions demandées (et celles en attente de déploiement)
         if: github.event_name == 'workflow_dispatch'
         env:
+          BASE: ${{ steps.base.outputs.sha }}
           FUNCTIONS: ${{ github.event.inputs.functions }}
-        run: node scripts/deploy-edge-functions.mjs $FUNCTIONS
+        run: |
+          if [ -n "$BASE" ]; then
+            node scripts/deploy-edge-functions.mjs --changed "$BASE" $FUNCTIONS
+          else
+            node scripts/deploy-edge-functions.mjs $FUNCTIONS
+          fi

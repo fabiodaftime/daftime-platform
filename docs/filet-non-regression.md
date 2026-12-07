@@ -25,12 +25,12 @@ Règle : **la CI ne passe au rouge que pour une vraie régression.** Un test qui
 
 1. **Tests du moteur** : `npx vitest run supabase/functions/_shared`.
 2. **Compilation de toutes les fonctions** : `node scripts/deploy-edge-functions.mjs --check`. Chaque fonction est assemblée avec esbuild (`index.ts` + `_shared`). Le code assemblé passe ensuite au contrôle des noms non déclarés de TypeScript (seuls `Deno` et `EdgeRuntime` sont permis). Le contrôle vérifie aussi que `supabase/config.toml` et la liste blanche sont d'accord.
-3. **Déploiement** des fonctions touchées **depuis le dernier déploiement réussi**, et non depuis le commit précédent. Une exécution annulée par GitHub (deux fusions rapprochées) ou en échec est donc reprise par la suivante. Chaque fonction est recompilée juste avant son envoi : une seule en échec, et rien ne part. Puis chaque fonction déployée est appelée : un 5xx ou `BOOT_ERROR` fait échouer le job.
+3. **Déploiement** des fonctions touchées **depuis le dernier déploiement réussi** (par push), et non depuis le commit précédent. Une exécution en échec, ou annulée par GitHub, est donc reprise par la suivante. GitHub ne garde qu'une exécution en attente par branche : deux fusions rapprochées, ou un lancement manuel arrivé derrière une fusion, annulent l'exécution en attente. Chaque fonction est recompilée juste avant son envoi : une seule en échec, et rien ne part. Puis chaque fonction déployée est appelée : un 5xx ou `BOOT_ERROR` fait échouer le job.
 
 Commandes utiles :
 - `node scripts/deploy-edge-functions.mjs --check` : contrôles seuls, sans rien déployer.
 - `node scripts/deploy-edge-functions.mjs --changed <sha> --dry` : ce qui partirait depuis `<sha>`, compilé, sans rien déployer.
-- `gh workflow run edge-functions.yml --repo fabiodaftime/daftime-platform --ref main -f functions="<slugs>"` : déployer des fonctions nommées.
+- `gh workflow run edge-functions.yml --repo fabiodaftime/daftime-platform --ref main -f functions="<slugs>"` : déployer des fonctions nommées. Sur `main`, les fonctions modifiées depuis le dernier déploiement réussi partent aussi : un push annulé par ce lancement n'est jamais perdu (le 7 déc., un lancement manuel avait remplacé le push de #146 et laissé `generate-dashboard`, `restyle-dashboard`, `dashboard-chat` et `stripe-advisory-webhook` en retard). Sur une autre branche, seules les fonctions nommées partent.
 
 `verify_jwt` (« la fonction exige-t-elle une session connectée ? ») :
 - La source est la liste blanche de `scripts/deploy-edge-functions.mjs`, avec la raison de chaque réglage.
