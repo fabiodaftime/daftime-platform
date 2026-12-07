@@ -75,7 +75,7 @@ export function readFacts(facts: Fact[]): Record<string, number> {
 // Sources bancaires LUES PAR API (connecteurs comptables) : préférées au relevé déposé, jamais les deux.
 // Chaque connecteur écrit ses transactions brutes sous sa propre source, puis le moteur les relit toutes pareil.
 export const API_BANK_SOURCES = ["pennylane_api", "xero_api", "quickbooks_api", "zoho_books_api", "lean_api", "airwallex_api", "finverse_api"] as const;
-export const API_BANK_LABELS: Record<string, string> = { pennylane_api: "Pennylane", xero_api: "Xero", quickbooks_api: "QuickBooks", zoho_books_api: "Zoho Books", lean_api: "Lean (banque en direct)", airwallex_api: "Airwallex (en direct)", finverse_api: "Finverse (banque en direct)" };
+export const API_BANK_LABELS: Record<string, string> = { pennylane_api: "Pennylane", xero_api: "Xero", quickbooks_api: "QuickBooks", zoho_books_api: "Zoho Books", lean_api: "Banque en direct Émirats (Lean)", airwallex_api: "Banque en direct Airwallex", finverse_api: "Banque en direct Hong Kong (Finverse)" };
 export const isApiBankSource = (s: string | null | undefined): boolean => (API_BANK_SOURCES as readonly string[]).includes(String(s ?? ""));
 // Banques reliées EN DIRECT (relevé de la banque, pas des écritures comptables).
 export const DIRECT_BANK_SOURCES = ["lean_api", "airwallex_api", "finverse_api"] as const;

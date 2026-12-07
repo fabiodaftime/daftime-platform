@@ -1,9 +1,10 @@
-// Sources CONNECTÉES d'un dossier : état des connexions + bouton pour en brancher une.
-// Par Nango (le jeton OAuth ne transite jamais par nous ; le webhook nango-webhook enregistre la connexion
-// à la fin du parcours) ou en DIRECT pour les sources absentes de Nango (Foodics : jeton dans Supabase Vault,
-// parcours sur les pages /connect/foodics ; Airwallex : compte relié en OAuth, retour sur /connect/airwallex/callback ;
-// Loyverse : jeton collé par le restaurant ; Airwallex peut aussi être relié par une clé API en lecture seule). Banques des Émirats en direct par Lean : carte à part (LeanBankCard),
-// plusieurs banques par dossier ; banques de Hong Kong en direct par Finverse : carte à part (FinverseBankCard), même principe.
+// Sources CONNECTÉES d'un dossier : état des connexions + bouton pour en brancher une, rangées par famille (banques en
+// direct, logiciels comptables, caisses, boutiques). Noms, familles et guides : src/lib/connectorCatalog.ts ; le lien
+// « Guide » de chaque carte ouvre la marche à suivre (ConnectorGuide), côté cabinet et côté client.
+// Par Nango (le jeton OAuth ne transite jamais par nous ; le webhook nango-webhook enregistre la connexion à la fin du
+// parcours) ou en DIRECT pour les sources absentes de Nango (Foodics : jeton dans Supabase Vault, parcours sur les pages
+// /connect/foodics ; Airwallex : clé API en lecture seule ou compte relié en OAuth ; Loyverse : jeton collé par le
+// restaurant). Banques des Émirats (Lean) et de Hong Kong (Finverse) : cartes à part, plusieurs banques par dossier.
 import { useCallback, useEffect, useState } from 'react';
 import Nango from '@nangohq/frontend';
 import { supabase } from '@/integrations/supabase/client';
@@ -15,41 +16,31 @@ import { startAirwallexConnect } from '@/lib/airwallexConnect';
 import { LOYVERSE_TOKEN_PAGE } from '@/lib/loyverse';
 import { LeanBankCard, type LeanConn } from '@/components/generic/LeanBankCard';
 import { FinverseBankCard } from '@/components/generic/FinverseBankCard';
+import { ConnectorGuide } from '@/components/generic/ConnectorGuide';
+import { CONNECTORS, KIND_LABELS, KIND_ORDER, connectorTitle, type ConnectorDoc } from '@/lib/connectorCatalog';
 
 type Conn = LeanConn & { updated_at?: string | null };
-// sync : fonction appelée par « Synchroniser » (défaut `${key}-sync`) ; body : champs ajoutés à l'appel ;
+// Le NOM, la famille et le guide de chaque connexion viennent du catalogue (src/lib/connectorCatalog.ts) ; ici, seulement
+// son comportement. sync : fonction appelée par « Synchroniser » (défaut `${key}-sync`) ; body : champs ajoutés à l'appel ;
 // direct : branchement hors Nango (page de l'éditeur, puis retour sur /connect/<key>/callback).
 // grant : la source donne accès depuis SON portail (Eats365) ; l'équipe rattache ensuite le restaurant au dossier.
 // token : le restaurant crée un jeton dans son logiciel et le colle ici (Loyverse) ; il est gardé chiffré côté serveur.
 // bank : banque en direct (Airwallex) ; removable : bouton « Délier » (mouvements, ventes et soldes lus retirés du dossier).
-type Provider = { key: string; label: string; hint: string; sync?: string; body?: Record<string, unknown>; direct?: boolean; grant?: boolean; token?: boolean; bank?: boolean; removable?: boolean };
+type Behaviour = { sync?: string; body?: Record<string, unknown>; direct?: boolean; grant?: boolean; token?: boolean; bank?: boolean; removable?: boolean };
+type Provider = Behaviour & { key: string; short: string; doc: ConnectorDoc };
 const BANK_VIA_ACCOUNTING = { sync: 'accounting-bank-sync' };
-const PROVIDERS: Provider[] = [
-  { key: 'lean', label: 'Banque en direct (Lean)', hint: 'banques des Émirats en open finance (Al Tareq) : relevé ligne par ligne et soldes, plusieurs banques par dossier', direct: true },
-  { key: 'finverse', label: 'Banques Hong Kong en direct (Finverse)', hint: 'banques de Hong Kong en open banking (HSBC, Hang Seng, Bank of China HK, Standard Chartered, DBS…) : relevé ligne par ligne et soldes, plusieurs banques par dossier', direct: true },
-  { key: 'airwallex', label: 'Airwallex', hint: 'compte Airwallex en direct (Hong Kong, Émirats…) : mouvements et soldes de toutes les devises, sans passer par le logiciel comptable', direct: true, bank: true, removable: true, token: true },
-  { key: 'xero', label: 'Xero', hint: 'relevés et soldes de tous les comptes bancaires (Hong Kong : HSBC, Hang Seng, DBS, Airwallex…), ventes et charges du compte de résultat pour recouper le mois', ...BANK_VIA_ACCOUNTING, body: { provider: 'xero' } },
-  { key: 'quickbooks', label: 'QuickBooks', hint: 'mouvements et soldes bancaires (Émirats : Emirates NBD, FAB, ADCB, DIB, RAKBANK…), ventes et charges du compte de résultat pour recouper le mois', ...BANK_VIA_ACCOUNTING, body: { provider: 'quickbooks' } },
-  { key: 'zoho-books', label: 'Zoho Books', hint: 'relevés et soldes bancaires (Émirats : Mashreq, Wio…), ventes et charges du compte de résultat pour recouper le mois, centre de données .ae compris', ...BANK_VIA_ACCOUNTING, body: { provider: 'zoho-books' } },
-  { key: 'foodics', label: 'Foodics', hint: 'caisse : CA net, remises, livraison, couverts et jours d\'ouverture, mois par mois (Émirats, Arabie saoudite)', direct: true },
-  { key: 'eats365', label: 'Eats365', hint: 'caisse (Hong Kong) : CA net, service charge, livraison, couverts et jours d\'ouverture, recalculés ticket par ticket', direct: true, grant: true },
-  { key: 'loyverse', label: 'Loyverse', hint: 'caisse (cafés, petits restaurants, Émirats et Hong Kong) : CA net, remises, livraison et jours d\'ouverture, recalculés reçu par reçu', direct: true, token: true },
-  { key: 'pennylane', label: 'Pennylane', hint: 'transactions et soldes bancaires (le client colle un jeton API en lecture)' },
-  { key: 'shopify', label: 'Shopify', hint: 'ventes, produits, stock, versements Shopify Payments' },
-];
-// Espace client : le client branche lui-même son logiciel comptable et sa caisse (les autres sources passent par l'équipe).
-const CLIENT_KEYS = new Set(['lean', 'finverse', 'airwallex', 'xero', 'quickbooks', 'zoho-books', 'foodics', 'eats365', 'loyverse']);
-const CLIENT_HINT: Record<string, string> = {
-  lean: 'ta banque aux Émirats, en direct : mouvements et soldes de tes comptes, sans passer par ton logiciel comptable',
-  finverse: 'ta banque à Hong Kong (HSBC, Hang Seng, Bank of China…), en direct : mouvements et soldes de tes comptes, sans passer par ton logiciel comptable',
-  airwallex: 'ton compte Airwallex, en direct : mouvements et soldes de toutes tes devises',
-  xero: 'ta banque telle qu\'elle est saisie dans Xero (comptes, mouvements, soldes) et ton compte de résultat du mois : ventes et charges',
-  quickbooks: 'ta banque telle qu\'elle est saisie dans QuickBooks (comptes, mouvements, soldes) et ton compte de résultat du mois : ventes et charges',
-  'zoho-books': 'tes comptes bancaires Zoho Books (mouvements et soldes) et ton compte de résultat du mois : ventes et charges',
-  foodics: 'ta caisse Foodics : ventes, couverts et livraison, mois par mois',
-  eats365: 'ta caisse Eats365 : ventes, couverts et livraison, mois par mois',
-  loyverse: 'ta caisse Loyverse : ventes, remises et livraison, mois par mois',
+const BEHAVIOUR: Record<string, Behaviour> = {
+  lean: { direct: true },
+  finverse: { direct: true },
+  airwallex: { direct: true, bank: true, removable: true, token: true },
+  xero: { ...BANK_VIA_ACCOUNTING, body: { provider: 'xero' } },
+  quickbooks: { ...BANK_VIA_ACCOUNTING, body: { provider: 'quickbooks' } },
+  'zoho-books': { ...BANK_VIA_ACCOUNTING, body: { provider: 'zoho-books' } },
+  foodics: { direct: true },
+  eats365: { direct: true, grant: true },
+  loyverse: { direct: true, token: true },
 };
+const PROVIDERS: Provider[] = CONNECTORS.map((c) => ({ key: c.key, short: c.short, doc: c, ...(BEHAVIOUR[c.key] ?? {}) }));
 type Pending = { id: string; provider: string; shop: string | null; nango_connection_id: string; created_at: string };
 const STATUS: Record<string, { label: string; cls: string }> = {
   active: { label: 'connectée', cls: 'bg-emerald-100 text-emerald-800' },
@@ -60,7 +51,10 @@ const STATUS: Record<string, { label: string; cls: string }> = {
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }) : '—');
 
 export function ConnectorsPanel({ clientId, clientMode = false }: { clientId: string; clientMode?: boolean }) {
-  const providers = clientMode ? PROVIDERS.filter((p) => CLIENT_KEYS.has(p.key)) : PROVIDERS;
+  // Espace client : seules les connexions que le client peut faire lui-même (celles qui ont un guide client).
+  const providers = clientMode ? PROVIDERS.filter((p) => p.doc.guide.client) : PROVIDERS;
+  const audience = clientMode ? 'client' : 'team';
+  const groups = KIND_ORDER.map((k) => ({ kind: k, items: providers.filter((p) => p.doc.kind === k) })).filter((g) => g.items.length);
   const [conns, setConns] = useState<Conn[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
@@ -177,19 +171,19 @@ export function ConnectorsPanel({ clientId, clientMode = false }: { clientId: st
       const r = await invokeFn<{ ok?: boolean; merchant?: string; account?: string; stores?: string[]; error?: string }>(`${p.key}-connect`, { action: 'save', client_id: clientId, ...body });
       if (!r?.ok) throw new Error(r?.error ?? (p.key === 'airwallex' ? 'Clé refusée.' : 'Jeton refusé.'));
       setTokenFor(null); setTokenValue(''); setKeyId('');
-      setMsg({ kind: 'ok', text: `${r.merchant ?? r.account ?? p.label} relié${r.stores?.length ? ` (${r.stores.join(', ')})` : ''}. ${p.bank ? 'Lecture des mouvements…' : 'Lecture des reçus…'}` });
+      setMsg({ kind: 'ok', text: `${r.merchant ?? r.account ?? p.short} relié${r.stores?.length ? ` (${r.stores.join(', ')})` : ''}. ${p.bank ? 'Lecture des mouvements…' : 'Lecture des reçus…'}` });
       await load();
       await sync(p);
     } catch (e) { setMsg({ kind: 'err', text: e instanceof Error ? e.message : String(e) }); setBusy(null); }
   };
 
   const unlink = async (p: Provider) => {
-    if (!window.confirm(`Délier ${p.label} ? ${p.bank ? 'Ses mouvements et soldes lus' : 'Ses ventes lues'} seront retirés du dossier.`)) return;
+    if (!window.confirm(`Délier ${p.short} ? ${p.bank ? 'Ses mouvements et soldes lus' : 'Ses ventes lues'} seront retirés du dossier.`)) return;
     setBusy(`remove:${p.key}`); setMsg(null);
     try {
       const r = await invokeFn<{ ok?: boolean; error?: string }>(`${p.key}-connect`, { action: 'remove', client_id: clientId });
       if (!r?.ok) throw new Error(r?.error ?? 'Suppression refusée.');
-      setMsg({ kind: 'ok', text: `${p.label} délié.` });
+      setMsg({ kind: 'ok', text: `${p.short} délié.` });
     } catch (e) { setMsg({ kind: 'err', text: e instanceof Error ? e.message : String(e) }); }
     finally { setBusy(null); await load(); }
   };
@@ -235,19 +229,32 @@ export function ConnectorsPanel({ clientId, clientMode = false }: { clientId: st
 
   return (
     <div>
+      <div className="space-y-5">
+      {groups.map((g) => (
+      <section key={g.kind}>
+        <div className="flex flex-wrap items-baseline gap-x-3 mb-2">
+          <h3 className="text-xs font-semibold uppercase tracking-wide">{KIND_LABELS[g.kind][audience]}</h3>
+          <span className="text-xs text-muted-foreground">{KIND_LABELS[g.kind].hint}</span>
+        </div>
       <ul className={`grid gap-3 sm:grid-cols-2 xl:grid-cols-3 ${clientMode ? '' : '2xl:grid-cols-4'}`}>
-        {providers.map((p) => {
-          if (p.key === 'lean') return <LeanBankCard key={p.key} clientId={clientId} clientMode={clientMode} conns={conns.filter((x) => x.provider === 'lean')} hint={clientMode ? CLIENT_HINT.lean : p.hint} onChanged={load} />;
-          if (p.key === 'finverse') return <FinverseBankCard key={p.key} clientId={clientId} clientMode={clientMode} conns={conns.filter((x) => x.provider === 'finverse')} hint={clientMode ? CLIENT_HINT.finverse : p.hint} onChanged={load} />;
+        {g.items.map((p) => {
+          const title = connectorTitle(p.doc, audience);
+          const hint = clientMode ? p.doc.clientHint ?? p.doc.hint : p.doc.hint;
+          const guide = <ConnectorGuide provider={p.key} clientMode={clientMode} />;
+          if (p.key === 'lean') return <LeanBankCard key={p.key} clientId={clientId} clientMode={clientMode} conns={conns.filter((x) => x.provider === 'lean')} title={title} hint={hint} guide={guide} onChanged={load} />;
+          if (p.key === 'finverse') return <FinverseBankCard key={p.key} clientId={clientId} clientMode={clientMode} conns={conns.filter((x) => x.provider === 'finverse')} title={title} hint={hint} guide={guide} onChanged={load} />;
           const c = conns.find((x) => x.provider === p.key);
           const st = c ? (STATUS[c.status] ?? STATUS.pending) : null;
           return (
             <li key={p.key} className={`border rounded-lg p-3 flex flex-col gap-1.5 text-sm ${c?.status === 'active' ? 'bg-emerald-50/40 border-emerald-200' : 'bg-background'}`}>
-              <div className="flex items-center gap-2">
-                <span className="font-medium">{p.label}</span>
-                <span className={`text-[11px] px-1.5 py-0.5 rounded ${st ? st.cls : 'bg-muted text-muted-foreground'}`}>{st ? st.label : 'non connectée'}</span>
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <span className="font-medium">{title}</span>
+                <span className="flex flex-1 items-center gap-2 whitespace-nowrap">
+                  <span className={`text-[11px] px-1.5 py-0.5 rounded whitespace-nowrap ${st ? st.cls : 'bg-muted text-muted-foreground'}`}>{st ? st.label : 'non connectée'}</span>
+                  {guide}
+                </span>
               </div>
-              <span className="text-xs text-muted-foreground">{clientMode ? CLIENT_HINT[p.key] ?? p.hint : p.hint}</span>
+              <span className="text-xs text-muted-foreground">{hint}</span>
               {c && <span className="text-xs text-muted-foreground">{clientMode ? 'reliée' : 'depuis'} le {when(c.created_at)} · {clientMode ? 'dernière lecture' : 'dernière synchro'} {when(c.last_synced_at)}</span>}
               {c?.last_error && <span className="text-xs text-destructive break-words">{clientMode ? 'Un souci de lecture : ton conseiller est prévenu.' : c.last_error}</span>}
               {clientMode && p.grant && grantInfo && !c && (
@@ -325,6 +332,9 @@ export function ConnectorsPanel({ clientId, clientMode = false }: { clientId: st
           );
         })}
       </ul>
+      </section>
+      ))}
+      </div>
       {pending.length > 0 && (
         <div className="mt-3 border-t pt-2">
           <div className="text-xs font-medium mb-1">Installées depuis Shopify, à rattacher à un dossier</div>
@@ -343,8 +353,8 @@ export function ConnectorsPanel({ clientId, clientMode = false }: { clientId: st
       )}
       {msg && <p className={`text-xs mt-2 ${msg.kind === 'err' ? 'text-destructive' : 'text-emerald-700'}`}>{msg.text}</p>}
       <p className="text-xs text-muted-foreground mt-2">{clientMode
-        ? "Tu te connectes directement chez ta banque ou ton logiciel et tu autorises une lecture seule : Daftime ne voit jamais ton mot de passe et ne peut rien modifier. Tu peux couper l'accès à tout moment."
-        : "Le client (ou toi avec ses accès) autorise l'accès en lecture dans la fenêtre Nango, dans la fenêtre Lean pour sa banque aux Émirats (il valide dans l'appli de sa banque), chez Airwallex pour son compte Airwallex (ou par une clé API en lecture seule), ou chez Foodics pour la caisse ; un restaurant Eats365 donne l'accès depuis son portail, puis tu le rattaches ici ; un restaurant Loyverse colle un jeton créé dans son back-office. Aucun mot de passe ne transite par Daftime ; les jetons Foodics, Airwallex et Loyverse sont gardés chiffrés côté serveur."}</p>
+        ? "Tu te connectes directement chez ta banque ou ton logiciel et tu autorises une lecture seule : Daftime ne voit jamais ton mot de passe et ne peut rien modifier. Tu peux couper l'accès à tout moment. Le lien « Guide » de chaque carte te montre les étapes."
+        : "Toutes les connexions sont en lecture seule et aucun mot de passe ne transite par Daftime ; les jetons et les clés sont gardés chiffrés côté serveur. Le lien « Guide » de chaque carte dit qui fait quoi, côté cabinet et côté client, avec un texte prêt à envoyer au client."}</p>
     </div>
   );
 }

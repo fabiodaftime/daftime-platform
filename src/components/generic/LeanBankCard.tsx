@@ -1,8 +1,8 @@
-// Carte « Banque en direct (Lean) » de l'onglet Connecteurs : plusieurs banques par dossier, chacune avec son
+// Carte « Banque en direct · Émirats (Lean) » de l'onglet Connecteurs (nom et guide : connectorCatalog) : plusieurs banques par dossier, chacune avec son
 // état (accord actif, à reconnecter, expiré). Connecter ouvre la fenêtre Lean ; à la fin, les banques reliées sont
 // relues chez Lean puis leurs mouvements lus. Lean continue seul : quand il a fini de rassembler les données d'une
 // banque, il prévient la plateforme (lean-webhook), qui les lit sans action de l'équipe.
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { invokeFn } from '@/lib/genericApi';
 import { startLeanConnect, type LeanResult } from '@/lib/leanConnect';
 import { Button } from '@/components/ui/button';
@@ -17,7 +17,7 @@ type SyncRes = { ok?: boolean; transactions?: number; months?: string[]; banks?:
 const day = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleDateString('fr-FR', { dateStyle: 'short' }) : '—');
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }) : '—');
 
-export function LeanBankCard({ clientId, clientMode, conns, hint, onChanged }: { clientId: string; clientMode: boolean; conns: LeanConn[]; hint: string; onChanged: () => Promise<unknown> }) {
+export function LeanBankCard({ clientId, clientMode, conns, title, hint, guide, onChanged }: { clientId: string; clientMode: boolean; conns: LeanConn[]; title: string; hint: string; guide?: ReactNode; onChanged: () => Promise<unknown> }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const active = conns.filter((c) => c.status === 'active');
@@ -84,10 +84,13 @@ export function LeanBankCard({ clientId, clientMode, conns, hint, onChanged }: {
 
   return (
     <li className={`border rounded-lg p-3 flex flex-col gap-1.5 text-sm ${active.length ? 'bg-emerald-50/40 border-emerald-200' : 'bg-background'}`}>
-      <div className="flex items-center gap-2">
-        <span className="font-medium">{clientMode ? 'Ma banque (Émirats)' : 'Banque en direct (Lean)'}</span>
-        <span className={`text-[11px] px-1.5 py-0.5 rounded ${active.length ? 'bg-emerald-100 text-emerald-800' : 'bg-muted text-muted-foreground'}`}>
-          {active.length ? `${active.length} banque${active.length > 1 ? 's' : ''} reliée${active.length > 1 ? 's' : ''}` : 'non connectée'}
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <span className="font-medium">{title}</span>
+        <span className="flex flex-1 items-center gap-2 whitespace-nowrap">
+          <span className={`text-[11px] px-1.5 py-0.5 rounded whitespace-nowrap ${active.length ? 'bg-emerald-100 text-emerald-800' : 'bg-muted text-muted-foreground'}`}>
+            {active.length ? `${active.length} banque${active.length > 1 ? 's' : ''} reliée${active.length > 1 ? 's' : ''}` : 'non connectée'}
+          </span>
+          {guide}
         </span>
       </div>
       <span className="text-xs text-muted-foreground">{hint}</span>

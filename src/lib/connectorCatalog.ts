@@ -372,7 +372,9 @@ export const connectorTitle = (c: ConnectorDoc, audience: Audience): string => (
 export function guideText(c: ConnectorDoc, audience: Audience): string {
   const g = audience === 'client' ? c.guide.client : c.guide.team;
   if (!g) return '';
-  const title = audience === 'client' ? `Relier ${c.clientLabel.replace(/^Ma |^Mon /, (m) => (m === 'Ma ' ? 'ta ' : 'ton '))} à ton espace Daftime` : `${connectorTitle(c, 'team')} : comment connecter`;
+  // Dans une phrase : « ta caisse Loyverse », « ta banque (Émirats) », pas le point médian du titre de carte.
+  const mine = c.clientLabel.replace(/^Ma |^Mon /, (m) => (m === 'Ma ' ? 'ta ' : 'ton ')).replace(/ · (.+)$/, (_, x) => (c.kind === 'bank' ? ` (${x})` : ` ${x}`));
+  const title = audience === 'client' ? `Relier ${mine} à ton espace Daftime` : `${connectorTitle(c, 'team')} : comment connecter`;
   const lines = [title, '', g.who, ''];
   if (g.need.length) lines.push('À avoir sous la main :', ...g.need.map((x) => `- ${x}`), '');
   lines.push('Les étapes :', ...g.steps.map((x, i) => `${i + 1}. ${x}`), '', `Ensuite : ${g.after}`, `Pour couper l'accès : ${g.stop}`);
