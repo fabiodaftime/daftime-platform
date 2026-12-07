@@ -51,7 +51,7 @@ export function AssistantChat({
       <div className="flex gap-2 border-t p-2">
         <input
           className="flex-1 bg-transparent outline-none px-2 text-sm"
-          placeholder="Votre message…"
+          placeholder="Ton message…"
           value={input}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter') send(); }}

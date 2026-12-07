@@ -5,6 +5,7 @@
 //
 // Pas de tâche planifiée sur ce backend : l'écran relance lui-même un relevé quand le dernier a plus de 3 heures.
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { currencyLabel } from '@/lib/format';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { RefreshCw } from 'lucide-react';
@@ -46,7 +47,7 @@ const dateTimeFr = (iso: string) => new Date(iso).toLocaleString('fr-FR', { day:
 
 function useFormat(currency: string) {
   return useMemo(() => {
-    const money = (n: number | null, digits = 2) => (n == null ? '—' : new Intl.NumberFormat('fr-FR', { style: 'currency', currency, minimumFractionDigits: digits, maximumFractionDigits: digits }).format(n));
+    const money = (n: number | null, digits = 2) => (n == null ? '—' : `${n.toLocaleString('fr-FR', { minimumFractionDigits: digits, maximumFractionDigits: digits })} ${currencyLabel(currency)}`);
     const int = (n: number) => new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 0 }).format(n);
     const pct = (n: number | null) => (n == null ? '—' : new Intl.NumberFormat('fr-FR', { style: 'percent', minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n));
     const dec = (n: number | null) => (n == null ? '—' : new Intl.NumberFormat('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n));

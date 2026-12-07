@@ -4,24 +4,22 @@
 // Saisonnalité marquée → comparaisons à J-7 et à l'an dernier (J-1 n'a pas de sens sur ce métier).
 import { useEffect, useMemo, useState } from 'react';
 import { supabase } from '@/integrations/supabase/client';
+import { formatMoney, formatNumber, deltaOf, deltaToneClass, MISSING } from '@/lib/format';
 import { Sunrise, ShoppingBag, Coins, TrendingUp } from 'lucide-react';
 
 type Row = { day: string; ca: number | null; orders: number | null; marge_estimee: number | null };
 
-const fmtMoney = (v: number | null | undefined, currency = 'EUR') =>
-  v == null ? 'n/d'
-    : (() => { try { return new Intl.NumberFormat('fr-FR', { style: 'currency', currency, maximumFractionDigits: 0 }).format(v); }
-        catch { return `${Math.round(v).toLocaleString('fr-FR')} ${currency}`; } })();
-const fmtInt = (v: number | null | undefined) => (v == null ? 'n/d' : Math.round(v).toLocaleString('fr-FR'));
+// Formats communs (src/lib/format.ts) : « 12 300 HKD », « — » si la valeur manque.
+const fmtMoney = (v: number | null | undefined, currency = 'EUR') => formatMoney(v, currency);
+const fmtInt = (v: number | null | undefined) => formatNumber(v);
 const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const addDays = (d: Date, n: number) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
 const dayLabel = (s: string) => { try { return new Date(s).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }); } catch { return s; } };
 
 function Delta({ cur, base, label }: { cur: number | null; base: number | null; label: string }) {
-  if (cur == null || base == null || base === 0) return <span className="text-[11px] text-muted-foreground">{label} : n/d</span>;
-  const pct = ((cur - base) / Math.abs(base)) * 100;
-  const up = pct >= 0;
-  return <span className={`text-[11px] ${up ? 'text-emerald-600' : 'text-red-600'}`}>{up ? '▲' : '▼'} {Math.abs(pct).toFixed(0)}% {label}</span>;
+  if (cur == null || base == null || base === 0) return <span className="text-[11px] text-muted-foreground">{label ? `${label} : ` : ''}{MISSING}</span>;
+  const x = deltaOf(((cur - base) / Math.abs(base)) * 100);
+  return <span className={`text-[11px] ${deltaToneClass[x.tone]}`}>{x.text}{label ? ` ${label}` : ''}</span>;
 }
 
 function Sparkline({ values }: { values: number[] }) {

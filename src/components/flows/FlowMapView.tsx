@@ -1,6 +1,7 @@
 // Cartographie des flux d'un dossier — lecture (cockpit et espace client).
 // Sankey « d'où vient l'argent → sur quel compte → où il part », organigramme, comptes, qui on paye et comment.
 import { Fragment, useContext, useMemo } from 'react';
+import { formatMoney } from '@/lib/format';
 import { ResponsiveContainer, Sankey, Tooltip } from 'recharts';
 import { ArrowRight, Building2, CreditCard, HelpCircle, Landmark, User, Wallet, Repeat, Network } from 'lucide-react';
 import { FlowNetwork } from './FlowNetwork';
@@ -18,7 +19,7 @@ const CAT_COLOR: Record<OutCategory, string> = {
 const IN_COLOR = '#1E7B4F';
 const ACC_COLOR = '#1F2937';
 
-const eur = (x: number, currency = 'EUR') => new Intl.NumberFormat('fr-FR', { style: 'currency', currency, maximumFractionDigits: 0 }).format(x);
+const eur = (x: number, currency = 'EUR') => formatMoney(x, currency);
 
 function Certainty({ c }: { c: string }) {
   return c === 'confirmé'

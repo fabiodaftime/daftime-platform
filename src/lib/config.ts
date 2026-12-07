@@ -28,7 +28,7 @@ export const BOOKING_ADVISOR_URL =
 
 // Conseiller affiché dans l'espace client (à personnaliser).
 export const ADVISOR = {
-  name: 'Votre équipe Daftime',
+  name: 'Ton équipe Daftime',
   role: 'Daftime Advisory',
 };
 
