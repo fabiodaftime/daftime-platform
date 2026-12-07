@@ -42,6 +42,7 @@ import { convertFacts, FACTS_VERSION, pieceFacts } from "../_shared/pieceFacts.t
 import { salesAudit, salesAuxLines, splitSalesAux, type AuditCarry } from "../_shared/salesAudit.ts";
 import { purchasesAudit } from "../_shared/purchasesAudit.ts";
 import { personnelAudit } from "../_shared/personnelAudit.ts";
+import { chargesAudit, chargesAuxLines, splitChargesAux } from "../_shared/chargesAudit.ts";
 import type { BankMove } from "../_shared/parsers.ts";
 import { convert } from "../_shared/fx.ts";
 import { auditCoverage, tagControls, thresholdsOf, type NotCovered } from "../_shared/auditPlan.ts";
@@ -649,7 +650,7 @@ Deno.serve(async (req) => {
             if (!catalogWant.length) return null;
             // Restauration : en plus des postes, les repères qui servent à croiser les matières (coût théorique des
             // articles vendus, valeurs de stock, achats repris dans l'inventaire). Ils ne deviennent jamais des postes.
-            const want = sectorTable ? [...catalogWant, ...materialAuxLines(known), ...salesAuxLines(known)] : catalogWant;
+            const want = sectorTable ? [...catalogWant, ...materialAuxLines(known), ...salesAuxLines(known), ...chargesAuxLines(known)] : catalogWant;
             const llmKey = await sha1(JSON.stringify({ v: 1, ids: want.map((l) => l.id), kind: known, ctx: ctxText, period, ...(sectorTable ? { facts: FACTS_VERSION } : {}) }));
             const hit = cache.get(f.id)?.extract as LlmCache | null | undefined;
             if (body.refresh !== true && hit?.llm_key === llmKey && hit.llm) return hit.llm;
@@ -697,7 +698,8 @@ Deno.serve(async (req) => {
       // Les pièces lues par l'IA et la comptabilité connectée passent ensemble dans l'arbitrage par nature de document.
       // Les repères des matières (stock, coût théorique) sont retirés des pièces : ils ne servent qu'au contrôle croisé.
       const { docs: matDocs, aux: materialAux } = splitMaterialAux(llmExtracts);
-      const { docs: llmDocs, tenders } = splitSalesAux(matDocs, factor);
+      const { docs: salesDocs, tenders } = splitSalesAux(matDocs, factor);
+      const { docs: llmDocs, rentParts } = splitChargesAux(salesDocs, factor);
       const docExtracts: FileExtract[] = [...accountingDocs, ...llmDocs];
       for (const n of accountingNotes) merged.flags.push({ id: "_accounting_excluded", severity: "info", label: n });
       guardComponents(docExtracts, merged.values, merged.flags, currency);
@@ -785,8 +787,10 @@ Deno.serve(async (req) => {
           const sales = salesAudit({ ...common, tenders, establishment: costParams?.restaurant as { service_charge_pct?: number } | undefined });
           const purchases = purchasesAudit({ ...common, materials });
           const personnel = personnelAudit(common);
-          for (const part of [sales, purchases, personnel]) { controls.push(...part.controls); notCovered.push(...part.notCovered); }
-          auditCarry = { ...sales.carry, ...purchases.carry, ...personnel.carry };
+          const rentSource = String(outRows.find((r) => r.id === "rent")?.source ?? "");
+          const charges = chargesAudit({ ...common, rentParts, establishment: costParams?.restaurant as { rent?: number } | undefined, rentFromDossier: rentSource.startsWith("paramètres de l'établissement") });
+          for (const part of [sales, purchases, personnel, charges]) { controls.push(...part.controls); notCovered.push(...part.notCovered); }
+          auditCarry = { ...sales.carry, ...purchases.carry, ...personnel.carry, ...charges.carry };
         } catch (e) { console.warn("programme d'audit :", e instanceof Error ? e.message : String(e)); }
       }
       const reliability = reliabilityIndex(cur, controls, merged.kept, activity);

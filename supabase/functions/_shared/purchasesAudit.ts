@@ -8,7 +8,7 @@
 
 import type { Control } from "./controls.ts";
 import type { BankMove } from "./parsers.ts";
-import type { InvoiceRow, PieceFacts } from "./pieceFacts.ts";
+import type { InvoiceLedger, InvoiceRow, PieceFacts } from "./pieceFacts.ts";
 import type { MaterialMeasures } from "./materialsCross.ts";
 import { agrees, carryFor, dayText, pctText, plain, sum2, type AuditCarry, type NotCovered, type Thresholds } from "./auditPlan.ts";
 
@@ -30,6 +30,19 @@ const words = (s: string) => plain(s).replace(/[^a-z0-9]+/g, " ").split(" ").fil
 export const supplierKey = (name: string) => words(name.replace(/\([^)]*\)/g, " ")).slice(0, 3).join(" ");
 const cut = (xs: string[], max = 3) => `${xs.slice(0, max).join(" ; ")}${xs.length > max ? ` ; et ${xs.length - max} autre${xs.length - max > 1 ? "s" : ""}` : ""}`;
 
+/** Factures de tous les grands livres, chacune rangée en matières (true) ou en frais généraux (false) d'après sa
+ *  famille, sinon d'après le titre de sa feuille ; null quand rien ne le dit. */
+export type LedgerRow = InvoiceRow & { mat: boolean | null; key: string };
+export function ledgerRows(ledgers: InvoiceLedger[]): LedgerRow[] {
+  const single = ledgers.length === 1;
+  return ledgers.flatMap((l) => {
+    const title = plain(l.title), hasCat = l.rows.some((r) => r.cat);
+    const sheet = hasCat ? null : OVERHEAD_TITLE.test(title) && !PURCHASE_TITLE.test(title.replace(/excl[^)]*\)?/, "")) ? false : PURCHASE_TITLE.test(title) || single ? true : null;
+    const matShare = hasCat ? l.rows.filter((r) => r.cat && FOOD_BEV.test(plain(r.cat))).length / l.rows.length : 0;
+    return l.rows.map((r) => ({ ...r, key: supplierKey(r.supplier), mat: hasCat ? (matShare >= 0.3 ? !!r.cat && FOOD_BEV.test(plain(r.cat)) : false) : sheet }));
+  });
+}
+
 export function purchasesAudit(inp: PurchasesAuditInput): { controls: Control[]; notCovered: NotCovered[]; carry: Partial<AuditCarry> } {
   const { v, money, t } = inp;
   const ym = inp.period.slice(0, 7), inMonth = (d: string | undefined) => !!d && d.slice(0, 7) === ym, after = (d: string | undefined) => !!d && d.slice(0, 7) > ym;
@@ -45,14 +58,8 @@ export function purchasesAudit(inp: PurchasesAuditInput): { controls: Control[];
 
   // Factures : chaque ligne rangée en matières ou en frais généraux, d'après sa famille, sinon d'après le titre de sa feuille.
   const ledgers = inp.pieces.flatMap((p) => p.facts.ledgers ?? []);
-  type Row = InvoiceRow & { mat: boolean | null; key: string };
-  const single = ledgers.length === 1;
-  const rows: Row[] = ledgers.flatMap((l) => {
-    const title = plain(l.title), hasCat = l.rows.some((r) => r.cat);
-    const sheet = hasCat ? null : OVERHEAD_TITLE.test(title) && !PURCHASE_TITLE.test(title.replace(/excl[^)]*\)?/, "")) ? false : PURCHASE_TITLE.test(title) || single ? true : null;
-    const matShare = hasCat ? l.rows.filter((r) => r.cat && FOOD_BEV.test(plain(r.cat))).length / l.rows.length : 0;
-    return l.rows.map((r) => ({ ...r, key: supplierKey(r.supplier), mat: hasCat ? (matShare >= 0.3 ? !!r.cat && FOOD_BEV.test(plain(r.cat)) : false) : sheet }));
-  });
+  type Row = LedgerRow;
+  const rows: Row[] = ledgerRows(ledgers);
   const nameOf = new Map<string, string>(); for (const r of rows) if (r.key && !nameOf.has(r.key)) nameOf.set(r.key, r.supplier);
   const name = (k: string) => nameOf.get(k) ?? k.replace(/\b[a-z]/g, (c) => c.toUpperCase());
   const mat = rows.filter((r) => r.mat === true), matTotal = sum2(mat.map((r) => r.amount));

@@ -13,7 +13,9 @@ export type DayFacts = { date: string; gross?: number; discounts?: number; comps
 export type PspRow = { date: string; scheme: string; gross: number; fee: number; net: number; rate?: number; settle?: string };
 export type DeliveryRow = { date: string; platform: string; gross: number; fee: number; net: number; rate?: number; payout?: string; orders?: number };
 /** Facture d'un grand livre d'achats ou de frais généraux. status : « paid » / « open » si le document le dit. */
-export type InvoiceRow = { date: string; supplier: string; ref?: string; cat?: string; amount: number; due?: string; status?: "paid" | "open"; paidOn?: string };
+export type InvoiceRow = { date: string; supplier: string; ref?: string; cat?: string; desc?: string; amount: number; due?: string; status?: "paid" | "open"; paidOn?: string };
+/** Achat immobilisé (équipement, travaux) : tenu hors des charges du mois par le document lui-même. */
+export type AssetRow = { date: string; supplier: string; ref?: string; label?: string; amount: number; paidOn?: string };
 /** Un tableau de factures (une feuille) : son titre, ses lignes et les totaux que le document affiche. */
 export type InvoiceLedger = { title: string; rows: InvoiceRow[]; totals: { label: string; amount: number }[] };
 export type StockItem = { cat?: string; item: string; unit?: string; qty: number; unitCost?: number; value?: number };
@@ -29,10 +31,10 @@ export type PayrollFacts = {
   /** Récapitulatif du coût du personnel (libellé, montant). */
   summary?: { label: string; amount: number }[];
 };
-export type PieceFacts = { days?: DayFacts[]; psp?: { rows: PspRow[]; otherFees: number }; delivery?: DeliveryRow[]; ledgers?: InvoiceLedger[]; stock?: StockCount; payroll?: PayrollFacts };
+export type PieceFacts = { days?: DayFacts[]; psp?: { rows: PspRow[]; otherFees: number }; delivery?: DeliveryRow[]; ledgers?: InvoiceLedger[]; assets?: AssetRow[]; stock?: StockCount; payroll?: PayrollFacts };
 
 /** Version des lecteurs : la changer fait relire les pièces concernées (elle entre dans la clé du cache de lecture). */
-export const FACTS_VERSION = 3;
+export const FACTS_VERSION = 4;
 
 const norm = (s: string | undefined) => String(s ?? "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\([^)]*\)/g, " ").replace(/[_\s]+/g, " ").trim();
 // Séparateur du tableau : virgule (exports anglais, tableurs convertis), point-virgule (exports français) ou tabulation.
@@ -165,6 +167,26 @@ function deliveryStatement(rows: string[][]): DeliveryRow[] | null {
 // ── Grand livre d'achats et de frais généraux ─────────────────────────────────────────────────────────────────────
 const SUPPLIER = /^(supplier|fournisseur|vendor|payee|beneficiaire|tiers|creditor|nom du fournisseur|supplier name)\b/;
 const AMOUNT = /^(amount|montant|total|net amount|invoice amount|montant ttc|montant ht|ttc|ht)\b/;
+const DESC = /^(description|designation|libelle|detail|details|objet|item|asset|immobilisation|bien|equipement|equipment)\b/;
+const PAID_ON = /^paid on|date (de |du )?(paiement|reglement)|payment date|paye le|regle le|reglee? le/;
+// Tableau des immobilisations du mois (équipements, travaux) : reconnu à son titre ou à sa colonne « Asset ».
+const ASSET_SHEET = /fixed asset|immobilis|capex|capital expenditure|investissement|asset addition|acquisitions? d (immobilisation|equipement)/;
+function fixedAssets(rows: string[][]): AssetRow[] | null {
+  const hd = header(rows, [/date/, SUPPLIER, AMOUNT]);
+  if (!hd) return null;
+  const { h, head } = hd, title = rows.slice(0, h).map((r) => norm(r.find((c) => c.trim()))).join(" ");
+  if (!ASSET_SHEET.test(title) && !head.some((x) => /^(asset|immobilisation)\b/.test(x))) return null;
+  const iPaid = col(head, PAID_ON), iDate = head.findIndex((x, i) => /date/.test(x) && i !== iPaid), iSup = col(head, SUPPLIER), iAmt = col(head, AMOUNT), iLabel = col(head, DESC);
+  const iRef = col(head, /invoice (no|number|#)|^(no|n|numero|num|ref|reference)\b|facture n|n facture|numero de facture|piece/, /date/);
+  const out: AssetRow[] = [];
+  for (const r of rows.slice(h + 1)) {
+    const date = isoOf(r[iDate]), amount = money(r[iAmt]), supplier = (r[iSup] ?? "").trim();
+    if (!date || !supplier || amount == null) continue;
+    const ref = iRef >= 0 ? (r[iRef] ?? "").trim() : "", label = iLabel >= 0 ? (r[iLabel] ?? "").trim().slice(0, 120) : "", paidOn = iPaid >= 0 ? isoOf(r[iPaid]) : null;
+    out.push({ date, supplier, amount, ...(ref && !/^[-–—.]*$/.test(ref) ? { ref } : {}), ...(label ? { label } : {}), ...(paidOn ? { paidOn } : {}) });
+  }
+  return out.length ? out : null;
+}
 const OPEN = /outstanding|unpaid|open|impaye|non paye|non regle|a payer|en attente|due\b|\bdu$|overdue|en retard/, PAID = /paid|paye|regle|solde|settled/;
 function invoiceLedger(rows: string[][]): InvoiceLedger | null {
   const hd = header(rows, [/date/, SUPPLIER, AMOUNT]);
@@ -174,6 +196,7 @@ function invoiceLedger(rows: string[][]): InvoiceLedger | null {
   const iDate = head.findIndex((x, i) => /date/.test(x) && i !== iDue && i !== iPaid);
   const iSup = col(head, SUPPLIER), iAmt = col(head, AMOUNT), iRef = col(head, /invoice (no|number|#)|^(no|n|numero|num|ref|reference)\b|facture n|n facture|numero de facture|piece/, /date/);
   const iCat = col(head, /^(category|categorie|famille|expense type|type de (charge|depense)|nature|type|account|compte)\b/), iStatus = col(head, /^(status|statut|etat)\b/);
+  const iDesc = col(head, DESC);
   if (iDate < 0 || iSup < 0 || iAmt < 0) return null;
   const out: InvoiceRow[] = [], totals: { label: string; amount: number }[] = [];
   for (const r of rows.slice(h + 1)) {
@@ -187,8 +210,8 @@ function invoiceLedger(rows: string[][]): InvoiceLedger | null {
     if (amount == null) continue;
     const st = iStatus >= 0 ? norm(r[iStatus]) : "", paidOn = iPaid >= 0 ? isoOf(r[iPaid]) : null, due = iDue >= 0 ? isoOf(r[iDue]) : null;
     const status = paidOn ? "paid" : OPEN.test(st) ? "open" : PAID.test(st) ? "paid" : iPaid >= 0 ? "open" : undefined;
-    const ref = iRef >= 0 ? (r[iRef] ?? "").trim() : "", cat = iCat >= 0 ? (r[iCat] ?? "").trim() : "";
-    out.push({ date, supplier, amount, ...(ref && !/^[-–—.]*$/.test(ref) ? { ref } : {}), ...(cat ? { cat } : {}), ...(due ? { due } : {}), ...(status ? { status } : {}), ...(paidOn ? { paidOn } : {}) });
+    const ref = iRef >= 0 ? (r[iRef] ?? "").trim() : "", cat = iCat >= 0 ? (r[iCat] ?? "").trim() : "", desc = iDesc >= 0 ? (r[iDesc] ?? "").trim().slice(0, 120) : "";
+    out.push({ date, supplier, amount, ...(ref && !/^[-–—.]*$/.test(ref) ? { ref } : {}), ...(cat ? { cat } : {}), ...(desc ? { desc } : {}), ...(due ? { due } : {}), ...(status ? { status } : {}), ...(paidOn ? { paidOn } : {}) });
   }
   const title = rows.slice(0, h).map((r) => r.find((c) => c.trim())?.trim() ?? "").filter(Boolean).join(" ").slice(0, 160);
   return out.length >= 2 ? { title, rows: out, totals } : null;
@@ -287,7 +310,13 @@ export function pieceFacts(kind: DocKind | null | undefined, text: string): Piec
   if (any || kind === "psp") { const p = best(pspReport, (x) => x!.rows.length); if (p) out.psp = p; }
   if (any || kind === "delivery") { const d = best(deliveryStatement, (x) => x.length); if (d) out.delivery = d; }
   // Grand livre : toutes les feuilles sont gardées (achats de matières, frais généraux…).
-  if (any || kind === "purchases") { const ls = blocks(text).map(invoiceLedger).filter((x): x is InvoiceLedger => !!x); if (ls.length) out.ledgers = ls; }
+  // Les immobilisations du mois sont lues à part : elles ne sont pas des charges.
+  if (any || kind === "purchases") {
+    const bs = blocks(text), fa = bs.map(fixedAssets), assets = fa.flatMap((x) => x ?? []);
+    const ls = bs.filter((_, i) => !fa[i]).map(invoiceLedger).filter((x): x is InvoiceLedger => !!x);
+    if (ls.length) out.ledgers = ls;
+    if (assets.length && (ls.length || kind === "purchases")) out.assets = assets;
+  }
   if (any || kind === "inventory") { const st = best(stockCount, (x) => x.items.length); if (st) out.stock = st; }
   // Paie : le registre, puis (seulement s'il est là, ou si le document est classé « paie ») les extras et le récapitulatif.
   if (any || kind === "payroll") {
@@ -311,6 +340,7 @@ export function convertFacts(f: PieceFacts, c: (x: number) => number): PieceFact
     psp: f.psp ? { rows: f.psp.rows.map((r) => ({ ...r, gross: r2(c(r.gross)), fee: r2(c(r.fee)), net: r2(c(r.net)) })), otherFees: r2(c(f.psp.otherFees)) } : undefined,
     delivery: f.delivery?.map((r) => ({ ...r, gross: r2(c(r.gross)), fee: r2(c(r.fee)), net: r2(c(r.net)) })),
     ledgers: f.ledgers?.map((l) => ({ ...l, rows: l.rows.map((r) => ({ ...r, amount: r2(c(r.amount)) })), totals: l.totals.map((x) => ({ ...x, amount: r2(c(x.amount)) })) })),
+    assets: f.assets?.map((a) => ({ ...a, amount: r2(c(a.amount)) })),
     payroll: f.payroll ? clean({ ...f.payroll, staff: f.payroll.staff.map((r) => clean({ ...r, basic: cv(r.basic), overtime: cv(r.overtime), gross: cv(r.gross), ee: cv(r.ee), net: cv(r.net), er: cv(r.er) })),
       totals: f.payroll.totals ? clean({ ...f.payroll.totals, basic: cv(f.payroll.totals.basic), overtime: cv(f.payroll.totals.overtime), gross: cv(f.payroll.totals.gross), ee: cv(f.payroll.totals.ee), net: cv(f.payroll.totals.net), er: cv(f.payroll.totals.er) }) : undefined,
       casual: f.payroll.casual?.map((x) => clean({ ...x, amount: r2(c(x.amount)), rate: cv(x.rate) })), summary: f.payroll.summary?.map((x) => ({ ...x, amount: r2(c(x.amount)) })) }) : undefined,
