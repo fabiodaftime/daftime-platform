@@ -21,6 +21,12 @@ Points structurants à respecter :
 - **Ton normé** (section 11) : tutoiement, langage e-commerce, jargon comptable (BFR/DIO/DSO/DPO/CCC) proscrit côté client.
 - Retraitement **en engagement** obligatoire ; distinction explicite **fait / hypothèse / recommandation**.
 
-## Backend partagé avec la prod Lovable
-Supabase `emsixhbnlvnhpfleecln` **partagé** avec la prod Lovable. Déployer uniquement les edge functions
-platform-only ; migrations **additives** ; ne jamais pousser sur `origin/main` (= Lovable). Détail : mémoire de session `daftime-lovable-platform-couplage`.
+## Base de la plateforme et ancienne appli Lovable
+Supabase `emsixhbnlvnhpfleecln` = base de la **plateforme**, avec les vraies données des clients. L'appli Lovable
+(`origin/main` du dépôt daftimeadvisorydashboard) a **son propre** projet Supabase (`ylfatlhfpwmbcdzobpkx`), confirmé
+par Fabio le 7 déc. 2026. Les tables Lovable présentes ici (`companies`, `pcgroup_*`, `entity_monthly_inputs`,
+`dataroom_documents`…) sont une copie figée au 14 juin 2026, que Lovable ne lit pas.
+Règles inchangées :
+- migrations **additives**, appliquées avant le code qui en dépend ;
+- ne déployer que les edge functions de la liste blanche de `scripts/deploy-edge-functions.mjs` ;
+- ne jamais pousser sur `origin` (= Lovable) : la prod se déploie depuis `main` de `fabiodaftime/daftime-platform`.
