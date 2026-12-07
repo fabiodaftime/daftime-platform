@@ -69,6 +69,29 @@ export function carryFor(period: string, carry: AuditCarry | null | undefined): 
   const [y, m] = period.slice(0, 7).split("-").map(Number), prev = m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, "0")}`;
   return carry && carry.period.slice(0, 7) === prev ? carry : null;
 }
+/** Empreinte d'un report (ordre des clés indifférent, montants au centime). Rangée avec le mois qui l'a utilisé : si le
+ *  mois précédent est relu et que son report change, le mois suivant le sait (audit de production, C27). */
+export function carrySignature(carry: unknown): string {
+  const norm = (v: unknown): unknown => typeof v === "number" ? Math.round(v * 100) / 100
+    : Array.isArray(v) ? v.map(norm)
+    : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, norm((v as Record<string, unknown>)[k])]))
+    : v ?? null;
+  const s = JSON.stringify(norm(carry ?? null));
+  let h = 5381;
+  for (let i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0;
+  return `${s.length}.${h.toString(36)}`;
+}
+/** Le report repris à la lecture d'un mois : de quel mois, de quelle version, et son empreinte. */
+export type CarryUsed = { from: string; id: string | null; sig: string };
+export const carryUsed = (from: string, prev: { id?: string | null; data?: unknown } | null): CarryUsed =>
+  ({ from, id: prev?.id ?? null, sig: carrySignature((prev?.data as { audit_carry?: unknown } | null)?.audit_carry ?? null) });
+/** Le report du mois précédent a-t-il changé depuis la lecture de ce mois ? null : on ne sait pas (mois lu avant le
+ *  8 déc. 2026). Une relecture du mois précédent qui laisse son report identique ne compte pas. */
+export function carryOutdated(used: CarryUsed | null | undefined, prevCurrent: { data?: unknown } | null): boolean | null {
+  if (!used?.sig) return null;
+  return carrySignature((prevCurrent?.data as { audit_carry?: unknown } | null)?.audit_carry ?? null) !== used.sig;
+}
+
 // Outils d'écriture communs aux cycles.
 export const plain = (s: string) => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 export const sum2 = (xs: number[]) => Math.round(xs.reduce((a, b) => a + b, 0) * 100) / 100;

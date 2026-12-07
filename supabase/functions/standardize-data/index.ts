@@ -29,6 +29,7 @@ import { leverScenario, paymentLevers, type PaymentLevers } from "../_shared/pay
 import { sectorOf } from "../_shared/sector.ts";
 import { mergeParsed, type AdsSpend, type CostParams } from "../_shared/standardizeCore.ts";
 import { auditMonth, completeMerged, finalizeMonth, previousPeriod } from "../_shared/monthCore.ts";
+import { carryUsed } from "../_shared/auditPlan.ts";
 import { MONTH_TARGET, engineValue, loadDecisions, markStaleDecisions, num, overridesFrom, recordDecisions, reviewFrom, rowOf, type MonthDecision } from "../_shared/decisions.ts";
 import { diffSummary, referenceDiff } from "../_shared/referenceDiff.ts";
 import type { Control } from "../_shared/controls.ts";
@@ -671,7 +672,10 @@ Deno.serve(async (req) => {
 
       // 5) FINALISATION (calcul, contrôles, tri des absences) et 6) CONTRÔLES CROISÉS : _shared/monthCore.ts, sans IA ni base,
       // rejoué tel quel par les cas de test restauration. Comparés au mois précédent standardisé.
-      const { data: prevSd } = await admin.from("standardized_data").select("data").eq("client_id", client_id).eq("period", prevP).eq("is_current", true).maybeSingle();
+      // Mois précédent, relu à chaque lecture (version courante) : trésorerie de début et report d'audit. Le report utilisé
+      // est noté avec le mois (meta.audit_carry_used) : si le mois précédent est relu et que son report change, le
+      // cockpit propose de relire celui-ci (C27).
+      const { data: prevSd } = await admin.from("standardized_data").select("id, data").eq("client_id", client_id).eq("period", prevP).eq("is_current", true).maybeSingle();
       const finalized = finalizeMonth({ tpl, customRatios: (ctx?.data as { custom_ratios?: unknown } | null)?.custom_ratios, activity, currency, period,
         entity: (client as { name?: string }).name ?? null, merged, llmExtracts, accountingDocs, accountingNotes, accountingConn, factor, fxSource, skipped,
         establishment: sectorOf(activity) === "restaurant" ? costParams?.restaurant : null,
@@ -777,7 +781,7 @@ Deno.serve(async (req) => {
           if (lv) { if (cashForecast) lv.scenario = leverScenario(cashForecast as CashForecast, lv.total); paymentLv = lv; }
         } catch (e) { console.warn("trésorerie 13 semaines :", e instanceof Error ? e.message : String(e)); }
       }
-      dataToSave = { ...out.data, controls: controlsOut, reliability, ...(coverage ? { audit_coverage: coverage } : {}), ...(auditCarry ? { audit_carry: auditCarry } : {}), ...(cashForecast ? { cash_forecast: cashForecast } : {}), ...(paymentLv ? { payment_levers: paymentLv } : {}), meta: { ...(out.data.meta as Record<string, unknown>), engine: ENGINE_VERSION, files_period: filesPeriod, registry_check: registryCheck,
+      dataToSave = { ...out.data, controls: controlsOut, reliability, ...(coverage ? { audit_coverage: coverage } : {}), ...(auditCarry ? { audit_carry: auditCarry } : {}), ...(cashForecast ? { cash_forecast: cashForecast } : {}), ...(paymentLv ? { payment_levers: paymentLv } : {}), meta: { ...(out.data.meta as Record<string, unknown>), engine: ENGINE_VERSION, files_period: filesPeriod, registry_check: registryCheck, audit_carry_used: carryUsed(prevP, prevSd ?? null),
         ...(merged.cogsMissingProducts?.length ? { cogs_missing_products: merged.cogsMissingProducts.slice(0, 60) } : {}),
         ...(bankAccounts.length ? { bank_accounts: bankAccounts } : {}) } };
       // Chiffres tranchés dont le moteur, seul, ne retient plus la même valeur qu'au moment de la décision : « à revoir ».
