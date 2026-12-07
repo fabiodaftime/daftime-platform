@@ -11,18 +11,19 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
 import { Button } from '@/components/ui/button';
-import { Search, Plus, Building2, ChevronRight, Settings, ClipboardList } from 'lucide-react';
+import { Search, Plus, Building2, ChevronLeft, ChevronRight, Settings, ClipboardList } from 'lucide-react';
 import { AppShell } from '@/components/layout/AppShell';
 import { STAFF_VIEWS, useStaffNav, type StaffView } from '@/components/layout/useStaffNav';
 import { CountUp, GrowBar, Item, PageFade, Shimmer, Stagger } from '@/components/motion';
 import { CLIENT_CATEGORIES, LOCATIONS, categoryOf, legacyDashboardRoute } from '@/lib/staff';
-import { currentPeriod, periodLabel, STATUS_LABELS } from '@/lib/genericApi';
+import { periodFromParam, periodLabel, productionPeriod, shiftPeriod, STATUS_LABELS } from '@/lib/genericApi';
 import { DocChecklistPanel } from '@/components/generic/DocChecklistPanel';
 import { LeadPipelineContainer } from '@/components/commercial/LeadPipelineContainer';
 import { AdsPanel } from '@/components/ads/AdsPanel';
 import { CallsInbox } from '@/components/calls/CallsInbox';
 import { reliabilityTone } from '@/components/generic/ControlsPanel';
 import { DOC_CHECKLIST } from '@/lib/docChecklist';
+import { NewClientDialog } from '@/components/admin/NewClientDialog';
 
 interface Client {
   id: string; name: string; currency: string; location: string;
@@ -56,6 +57,25 @@ function labelAct(a: any): string {
   return a.action;
 }
 
+type NextStep = { label: string; tab: 'data' | 'dashboard'; step?: 'pieces' | 'read' | 'review'; done?: boolean };
+
+// Choix du mois : mois précédent / suivant, et retour au mois à produire quand on s'en est éloigné.
+function MonthSwitch({ period, onChange, dark }: { period: string; onChange: (p: string) => void; dark?: boolean }) {
+  const prod = productionPeriod();
+  const btn = `h-8 w-8 grid place-items-center rounded-lg transition ${dark ? 'text-white/80 hover:bg-white/10' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}`;
+  return (
+    <div className="inline-flex items-center gap-1">
+      <button type="button" aria-label="Mois précédent" className={btn} onClick={() => onChange(shiftPeriod(period, -1))}><ChevronLeft className="w-4 h-4" /></button>
+      <button type="button" aria-label="Mois suivant" className={btn} onClick={() => onChange(shiftPeriod(period, 1))}><ChevronRight className="w-4 h-4" /></button>
+      {period !== prod && (
+        <button type="button" onClick={() => onChange(prod)} className={`ml-1 text-xs underline underline-offset-2 ${dark ? 'text-white/70 hover:text-white' : 'text-muted-foreground hover:text-foreground'}`}>
+          Revenir à {periodLabel(prod)}
+        </button>
+      )}
+    </div>
+  );
+}
+
 export default function AdminHome() {
   const navigate = useNavigate();
   // Configuration (conseillers, utilisateurs, envois prospects, imports) : super admin seulement.
@@ -86,23 +106,41 @@ export default function AdminHome() {
     setSearchParams((prev) => { const p = new URLSearchParams(prev); p.set('view', v); return p; });
   const goClients = (filter: string, category: string) =>
     setSearchParams((prev) => { const p = new URLSearchParams(prev); p.set('view', 'clients'); p.set('filter', filter); p.set('cat', category); return p; }, { replace: view === 'clients' });
+  // Mois travaillé : le mois à produire (le mois précédent) par défaut, ou celui de l'adresse (`mois=2026-10`).
+  const period = periodFromParam(searchParams.get('mois')) ?? productionPeriod();
+  const setPeriod = (p: string) =>
+    setSearchParams((prev) => { const n = new URLSearchParams(prev); if (p === productionPeriod()) n.delete('mois'); else n.set('mois', p.slice(0, 7)); return n; }, { replace: true });
+  // Le « Retour » d'un dossier ramène ici, avec la vue, les filtres et le mois (voir AdminClientCockpit).
+  useEffect(() => { sessionStorage.setItem('staff:lastList', `/${searchParams.toString() ? `?${searchParams.toString()}` : ''}`); }, [searchParams]);
   const [q, setQ] = useState('');
+  const [newClientOpen, setNewClientOpen] = useState(false); // création d'un dossier : fenêtre sur le Portefeuille
   const [loading, setLoading] = useState(true);
+  // Avancement du mois par dossier IA : pièces déposées, lecture faite, mois validé (pour l'étape suivante).
+  const [filesByClient, setFilesByClient] = useState<Record<string, number>>({});
+  const [readByClient, setReadByClient] = useState<Record<string, boolean>>({});
+  const [validatedByClient, setValidatedByClient] = useState<Record<string, boolean>>({});
   const [checklistSlug, setChecklistSlug] = useState('ecommerce'); // vue Commercial : activité sélectionnée
 
   useEffect(() => {
+    let cancelled = false;
     (async () => {
-      const period = currentPeriod();
-      const [{ data: cl }, { data: co }, { data: dash }, { data: ps }, { data: sd }, { data: ad }, { data: act }] = await Promise.all([
+      setLoading(true);
+      const [{ data: cl }, { data: co }, { data: dash }, { data: ps }, { data: sd }, { data: ad }, { data: act }, { data: fl }] = await Promise.all([
         supabase.from('clients' as any).select('id, name, currency, location, advisor_id, legacy_company_id, category, cadence, cadence_months, activity_types:activity_type_id(name)').order('name'),
         supabase.from('companies').select('id, layout_type'),
         supabase.from('dashboards' as any).select('client_id, status').eq('is_current', true).eq('period', period),
         supabase.from('production_status' as any).select('client_id, status').eq('period', period),
-        supabase.from('standardized_data' as any).select('client_id, missing_items, reliability:data->reliability').eq('is_current', true).eq('period', period),
+        supabase.from('standardized_data' as any).select('client_id, missing_items, reliability:data->reliability, validated:data->meta->validated').eq('is_current', true).eq('period', period),
         supabase.from('advisors' as any).select('id, name'),
         supabase.from('activity_log' as any).select('id, action, created_at, metadata, client_id, clients:client_id(name)').order('created_at', { ascending: false }).limit(8),
+        supabase.from('files' as any).select('client_id').eq('period', period),
       ]);
+      if (cancelled) return;
       setClients((cl as any[]) ?? []);
+      const fmap: Record<string, number> = {}; for (const f of ((fl as any[]) ?? [])) fmap[f.client_id] = (fmap[f.client_id] ?? 0) + 1; setFilesByClient(fmap);
+      const rd: Record<string, boolean> = {}; const vd: Record<string, boolean> = {};
+      for (const x of ((sd as any[]) ?? [])) { rd[x.client_id] = true; if (x.validated === true) vd[x.client_id] = true; }
+      setReadByClient(rd); setValidatedByClient(vd);
       const cmap: Record<string, string> = {}; for (const c of ((co as any[]) ?? [])) cmap[c.id] = c.layout_type; setLayoutByCompany(cmap);
       const smap: Record<string, string> = {}; for (const d of ((dash as any[]) ?? [])) smap[d.client_id] = d.status; setStatusByClient(smap);
       const psmap: Record<string, string> = {}; for (const p of ((ps as any[]) ?? [])) psmap[p.client_id] = p.status; setProdStatusByClient(psmap);
@@ -112,11 +150,24 @@ export default function AdminHome() {
       setActivity((act as any[]) ?? []);
       setLoading(false);
     })();
-  }, []);
+    return () => { cancelled = true; };
+  }, [period]);
 
-  const openClient = (c: Client) => {
-    if (c.legacy_company_id) navigate(legacyDashboardRoute(layoutByCompany[c.legacy_company_id], c.legacy_company_id));
-    else navigate(`/admin/clients/${c.id}`);
+  const openClient = (c: Client, step?: NextStep) => {
+    if (c.legacy_company_id) { navigate(legacyDashboardRoute(layoutByCompany[c.legacy_company_id], c.legacy_company_id)); return; }
+    const p = new URLSearchParams({ mois: period.slice(0, 7) });
+    if (step) { p.set('tab', step.tab); if (step.step) p.set('step', step.step); }
+    navigate(`/admin/clients/${c.id}?${p.toString()}`);
+  };
+  // Étape suivante d'un dossier IA pour le mois, dans l'ordre du fil de production du dossier.
+  const nextStepFor = (c: Client): NextStep => {
+    const st = statusByClient[c.id];
+    if (st === 'publie') return { label: 'Rapport publié', tab: 'dashboard', done: true };
+    if (st) return { label: 'Relire et publier le rapport', tab: 'dashboard' };
+    if (validatedByClient[c.id]) return { label: 'Générer le rapport', tab: 'dashboard' };
+    if (readByClient[c.id]) return { label: 'Vérifier et valider', tab: 'data', step: 'review' };
+    if (filesByClient[c.id]) return { label: 'Lancer la lecture', tab: 'data', step: 'read' };
+    return { label: 'Déposer les pièces', tab: 'data', step: 'pieces' };
   };
   // Reclassement affiché tout de suite, puis annulé (avec un message) si la base le refuse : un refus ne passe
   // plus inaperçu. `select` permet de détecter aussi une mise à jour filtrée par les droits (0 ligne touchée).
@@ -133,7 +184,7 @@ export default function AdminHome() {
   // Classement rapide d'un client « à catégoriser » (sort de l'inbox une fois classé).
   const changeCategory = (clientId: string, category: string) => patchClient(clientId, { category }, 'Catégorie');
 
-  const monthNum = Number(currentPeriod().slice(5, 7));
+  const monthNum = Number(period.slice(5, 7));
   const isProd = (c: Client) => categoryOf(c) === 'production';
   const locOf = (c: Client) => (LOCATION_KEYS.includes(c.location) ? c.location : 'dubai');
   const dueThisMonth = (c: Client) => isProd(c) && (c.cadence !== 'quarterly' || (c.cadence_months ?? []).includes(monthNum));
@@ -164,11 +215,12 @@ export default function AdminHome() {
     .slice(0, 6);
 
   const setLegacyStatus = async (clientId: string, status: string) => {
+    // Statut suivi à la main pour le mois affiché.
     const before = prodStatusByClient[clientId];
     setProdStatusByClient((m) => ({ ...m, [clientId]: status }));
     const { data: { user } } = await supabase.auth.getUser();
     const { error } = await supabase.from('production_status' as any).upsert(
-      { client_id: clientId, period: currentPeriod(), status, updated_by: user?.id ?? null, updated_at: new Date().toISOString() },
+      { client_id: clientId, period, status, updated_by: user?.id ?? null, updated_at: new Date().toISOString() },
       { onConflict: 'client_id,period' },
     );
     if (error) {
@@ -212,8 +264,11 @@ export default function AdminHome() {
                   <div className="relative z-[1]">
                     <div className="flex flex-wrap items-end justify-between gap-4">
                       <div>
-                        <div className="text-[10.5px] tracking-[0.12em] uppercase text-white/50 font-mono">Performance du cabinet</div>
-                        <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight mt-1 capitalize">{periodLabel(currentPeriod())}</h1>
+                        <div className="text-[10.5px] tracking-[0.12em] uppercase text-white/50 font-mono">{period === productionPeriod() ? 'Mois à produire' : 'Mois affiché'}</div>
+                        <div className="flex items-center gap-3 mt-1">
+                          <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight capitalize">{periodLabel(period)}</h1>
+                          <MonthSwitch period={period} onChange={setPeriod} dark />
+                        </div>
                       </div>
                       <button onClick={() => setView('production')} className="inline-flex items-center gap-1.5 text-sm font-medium px-3.5 py-2 rounded-full bg-white/10 ring-1 ring-white/15 hover:bg-white/15 transition">
                         Suivre la production <ChevronRight className="w-4 h-4" />
@@ -221,9 +276,9 @@ export default function AdminHome() {
                     </div>
                     <div className="mt-7 grid grid-cols-2 lg:grid-cols-4 gap-4 lg:gap-6">
                       {[
-                        { label: 'Clients', v: clients.length, sub: `${prodCount} en prod${toClassifyCount ? ` · ${toClassifyCount} à classer` : ''}` },
-                        { label: 'À produire ce mois', v: dueProd.length, sub: `${testCount} test · ${ponctCount} ponctuel` },
-                        { label: 'Publiés ce mois', v: publishedCount, sub: `sur ${dueProd.length} · ${pct} %` },
+                        { label: 'Clients', v: clients.length, sub: `${prodCount} en prod · ${testCount} test · ${ponctCount} ponctuel${toClassifyCount ? ` · ${toClassifyCount} à classer` : ''}` },
+                        { label: 'À produire', v: dueProd.length, sub: 'dossiers en production dus ce mois' },
+                        { label: 'Publiés', v: publishedCount, sub: `sur ${dueProd.length} · ${pct} %` },
                         { label: 'Pièces manquantes', v: missingClients, sub: 'clients concernés' },
                       ].map((k) => (
                         <div key={k.label}>
@@ -253,7 +308,7 @@ export default function AdminHome() {
                     <ul className="divide-y">
                       {todo.map((c) => (
                         <li key={c.id}>
-                          <button onClick={() => openClient(c)} className="w-full flex items-center justify-between gap-3 py-2.5 text-sm group">
+                          <button onClick={() => openClient(c, c.legacy_company_id ? undefined : nextStepFor(c))} className="w-full flex items-center justify-between gap-3 py-2.5 text-sm group">
                             <span className="flex items-center gap-3 min-w-0">
                               <span className="h-8 w-8 shrink-0 rounded-lg bg-muted grid place-items-center text-[11px] font-semibold text-primary">{initials(c.name)}</span>
                               <span className="font-medium truncate">{c.name}{c.legacy_company_id && legacyTag}</span>
@@ -274,7 +329,7 @@ export default function AdminHome() {
                       <div><span className="eyebrow">Production</span><h2 className="font-semibold mt-0.5">Où en est le mois</h2></div>
                       <button onClick={() => setView('production')} className="text-xs text-primary hover:underline">Voir le détail</button>
                     </div>
-                    {Object.keys(prodCounts).length === 0 ? <p className="text-sm text-muted-foreground">Aucun client IA pour l'instant.</p> : (
+                    {Object.keys(prodCounts).length === 0 ? <p className="text-sm text-muted-foreground">{loading ? 'Chargement…' : 'Aucun dossier à produire ce mois.'}</p> : (
                       <div className="space-y-3">
                         {PROD_ORDER.filter((s) => prodCounts[s]).map((s, i) => (
                           <div key={s}>
@@ -330,14 +385,17 @@ export default function AdminHome() {
             <>
               <div className="flex flex-wrap items-end justify-between gap-3">
                 <div>
-                  <span className="eyebrow">Production mensuelle</span>
-                  <h1 className="text-2xl font-semibold tracking-tight mt-1 capitalize">{periodLabel(currentPeriod())}</h1>
-                  <p className="text-sm text-muted-foreground">IA (automatique) et legacy (suivi manuel)</p>
+                  <span className="eyebrow">{period === productionPeriod() ? 'Mois à produire' : 'Production du mois'}</span>
+                  <div className="flex items-center gap-3 mt-1">
+                    <h1 className="text-2xl font-semibold tracking-tight capitalize">{periodLabel(period)}</h1>
+                    <MonthSwitch period={period} onChange={setPeriod} />
+                  </div>
+                  <p className="text-sm text-muted-foreground">Chaque dossier avec son étape suivante : le bouton y mène directement.</p>
                 </div>
                 {searchBox}
               </div>
               {prodRows.length === 0 ? (
-                <div className="text-center py-16 border border-dashed rounded-2xl"><ClipboardList className="w-10 h-10 text-muted-foreground mx-auto mb-3" /><p className="text-muted-foreground text-sm">Aucun client IA.</p></div>
+                <div className="text-center py-16 border border-dashed rounded-2xl"><ClipboardList className="w-10 h-10 text-muted-foreground mx-auto mb-3" /><p className="text-muted-foreground text-sm">{loading ? 'Chargement…' : 'Aucun dossier à produire ce mois.'}</p></div>
               ) : (
                 <div className="surface overflow-hidden">
                   <div className="overflow-x-auto">
@@ -345,7 +403,7 @@ export default function AdminHome() {
                       <thead><tr className="text-left border-b bg-muted/40">
                         <th className="px-4 py-2.5 eyebrow font-normal">Client</th><th className="px-4 py-2.5 eyebrow font-normal hidden sm:table-cell">Activité</th>
                         <th className="px-4 py-2.5 eyebrow font-normal hidden md:table-cell">Conseiller</th><th className="px-4 py-2.5 eyebrow font-normal">Statut</th>
-                        <th className="px-4 py-2.5 eyebrow font-normal text-center">Pièces · fiabilité</th><th className="px-4 py-2.5"></th>
+                        <th className="px-4 py-2.5 eyebrow font-normal text-center">Pièces · fiabilité</th><th className="px-4 py-2.5 eyebrow font-normal text-right">Étape suivante</th>
                       </tr></thead>
                       <tbody>
                         {prodRows.map(({ c, legacy, status, missing, advisor }) => (
@@ -367,7 +425,13 @@ export default function AdminHome() {
                                 <span className={`ml-1.5 text-[11px] px-1.5 py-0.5 rounded border font-mono ${reliabilityTone(reliabilityByClient[c.id])}`} title="Indice de fiabilité du mois (cible ≥ 90 avant envoi)">{reliabilityByClient[c.id]}/100</span>
                               )}
                             </td>
-                            <td className="px-4 py-3 text-right"><button onClick={() => openClient(c)} className="text-xs text-primary inline-flex items-center gap-0.5 hover:underline">Ouvrir <ChevronRight className="w-3 h-3" /></button></td>
+                            <td className="px-4 py-3 text-right whitespace-nowrap">
+                              {legacy
+                                ? <button onClick={() => openClient(c)} className="text-xs text-primary inline-flex items-center gap-0.5 hover:underline">Ouvrir <ChevronRight className="w-3 h-3" /></button>
+                                : (() => { const n = nextStepFor(c); return n.done
+                                    ? <button onClick={() => openClient(c, n)} className="text-xs text-muted-foreground inline-flex items-center gap-0.5 hover:underline">{n.label} <ChevronRight className="w-3 h-3" /></button>
+                                    : <Button size="sm" className="h-8 rounded-lg text-xs" onClick={() => openClient(c, n)}>{n.label} <ChevronRight className="w-3.5 h-3.5 ml-0.5" /></Button>; })()}
+                            </td>
                           </tr>
                         ))}
                       </tbody>
@@ -389,7 +453,7 @@ export default function AdminHome() {
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   {searchBox}
-                  {seesAllClients && <Button className="h-10 rounded-xl" onClick={() => navigate('/admin/clients')}><Plus className="w-4 h-4 mr-1.5" /> Nouveau client</Button>}
+                  {seesAllClients && <Button className="h-10 rounded-xl" onClick={() => setNewClientOpen(true)}><Plus className="w-4 h-4 mr-1.5" /> Nouveau client</Button>}
                 </div>
               </div>
 
@@ -469,7 +533,7 @@ export default function AdminHome() {
                                 <td className="px-4 py-2.5 hidden xl:table-cell text-muted-foreground whitespace-nowrap">{(c.advisor_id && advisorById[c.advisor_id]) || '—'}</td>
                                 <td className="px-4 py-2.5 whitespace-nowrap">{dueThisMonth(c) ? pill(statusFor(c)) : <span className="text-xs text-muted-foreground">{isProd(c) ? 'Pas ce mois' : '—'}</span>}</td>
                                 <td className="px-4 py-2.5 text-right whitespace-nowrap">
-                                  <button onClick={() => navigate(`/admin/clients/${c.id}/settings`)} title="Réglages" aria-label={`Réglages de ${c.name}`} className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted align-middle"><Settings className="w-3.5 h-3.5" /></button>
+                                  <button onClick={() => navigate(`/admin/clients/${c.id}?tab=settings`)} title="Réglages" aria-label={`Réglages de ${c.name}`} className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted align-middle"><Settings className="w-3.5 h-3.5" /></button>
                                   <button onClick={() => openClient(c)} className="ml-1 text-xs text-primary inline-flex items-center gap-0.5 hover:underline align-middle">Ouvrir <ChevronRight className="w-3 h-3" /></button>
                                 </td>
                               </tr>
@@ -506,7 +570,7 @@ export default function AdminHome() {
                               className={`text-xs h-8 rounded-lg border border-transparent px-2 font-medium outline-none ${CLIENT_CATEGORIES.find((x) => x.key === category)?.tone ?? ''}`}>
                               {CLIENT_CATEGORIES.map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}
                             </select>
-                            <button onClick={() => navigate(`/admin/clients/${c.id}/settings`)} title="Réglages" aria-label={`Réglages de ${c.name}`} className="ml-auto p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted"><Settings className="w-3.5 h-3.5" /></button>
+                            <button onClick={() => navigate(`/admin/clients/${c.id}?tab=settings`)} title="Réglages" aria-label={`Réglages de ${c.name}`} className="ml-auto p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted"><Settings className="w-3.5 h-3.5" /></button>
                           </div>
                         </div>
                       );
@@ -548,6 +612,7 @@ export default function AdminHome() {
             </>
           )}
         </PageFade>
+      <NewClientDialog open={newClientOpen} onOpenChange={setNewClientOpen} />
     </AppShell>
   );
 }

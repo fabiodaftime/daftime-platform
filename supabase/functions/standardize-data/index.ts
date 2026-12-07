@@ -124,7 +124,7 @@ async function sha1(s: string): Promise<string> {
   return [...new Uint8Array(h)].map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 16);
 }
 
-type FileRow = { id: string; original_name: string | null; storage_path: string | null; updated_at: string | null; doc_role?: string | null; doc_note?: string | null; detected?: DetectedSource | null };
+type FileRow = { id: string; client_id: string | null; original_name: string | null; storage_path: string | null; updated_at: string | null; doc_role?: string | null; doc_note?: string | null; detected?: DetectedSource | null };
 
 // Contexte transmis à la lecture par fichier : le playbook s'il existe, sinon le résumé et les faits du contexte
 // client (site web compris) — jamais les règles et corrections techniques stockées à côté, qui noyaient le reste.
@@ -284,7 +284,7 @@ Deno.serve(async (req) => {
     }
 
     const { data: filesRaw } = await admin
-      .from("files").select("id, original_name, storage_path, updated_at, doc_role, doc_note, detected").eq("client_id", client_id).eq("period", filesPeriod);
+      .from("files").select("id, client_id, original_name, storage_path, updated_at, doc_role, doc_note, detected").eq("client_id", client_id).eq("period", filesPeriod);
     // Doublons de ligne pour un même objet (anciens ré-uploads du même nom) : une seule lecture,
     // la plus récente — sinon un relevé bancaire déposé deux fois était compté deux fois.
     const byPath = new Map<string, FileRow>();

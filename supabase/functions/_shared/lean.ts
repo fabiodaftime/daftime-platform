@@ -5,7 +5,8 @@
 // src_bank_transactions (source « lean_api », montants signés) + solde de référence de chaque compte.
 //
 // Contrairement à Xero / QuickBooks / Zoho (écritures comptables), Lean donne le RELEVÉ de la banque, ligne par
-// ligne : il est préféré aux banques lues dans un logiciel comptable (voir preferDirectBank dans registry.ts).
+// ligne : il est préféré aux MÊMES comptes lus dans un logiciel comptable, les autres banques restent (voir
+// preferDirectBank dans registry.ts).
 
 import type { AccBalance, AccTx } from "./accountingBank.ts";
 

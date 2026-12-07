@@ -13,6 +13,13 @@ import type { ShellNavItem } from './AppShell';
 export type StaffView = 'accueil' | 'production' | 'clients' | 'calls' | 'commercial' | 'publicites' | 'checklists';
 export const STAFF_VIEWS: StaffView[] = ['accueil', 'production', 'clients', 'calls', 'commercial', 'publicites', 'checklists'];
 
+// Dernière liste de l'équipe ouverte (accueil et ses vues : Production, Portefeuille, Calls…), notée par l'accueil
+// le temps de l'onglet : le bouton retour d'un dossier y ramène au lieu de toujours renvoyer à l'accueil.
+export const LAST_LIST_KEY = 'staff:lastList';
+export function lastStaffList(fallback = '/'): string {
+  try { return sessionStorage.getItem(LAST_LIST_KEY) || fallback; } catch { return fallback; }
+}
+
 type Entry = ShellNavItem & { path: string; match?: (pathname: string) => boolean; need?: 'super' | 'all' };
 
 const ENTRIES: Entry[] = [

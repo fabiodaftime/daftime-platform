@@ -132,9 +132,10 @@ describe("Banque en direct : Airwallex préféré aux comptes Airwallex du logic
     ];
     expect(preferDirectBank(txs).map((t) => `${t.source}:${t.account}`)).toEqual(["airwallex_api:Airwallex HKD", "xero_api:HSBC Business 001", "hsbc_pdf:HSBC"]);
   });
-  it("Lean et Airwallex ensemble : les deux relevés en direct restent", () => {
-    const txs = [{ source: "lean_api", account: "ENBD AED ···3456" }, { source: "airwallex_api", account: "Airwallex AED" }, { source: "zoho_books_api", account: "Mashreq" }, { source: "pennylane_file", account: "x" }];
-    expect(preferDirectBank(txs).map((t) => t.source)).toEqual(["lean_api", "airwallex_api"]);
+  it("Lean et Airwallex ensemble : les deux relevés en direct restent, les autres banques aussi", () => {
+    const txs = [{ source: "lean_api", account: "ENBD AED ···3456" }, { source: "airwallex_api", account: "Airwallex AED" }, { source: "zoho_books_api", account: "Mashreq" },
+      { source: "zoho_books_api", account: "Airwallex AED" }, { source: "zoho_books_api", account: "Emirates NBD" }, { source: "pennylane_file", account: "x" }];
+    expect(preferDirectBank(txs).map((t) => `${t.source}:${t.account}`)).toEqual(["lean_api:ENBD AED ···3456", "airwallex_api:Airwallex AED", "zoho_books_api:Mashreq", "pennylane_file:x"]);
   });
   it("sans banque en direct, rien ne change", () => {
     const sans = [{ source: "xero_api", account: "Airwallex HKD" }];

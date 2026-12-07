@@ -6,7 +6,7 @@ import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
 import { Button } from '@/components/ui/button';
-import { Sigma, Globe, Search, FileUp, Wand2, LayoutDashboard, BookOpen, Palette, Trash2, Eye, Loader2, Check, CheckCircle2, AlertCircle, ArrowRight, Home, Activity, ChevronLeft, ChevronRight, SlidersHorizontal, Waypoints, KeyRound, CalendarRange, CalendarClock, ListOrdered, MessageSquare, LayoutTemplate, PlugZap, Mic, ShieldCheck, PencilLine, FileQuestion } from 'lucide-react';
+import { Sigma, Globe, Search, FileUp, Wand2, LayoutDashboard, BookOpen, Palette, Trash2, Eye, Loader2, Check, CheckCircle2, AlertCircle, ArrowRight, Home, Activity, ChevronLeft, ChevronRight, SlidersHorizontal, Waypoints, KeyRound, CalendarRange, CalendarClock, ListOrdered, MessageSquare, LayoutTemplate, PlugZap, Mic, ShieldCheck, PencilLine, FileQuestion, Settings } from 'lucide-react';
 import { FlowMapPanel } from '@/components/flows/FlowMapPanel';
 import { RestaurantSetupPanel } from '@/components/generic/RestaurantSetupPanel';
 import { ShopOnboardingPanel } from '@/components/generic/ShopOnboardingPanel';
@@ -49,10 +49,13 @@ import { ClientAccessPanel } from '@/components/generic/ClientAccessPanel';
 import { ReportLayoutPanel } from '@/components/generic/ReportLayoutPanel';
 import { ClientRatiosPanel } from '@/components/generic/ClientRatiosPanel';
 import { brandIsSet, fullSiteUrl, sameSite, siteFollowUp, type SiteSide } from '@/lib/siteLink';
-import { invokeFn, currentPeriod, shiftPeriod, periodLabel, DASHBOARD_STATUSES, STATUS_LABELS, logActivity, deleteClient } from '@/lib/genericApi';
+import { usePageTitle } from '@/components/layout/RouteTitle';
+import { ClientSettingsPanel } from '@/components/admin/ClientSettingsPanel';
+import { lastStaffList } from '@/components/layout/useStaffNav';
+import { invokeFn, currentPeriod, shiftPeriod, periodLabel, periodFromParam, productionPeriod, DASHBOARD_STATUSES, STATUS_LABELS, logActivity } from '@/lib/genericApi';
 import { CLIENT_CATEGORIES } from '@/lib/staff';
 import { extractTextFromFile } from '@/lib/extractText';
-import { otherPublished } from '../../../supabase/functions/_shared/publishedReport';
+import { generationView, GENERATION_TTL_MIN, type GenerationRow } from '../../../supabase/functions/_shared/generation';
 
 const BUCKET = 'client-files';
 // Période couverte par un fichier : « 31/07 → 20/08/26 » ou « janv. → août 2026 » pour les exports mensuels.
@@ -154,8 +157,15 @@ export default function AdminClientCockpit() {
 
   const [client, setClient] = useState<any>(null);
   const [clientMissing, setClientMissing] = useState<string | null>(null);
-  const [period, setPeriod] = useState(currentPeriod());
+  // Mois ouvert : celui de l'adresse (`mois=2026-11`, posé par l'accueil et la production), sinon le mois à produire
+  // (le mois précédent). Avant, le dossier s'ouvrait sur le dernier mois ayant des données : en début de mois, on
+  // tombait sur le mois déjà publié au lieu du mois à commencer.
+  const moisFromUrl = periodFromParam(new URLSearchParams(window.location.search).get('mois'));
+  const [period, setPeriodState] = useState(() => moisFromUrl ?? productionPeriod());
+  const periodPicked = useRef(!!moisFromUrl);   // mois choisi (adresse ou geste) : plus de choix automatique
+  const setPeriod = (p: string) => { periodPicked.current = true; setPeriodState(p); };
   const [availablePeriods, setAvailablePeriods] = useState<string[]>([]);
+  const [periodsLoaded, setPeriodsLoaded] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [showPay, setShowPay] = useState(false);   // panneau « Lien de paiement » d'un dossier essai (phase 60)
   const [error, setError] = useState<string | null>(null);
@@ -197,8 +207,8 @@ export default function AdminClientCockpit() {
   // Onglet actif stocké dans l'URL (?tab=…) : le bouton « retour » du navigateur restaure
   // l'onglet où l'on était (ex. Audit) au lieu de repartir sur Home.
   const [searchParams, setSearchParams] = useSearchParams();
-  const tab = (searchParams.get('tab') ?? 'home') as 'home' | 'data' | 'audit' | 'context' | 'calls' | 'flows' | 'custom' | 'forecast' | 'dashboard' | 'shop' | 'sources' | 'access';
-  const setTab = (t: 'home' | 'data' | 'audit' | 'context' | 'calls' | 'flows' | 'custom' | 'forecast' | 'dashboard' | 'shop' | 'sources' | 'access') =>
+  const tab = (searchParams.get('tab') ?? 'home') as 'home' | 'data' | 'audit' | 'context' | 'calls' | 'flows' | 'custom' | 'forecast' | 'dashboard' | 'shop' | 'sources' | 'access' | 'settings';
+  const setTab = (t: 'home' | 'data' | 'audit' | 'context' | 'calls' | 'flows' | 'custom' | 'forecast' | 'dashboard' | 'shop' | 'sources' | 'access' | 'settings') =>
     setSearchParams((prev) => { const p = new URLSearchParams(prev); p.set('tab', t); return p; }, { replace: true });
 
   // Libellés lisibles des opérations (pour le bandeau d'état).
@@ -339,10 +349,29 @@ export default function AdminClientCockpit() {
       const periods = [...new Set([...((dRows as any[]) ?? []), ...((sRows as any[]) ?? []), ...((fRows as any[]) ?? [])].map((r) => r.period).filter(Boolean))]
         .sort((a, b) => (a < b ? 1 : -1)); // décroissant (plus récent d'abord)
       setAvailablePeriods(periods);
-      if (periods.length) setPeriod(periods[0]);
+      setPeriodsLoaded(true);
     })();
     return () => { cancelled = true; };
   }, [id]);
+  // Dossier hors production (test, ponctuel…) sans rien pour le mois à produire : on ouvre son dernier mois travaillé.
+  useEffect(() => {
+    if (periodPicked.current || !client || !periodsLoaded) return;
+    periodPicked.current = true;
+    if (client.category !== 'production' && availablePeriods.length && !availablePeriods.includes(productionPeriod())) setPeriodState(availablePeriods[0]);
+  }, [client, periodsLoaded, availablePeriods]);
+  // Le mois suit l'adresse : recharger la page ou revenir d'un autre écran garde le mois travaillé.
+  useEffect(() => {
+    setSearchParams((prev) => {
+      if (prev.get('mois') === period.slice(0, 7)) return prev;
+      const n = new URLSearchParams(prev); n.set('mois', period.slice(0, 7)); return n;
+    }, { replace: true });
+  }, [period]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Liste du choix du mois : mois travaillés + mois à produire + mois en cours + mois affiché, du plus récent au plus ancien.
+  const monthOptions = useMemo(
+    () => [...new Set([...availablePeriods, productionPeriod(), currentPeriod(), period])].sort((a, b) => (a < b ? 1 : -1)),
+    [availablePeriods, period],
+  );
 
   // --- actions ---
   const extractContext = () => run('context', async () => {
@@ -460,26 +489,30 @@ export default function AdminClientCockpit() {
   const markBg = (op: string) => { const k = bgKey(); if (k) localStorage.setItem(k, JSON.stringify({ op, at: Date.now() })); };
   const clearBg = () => { const k = bgKey(); if (k) localStorage.removeItem(k); };
 
-  // Suivi actif d'une génération lancée en tâche de fond (la fonction répond « processing » puis
-  // écrit la nouvelle version quand elle a fini). On recharge dès qu'elle apparaît.
-  const pollGenerate = (since: number) => {
+  // Suivi actif d'une génération lancée en tâche de fond : la fonction écrit son état dans dashboard_generations (en
+  // cours, échouée avec sa cause, terminée). On le relit jusqu'au bout : la cause d'un échec s'affiche telle quelle.
+  const pollGenerate = (since: number, generationId?: string | null) => {
     const key = bgKey();
+    const end = (notice: { kind: 'success' | 'error'; text: string }) => {
+      if (key) localStorage.removeItem(key);
+      setGenActive(false);
+      setNotice(notice);
+      if (notice.kind === 'success') window.setTimeout(() => setNotice((n) => (n?.kind === 'success' ? null : n)), 6000);
+    };
     const iv = window.setInterval(async () => {
-      const { data } = await supabase.from('dashboards' as any).select('created_at')
-        .eq('client_id', id).eq('period', period).eq('is_current', true)
-        .order('created_at', { ascending: false }).limit(1).maybeSingle();
-      if (data && new Date((data as any).created_at).getTime() > since - 3000) {
-        clearInterval(iv);
-        if (key) localStorage.removeItem(key);
-        setGenActive(false);
-        await loadDashboard();
-        setNotice({ kind: 'success', text: 'Génération du dashboard terminée.' });
-        window.setTimeout(() => setNotice((n) => (n?.kind === 'success' ? null : n)), 4000);
-      } else if (Date.now() - since > 4 * 60 * 1000) {
-        clearInterval(iv);
-        setGenActive(false);
-        setNotice({ kind: 'error', text: 'La génération prend anormalement longtemps — réessayez, ou consultez les logs de la fonction.' });
+      const cols = 'id, status, error, started_at, expires_at, finished_at, dashboard_id, ai_calls';
+      const { data } = generationId
+        ? await supabase.from('dashboard_generations' as any).select(cols).eq('id', generationId).maybeSingle()
+        : await supabase.from('dashboard_generations' as any).select(cols).eq('client_id', id).eq('period', period)
+            .gte('started_at', new Date(since - 2 * 60 * 1000).toISOString()).order('started_at', { ascending: false }).limit(1).maybeSingle();
+      if (!data) {
+        if (Date.now() - since > GENERATION_TTL_MIN * 60 * 1000) { clearInterval(iv); end({ kind: 'error', text: 'La génération n\'a laissé aucune trace : relance-la.' }); }
+        return;
       }
+      const view = generationView(data as unknown as GenerationRow);
+      if (view.state === 'done') { clearInterval(iv); await loadDashboard(); end({ kind: 'success', text: view.text }); }
+      else if (view.state === 'failed') { clearInterval(iv); end({ kind: 'error', text: view.text }); }
+      else setNotice({ kind: 'running', text: view.text });
     }, 4000);
   };
 
@@ -663,14 +696,15 @@ export default function AdminClientCockpit() {
     markBg('generate');
     setGenActive(true);
     const since = Date.now();
-    let res: { dashboard?: any; status?: string } | null = null;
-    // Génération refusée (mois non validé, données absentes) ou appel en échec : rien ne tourne, le bouton redevient cliquable.
-    try { res = await invokeFn<{ dashboard?: any; status?: string }>('generate-dashboard', { client_id: id, period }); }
+    let res: { dashboard?: any; status?: string; generation_id?: string } | null = null;
+    // Génération refusée (mois non validé, données absentes, génération du même mois déjà en cours, lancée ailleurs) ou
+    // appel en échec : rien ne tourne de notre fait, le bouton redevient cliquable et la raison s'affiche.
+    try { res = await invokeFn<{ dashboard?: any; status?: string; generation_id?: string }>('generate-dashboard', { client_id: id, period }); }
     catch (e) { clearBg(); setGenActive(false); throw e; }
     if (res?.status === 'processing') {
-      // tâche de fond : on suit jusqu'à l'apparition de la nouvelle version (marqueur conservé pour reprise au retour).
-      setNotice({ kind: 'running', text: 'Génération du dashboard en cours en arrière-plan (≈ 1 min) — vous pouvez quitter la page.' });
-      pollGenerate(since);
+      // tâche de fond : on suit son état jusqu'au bout (marqueur conservé pour reprise au retour).
+      setNotice({ kind: 'running', text: 'Génération du dashboard en cours en arrière-plan (≈ 1 min) — tu peux quitter la page.' });
+      pollGenerate(since, res.generation_id);
       return KEEP_NOTICE; // sinon « terminé » s'affichait alors que la génération tournait encore
     }
     // chemin synchrone (dev local)
@@ -689,26 +723,15 @@ export default function AdminClientCockpit() {
     if (dash.status === 'publie' && to !== 'publie' && !window.confirm('Retirer ce rapport de l\'espace client ? Le client ne verra plus de rapport pour ce mois tant qu\'il n\'est pas republié.')) return;
     return changeStatusNow(to);
   };
-  // Les autres versions publiées du mois passent en « validé » : une seule version publiée par mois, et dépublier la
-  // version courante ne fait pas réapparaître une ancienne version chez le client.
-  const retireOthers = async (keepId: string | null, note: string) => {
-    const { data: rows, error } = await supabase.from('dashboards' as any).select('id, status').eq('client_id', id).eq('period', period).eq('status', 'publie');
-    if (error) throw error;
-    const others = otherPublished((rows as any[]) ?? [], keepId);
-    if (!others.length) return;
-    const down = await supabase.from('dashboards' as any).update({ status: 'valide' }).in('id', others.map((o) => o.id));
-    if (down.error) throw down.error;
-    const hist = await supabase.from('dashboard_status_history' as any).insert(others.map((o) => ({ dashboard_id: o.id, from_status: 'publie', to_status: 'valide', changed_by: user?.id ?? null, note })));
-    if (hist.error) console.warn('dashboard_status_history', hist.error);
+  // Publier, dépublier, changer le statut : un seul geste côté serveur (fonction set_dashboard_status). Elle vérifie
+  // l'accès au dossier, retire l'ancienne version publiée du mois (une seule version publiée par mois, garantie par la
+  // base : dépublier ne fait pas réapparaître une ancienne version) et tient l'historique, dans la même transaction.
+  const setStatusOnServer = async (dashboardId: string, to: string, note?: string) => {
+    const { error } = await supabase.rpc('set_dashboard_status' as any, { _dashboard_id: dashboardId, _status: to, _note: note ?? null } as any);
+    if (error) throw new Error(error.message);
   };
   const changeStatusNow = (to: string) => run('status', async () => {
-    // Supabase ne lève pas d'exception : sans ces contrôles, un refus (droits) affichait quand même « terminé ».
-    const up = await supabase.from('dashboards' as any).update({ status: to }).eq('id', dash.id);
-    if (up.error) throw up.error;
-    const hist = await supabase.from('dashboard_status_history' as any).insert({ dashboard_id: dash.id, from_status: dash.status, to_status: to, changed_by: user?.id ?? null });
-    if (hist.error) console.warn('dashboard_status_history', hist.error);
-    if (to === 'publie') await retireOthers(dash.id, `Remplacée par la version ${dash.version}`);
-    else if (dash.status === 'publie') await retireOthers(dash.id, `Retirée de l'espace client avec la version ${dash.version}`);
+    await setStatusOnServer(dash.id, to);
     if (to === 'publie') await logActivity(id!, 'dashboard_published', { entity_type: 'dashboard', entity_id: dash.id });
     await loadDashboard();
   });
@@ -717,7 +740,7 @@ export default function AdminClientCockpit() {
   const withdrawLive = () => {
     if (!olderLive) return;
     if (!window.confirm(`Retirer la version ${olderLive.version} de l'espace client ? Le client ne verra plus de rapport pour ce mois tant que la nouvelle version n'est pas publiée.`)) return;
-    return run('status', async () => { await retireOthers(null, 'Retirée de l\'espace client'); await loadDashboard(); });
+    return run('status', async () => { await setStatusOnServer(olderLive.id, 'valide', 'Retirée de l\'espace client'); await loadDashboard(); });
   };
 
   // Consignes de l'équipe (reprises chaque mois) : édition directe. Les retours relevés dans les calls vivent dans l'onglet Calls.
@@ -747,12 +770,6 @@ export default function AdminClientCockpit() {
       ? `Dossier passé en production, mais le prospect n'a pas été passé en « gagné » dans le suivi des leads (${leadFails[0]}) : fais-le à la main.`
       : 'Dossier passé en production.';
   });
-
-  const removeClient = async () => {
-    if (!confirm(`Supprimer définitivement « ${client.name} » et tout son contenu ? Action irréversible.`)) return;
-    try { await deleteClient(id!); navigate('/admin/clients'); }
-    catch (e) { setError(e instanceof Error ? e.message : String(e)); }
-  };
 
   const docCats = DOC_CATEGORIES[client?.activity_types?.slug as string] ?? DOC_CATEGORIES.default;
   const isResto = ['restaurant', 'restauration'].includes(client?.activity_types?.slug as string);
@@ -790,7 +807,7 @@ export default function AdminClientCockpit() {
         <p className="font-medium">Aucun type d'activité sur ce dossier</p>
         <p className="text-muted-foreground mt-0.5">La lecture n'utilise alors ni les sources connectées (banques, caisse, logiciel comptable) ni la structure du secteur : elle lit seulement les pièces déposées, sans modèle. Choisis l'activité du dossier avant de lancer la lecture.</p>
       </div>
-      <Button size="sm" variant="outline" className="shrink-0" onClick={() => navigate(`/admin/clients/${id}/settings`)}>Choisir l'activité</Button>
+      <Button size="sm" variant="outline" className="shrink-0" onClick={() => setTab('settings')}>Choisir l'activité</Button>
     </div>
   ) : null;
   const sectorRows = useMemo(() => sectorCoverage(activitySlug, monthKinds(pieces)), [activitySlug, pieces]);
@@ -952,6 +969,7 @@ export default function AdminClientCockpit() {
       : activitySlug ? [{ key: 'shop', label: 'Paramètres', short: 'Param.', icon: SlidersHorizontal, group: 'Dossier' }] : []) as ShellNavItem[],
     { key: 'sources', label: 'Connecteurs', short: 'Sources', icon: PlugZap, group: 'Dossier' },
     { key: 'access', label: 'Accès client', short: 'Accès', icon: KeyRound, group: 'Dossier' },
+    { key: 'settings', label: 'Réglages du dossier', short: 'Réglages', icon: Settings, group: 'Dossier' },
   ];
   const findRow = (id: string) => { for (const sec of editData?.sections ?? []) { const r = (sec.rows ?? []).find((x: any) => x.id === id); if (r) return r; } return null; };
   const homeKpis = ['ca', 'ebitda', 'resultat_net', 'cash_end'].map(findRow).filter(Boolean) as any[];
@@ -970,10 +988,12 @@ export default function AdminClientCockpit() {
   const docH = useFitHeight(docRef, { enabled: tab === 'data' && dataView === 'review' && !!sd && isTemplate, minWidth: 1280, stickyTop: STICK_TOP, min: 420 });
 
   if (!client && clientMissing) return (
-    <StaffShell title="Dossier" maxWidth="max-w-3xl" onBack={() => navigate('/?view=clients')}>
+    <StaffShell title="Dossier" maxWidth="max-w-3xl" onBack={() => navigate(lastStaffList('/?view=clients'))}>
       <div className="surface px-5 py-4 text-sm">{clientMissing}</div>
     </StaffShell>
   );
+  // Titre d'onglet : nom du dossier et vue ouverte (plusieurs dossiers ouverts en onglets restent lisibles).
+  usePageTitle(client?.name, tab === 'home' ? null : shellNav.find((n) => n.key === tab)?.label);
   if (!client) return <AppLoading nav />;
 
   // Données disponibles pour les graphiques obligatoires : celles du mois STANDARDISÉ (dispo avant toute
@@ -1020,19 +1040,14 @@ export default function AdminClientCockpit() {
       nav={shellNav}
       active={tab}
       onNav={(k) => setTab(k as typeof tab)}
-      // Retour = accueil, jamais « page précédente » : venant de l'aperçu client, l'historique renvoyait à la vue
-      // client, dont « Retour au dossier » ramenait ici (boucle sans sortie).
-      onBack={() => navigate('/')}
+      // Retour = la dernière liste de l'équipe ouverte (Portefeuille, Production…), jamais « page précédente » :
+      // venant de l'aperçu client, l'historique renvoyait à la vue client, dont « Retour au dossier » ramenait ici.
+      onBack={() => navigate(lastStaffList())}
       actions={
         <>
           <Button variant="ghost" size="sm" onClick={() => navigate(`/client/${id}`, { state: { fromCockpit: true } })} className="text-primary-foreground hover:bg-white/10">
             <Eye className="w-4 h-4 mr-1" /> Aperçu
           </Button>
-          {isSuperAdmin && (
-            <Button variant="ghost" size="icon" onClick={removeClient} className="text-primary-foreground hover:bg-white/10" title="Supprimer le client">
-              <Trash2 className="w-4 h-4" />
-            </Button>
-          )}
           {/* Choix du mois : visible aussi sur téléphone (rangée d'actions sous la barre du haut). */}
           <div className="flex items-center gap-1.5">
             <Button variant="ghost" size="icon" onClick={() => setPeriod(shiftPeriod(period, -1))} aria-label="Mois précédent" className="text-primary-foreground hover:bg-white/10 h-8 w-8">
@@ -1041,17 +1056,14 @@ export default function AdminClientCockpit() {
             <select
               value={period}
               onChange={(e) => setPeriod(e.target.value)}
-              className="h-8 rounded-md bg-background text-foreground px-2 text-sm font-medium capitalize min-w-[130px]"
-              title="Mois travaillés"
+              className="h-8 rounded-md bg-background text-foreground px-2 text-sm font-medium min-w-[150px]"
+              title="Mois du dossier : les mois déjà travaillés, le mois à produire et le mois en cours"
             >
-              {!availablePeriods.includes(period) && <option value={period}>{periodLabel(period)}</option>}
-              {availablePeriods.map((p) => <option key={p} value={p}>{periodLabel(p)}</option>)}
+              {monthOptions.map((p) => <option key={p} value={p}>{periodLabel(p)}{p === productionPeriod() ? ' · à produire' : ''}</option>)}
             </select>
             <Button variant="ghost" size="icon" onClick={() => setPeriod(shiftPeriod(period, 1))} aria-label="Mois suivant" className="text-primary-foreground hover:bg-white/10 h-8 w-8">
               <ChevronRight className="w-4 h-4" />
             </Button>
-            <input type="month" value={period.slice(0, 7)} onChange={(e) => setPeriod(`${e.target.value}-01`)}
-              className="text-foreground rounded px-2 py-1 text-sm h-8" title="Aller à un autre mois (ou en créer un nouveau)" />
           </div>
         </>
       }
@@ -1845,6 +1857,11 @@ export default function AdminClientCockpit() {
           </div>
         )}
 
+        {tab === 'settings' && (
+          <ClientSettingsPanel clientId={id!} canDelete={isSuperAdmin}
+            onSaved={() => { loadClient(); }}
+            onDeleted={() => navigate(lastStaffList())} />
+        )}
         {tab === 'access' && (
           <div className="space-y-5 max-w-5xl">
             <TabHead title="Accès client"

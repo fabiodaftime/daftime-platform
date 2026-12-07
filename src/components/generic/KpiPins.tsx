@@ -2,6 +2,7 @@
 // statut (sain/vigilance/alerte vs objectif) et le commentaire du conseiller (pourquoi ça compte).
 // Valeur courante lue depuis le dernier dashboard visible (RLS : le client ne voit que le publié).
 import { useEffect, useState } from 'react';
+import { formatMoney, MISSING } from '@/lib/format';
 import { supabase } from '@/integrations/supabase/client';
 import { Target } from 'lucide-react';
 
@@ -14,8 +15,7 @@ const fmtVal = (v: number, unit?: string, currency = 'EUR') => {
   if (unit === 'x') return `${v.toLocaleString('fr-FR', { maximumFractionDigits: 2 })}×`;
   if (!unit) return v.toLocaleString('fr-FR', { maximumFractionDigits: 0 });
   // « CUR » = devise du client (unité des catalogues), pas un code devise.
-  try { return new Intl.NumberFormat('fr-FR', { style: 'currency', currency: unit.length === 3 && unit !== 'CUR' ? unit : currency, maximumFractionDigits: 0 }).format(v); }
-  catch { return `${Math.round(v).toLocaleString('fr-FR')} ${unit}`; }
+  return formatMoney(v, unit.length === 3 && unit !== 'CUR' ? unit : currency);
 };
 
 function statusOf(cur: number, target: number | null, dir: string): 'good' | 'warn' | 'bad' {
@@ -61,7 +61,7 @@ export function KpiPins({ clientId, currency = 'EUR' }: { clientId: string; curr
                 <span className={`w-2 h-2 rounded-full shrink-0 ${stDot[st]}`} />
               </div>
               <div className="flex items-baseline gap-2 mt-1">
-                <div className={`text-xl font-semibold tabular-nums ${m ? stColor[st] : ''}`}>{m ? fmtVal(m.value, m.unit, currency) : 'n/d'}</div>
+                <div className={`text-xl font-semibold tabular-nums ${m ? stColor[st] : ''}`}>{m ? fmtVal(m.value, m.unit, currency) : MISSING}</div>
                 {pin.target != null && <div className="text-[11px] text-muted-foreground">obj. {fmtVal(pin.target, m?.unit, currency)}</div>}
               </div>
               {pin.comment && <p className="text-[11px] text-muted-foreground mt-2 leading-snug">{pin.comment}</p>}

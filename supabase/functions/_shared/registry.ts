@@ -10,7 +10,7 @@
 //    QuickBooks / Zoho Books, agrégateur bancaire) — classées À LA LECTURE, donc une règle reclasse tout l'historique.
 
 import type { ParsedExtract, BankTx } from "./parsers.ts";
-import { bankPattern } from "./finverse.ts";
+import { bankPattern } from "./bankNames.ts";
 import { classifyDebit } from "./parsers.ts";
 
 export interface Fact {
@@ -80,30 +80,33 @@ export const isApiBankSource = (s: string | null | undefined): boolean => (API_B
 // Banques reliées EN DIRECT (relevé de la banque, pas des écritures comptables).
 export const DIRECT_BANK_SOURCES = ["lean_api", "airwallex_api", "finverse_api"] as const;
 const isDirectBank = (s: string) => (DIRECT_BANK_SOURCES as readonly string[]).includes(s);
-// Relevé en direct préféré aux mêmes comptes lus ailleurs, jamais les deux (pas de double comptage) :
-//  - Lean (banques des Émirats) : préféré à toutes les banques lues dans un logiciel comptable et au relevé
-//    Pennylane déposé (règle d'origine, inchangée) ; les autres banques en direct restent ;
-//  - Airwallex : seuls les comptes Airwallex lus dans le logiciel comptable (« Airwallex HKD » dans Xero…)
-//    sont écartés ; les autres banques du logiciel comptable (HSBC, Hang Seng…) restent.
-//  - Finverse (banques de Hong Kong) : pour chaque banque reliée (HSBC, Hang Seng…), les comptes de CETTE banque lus
-//    dans le logiciel comptable, dans les devises lues par Finverse, sont écartés ; les autres restent.
+// Relevé en direct préféré aux MÊMES comptes lus ailleurs, jamais les deux (pas de double comptage) ; les autres
+// banques du logiciel comptable restent :
+//  - Lean (banques des Émirats) et Finverse (banques de Hong Kong) : pour chaque banque reliée (Emirates NBD, HSBC…),
+//    les comptes de CETTE banque lus dans un logiciel comptable ou un relevé Pennylane déposé, dans les devises lues en
+//    direct, sont écartés ;
+//  - Airwallex : seuls les comptes Airwallex lus dans le logiciel comptable (« Airwallex HKD » dans Xero…) sont écartés.
 // Sans banque en direct, rien ne change.
 const AIRWALLEX_ACCOUNT = /air\s*wallex/i;
-export function preferDirectBank<T extends { source: string; account?: string | null; currency?: string | null }>(txs: T[]): T[] {
-  let out = txs;
-  if (out.some((t) => t.source === "lean_api")) out = out.filter((t) => isDirectBank(t.source) || (!isApiBankSource(t.source) && t.source !== "pennylane_file"));
-  if (out.some((t) => t.source === "airwallex_api")) out = out.filter((t) => t.source === "airwallex_api" || !(isApiBankSource(t.source) && AIRWALLEX_ACCOUNT.test(String(t.account ?? ""))));
-  if (out.some((t) => t.source === "finverse_api")) {
-    const banks = new Map<string, { re: RegExp; cur: Set<string> }>();
-    for (const t of out) {
-      if (t.source !== "finverse_api") continue;
-      const re = bankPattern(String(t.account ?? "")); if (!re) continue;
-      const b = banks.get(re.source) ?? banks.set(re.source, { re, cur: new Set() }).get(re.source)!;
-      if (t.currency) b.cur.add(String(t.currency).toUpperCase());
-    }
-    const same = (t: T) => [...banks.values()].some((b) => b.re.test(String(t.account ?? "")) && (!t.currency || !b.cur.size || b.cur.has(String(t.currency).toUpperCase())));
-    if (banks.size) out = out.filter((t) => isDirectBank(t.source) || !isApiBankSource(t.source) || !same(t));
+type BankLine = { source: string; account?: string | null; currency?: string | null };
+function dropSameBank<T extends BankLine>(txs: T[], direct: string): T[] {
+  const banks = new Map<string, { re: RegExp; cur: Set<string> }>();
+  for (const t of txs) {
+    if (t.source !== direct) continue;
+    const re = bankPattern(String(t.account ?? "")); if (!re) continue;
+    const b = banks.get(re.source) ?? banks.set(re.source, { re, cur: new Set() }).get(re.source)!;
+    if (t.currency) b.cur.add(String(t.currency).toUpperCase());
   }
+  if (!banks.size) return txs;
+  const same = (t: T) => [...banks.values()].some((b) => b.re.test(String(t.account ?? "")) && (!t.currency || !b.cur.size || b.cur.has(String(t.currency).toUpperCase())));
+  const readElsewhere = (t: T) => (isApiBankSource(t.source) && !isDirectBank(t.source)) || t.source === "pennylane_file";
+  return txs.filter((t) => !readElsewhere(t) || !same(t));
+}
+export function preferDirectBank<T extends BankLine>(txs: T[]): T[] {
+  let out = txs;
+  if (out.some((t) => t.source === "lean_api")) out = dropSameBank(out, "lean_api");
+  if (out.some((t) => t.source === "airwallex_api")) out = out.filter((t) => t.source === "airwallex_api" || !(isApiBankSource(t.source) && AIRWALLEX_ACCOUNT.test(String(t.account ?? ""))));
+  if (out.some((t) => t.source === "finverse_api")) out = dropSameBank(out, "finverse_api");
   return out;
 }
 

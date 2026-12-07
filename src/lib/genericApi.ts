@@ -50,6 +50,21 @@ export function currentPeriod(): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`;
 }
 
+/**
+ * Mois à produire au format 'YYYY-MM-01' : le mois précédent. L'équipe produit le rapport d'un mois une fois ce mois
+ * clos (en décembre, on produit novembre) ; c'est le mois par défaut de l'accueil, de la production et du dossier.
+ */
+export function productionPeriod(): string {
+  const d = new Date();
+  const p = new Date(d.getFullYear(), d.getMonth() - 1, 1);
+  return `${p.getFullYear()}-${String(p.getMonth() + 1).padStart(2, '0')}-01`;
+}
+
+/** Lit un mois 'YYYY-MM' (paramètre d'adresse `mois`) et le rend au format 'YYYY-MM-01', ou null s'il est invalide. */
+export function periodFromParam(v: string | null | undefined): string | null {
+  return v && /^\d{4}-(0[1-9]|1[0-2])$/.test(v) ? `${v}-01` : null;
+}
+
 export const DASHBOARD_STATUSES = ['a_traiter', 'draft_ia', 'revue', 'valide', 'supervision', 'publie'] as const;
 export type DashboardStatus = (typeof DASHBOARD_STATUSES)[number];
 

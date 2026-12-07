@@ -1,12 +1,14 @@
 // Page publique /depot/<jeton> (phase 59) : le client dépose ses documents SANS COMPTE, directement dans son dossier.
 // Il voit ce qui nous manque encore, choisit (s'il veut) à quelle demande correspond chaque fichier, et envoie.
 // Tout passe par l'edge function client-upload : la page ne parle jamais à la base, et le navigateur n'écrit que sur
-// les adresses de dépôt signées qu'on lui donne. Rédaction pour le client : pas de tiret long.
+// les adresses de dépôt signées qu'on lui donne. Rédaction pour le client : tutoiement, pas de tiret long.
+// Visuel v2 (charte) : même barre du haut que la plateforme, colonne calée à gauche.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { AlertCircle, CheckCircle2, Circle, FileUp, Loader2, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import daftimeLogo from '@/assets/daftime-logo-trans.png';
+import { useV2Theme } from '@/components/layout/theme';
 import { UPLOAD_EXTENSIONS, UPLOAD_MAX_BYTES, UPLOAD_MAX_FILES, extOf, isMissing, type DocStatus } from '../../supabase/functions/_shared/docRequests';
 
 const FN_URL = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/client-upload`;
@@ -50,6 +52,7 @@ export default function Depot() {
   const [sent, setSent] = useState<number | null>(null);
   const [drag, setDrag] = useState(false);
   const input = useRef<HTMLInputElement>(null);
+  useV2Theme();
 
   const load = useCallback(async () => {
     try {
@@ -57,7 +60,7 @@ export default function Depot() {
       setName(r.name); setItems(r.items);
     } catch (e) { setFatal(true); setError(e instanceof Error ? e.message : String(e)); }
   }, [token]);
-  useEffect(() => { document.title = 'Déposer vos documents · Daftime'; load(); }, [load]);
+  useEffect(() => { document.title = 'Déposer tes documents · Daftime'; load(); }, [load]);
 
   const add = (list: FileList | null) => {
     if (!list) return;
@@ -66,7 +69,7 @@ export default function Depot() {
     for (const f of Array.from(list)) {
       if (!UPLOAD_EXTENSIONS.includes(extOf(f.name))) { setError(`« ${f.name} » : type de fichier non accepté (PDF, Excel, CSV, Word, images, ZIP).`); continue; }
       if (f.size > UPLOAD_MAX_BYTES) { setError(`« ${f.name} » dépasse 50 Mo.`); continue; }
-      if (next.length >= UPLOAD_MAX_FILES) { setError(`${UPLOAD_MAX_FILES} fichiers au plus par envoi : envoyez le reste ensuite.`); break; }
+      if (next.length >= UPLOAD_MAX_FILES) { setError(`${UPLOAD_MAX_FILES} fichiers au plus par envoi : envoie le reste ensuite.`); break; }
       next.push({ file: f, item: '', progress: 0, state: 'attente' });
     }
     setPending(next);
@@ -93,7 +96,7 @@ export default function Depot() {
         setSent(r.received);
         await load();
       }
-      if (done.length < todo.length) setError('Certains fichiers ne sont pas partis : vérifiez votre connexion et renvoyez-les.');
+      if (done.length < todo.length) setError('Certains fichiers ne sont pas partis : vérifie ta connexion et renvoie-les.');
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
     setSending(false);
   };
@@ -103,28 +106,28 @@ export default function Depot() {
   const requiredDone = required.filter((i) => !isMissing(i)).length;
 
   return (
-    <div className="min-h-screen bg-muted/40">
-      <header className="bg-[#1A1D56]">
-        <div className="mx-auto max-w-3xl px-5 py-4 flex items-center gap-3">
-          <img src={daftimeLogo} alt="Daftime" className="h-7 brightness-0 invert" />
+    <div className="v2 min-h-screen">
+      <header className="glass sticky top-0 z-30 border-b">
+        <div className="px-4 sm:px-6 lg:px-8 h-16 flex items-center gap-3">
+          <img src={daftimeLogo} alt="Daftime" className="logo-auto h-[20px] w-auto shrink-0" />
+          <div className="font-medium text-sm md:text-[15px] border-l pl-3 truncate text-foreground/90">Dépôt de documents</div>
         </div>
-        <div className="h-1 bg-[#D8D403]" />
       </header>
 
-      <main className="mx-auto max-w-3xl px-5 py-8 space-y-6">
+      <main className="px-4 sm:px-6 lg:px-8 pt-6 pb-10"><div className="max-w-3xl space-y-6">
         {fatal ? (
-          <div className="surface p-6 text-center">
+          <div className="surface p-6">
             <h1 className="text-lg font-semibold">Ce lien ne fonctionne plus</h1>
-            <p className="mt-1 text-sm text-muted-foreground">Il a peut-être été remplacé. Demandez-nous le nouveau lien, ou répondez simplement à notre dernier message.</p>
+            <p className="mt-1 text-sm text-muted-foreground">Il a peut-être été remplacé. Demande-nous le nouveau lien, ou réponds simplement à notre dernier message.</p>
           </div>
         ) : items === null ? (
-          <div className="flex justify-center py-20"><Loader2 className="w-6 h-6 animate-spin text-muted-foreground" /></div>
+          <div className="py-20" aria-busy="true" aria-label="Chargement"><Loader2 className="w-6 h-6 animate-spin text-muted-foreground" /></div>
         ) : (
           <>
             <div>
-              <h1 className="text-2xl font-semibold tracking-tight">Vos documents pour {name}</h1>
+              <h1 className="text-2xl font-semibold tracking-tight">Tes documents pour {name}</h1>
               <p className="mt-1 text-sm text-muted-foreground">
-                Déposez ici ce que vous avez : un export, un PDF ou une photo lisible suffit. Pas de compte à créer, vos fichiers vont directement et uniquement à votre conseiller Daftime.
+                Dépose ici ce que tu as : un export, un PDF ou une photo lisible suffit. Pas de compte à créer, tes fichiers vont directement et uniquement à ton conseiller Daftime.
               </p>
             </div>
 
@@ -141,7 +144,7 @@ export default function Depot() {
                         : i.status === 'a_refaire' ? <AlertCircle className="w-4 h-4 mt-0.5 shrink-0 text-rose-600" />
                         : <Circle className="w-4 h-4 mt-0.5 shrink-0 text-muted-foreground/60" />}
                       <span className={i.status === 'recu' ? 'text-muted-foreground line-through decoration-muted-foreground/40' : ''}>
-                        <span className="font-medium">{i.label}</span>{!i.required && i.status === 'attendu' && <span className="text-muted-foreground"> (si vous l'avez)</span>}
+                        <span className="font-medium">{i.label}</span>{!i.required && i.status === 'attendu' && <span className="text-muted-foreground"> (si tu l'as)</span>}
                         {i.status === 'a_refaire' && <span className="block text-xs text-rose-700">À renvoyer{i.redo_reason ? ` : ${i.redo_reason}` : ''}</span>}
                         {i.note && isMissing(i) && <span className="block text-xs text-muted-foreground">{i.note}</span>}
                       </span>
@@ -158,7 +161,7 @@ export default function Depot() {
                 onDrop={(e) => { e.preventDefault(); setDrag(false); add(e.dataTransfer.files); }}
                 className={`w-full rounded-xl border-2 border-dashed px-5 py-8 text-center transition ${drag ? 'border-primary bg-primary/5' : 'border-border hover:bg-muted/50'}`}>
                 <FileUp className="w-6 h-6 mx-auto text-primary" />
-                <div className="mt-2 font-medium text-sm">Glissez vos fichiers ici ou cliquez pour les choisir</div>
+                <div className="mt-2 font-medium text-sm">Glisse tes fichiers ici ou clique pour les choisir</div>
                 <div className="text-xs text-muted-foreground">PDF, Excel, CSV, Word, images ou ZIP · 50 Mo par fichier · {UPLOAD_MAX_FILES} par envoi</div>
               </button>
               <input ref={input} type="file" multiple className="hidden" onChange={(e) => { add(e.target.files); e.target.value = ''; }} />
@@ -188,16 +191,16 @@ export default function Depot() {
               )}
 
               {error && <p className="text-sm text-destructive">{error}</p>}
-              {sent !== null && !error && <p className="text-sm text-[hsl(var(--good))]">Merci, {sent > 1 ? `${sent} fichiers bien reçus` : 'fichier bien reçu'}. Vous pouvez en ajouter d'autres quand vous voulez avec ce même lien.</p>}
+              {sent !== null && !error && <p className="text-sm text-[hsl(var(--good))]">Merci, {sent > 1 ? `${sent} fichiers bien reçus` : 'fichier bien reçu'}. Tu peux en ajouter d'autres quand tu veux avec ce même lien.</p>}
               <Button className="w-full sm:w-auto" disabled={sending || !pending.some((p) => p.state !== 'ok')} onClick={send}>
                 {sending ? <><Loader2 className="w-4 h-4 mr-2 animate-spin" /> Envoi en cours…</> : 'Envoyer'}
               </Button>
             </section>
 
-            <p className="text-center text-xs text-muted-foreground">Daftime Advisory · Direction financière externalisée</p>
+            <p className="text-xs text-muted-foreground">Daftime Advisory · Direction financière externalisée</p>
           </>
         )}
-      </main>
+      </div></main>
     </div>
   );
 }

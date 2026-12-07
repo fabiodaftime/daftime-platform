@@ -45,7 +45,7 @@ export function StaffCommand() {
           <CommandEmpty>{clients ? 'Aucun résultat.' : 'Chargement…'}</CommandEmpty>
           <CommandGroup heading="Pages">
             <CommandItem onSelect={() => go('/')}><Home className="mr-2" /> Accueil équipe</CommandItem>
-            <CommandItem onSelect={() => go('/admin/clients')}><Users className="mr-2" /> Tous les clients</CommandItem>
+            <CommandItem onSelect={() => go('/?view=clients')}><Users className="mr-2" /> Portefeuille clients</CommandItem>
           </CommandGroup>
           {clients && clients.length > 0 && (
             <CommandGroup heading="Clients">
