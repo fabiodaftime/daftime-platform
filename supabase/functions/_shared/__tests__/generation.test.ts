@@ -68,7 +68,7 @@ describe("generationView : ce que montre le cockpit", () => {
   });
   it("terminée : signale les passes IA restées sans réponse", () => {
     const ok = generationView({ ...row, status: "terminee", dashboard_id: "d1", ai_calls: [{ pass: "lectures", model: "m", ok: true, ms: 1 }] }, at(2));
-    expect(ok).toEqual({ state: "done", dashboardId: "d1", text: "Génération du dashboard terminée." });
+    expect(ok).toEqual({ state: "done", dashboardId: "d1", text: "Génération du rapport terminée." });
     const partial = generationView({ ...row, status: "terminee", ai_calls: [{ pass: "lectures", model: "m", ok: false, ms: 1 }] }, at(2));
     expect(partial.text).toMatch(/1 passe IA sans réponse/);
   });

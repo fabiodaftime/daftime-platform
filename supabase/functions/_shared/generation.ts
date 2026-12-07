@@ -86,14 +86,14 @@ export function generationView(row: GenerationRow, now = Date.now()): Generation
   if (row.status === "terminee") {
     const failed = (row.ai_calls ?? []).filter((c) => !c.ok).length;
     return { state: "done", dashboardId: row.dashboard_id ?? null,
-      text: failed ? `Génération du dashboard terminée (${failed} passe${failed > 1 ? "s" : ""} IA sans réponse : texte de repli à relire).` : "Génération du dashboard terminée." };
+      text: failed ? `Génération du rapport terminée (${failed} passe${failed > 1 ? "s" : ""} IA sans réponse : texte de repli à relire).` : "Génération du rapport terminée." };
   }
   if (row.status === "echec") return { state: "failed", text: `La génération a échoué. ${row.error?.trim() || "Cause non enregistrée."}` };
   const started = new Date(row.started_at).getTime();
   const expires = row.expires_at ? new Date(row.expires_at).getTime() : started + GENERATION_TTL_MIN * 60000;
   if (now >= expires) return { state: "failed", text: `La génération ne s'est pas terminée en ${GENERATION_TTL_MIN} minutes : elle a été interrompue. Relance-la.` };
   if (now - started > GENERATION_SLOW_MIN * 60000) return { state: "slow", text: "La génération est plus longue que d'habitude, elle continue en arrière-plan…" };
-  return { state: "running", text: "Génération du dashboard en cours en arrière-plan (≈ 1 min) — tu peux quitter la page." };
+  return { state: "running", text: "Génération du rapport en cours en arrière-plan (≈ 1 min) : tu peux quitter la page." };
 }
 
 // ---- Trace du moteur dans le rapport (C40) ------------------------------------------------------------------------
