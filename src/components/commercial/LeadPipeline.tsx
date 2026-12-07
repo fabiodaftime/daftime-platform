@@ -22,17 +22,17 @@ type View = 'tableau' | 'liste';
 const VIEW_KEY = 'daftime.leads.view';
 
 const STAGE_TONE: Record<LeadStage, string> = {
-  nouveau: 'bg-amber-100 text-amber-800',
-  rdv_pris: 'bg-blue-100 text-blue-800',
-  rdv_fait: 'bg-indigo-100 text-indigo-800',
-  diagnostic: 'bg-violet-100 text-violet-800',
+  nouveau: 'bg-warn/15 text-warn',
+  rdv_pris: 'bg-info/10 text-info',
+  rdv_fait: 'bg-info/25 text-info',
+  diagnostic: 'bg-primary/10 text-primary',
   proposition: 'bg-primary text-primary-foreground',
-  gagne: 'bg-emerald-100 text-emerald-800',
+  gagne: 'bg-good/15 text-good',
   perdu: 'bg-muted text-muted-foreground',
 };
 const STAGE_DOT: Record<LeadStage, string> = {
-  nouveau: 'bg-amber-500', rdv_pris: 'bg-blue-500', rdv_fait: 'bg-indigo-500', diagnostic: 'bg-violet-500',
-  proposition: 'bg-primary', gagne: 'bg-emerald-500', perdu: 'bg-muted-foreground/50',
+  nouveau: 'bg-warn', rdv_pris: 'bg-info/50', rdv_fait: 'bg-info', diagnostic: 'bg-primary/60',
+  proposition: 'bg-primary', gagne: 'bg-good', perdu: 'bg-muted-foreground/50',
 };
 // Deux gabarits de champ : `field` dans les formulaires, `tool` (plus bas, sur fond de carte) dans la barre d'outils.
 // Séparés plutôt que surchargés : deux classes Tailwind de hauteur ou de largeur sur un même élément ne se départagent pas par l'ordre d'écriture.
@@ -149,18 +149,18 @@ export function LeadPipeline({
     return (
       <>
         {hasUpcomingBooking(l) && (
-          <span className="inline-flex items-center gap-1 font-medium text-blue-800" title={dateTime(l.booking_start!)}>
+          <span className="inline-flex items-center gap-1 font-medium text-info" title={dateTime(l.booking_start!)}>
             <CalendarClock className="h-3.5 w-3.5 shrink-0" /> RDV {relativeDay(l.booking_start!)}{compact ? '' : `, ${dateTime(l.booking_start!)}`}
           </span>
         )}
-        {l.booking_status === 'cancelled' && !CLOSED.includes(l.stage) && <span className="text-amber-700">Rendez-vous annulé</span>}
+        {l.booking_status === 'cancelled' && !CLOSED.includes(l.stage) && <span className="text-warn">Rendez-vous annulé</span>}
         {l.next_action && (
           <span className={overdue ? 'font-medium text-destructive' : 'text-foreground'}>
             {l.next_action}{l.next_action_at ? ` (${relativeDay(l.next_action_at)})` : ''}
           </span>
         )}
         {needsAttention(l) && !l.next_action && (
-          <span className="inline-flex items-center gap-1 text-amber-700"><TriangleAlert className="h-3.5 w-3.5 shrink-0" /> Rien de prévu</span>
+          <span className="inline-flex items-center gap-1 text-warn"><TriangleAlert className="h-3.5 w-3.5 shrink-0" /> Rien de prévu</span>
         )}
       </>
     );
@@ -207,9 +207,9 @@ export function LeadPipeline({
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {stat('Leads en cours', counts.ouverts, 'ni gagnés ni perdus')}
-        {stat('Rendez-vous à venir', upcoming, 'planifiés et pas encore passés', upcoming ? 'text-blue-800' : '')}
-        {stat('Rien de prévu', idle, onlyIdle ? 'filtre actif, cliquer pour l’enlever' : 'sans rendez-vous ni prochaine action', idle ? 'text-amber-700' : '', () => setOnlyIdle((v) => !v), onlyIdle)}
-        {stat('Gagnés', counts.gagne, `${counts.perdu} perdu${counts.perdu > 1 ? 's' : ''}`, counts.gagne ? 'text-emerald-700' : '')}
+        {stat('Rendez-vous à venir', upcoming, 'planifiés et pas encore passés', upcoming ? 'text-info' : '')}
+        {stat('Rien de prévu', idle, onlyIdle ? 'filtre actif, cliquer pour l’enlever' : 'sans rendez-vous ni prochaine action', idle ? 'text-warn' : '', () => setOnlyIdle((v) => !v), onlyIdle)}
+        {stat('Gagnés', counts.gagne, `${counts.perdu} perdu${counts.perdu > 1 ? 's' : ''}`, counts.gagne ? 'text-good' : '')}
       </div>
 
       {adding && (
@@ -410,11 +410,11 @@ export function LeadPipeline({
                         <div className="surface space-y-2 p-3.5 text-sm">
                           {hasUpcomingBooking(l) && (
                             <div className="flex flex-wrap items-center justify-between gap-2">
-                              <span className="inline-flex items-center gap-2 font-medium text-blue-800"><CalendarClock className="h-4 w-4" /> RDV {relativeDay(l.booking_start!)}, {dateTime(l.booking_start!)}</span>
+                              <span className="inline-flex items-center gap-2 font-medium text-info"><CalendarClock className="h-4 w-4" /> RDV {relativeDay(l.booking_start!)}, {dateTime(l.booking_start!)}</span>
                               {l.booking_url && <a href={l.booking_url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 text-primary hover:underline"><Video className="h-4 w-4" /> Lien de visio</a>}
                             </div>
                           )}
-                          {l.booking_status === 'cancelled' && !CLOSED.includes(l.stage) && <div className="text-amber-700">Rendez-vous annulé</div>}
+                          {l.booking_status === 'cancelled' && !CLOSED.includes(l.stage) && <div className="text-warn">Rendez-vous annulé</div>}
                           {l.submission_id && (
                             <div className="flex flex-wrap items-center justify-between gap-2">
                               <span className="inline-flex items-center gap-2 text-muted-foreground"><FileText className="h-4 w-4" /> Documents reçus</span>

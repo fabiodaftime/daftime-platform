@@ -78,8 +78,8 @@ export function QualityCheck({ data, period, prevMonths, decisions, activity, fi
         )}
         <div className="flex-1 min-w-[260px]">
           {ready
-            ? <p className="font-semibold flex items-center gap-2 text-emerald-800"><CheckCircle2 className="w-5 h-5" />Prêt à envoyer au client</p>
-            : <p className="font-semibold flex items-center gap-2 text-amber-900"><AlertTriangle className="w-5 h-5" />Pas encore prêt à envoyer</p>}
+            ? <p className="font-semibold flex items-center gap-2 text-good"><CheckCircle2 className="w-5 h-5" />Prêt à envoyer au client</p>
+            : <p className="font-semibold flex items-center gap-2 text-warn"><AlertTriangle className="w-5 h-5" />Pas encore prêt à envoyer</p>}
           {todo.length > 0 && <ul className="mt-1.5 text-sm text-muted-foreground list-disc pl-5 space-y-0.5">{todo.map((t, i) => <li key={i}>{t}</li>)}</ul>}
           <p className="mt-1.5 text-xs text-muted-foreground">
             {rows.filter((r) => !r.derived && !needsCheck(r)).length} chiffres sûrs · {decided.length} tranché{decided.length > 1 ? 's' : ''} à la main · {controls.length} contrôle{controls.length > 1 ? 's' : ''} croisé{controls.length > 1 ? 's' : ''}
@@ -94,7 +94,7 @@ export function QualityCheck({ data, period, prevMonths, decisions, activity, fi
           {flags.length > 0 && (
             <div className="space-y-1.5">
               {flags.map((f, i) => (
-                <div key={i} className={`flex items-start gap-2 text-xs rounded-md border px-3 py-1.5 ${f.severity === 'error' ? 'border-red-200 bg-red-50 text-red-800' : 'border-amber-200 bg-amber-50 text-amber-800'}`}>
+                <div key={i} className={`flex items-start gap-2 text-xs rounded-md border px-3 py-1.5 ${f.severity === 'error' ? 'border-bad/30 bg-bad/[0.07] text-bad' : 'border-warn/30 bg-warn/[0.07] text-warn'}`}>
                   <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />{f.label}
                 </div>
               ))}
@@ -128,7 +128,7 @@ export function QualityCheck({ data, period, prevMonths, decisions, activity, fi
                         <td className="px-3 py-1.5">{d.label}</td>
                         {history.map((h) => <td key={h.period} className="px-3 py-1.5 text-right num text-muted-foreground whitespace-nowrap">{fmt(h.byId.get(d.id), d.unit)}</td>)}
                         <td className="px-3 py-1.5 text-right num font-medium whitespace-nowrap">{d.gone ? 'absent' : fmt(d.cur, d.unit)}</td>
-                        <td className={`px-3 py-1.5 text-right num whitespace-nowrap ${d.gone ? 'text-red-700' : 'text-amber-800'}`}>
+                        <td className={`px-3 py-1.5 text-right num whitespace-nowrap ${d.gone ? 'text-bad' : 'text-warn'}`}>
                           {d.gone ? 'plus lu'
                             : d.pct != null ? `${d.pct > 0 ? '+' : '−'}${nf(Math.abs(d.pct))} %`
                             : d.abs ? `${(d.delta ?? 0) > 0 ? '+' : '−'}${nf(Math.abs(d.delta ?? 0))}${d.unit ? ` ${d.unit}` : ''}`
@@ -178,7 +178,7 @@ export function QualityCheck({ data, period, prevMonths, decisions, activity, fi
             {documents.map((d, i) => (
               <div key={i} className="px-5 py-1.5 text-xs flex flex-wrap items-center gap-x-3 gap-y-1">
                 <span className="font-medium">{d.file}</span>
-                <span className={`px-1.5 py-0.5 rounded-full ${isDocKind(d.kind) && d.kind !== 'other' ? 'bg-primary/10 text-primary' : 'bg-amber-50 text-amber-700'}`}>{isDocKind(d.kind) && d.kind !== 'other' ? KIND_LABELS[d.kind as DocKind] : 'Nature non déterminée'}</span>
+                <span className={`px-1.5 py-0.5 rounded-full ${isDocKind(d.kind) && d.kind !== 'other' ? 'bg-primary/10 text-primary' : 'bg-warn/[0.07] text-warn'}`}>{isDocKind(d.kind) && d.kind !== 'other' ? KIND_LABELS[d.kind as DocKind] : 'Nature non déterminée'}</span>
                 <span className="text-muted-foreground">{d.lines?.length ? `${d.lines.length} poste${d.lines.length > 1 ? 's' : ''} : ${d.lines.join(', ')}` : 'aucun poste trouvé pour ce mois'}</span>
               </div>
             ))}

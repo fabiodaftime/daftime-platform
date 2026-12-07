@@ -236,7 +236,7 @@ export function ReportLayoutPanel({ clientId, dash, onSaved, onPage }: {
 
       <div className="rounded-md border bg-muted/40 px-3 py-2 text-sm">
         {loading ? <span className="flex items-center gap-2 text-muted-foreground"><Loader2 className="h-3.5 w-3.5 animate-spin" />Lecture du modèle du dossier…</span>
-          : missingTable ? <span className="text-amber-700">Le modèle par dossier n'est pas encore activé sur cette base (table à créer) : la mise en page s'applique à ce mois seulement.</span>
+          : missingTable ? <span className="text-warn">Le modèle par dossier n'est pas encore activé sur cette base (table à créer) : la mise en page s'applique à ce mois seulement.</span>
           : model ? <>Ce dossier a <b>son propre modèle</b>{model.updated_at ? `, enregistré le ${new Date(model.updated_at).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })}` : ''}. Chaque nouveau rapport le reprend.</>
           : <>Ce dossier suit le <b>modèle standard</b> : la structure est reconstruite à chaque génération.</>}
         {autoAdded.length > 0 && (
@@ -268,7 +268,7 @@ export function ReportLayoutPanel({ clientId, dash, onSaved, onPage }: {
       </div>
 
       {!hasPoints && (dj.points?.length ?? 0) > 0 && pages.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+        <div className="flex flex-wrap items-center gap-2 rounded-md border border-warn/30 bg-warn/[0.07] px-3 py-2 text-sm text-warn">
           <span className="min-w-0 flex-1">Les 3 points du mois ne sont plus dans ce rapport.</span>
           <Button size="sm" variant="outline" className="bg-white" onClick={() => { upd((ps) => { ps[0].widgets.unshift({ type: 'points', title: 'Les 3 points du mois' }); }); setSel(0); setAdd(null); setEdit(0); }}>Les remettre en tête de la page 1</Button>
         </div>
@@ -304,7 +304,7 @@ export function ReportLayoutPanel({ clientId, dash, onSaved, onPage }: {
                     <div className="min-w-0 flex-1">
                       <p className="text-sm font-medium leading-snug">{name}</p>
                       {sub && <p className="text-xs leading-snug text-muted-foreground">{sub}</p>}
-                      {pts && ptsDirty && <p className="text-xs leading-snug text-amber-700">Texte modifié, pas encore enregistré</p>}
+                      {pts && ptsDirty && <p className="text-xs leading-snug text-warn">Texte modifié, pas encore enregistré</p>}
                     </div>
                     <IconBtn title="Monter ce bloc" onClick={() => moveBlock(wi, -1)} disabled={wi === 0}><ArrowUp className="h-4 w-4" /></IconBtn>
                     <IconBtn title="Descendre ce bloc" onClick={() => moveBlock(wi, 1)} disabled={wi === page.widgets.length - 1}><ArrowDown className="h-4 w-4" /></IconBtn>
@@ -395,10 +395,10 @@ export function ReportLayoutPanel({ clientId, dash, onSaved, onPage }: {
                     <input className={field} placeholder={addable.needs === 'text' ? 'Titre (par défaut : À retenir)' : 'Titre (facultatif)'} value={add.title} onChange={(e) => setAdd({ ...add, title: e.target.value })} aria-label="Titre du bloc" />
                     {addable.needs === 'metrics' && (metricOpts.length
                       ? <MetricPicker options={metricOpts} value={add.metrics} onChange={(v) => setAdd({ ...add, metrics: v })} max={addable.max} />
-                      : <p className="text-xs text-amber-700">Aucun indicateur disponible dans ce rapport.</p>)}
+                      : <p className="text-xs text-warn">Aucun indicateur disponible dans ce rapport.</p>)}
                     {addable.needs === 'breakdown' && (breakdownOpts.length
                       ? <select className={field} value={add.breakdown} onChange={(e) => setAdd({ ...add, breakdown: e.target.value })} aria-label="Ventilation">{breakdownOpts.map((b) => <option key={b.id} value={b.id}>{b.label}</option>)}</select>
-                      : <p className="text-xs text-amber-700">Aucune ventilation disponible dans les données de ce mois.</p>)}
+                      : <p className="text-xs text-warn">Aucune ventilation disponible dans les données de ce mois.</p>)}
                     {addable.needs === 'text' && <textarea rows={3} className="w-full rounded-md border bg-background px-2.5 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30" placeholder="Texte repris chaque mois" value={add.text} onChange={(e) => setAdd({ ...add, text: e.target.value })} aria-label="Texte de la note" />}
                     {addable.needs === 'metrics' && (addable.min ?? 1) > 1 && add.metrics.length < (addable.min ?? 1) && <p className="text-xs text-muted-foreground">Choisis au moins {addable.min} indicateurs.</p>}
                   </>
@@ -428,7 +428,7 @@ export function ReportLayoutPanel({ clientId, dash, onSaved, onPage }: {
           {busy === 'keep' && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />}{dirty ? 'Appliquer et garder pour les mois suivants' : 'Garder cette mise en page pour les mois suivants'}
         </Button>
         {dirty && <Button size="sm" variant="ghost" onClick={cancel} disabled={!!busy}><Undo2 className="mr-1.5 h-3.5 w-3.5" />Annuler mes changements</Button>}
-        {dirty && !busy && <span className="text-xs text-amber-700">Changements non appliqués</span>}
+        {dirty && !busy && <span className="text-xs text-warn">Changements non appliqués</span>}
         <span className="flex-1" />
         {model && (
           <Button size="sm" variant="ghost" onClick={() => run('reset')} disabled={!!busy}>

@@ -7,8 +7,8 @@ import type { CoverRow, DataView, DataViewKey, GuideStep } from '../../../supaba
 const BADGE: Record<GuideStep['state'], { cls: string; title: string }> = {
   done: { cls: 'bg-[hsl(var(--good)/0.14)] text-[hsl(var(--good))]', title: 'fait' },
   todo: { cls: 'bg-muted text-muted-foreground', title: 'à faire' },
-  warn: { cls: 'bg-amber-100 text-amber-800', title: 'à reprendre' },
-  blocked: { cls: 'bg-red-100 text-red-700', title: 'bloqué' },
+  warn: { cls: 'bg-warn/15 text-warn', title: 'à reprendre' },
+  blocked: { cls: 'bg-bad/15 text-bad', title: 'bloqué' },
 };
 
 /** Barre du haut de la page Données : le mois, les 3 vues cliquables, et un seul bouton pour la suite. */
@@ -57,7 +57,7 @@ export function SectorChecklist({ rows }: { rows: CoverRow[] }) {
       {rows.map((r) => (
         <li key={r.key} className="py-1.5 flex items-start gap-2"
           title={r.state === 'ok' ? `${r.from} : la pièce qui fait foi.` : r.state === 'partial' ? `Lu dans « ${r.from} », à défaut. Plus fiable : ${r.hint}.` : `Manque ${r.hint}.`}>
-          <span className={`mt-0.5 w-4 text-center font-semibold ${r.state === 'ok' ? 'text-emerald-600' : r.state === 'partial' ? 'text-amber-600' : r.essential ? 'text-destructive' : 'text-muted-foreground'}`}>
+          <span className={`mt-0.5 w-4 text-center font-semibold ${r.state === 'ok' ? 'text-good' : r.state === 'partial' ? 'text-warn' : r.essential ? 'text-destructive' : 'text-muted-foreground'}`}>
             {r.state === 'ok' ? '✓' : r.state === 'partial' ? '~' : r.essential ? '✗' : '·'}
           </span>
           <span className="min-w-0 flex-1">

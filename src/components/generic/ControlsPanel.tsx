@@ -5,16 +5,16 @@ import type { Control, Reliability } from '../../../supabase/functions/_shared/c
 import { CYCLE_LABELS, CYCLE_ORDER, type AuditCoverage, type AuditCycle } from '../../../supabase/functions/_shared/auditPlan';
 
 const STATUS: Record<Control['status'], { label: string; cls: string }> = {
-  ok: { label: 'OK', cls: 'bg-emerald-100 text-emerald-800' },
-  ecart: { label: 'Écart', cls: 'bg-amber-100 text-amber-800' },
+  ok: { label: 'OK', cls: 'bg-good/15 text-good' },
+  ecart: { label: 'Écart', cls: 'bg-warn/15 text-warn' },
   non_controlable: { label: 'Non contrôlable', cls: 'bg-muted text-muted-foreground' },
 };
 // Conclusion de la revue d'ensemble : un texte pour l'équipe, jamais un blocage.
 const CONCLUSION_TONE: Record<string, string> = {
-  sans_ecart: 'bg-emerald-50 text-emerald-900', ecarts_mineurs: 'bg-muted/40 text-foreground',
-  a_trancher: 'bg-amber-50 text-amber-900', ecarts_significatifs: 'bg-red-50 text-red-900',
+  sans_ecart: 'bg-good/[0.07] text-good', ecarts_mineurs: 'bg-muted/40 text-foreground',
+  a_trancher: 'bg-warn/[0.07] text-warn', ecarts_significatifs: 'bg-bad/[0.07] text-bad',
 };
-export const reliabilityTone = (s: number) => (s >= 90 ? 'text-emerald-700 bg-emerald-50 border-emerald-200' : s >= 70 ? 'text-amber-800 bg-amber-50 border-amber-200' : 'text-red-700 bg-red-50 border-red-200');
+export const reliabilityTone = (s: number) => (s >= 90 ? 'text-good bg-good/[0.07] border-good/30' : s >= 70 ? 'text-warn bg-warn/[0.07] border-warn/30' : 'text-bad bg-bad/[0.07] border-bad/30');
 
 /** compact : un contrôle qui concorde tient sur une ligne (détail au clic) ; les écarts et les contrôles impossibles restent ouverts. */
 export function ControlsPanel({ controls, reliability, coverage, bare = false, compact = false }: { controls?: Control[] | null; reliability?: Reliability | null; coverage?: AuditCoverage | null; bare?: boolean; compact?: boolean }) {
@@ -79,7 +79,7 @@ export function ControlsPanel({ controls, reliability, coverage, bare = false, c
                   </details>
                 </li>
               ) : (
-                <li key={c.id} className={`px-3 py-2 text-sm flex gap-x-3 gap-y-1 ${compact ? '' : 'flex-wrap'} ${compact && c.status === 'ecart' ? 'bg-amber-50/40' : ''}`}>
+                <li key={c.id} className={`px-3 py-2 text-sm flex gap-x-3 gap-y-1 ${compact ? '' : 'flex-wrap'} ${compact && c.status === 'ecart' ? 'bg-warn/[0.03]' : ''}`}>
                   <span className={compact ? 'w-[108px] shrink-0' : 'h-fit'}><span className={`text-[11px] px-1.5 py-0.5 rounded whitespace-nowrap ${STATUS[c.status].cls}`}>{STATUS[c.status].label}</span></span>
                   <div className={`flex-1 ${compact ? 'min-w-0' : 'min-w-[220px]'}`}>
                     <div className="font-medium">{c.label}</div>

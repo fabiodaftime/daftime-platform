@@ -18,6 +18,7 @@ import {
   type EntityBaseRole,
   type PCGEntityRow,
 } from '@/components/dashboard/pcgroup/config/types';
+import { askConfirm } from '@/components/common/ConfirmDialog';
 
 type Draft = Partial<PCGEntityRow> & { code: string };
 
@@ -114,7 +115,7 @@ export default function AdminPCGroupEntities() {
   };
 
   const handleDelete = async (e: PCGEntityRow) => {
-    if (!confirm(`Supprimer définitivement « ${e.name} » ? Préférable : la désactiver.`)) return;
+    if (!(await askConfirm({ title: `Supprimer définitivement « ${e.name} » ?`, description: 'Préférable : la désactiver. Une suppression ne se rattrape pas.', confirmLabel: 'Supprimer', danger: true }))) return;
     setSaving(e.id);
     try {
       await deleteEntity(e.id);

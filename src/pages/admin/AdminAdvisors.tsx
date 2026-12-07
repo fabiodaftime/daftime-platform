@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Plus, Trash2, Save, Headset } from 'lucide-react';
 import { StaffShell } from '@/components/layout/StaffShell';
+import { askConfirm } from '@/components/common/ConfirmDialog';
 
 interface Advisor { id?: string; name: string; email: string; whatsapp: string; photo_url: string; booking_url: string; user_id: string; _draft?: boolean }
 interface StaffAccount { id: string; email: string | null; full_name: string | null; roles: string[] }
@@ -75,10 +76,10 @@ export default function AdminAdvisors() {
     })();
   };
 
-  const remove = (i: number) => {
+  const remove = async (i: number) => {
     const a = advisors[i];
     if (!a.id) { setAdvisors((arr) => arr.filter((_, idx) => idx !== i)); return; }
-    if (!confirm(`Supprimer le conseiller « ${a.name} » ? Les clients assignés seront détachés.`)) return;
+    if (!(await askConfirm({ title: `Supprimer le conseiller « ${a.name} » ?`, description: 'Les clients qui lui sont assignés seront détachés.', confirmLabel: 'Supprimer', danger: true }))) return;
     setBusy(`d${i}`);
     (async () => {
       const { error } = await supabase.from('advisors' as any).delete().eq('id', a.id);

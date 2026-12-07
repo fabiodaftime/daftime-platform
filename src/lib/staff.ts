@@ -12,12 +12,12 @@ export type LocationKey = (typeof LOCATIONS)[number]['key'];
 // Catégorie d'un dossier (colonne clients.category). Indépendante de l'implantation : un dossier de test à
 // Hong Kong reste un dossier de Hong Kong. Seuls les dossiers « production » comptent dans le suivi mensuel.
 export const CLIENT_CATEGORIES = [
-  { key: 'production', label: 'Production', tone: 'bg-emerald-100 text-emerald-700' },
+  { key: 'production', label: 'Production', tone: 'bg-good/15 text-good' },
   { key: 'test', label: 'Test & fictifs', tone: 'bg-slate-200 text-slate-700' },
-  { key: 'ponctuel', label: 'Ponctuel', tone: 'bg-indigo-100 text-indigo-700' },
-  { key: 'a_categoriser', label: 'À classer', tone: 'bg-amber-100 text-amber-700' },
+  { key: 'ponctuel', label: 'Ponctuel', tone: 'bg-info/15 text-info' },
+  { key: 'a_categoriser', label: 'À classer', tone: 'bg-warn/15 text-warn' },
   // Phase 58 : dossier ouvert pour le dashboard test d'un prospect ; il passe en production quand le prospect signe.
-  { key: 'essai', label: 'Essai prospect', tone: 'bg-sky-100 text-sky-700' },
+  { key: 'essai', label: 'Essai prospect', tone: 'bg-info/15 text-info' },
   { key: 'perdu', label: 'Prospect perdu', tone: 'bg-muted text-muted-foreground' },
 ] as const;
 export type ClientCategory = (typeof CLIENT_CATEGORIES)[number]['key'];

@@ -7,6 +7,7 @@ import { invokeFn } from '@/lib/genericApi';
 import { startLeanConnect, type LeanResult } from '@/lib/leanConnect';
 import { Button } from '@/components/ui/button';
 import { Loader2 } from 'lucide-react';
+import { askConfirm } from '@/components/common/ConfirmDialog';
 
 export type LeanConn = {
   provider: string; status: string; external_account_id: string | null; last_synced_at: string | null; created_at: string; last_error: string | null;
@@ -72,7 +73,7 @@ export function LeanBankCard({ clientId, clientMode, conns, title, hint, guide, 
 
   const remove = async (c: LeanConn) => {
     const bank = c.meta?.bank_name ?? 'cette banque';
-    if (!window.confirm(`Délier ${bank} ? Ses mouvements et soldes lus par Lean seront retirés du dossier.`)) return;
+    if (!(await askConfirm({ title: `Délier ${bank} ?`, description: 'Ses mouvements et soldes lus par Lean seront retirés du dossier.', confirmLabel: 'Délier', danger: true }))) return;
     setBusy(`remove:${c.external_account_id}`); setMsg(null);
     try {
       const r = await invokeFn<{ ok?: boolean; error?: string }>('lean-connect', { action: 'remove', client_id: clientId, entity_id: c.external_account_id });
@@ -83,11 +84,11 @@ export function LeanBankCard({ clientId, clientMode, conns, title, hint, guide, 
   };
 
   return (
-    <li className={`border rounded-lg p-3 flex flex-col gap-1.5 text-sm ${active.length ? 'bg-emerald-50/40 border-emerald-200' : 'bg-background'}`}>
+    <li className={`border rounded-lg p-3 flex flex-col gap-1.5 text-sm ${active.length ? 'bg-good/[0.03] border-good/30' : 'bg-background'}`}>
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <span className="font-medium">{title}</span>
         <span className="flex flex-1 items-center gap-2 whitespace-nowrap">
-          <span className={`text-[11px] px-1.5 py-0.5 rounded whitespace-nowrap ${active.length ? 'bg-emerald-100 text-emerald-800' : 'bg-muted text-muted-foreground'}`}>
+          <span className={`text-[11px] px-1.5 py-0.5 rounded whitespace-nowrap ${active.length ? 'bg-good/15 text-good' : 'bg-muted text-muted-foreground'}`}>
             {active.length ? `${active.length} banque${active.length > 1 ? 's' : ''} reliée${active.length > 1 ? 's' : ''}` : 'non connectée'}
           </span>
           {guide}
@@ -103,7 +104,7 @@ export function LeanBankCard({ clientId, clientMode, conns, title, hint, guide, 
               <li key={c.external_account_id ?? c.created_at} className="rounded border bg-background/70 px-2 py-1.5 flex flex-col gap-0.5">
                 <div className="flex items-center gap-2">
                   <span className="font-medium text-xs">{c.meta?.bank_name ?? 'Banque'}</span>
-                  <span className={`text-[10px] px-1 rounded ${revoked || reconnect ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'}`}>{revoked ? 'accord expiré' : reconnect ? 'à reconnecter' : 'active'}</span>
+                  <span className={`text-[10px] px-1 rounded ${revoked || reconnect ? 'bg-warn/15 text-warn' : 'bg-good/15 text-good'}`}>{revoked ? 'accord expiré' : reconnect ? 'à reconnecter' : 'active'}</span>
                   <button type="button" className="ml-auto text-[11px] text-muted-foreground underline disabled:opacity-50" disabled={!!busy} onClick={() => remove(c)}>
                     {busy === `remove:${c.external_account_id}` ? 'Suppression…' : 'Délier'}
                   </button>
@@ -131,7 +132,7 @@ export function LeanBankCard({ clientId, clientMode, conns, title, hint, guide, 
           {busy === 'connect' ? <><Loader2 className="w-3.5 h-3.5 mr-1 animate-spin" />Connexion…</> : conns.length ? 'Ajouter une banque' : clientMode ? 'Connecter ma banque' : 'Connecter'}
         </Button>
       </div>
-      {msg && <p className={`text-xs ${msg.kind === 'err' ? 'text-destructive' : 'text-emerald-700'}`}>{msg.text}</p>}
+      {msg && <p className={`text-xs ${msg.kind === 'err' ? 'text-destructive' : 'text-good'}`}>{msg.text}</p>}
     </li>
   );
 }

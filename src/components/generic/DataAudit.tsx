@@ -16,13 +16,13 @@ interface Row {
 }
 
 const CONF: Record<string, { label: string; cls: string; Icon: typeof Info }> = {
-  parsed: { label: 'fichier', cls: 'bg-teal-100 text-teal-700', Icon: ShieldCheck },
-  corroborated: { label: 'corroboré', cls: 'bg-emerald-100 text-emerald-700', Icon: ShieldCheck },
+  parsed: { label: 'fichier', cls: 'bg-good/25 text-good', Icon: ShieldCheck },
+  corroborated: { label: 'corroboré', cls: 'bg-good/15 text-good', Icon: ShieldCheck },
   single: { label: '1 source', cls: 'bg-muted text-muted-foreground', Icon: Info },
-  arbitrated: { label: 'arbitré', cls: 'bg-amber-100 text-amber-800', Icon: Scale },
-  conflict: { label: 'conflit', cls: 'bg-red-100 text-red-700', Icon: GitMerge },
-  manual: { label: 'manuel', cls: 'bg-blue-100 text-blue-700', Icon: CircleHelp },
-  estimated: { label: 'estimé', cls: 'bg-amber-50 text-amber-700', Icon: Info },
+  arbitrated: { label: 'arbitré', cls: 'bg-warn/15 text-warn', Icon: Scale },
+  conflict: { label: 'conflit', cls: 'bg-bad/15 text-bad', Icon: GitMerge },
+  manual: { label: 'manuel', cls: 'bg-info/15 text-info', Icon: CircleHelp },
+  estimated: { label: 'estimé', cls: 'bg-warn/[0.07] text-warn', Icon: Info },
 };
 const FUNCS = new Set(['present', 'coalesce', 'min', 'max', 'abs', 'round', 'true', 'false', 'null']);
 const nf = (n: number) => n.toLocaleString('fr-FR', { maximumFractionDigits: 2 });
@@ -92,7 +92,7 @@ export function DataAudit({ data, files = [] }: { data: any; activity?: string; 
         {typeof meta.sources_count === 'number' && <span className="text-muted-foreground">{meta.sources_count} source(s)</span>}
         {fx && <span className="text-muted-foreground">Reporting {fx.reporting} · taux {fx.source}{fx.detected?.length ? ` · détecté : ${fx.detected.join(', ')}` : ''}</span>}
         {meta.validation && (
-          <span className={`px-2 py-0.5 rounded-full ${meta.validation.ok ? 'bg-emerald-100 text-emerald-700' : 'bg-red-100 text-red-700'}`}>
+          <span className={`px-2 py-0.5 rounded-full ${meta.validation.ok ? 'bg-good/15 text-good' : 'bg-bad/15 text-bad'}`}>
             {meta.validation.ok ? '✓ validable' : 'bloquant'}
           </span>
         )}
@@ -103,7 +103,7 @@ export function DataAudit({ data, files = [] }: { data: any; activity?: string; 
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filtrer un indicateur (nom ou id)…"
           className="flex-1 bg-background border rounded px-2.5 py-1.5 text-xs outline-none focus:ring-2 focus:ring-primary/30" />
         <button onClick={copyCsv} className="text-xs inline-flex items-center gap-1.5 border rounded px-2.5 py-1.5 hover:bg-muted">
-          {copied ? <><Check className="w-3.5 h-3.5 text-emerald-600" />Copié</> : <><Copy className="w-3.5 h-3.5" />Copier (CSV)</>}
+          {copied ? <><Check className="w-3.5 h-3.5 text-good" />Copié</> : <><Copy className="w-3.5 h-3.5" />Copier (CSV)</>}
         </button>
       </div>
 

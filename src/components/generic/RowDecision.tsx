@@ -41,15 +41,15 @@ export function RowDecision({ row, activity, busy, onDecide, meta }: {
   const same = (a: number, b: number | null) => b != null && Math.abs(a - b) < 0.005;
 
   const head = decided
-    ? { cls: 'bg-blue-50 text-blue-900 border-blue-200', Icon: UserCheck,
+    ? { cls: 'bg-info/[0.07] text-info border-info/30', Icon: UserCheck,
         text: <>Tranché{meta?.by ? <> par <b>{meta.by}</b></> : ''}{meta?.at ? <> le {dateFr(meta.at)}</> : ''} : <b className="num">{current != null ? nf(current) : '—'}{unit}</b>.
           {typeof row.auto === 'number' && !same(row.auto, current) ? <> Le moteur, seul, retiendrait <span className="num">{nf(row.auto)}{unit}</span>.</> : null}</> }
     : conf === 'conflict'
-      ? { cls: 'bg-red-50 text-red-900 border-red-200', Icon: GitMerge, text: <>Les pièces se contredisent et aucune ne fait foi : <b>choisis la valeur à retenir</b>.</> }
+      ? { cls: 'bg-bad/[0.07] text-bad border-bad/30', Icon: GitMerge, text: <>Les pièces se contredisent et aucune ne fait foi : <b>choisis la valeur à retenir</b>.</> }
       : conf === 'arbitrated'
-        ? { cls: 'bg-amber-50 text-amber-900 border-amber-200', Icon: Scale, text: <>Les pièces diffèrent ; le moteur a retenu <b className="num">{current != null ? nf(current) : '—'}{unit}</b>. Confirme-le, ou retiens l'autre valeur.</> }
+        ? { cls: 'bg-warn/[0.07] text-warn border-warn/30', Icon: Scale, text: <>Les pièces diffèrent ; le moteur a retenu <b className="num">{current != null ? nf(current) : '—'}{unit}</b>. Confirme-le, ou retiens l'autre valeur.</> }
         : conf === 'estimated'
-          ? { cls: 'bg-amber-50 text-amber-900 border-amber-200', Icon: Info, text: <>Chiffre <b>estimé</b>, aucune pièce du mois ne le donne. Confirme-le, ou corrige-le dans le tableau.</> }
+          ? { cls: 'bg-warn/[0.07] text-warn border-warn/30', Icon: Info, text: <>Chiffre <b>estimé</b>, aucune pièce du mois ne le donne. Confirme-le, ou corrige-le dans le tableau.</> }
           : { cls: 'bg-muted/40 text-foreground border-border', Icon: Info, text: <>Plusieurs pièces donnent ce chiffre ; elles concordent avec la valeur retenue.</> };
 
   const pieces = cands.length > 0 && (
@@ -58,14 +58,14 @@ export function RowDecision({ row, activity, busy, onDecide, meta }: {
         // En conflit, aucune valeur n'est encore retenue : chacune se choisit, même celle déjà affichée.
         const isCur = same(c.value, current) && (decided || conf !== 'conflict');
         return (
-          <div key={i} className={`px-2.5 py-1.5 flex items-center gap-x-2.5 gap-y-1 flex-wrap ${isCur ? 'bg-emerald-50/70' : ''}`}>
+          <div key={i} className={`px-2.5 py-1.5 flex items-center gap-x-2.5 gap-y-1 flex-wrap ${isCur ? 'bg-good/[0.05]' : ''}`}>
             <span className="min-w-0 flex-1">
               <span className="font-medium">{natureOf(c)}</span>
               <span className="block text-muted-foreground truncate" title={`${c.file}${c.loc ? ` — ${c.loc}` : ''}`}>{c.file}{c.loc ? ` — ${c.loc}` : ''}</span>
             </span>
             <span className="num font-semibold whitespace-nowrap">{nf(c.value)}{unit}</span>
             {isCur
-              ? <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 whitespace-nowrap"><Check className="w-3 h-3" />{c.summed && !decided ? 'additionné' : 'retenu'}</span>
+              ? <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-good/15 text-good whitespace-nowrap"><Check className="w-3 h-3" />{c.summed && !decided ? 'additionné' : 'retenu'}</span>
               : <button type="button" disabled={busy} onClick={() => onDecide(row.id, c.value, `${c.file} (${natureOf(c).toLowerCase()}), choisi à la vérification`)}
                   className="px-2 py-0.5 rounded border bg-background hover:bg-muted disabled:opacity-50 whitespace-nowrap">Retenir celle-ci</button>}
           </div>

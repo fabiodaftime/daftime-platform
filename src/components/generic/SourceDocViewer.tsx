@@ -12,8 +12,8 @@ import { refsFor, type FileLite, type SourceRef } from '../../../supabase/functi
 
 const BUCKET = 'client-files';
 const ROLE: Record<SourceRef['role'], { label: string; cls: string }> = {
-  retenu: { label: 'retenu', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
-  controle: { label: 'contrôle', cls: 'bg-sky-50 text-sky-700 border-sky-200' },
+  retenu: { label: 'retenu', cls: 'bg-good/[0.07] text-good border-good/30' },
+  controle: { label: 'contrôle', cls: 'bg-info/[0.07] text-info border-info/30' },
   remplace: { label: 'remplacé', cls: 'bg-muted text-muted-foreground border-border line-through' },
 };
 const nf = (v: number) => v.toLocaleString('fr-FR', { maximumFractionDigits: 2 });
@@ -188,12 +188,12 @@ export function SourceDocPane({ refs, index = 0, title, value, unit, actions, cl
         {doc?.kind === 'table' && (
           <div className="p-3">
             {!hits.size && ref && (ref.line || typeof ref.value === 'number') && (
-              <p className="mb-2 text-xs text-amber-700">Montant introuvable tel quel dans le fichier : c'est sans doute un total calculé à partir de plusieurs lignes ({ref.loc ?? 'voir le détail de la lecture'}).</p>
+              <p className="mb-2 text-xs text-warn">Montant introuvable tel quel dans le fichier : c'est sans doute un total calculé à partir de plusieurs lignes ({ref.loc ?? 'voir le détail de la lecture'}).</p>
             )}
             <table className="text-[12px] border-collapse bg-background">
               <tbody>
                 {doc.rows!.map((r, i) => (
-                  <tr key={i} ref={i === firstHit ? hitRef : undefined} className={hits.has(i) ? 'bg-amber-100 outline outline-2 outline-amber-400' : /^# Feuille:/i.test(r[0] ?? '') ? 'bg-muted font-semibold' : ''}>
+                  <tr key={i} ref={i === firstHit ? hitRef : undefined} className={hits.has(i) ? 'bg-warn/15 outline outline-2 outline-warn/60' : /^# Feuille:/i.test(r[0] ?? '') ? 'bg-muted font-semibold' : ''}>
                     <td className="sticky left-0 bg-inherit px-2 py-0.5 text-right text-muted-foreground border-r select-none">{i + 1}</td>
                     {r.map((c, j) => <td key={j} className="px-2 py-0.5 border-b border-r whitespace-nowrap max-w-[22rem] truncate">{c}</td>)}
                   </tr>

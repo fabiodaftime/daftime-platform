@@ -36,14 +36,14 @@ const CATEGORY_KEYS = CLIENT_CATEGORIES.map((c) => c.key) as string[];
 const LOCATION_KEYS = LOCATIONS.map((l) => l.key) as string[];
 
 const STATUS_STYLE: Record<string, string> = {
-  a_produire: 'bg-amber-100 text-amber-700',
-  a_traiter: 'bg-amber-100 text-amber-700',
-  en_cours: 'bg-blue-100 text-blue-700',
-  draft_ia: 'bg-blue-100 text-blue-700',
-  revue: 'bg-blue-100 text-blue-700',
-  valide: 'bg-indigo-100 text-indigo-700',
-  supervision: 'bg-indigo-100 text-indigo-700',
-  publie: 'bg-emerald-100 text-emerald-700',
+  a_produire: 'bg-warn/15 text-warn',
+  a_traiter: 'bg-warn/15 text-warn',
+  en_cours: 'bg-info/15 text-info',
+  draft_ia: 'bg-info/15 text-info',
+  revue: 'bg-info/15 text-info',
+  valide: 'bg-info/15 text-info',
+  supervision: 'bg-info/15 text-info',
+  publie: 'bg-good/15 text-good',
 };
 const LOCAL_LABELS: Record<string, string> = { a_produire: 'À produire', en_cours: 'En cours' };
 const statusLabel = (s: string) => LOCAL_LABELS[s] ?? STATUS_LABELS[s] ?? s;
@@ -243,7 +243,7 @@ export default function AdminHome() {
   }, [clients, statusByClient, prodStatusByClient, missingByClient, advisorById, q]);
 
   const pill = (s: string) => <span className={`text-[11px] font-medium px-2 py-0.5 rounded-full ${STATUS_STYLE[s] ?? 'bg-muted text-muted-foreground'}`}>{statusLabel(s)}</span>;
-  const legacyTag = <span className="ml-2 text-[10px] uppercase tracking-wide px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 align-middle">legacy</span>;
+  const legacyTag = <span className="ml-2 text-[10px] uppercase tracking-wide px-1.5 py-0.5 rounded bg-warn/15 text-warn align-middle">legacy</span>;
   const initials = (n: string) => n.split(/\s+/).map((w) => w[0]).filter(Boolean).slice(0, 2).join('').toUpperCase();
   const searchBox = (
     <div className="relative">
@@ -420,7 +420,7 @@ export default function AdminHome() {
                                   </select>
                                 : pill(status)}
                             </td>
-                            <td className="px-4 py-3 text-center whitespace-nowrap">{missing > 0 ? <span className="text-[11px] px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-700">{missing}</span> : <span className="text-muted-foreground">—</span>}
+                            <td className="px-4 py-3 text-center whitespace-nowrap">{missing > 0 ? <span className="text-[11px] px-1.5 py-0.5 rounded-full bg-warn/15 text-warn">{missing}</span> : <span className="text-muted-foreground">—</span>}
                               {reliabilityByClient[c.id] != null && (
                                 <span className={`ml-1.5 text-[11px] px-1.5 py-0.5 rounded border font-mono ${reliabilityTone(reliabilityByClient[c.id])}`} title="Indice de fiabilité du mois (cible ≥ 90 avant envoi)">{reliabilityByClient[c.id]}/100</span>
                               )}
@@ -474,7 +474,7 @@ export default function AdminHome() {
                     const warn = c.key === 'a_categoriser' && n > 0 && cat !== c.key;
                     return (
                       <button key={c.key} onClick={() => goClients(loc, c.key)} aria-pressed={cat === c.key}
-                        className={`whitespace-nowrap rounded-full border px-3 py-1 text-[13px] transition ${cat === c.key ? 'border-primary bg-primary text-primary-foreground' : warn ? 'border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100' : 'bg-card hover:bg-muted'}`}>
+                        className={`whitespace-nowrap rounded-full border px-3 py-1 text-[13px] transition ${cat === c.key ? 'border-primary bg-primary text-primary-foreground' : warn ? 'border-warn/40 bg-warn/[0.07] text-warn hover:bg-warn/15' : 'bg-card hover:bg-muted'}`}>
                         {c.label} <span className={`ml-1 num ${cat === c.key ? 'opacity-80' : warn ? '' : 'text-muted-foreground'}`}>{n}</span>
                       </button>
                     );
@@ -528,7 +528,7 @@ export default function AdminHome() {
                                   </select>
                                 </td>
                                 <td className="px-4 py-2.5 hidden lg:table-cell">
-                                  <span className={`text-[10px] uppercase tracking-wide px-1.5 py-0.5 rounded font-mono ${legacy ? 'bg-amber-100 text-amber-700' : 'bg-primary/10 text-primary'}`}>{legacy ? 'Legacy' : 'IA'}</span>
+                                  <span className={`text-[10px] uppercase tracking-wide px-1.5 py-0.5 rounded font-mono ${legacy ? 'bg-warn/15 text-warn' : 'bg-primary/10 text-primary'}`}>{legacy ? 'Legacy' : 'IA'}</span>
                                 </td>
                                 <td className="px-4 py-2.5 hidden xl:table-cell text-muted-foreground whitespace-nowrap">{(c.advisor_id && advisorById[c.advisor_id]) || '—'}</td>
                                 <td className="px-4 py-2.5 whitespace-nowrap">{dueThisMonth(c) ? pill(statusFor(c)) : <span className="text-xs text-muted-foreground">{isProd(c) ? 'Pas ce mois' : '—'}</span>}</td>
@@ -556,7 +556,7 @@ export default function AdminHome() {
                             <span className="min-w-0 flex-1">
                               <span className="flex items-start justify-between gap-2">
                                 <span className="font-semibold truncate">{c.name}</span>
-                                <span className={`shrink-0 text-[10px] uppercase tracking-wide px-1.5 py-0.5 rounded font-mono ${legacy ? 'bg-amber-100 text-amber-700' : 'bg-primary/10 text-primary'}`}>{legacy ? 'Legacy' : 'IA'}</span>
+                                <span className={`shrink-0 text-[10px] uppercase tracking-wide px-1.5 py-0.5 rounded font-mono ${legacy ? 'bg-warn/15 text-warn' : 'bg-primary/10 text-primary'}`}>{legacy ? 'Legacy' : 'IA'}</span>
                               </span>
                               <span className="block text-xs text-muted-foreground mt-0.5 truncate">{c.activity_types?.name ?? (legacy ? 'Dashboard sur-mesure' : 'Activité non définie')} · {c.currency}{c.cadence === 'quarterly' ? ' · Trimestriel' : ''}</span>
                               {dueThisMonth(c) && <span className="mt-2 inline-block">{pill(statusFor(c))}</span>}

@@ -44,6 +44,7 @@ import {
 } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import { Label } from '@/components/ui/label';
+import { askConfirm } from '@/components/common/ConfirmDialog';
 
 interface UserWithRoles {
   id: string;
@@ -281,10 +282,10 @@ export default function AdminUsers() {
     const current = u.roles.find((r) => isTeamRole(r.role))?.role ?? '';
     if (next === current) return;
     const who = u.full_name || u.email;
-    const question = next
-      ? `Donner à ${who} le rôle d'équipe « ${TEAM_ROLE_LABEL[next]} » ?\n\nCette personne verra le suivi commercial et les dossiers clients correspondants.`
-      : `Retirer ${who} de l'équipe Daftime ? Cette personne ne verra plus les dossiers ni le suivi commercial.`;
-    if (!confirm(question)) return;
+    const ok = await askConfirm(next
+      ? { title: `Donner à ${who} le rôle « ${TEAM_ROLE_LABEL[next]} » ?`, description: 'Cette personne verra le suivi commercial et les dossiers clients correspondants.', confirmLabel: 'Donner le rôle' }
+      : { title: `Retirer ${who} de l’équipe Daftime ?`, description: 'Cette personne ne verra plus les dossiers ni le suivi commercial.', confirmLabel: 'Retirer de l’équipe', danger: true });
+    if (!ok) return;
     setSubmitting(true);
     try {
       // Le nouveau rôle d'abord, l'ancien ensuite : si l'ajout échoue, la personne garde son accès actuel
@@ -307,7 +308,7 @@ export default function AdminUsers() {
   };
 
   const handleRemoveAccess = async (roleId: string) => {
-    if (!confirm('Retirer cet accès ? La personne ne verra plus ce dashboard.')) return;
+    if (!(await askConfirm({ title: 'Retirer cet accès ?', description: 'La personne ne verra plus ce rapport.', confirmLabel: 'Retirer l’accès', danger: true }))) return;
     try {
       const { error } = await supabase
         .from('user_roles')
@@ -626,11 +627,11 @@ function PlatformAccessNotice() {
   const [pick, setPick] = useState('');
   useEffect(() => { supabase.from('clients').select('id, name').order('name').then(({ data }) => setClients((data ?? []) as { id: string; name: string }[])); }, []);
   return (
-    <div className="mb-6 rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
+    <div className="mb-6 rounded-lg border border-warn/40 bg-warn/[0.07] p-4 text-sm text-warn">
       <div className="font-medium">Donner accès à un dossier de la plateforme (ex. Error Paris) ?</div>
       <p className="mt-1">Cette page ne gère que les anciens dossiers. Pour un dossier de la plateforme, l'accès se donne depuis le dossier, onglet « Accès client » : tu crées un lien d'invitation et tu l'envoies à la personne.</p>
       <div className="mt-3 flex flex-wrap items-center gap-2">
-        <select value={pick} onChange={(e) => setPick(e.target.value)} className="h-9 rounded border border-amber-300 bg-white px-2 text-sm min-w-[220px]">
+        <select value={pick} onChange={(e) => setPick(e.target.value)} className="h-9 rounded border border-warn/40 bg-white px-2 text-sm min-w-[220px]">
           <option value="">Choisir le dossier…</option>
           {clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
         </select>

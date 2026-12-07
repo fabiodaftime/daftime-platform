@@ -7,6 +7,7 @@ import { Loader2, Sparkles, Eye, EyeOff, Pencil, Save, X } from 'lucide-react';
 import { invokeFn } from '@/lib/genericApi';
 import { FlowMapView } from './FlowMapView';
 import { sanitizeFlowMap, type FlowMap } from '../../../supabase/functions/_shared/flowMap';
+import { askConfirm } from '@/components/common/ConfirmDialog';
 
 type Row = { status: 'draft' | 'published'; data: FlowMap; updated_at: string };
 const when = (iso?: string) => (iso ? new Date(iso).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }) : '');
@@ -28,7 +29,7 @@ export function FlowMapPanel({ clientId, currency }: { clientId: string; currenc
   useEffect(() => { load(); }, [load]);
 
   const generate = async () => {
-    if (draft && !confirm('Régénérer remplace le brouillon actuel (la version publiée ne change pas). Continuer ?')) return;
+    if (draft && !(await askConfirm({ title: 'Régénérer la cartographie ?', description: 'Le brouillon actuel est remplacé. La version publiée ne change pas.', confirmLabel: 'Régénérer' }))) return;
     setBusy('generate'); setError(null);
     try { await invokeFn('flow-map', { client_id: clientId }, 200_000); await load(); }
     catch (e) { setError(e instanceof Error ? e.message : String(e)); }
@@ -54,7 +55,7 @@ export function FlowMapPanel({ clientId, currency }: { clientId: string; currenc
     finally { setBusy(null); }
   };
   const unpublish = async () => {
-    if (!confirm('Retirer la cartographie de l\'espace client ?')) return;
+    if (!(await askConfirm({ title: 'Retirer la cartographie de l’espace client ?', description: 'Le client ne la verra plus. Le brouillon reste ici.', confirmLabel: 'Retirer', danger: true }))) return;
     setBusy('unpublish'); setError(null);
     try { const { error: err } = await supabase.from('client_flow_maps' as any).delete().eq('client_id', clientId).eq('status', 'published'); if (err) throw err; await load(); }
     catch (e) { setError(e instanceof Error ? e.message : String(e)); }

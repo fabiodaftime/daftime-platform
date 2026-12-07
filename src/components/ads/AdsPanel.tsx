@@ -17,6 +17,7 @@ import { byDay, customRange, CUSTOM_MAX_DAYS, groupBy, LEVELS, PERIODS, periodRa
 import { adLeads, costPer, dubaiDay, entityOf, funnelOf, type AdLead } from '@/lib/adLeads';
 import { stageLabel } from '@/lib/leads';
 import { useAdEntities, useAdInsights, useAdReach, useDeleteMetaAccount, useMetaAccount, useRecentLeads, useSaveMetaAccount, useSyncMeta, type MetaAccount } from './adsApi';
+import { askConfirm } from '@/components/common/ConfirmDialog';
 
 const pill = 'rounded-full border px-2.5 py-1 text-xs transition';
 const pillOn = 'border-primary bg-primary/10 text-primary';
@@ -362,7 +363,7 @@ function ConnectCard({ account, canEdit, onDone }: { account: MetaAccount | null
           <div className="flex gap-2">
             {account && <Button type="button" variant="outline" className="rounded-lg" onClick={onDone}>Annuler</Button>}
             {account && <Button type="button" variant="ghost" className="rounded-lg text-muted-foreground hover:text-destructive" disabled={remove.isPending}
-              onClick={() => { if (window.confirm('Retirer le compte publicitaire et toutes ses statistiques relevées ? Rien n’est supprimé chez Meta.')) remove.mutate(undefined, { onSuccess: () => { toast.success('Compte retiré.'); onDone(); }, onError: () => toast.error(ERRORS.generic) }); }}>Retirer le compte</Button>}
+              onClick={async () => { if (await askConfirm({ title: 'Retirer le compte publicitaire ?', description: 'Ses statistiques relevées sont retirées de la plateforme. Rien n’est supprimé chez Meta.', confirmLabel: 'Retirer le compte', danger: true })) remove.mutate(undefined, { onSuccess: () => { toast.success('Compte retiré.'); onDone(); }, onError: () => toast.error(ERRORS.generic) }); }}>Retirer le compte</Button>}
           </div>
           <Button type="submit" className="rounded-lg" disabled={save.isPending}>{save.isPending ? 'Vérification auprès de Meta…' : 'Enregistrer'}</Button>
         </div>

@@ -13,6 +13,7 @@ import {
   seedFromHistory, shiftMonth, type ByMonth, type ParsedForecast,
 } from '../../../supabase/functions/_shared/forecast';
 import { monthlyEffect, type CashEvent } from '../../../supabase/functions/_shared/cashEvents';
+import { askConfirm } from '@/components/common/ConfirmDialog';
 
 const BUCKET = 'client-files';
 const FORECAST_FILE = /budget|forecast|pr[eé]visionnel|business ?plan|cash ?plan/i;
@@ -143,8 +144,8 @@ export function ForecastPanel({ clientId, currency, activity, period, events = N
     setErr(null); touch();
     setInfo(`Cases vides pré-remplies sur ${target.length} mois à venir, à partir des derniers mois réalisés. Les cases déjà saisies ne sont pas touchées.`);
   };
-  const clearWindow = () => {
-    if (!window.confirm('Vider le prévisionnel des 12 mois affichés ?')) return;
+  const clearWindow = async () => {
+    if (!(await askConfirm({ title: 'Vider le prévisionnel des 12 mois affichés ?', description: 'Les cases sont vidées à l’écran ; rien n’est perdu tant que tu n’enregistres pas.', confirmLabel: 'Vider', danger: true }))) return;
     setFc((prev) => { const next = { ...prev }; for (const p of months) next[p] = {}; return next; });
     touch(); setInfo(null);
   };
@@ -206,7 +207,7 @@ export function ForecastPanel({ clientId, currency, activity, period, events = N
   };
 
   if (loading) return <div className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="w-4 h-4 animate-spin" /> Chargement du prévisionnel…</div>;
-  if (missingTable) return <p className="text-sm text-amber-700">Le prévisionnel n'est pas encore activé sur cette base (table à créer). Préviens l'équipe technique.</p>;
+  if (missingTable) return <p className="text-sm text-warn">Le prévisionnel n'est pas encore activé sur cette base (table à créer). Préviens l'équipe technique.</p>;
 
   const total = (get: (p: string) => number | null | undefined) => { const xs = months.map(get).filter((x): x is number => typeof x === 'number'); return xs.length ? xs.reduce((a, b) => a + b, 0) : null; };
   const caTotal = total((p) => fc[p]?.ca);
@@ -248,7 +249,7 @@ export function ForecastPanel({ clientId, currency, activity, period, events = N
           <CopyPlus className="w-3.5 h-3.5 mr-1.5" /> Recopier sur les mois suivants
         </Button>
         {hasAny && <Button variant="ghost" size="sm" onClick={clearWindow} title="Vide les 12 mois affichés"><Eraser className="w-3.5 h-3.5 mr-1.5" /> Vider</Button>}
-        {dirty && !saving && <span className="text-[11px] text-amber-700">Modifications non enregistrées</span>}
+        {dirty && !saving && <span className="text-[11px] text-warn">Modifications non enregistrées</span>}
         <Button size="sm" onClick={save} disabled={saving || !dirty}>
           {saving ? <Loader2 className="w-4 h-4 mr-1.5 animate-spin" /> : saved ? <Check className="w-4 h-4 mr-1.5" /> : <Save className="w-4 h-4 mr-1.5" />}{saved ? 'Enregistré' : 'Enregistrer'}
         </Button>
@@ -265,7 +266,7 @@ export function ForecastPanel({ clientId, currency, activity, period, events = N
               {months.map((p) => (
                 <th key={p} className="px-1.5 py-2 text-right font-medium whitespace-nowrap">
                   {monthShort(p)}
-                  <span className={`block text-[10px] font-normal ${isActual(p) ? 'text-emerald-700' : ''}`}>{isActual(p) ? 'réalisé connu' : 'à venir'}</span>
+                  <span className={`block text-[10px] font-normal ${isActual(p) ? 'text-good' : ''}`}>{isActual(p) ? 'réalisé connu' : 'à venir'}</span>
                 </th>
               ))}
               <th className="px-3 py-2 text-right font-medium whitespace-nowrap">Total 12 mois</th>
@@ -285,7 +286,7 @@ export function ForecastPanel({ clientId, currency, activity, period, events = N
                         <td key={p} className={`px-1.5 py-2 text-right tabular-nums ${border}`}>
                           <span className={`font-semibold ${f != null && f < 0 ? 'text-destructive' : ''}`}>{f == null ? '—' : fmt(f)}</span>
                           {f != null && fc[p]?.ca ? <span className="block text-[11px] text-muted-foreground">{((f / fc[p].ca) * 100).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} % du CA</span> : null}
-                          {a != null && <span className="block text-[11px] text-emerald-700">réel {fmt(a)}</span>}
+                          {a != null && <span className="block text-[11px] text-good">réel {fmt(a)}</span>}
                         </td>
                       );
                     })}
@@ -319,7 +320,7 @@ export function ForecastPanel({ clientId, currency, activity, period, events = N
                       const real = typeof actuals[p]?.cash_end === 'number';
                       return <td key={p} className={`px-1.5 py-2 text-right tabular-nums ${border} ${cash[i] != null && cash[i]! < 0 ? 'text-destructive' : ''}`}>
                         <span className="font-semibold">{cash[i] == null ? '—' : fmt(cash[i])}</span>
-                        {cash[i] != null && <span className={`block text-[11px] ${real ? 'text-emerald-700' : 'text-muted-foreground'}`}>{real ? 'réel' : 'projetée'}</span>}
+                        {cash[i] != null && <span className={`block text-[11px] ${real ? 'text-good' : 'text-muted-foreground'}`}>{real ? 'réel' : 'projetée'}</span>}
                       </td>;
                     })}
                     <td className={`px-3 py-2 ${border}`} />
@@ -338,7 +339,7 @@ export function ForecastPanel({ clientId, currency, activity, period, events = N
                     return (
                       <td key={p} className={`px-1 py-1.5 align-top ${border}`}>
                         <Cell value={fc[p]?.[l.id]} label={`${l.label}, ${monthShort(p)}`} onChange={(v) => setCell(p, l.id, v)} onFocus={() => setFocus({ id: l.id, i })} />
-                        {typeof a === 'number' && <span className="block pr-2 pt-0.5 text-right text-[11px] tabular-nums text-emerald-700">réel {fmt(a)}</span>}
+                        {typeof a === 'number' && <span className="block pr-2 pt-0.5 text-right text-[11px] tabular-nums text-good">réel {fmt(a)}</span>}
                       </td>
                     );
                   })}

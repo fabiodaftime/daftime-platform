@@ -22,15 +22,15 @@ export function MissingItemsTable({
   const answeredCount = qa.length;
 
   return (
-    <div className="mb-4 border border-amber-300 rounded-md overflow-hidden">
-      <div className="bg-amber-50 px-3 py-2 text-sm font-medium text-amber-800">
+    <div className="mb-4 border border-warn/40 rounded-md overflow-hidden">
+      <div className="bg-warn/[0.07] px-3 py-2 text-sm font-medium text-warn">
         Pièces manquantes détectées par l'IA ({items.length}) — répondez puis envoyez
       </div>
       <table className="w-full text-sm">
         <tbody>
           {items.map((q) => (
-            <tr key={q} className="border-t border-amber-100 align-top">
-              <td className="px-3 py-2 w-1/2 text-amber-900">{q}</td>
+            <tr key={q} className="border-t border-warn/20 align-top">
+              <td className="px-3 py-2 w-1/2 text-warn">{q}</td>
               <td className="px-3 py-2">
                 <textarea
                   className="w-full border rounded p-1.5 text-sm"
@@ -44,7 +44,7 @@ export function MissingItemsTable({
           ))}
         </tbody>
       </table>
-      <div className="px-3 py-2 border-t border-amber-100 bg-amber-50/50 flex items-center gap-3">
+      <div className="px-3 py-2 border-t border-warn/20 bg-warn/[0.04] flex items-center gap-3">
         <Button size="sm" onClick={submit} disabled={busy || answeredCount === 0}>
           {busy ? 'Envoi à l\'IA…' : `Envoyer ${answeredCount} réponse(s) à l'IA`}
         </Button>

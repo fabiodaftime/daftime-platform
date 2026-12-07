@@ -6,7 +6,10 @@
 //   if (!(await confirm({ title: 'Supprimer ce dossier ?', description: '…', confirmLabel: 'Supprimer', danger: true }))) return;
 //   …
 //   return <>{…}{confirmDialog}</>;
-import { useCallback, useRef, useState, type ReactNode } from 'react';
+//
+// Ou, sans rien poser dans le composant (fenêtre unique montée dans App.tsx par <ConfirmHost />) :
+//   if (!(await askConfirm({ title: 'Délier cette banque ?', confirmLabel: 'Délier', danger: true }))) return;
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
@@ -58,4 +61,23 @@ export function useConfirm(): [(o: ConfirmOptions) => Promise<boolean>, ReactNod
   );
 
   return [confirm, dialog];
+}
+
+// Fenêtre unique de l'application : <ConfirmHost /> est monté une fois dans App.tsx, askConfirm() l'ouvre de n'importe où.
+let openHost: ((o: ConfirmOptions) => Promise<boolean>) | null = null;
+
+export function ConfirmHost() {
+  const [confirm, dialog] = useConfirm();
+  useEffect(() => {
+    openHost = confirm;
+    return () => { if (openHost === confirm) openHost = null; };
+  }, [confirm]);
+  return <>{dialog}</>;
+}
+
+export function askConfirm(o: ConfirmOptions): Promise<boolean> {
+  if (openHost) return openHost(o);
+  // Filet : hôte absent (ne devrait pas arriver) → fenêtre du navigateur.
+  const text = [o.title, o.description].filter((x) => typeof x === 'string').join('\n\n');
+  return Promise.resolve(window.confirm(text || 'Confirmer ?'));
 }

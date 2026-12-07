@@ -38,8 +38,8 @@ function GuideBody({ g, client }: { g: Guide; client: boolean }) {
         <p className="mt-1.5">{g.stop}</p>
       </section>
       {!!g.watch?.length && (
-        <section className="rounded-lg border border-amber-200 bg-amber-50/60 px-3 py-2.5">
-          <h3 className={`${h} text-amber-800`}>À savoir</h3>
+        <section className="rounded-lg border border-warn/30 bg-warn/[0.04] px-3 py-2.5">
+          <h3 className={`${h} text-warn`}>À savoir</h3>
           <ul className="mt-1.5 space-y-1.5 list-disc pl-5">{g.watch.map((x) => <li key={x}>{x}</li>)}</ul>
         </section>
       )}
@@ -105,7 +105,7 @@ export function ConnectorGuide({ provider, clientMode }: { provider: string; cli
         )}
         {!clientMode && view === 'client' && copied === 'manual' && (
           <div className="mt-3">
-            <p className="text-xs text-amber-800">Le navigateur refuse la copie automatique : sélectionne ce texte et copie-le.</p>
+            <p className="text-xs text-warn">Le navigateur refuse la copie automatique : sélectionne ce texte et copie-le.</p>
             <textarea readOnly value={guideText(c, 'client')} rows={10} onFocus={(e) => e.currentTarget.select()}
               className="mt-1.5 w-full rounded border bg-background p-2 text-xs font-mono" />
           </div>
