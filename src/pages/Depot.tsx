@@ -141,11 +141,11 @@ export default function Depot() {
                   {items.filter((i) => i.status !== 'non_dispo').map((i) => (
                     <li key={i.id} className="flex items-start gap-2.5 text-sm">
                       {i.status === 'recu' ? <CheckCircle2 className="w-4 h-4 mt-0.5 shrink-0 text-[hsl(var(--good))]" />
-                        : i.status === 'a_refaire' ? <AlertCircle className="w-4 h-4 mt-0.5 shrink-0 text-rose-600" />
+                        : i.status === 'a_refaire' ? <AlertCircle className="w-4 h-4 mt-0.5 shrink-0 text-bad" />
                         : <Circle className="w-4 h-4 mt-0.5 shrink-0 text-muted-foreground/60" />}
                       <span className={i.status === 'recu' ? 'text-muted-foreground line-through decoration-muted-foreground/40' : ''}>
                         <span className="font-medium">{i.label}</span>{!i.required && i.status === 'attendu' && <span className="text-muted-foreground"> (si tu l'as)</span>}
-                        {i.status === 'a_refaire' && <span className="block text-xs text-rose-700">À renvoyer{i.redo_reason ? ` : ${i.redo_reason}` : ''}</span>}
+                        {i.status === 'a_refaire' && <span className="block text-xs text-bad">À renvoyer{i.redo_reason ? ` : ${i.redo_reason}` : ''}</span>}
                         {i.note && isMissing(i) && <span className="block text-xs text-muted-foreground">{i.note}</span>}
                       </span>
                     </li>
