@@ -171,3 +171,54 @@ describe("guide du mois : sources connectées sans pièce", () => {
     expect(monthGuide({ ...base, liveSources: [] }).find((x) => x.key === "gather")?.state).toBe("todo");
   });
 });
+
+describe("fil du mois du dossier", () => {
+  const files = [f("a", "pos"), f("b", "inventory"), f("c", "payroll"), f("d", "bank")];
+  const read = { ...base, files, sd: { created_at: "2026-12-06T00:00:00Z" } };
+  const thread = async (g: GuideInput, o: Record<string, unknown> = {}) => {
+    const { monthThread } = await import("../dataGuide");
+    return monthThread({ steps: monthGuide(g), qc: null, report: null, published: false, ...o });
+  };
+
+  it("six étapes, les mêmes mots partout", async () => {
+    const t = await thread(base);
+    expect(t.steps.map((s) => s.title)).toEqual(["Pièces", "Lecture", "Vérifier et valider", "Contrôle qualité", "Rapport", "Publication"]);
+    expect(t.next).toMatchObject({ key: "pieces", cta: "Déposer les pièces du mois" });
+  });
+
+  it("une pièce manquante ne retient plus le fil une fois la lecture faite", async () => {
+    const g = { ...read, files: [f("a", "pos")], requests: [{ required: true, status: "attendu", label: "Paie" }, { required: true, status: "attendu", label: "Banque" }] };
+    expect(monthGuide(g)[0].detail).toContain("2 pièces demandées au client pas encore reçues");
+    const t = await thread(g);
+    expect(t.steps[0].state).toBe("warn");
+    expect(t.next?.key).toBe("review");
+    // lecture faite mais questions ouvertes : on y répond d'abord, la pièce manquante ne retient plus le fil
+    expect((await thread({ ...g, missingCount: 2 })).next).toMatchObject({ key: "read", cta: "Répondre aux questions" });
+  });
+
+  it("des questions laissées de côté ne retiennent pas un mois validé ; des pièces arrivées depuis la lecture, si", async () => {
+    expect((await thread({ ...read, missingCount: 2, validated: true })).next?.key).toBe("report");
+    const fresh = [...files, f("e", "bank", { created_at: "2026-12-07T00:00:00Z" })];
+    expect((await thread({ ...read, files: fresh, validated: true })).next).toMatchObject({ key: "read", cta: "Relancer la lecture" });
+  });
+
+  it("le contrôle qualité signale sans retenir le fil", async () => {
+    const t = await thread({ ...read, validated: true }, { qc: { ready: false, issues: ["2 chiffres à vérifier"] } });
+    expect(t.steps[3]).toMatchObject({ state: "warn", detail: "Pas encore prêt à envoyer : 2 chiffres à vérifier." });
+    expect(t.next).toMatchObject({ key: "report", cta: "Générer le rapport" });
+  });
+
+  it("rapport généré avant les derniers chiffres : à régénérer ; puis publication ; puis rien", async () => {
+    const ok = { ...read, validated: true };
+    expect((await thread(ok, { report: { version: 3, stale: true } })).next).toMatchObject({ key: "report", cta: "Régénérer le rapport" });
+    expect((await thread(ok, { report: { version: 4, stale: false }, liveVersion: 3 })).next)
+      .toMatchObject({ key: "publish", detail: "Le client voit encore la version 3 ; la nouvelle reste à publier." });
+    expect((await thread(ok, { report: { version: 4, stale: false }, published: true })).next).toBeNull();
+  });
+
+  it("mois non validé : le rapport attend la validation", async () => {
+    const t = await thread(read);
+    expect(t.dataDone).toBe(false);
+    expect(t.steps[4].detail).toBe("Après la validation des chiffres.");
+  });
+});

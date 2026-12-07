@@ -5,7 +5,7 @@ import { AlertTriangle, ArrowRight, CheckCircle2, FileText, History, ListChecks,
 import { ControlsPanel, reliabilityTone } from './ControlsPanel';
 import { DataAudit } from './DataAudit';
 import { dateFr, decisionReason, type DecisionMeta } from './RowDecision';
-import { isDecided, monthDrift, needsCheck } from '../../../supabase/functions/_shared/dataGuide';
+import { isDecided, monthDrift, needsCheck, qcVerdict } from '../../../supabase/functions/_shared/dataGuide';
 import { KIND_LABELS, isDocKind, type DocKind } from '../../../supabase/functions/_shared/docKinds';
 import type { FileLite } from '../../../supabase/functions/_shared/provenance';
 
@@ -58,7 +58,7 @@ export function QualityCheck({ data, period, prevMonths, decisions, activity, fi
   const documents = (data?.meta?.documents ?? []) as { file: string; kind?: string | null; lines?: string[] }[];
 
   const score = reliability?.score ?? null;
-  const ready = (score == null || score >= 90) && !toCheck.length && !gaps && !blocking.length;
+  const ready = qcVerdict(data).ready; // même verdict que le fil du mois du dossier
   const todo: React.ReactNode[] = [];
   if (toCheck.length) todo.push(<button key="c" type="button" onClick={onGoCheck} className="underline">{toCheck.length} chiffre{toCheck.length > 1 ? 's' : ''} à trancher dans Données</button>);
   if (gaps) todo.push(<span key="g">{gaps} contrôle{gaps > 1 ? 's' : ''} en écart (détail plus bas)</span>);
