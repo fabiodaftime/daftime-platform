@@ -5,6 +5,7 @@
 import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { counterparty } from "./parsers.ts";
 import { uniqueKeys, type AccBalance, type AccTx } from "./accountingBank.ts";
+import { mergeBankAnchors, replaceBankTransactions } from "./connectorWrites.ts";
 import { accountLabel, bankName, entityState, LEAN_SOURCE, leanHosts, leanSince, leanTxRows, pickBalance, readableAccount, type LeanEnv } from "./lean.ts";
 
 export const LEAN_ENV: LeanEnv = Deno.env.get("LEAN_ENV") === "sandbox" ? "sandbox" : "production";
@@ -159,26 +160,13 @@ export async function readEntity(admin: SupabaseClient, conn: { id: string; clie
     txs.push(...leanTxRows(t.items, label, id));
   }
 
-  // Remplacement de la période, compte par compte (clé = identifiant Lean du compte, même si son libellé change).
-  for (const a of accounts) {
-    const { error } = await admin.from("src_bank_transactions").delete().eq("client_id", clientId).eq("source", LEAN_SOURCE)
-      .like("dedup_key", `${clientId}|${LEAN_SOURCE}|${a.id}|%`).gte("tx_date", from);
-    if (error) throw error;
-  }
+  // Remplacement « tout ou rien » de la période, compte par compte (clé = identifiant Lean du compte, même si son libellé change).
   const rows = uniqueKeys(txs).map((t) => ({ client_id: clientId, source: LEAN_SOURCE, account: t.account, tx_date: t.date, amount: t.amount, currency: t.currency,
     label: t.label, counterparty: counterparty(t.label), dedup_key: `${clientId}|${t.key}` }));
-  for (let i = 0; i < rows.length; i += 500) {
-    const { error } = await admin.from("src_bank_transactions").upsert(rows.slice(i, i + 500), { onConflict: "dedup_key" });
-    if (error) throw error;
-  }
+  if (accounts.length) await replaceBankTransactions(admin, { client_id: clientId, source: LEAN_SOURCE, from, keyPrefixes: accounts.map((a) => `${clientId}|${LEAN_SOURCE}|${a.id}|`), rows });
   // Soldes de référence : ceux de cette banque remplacés (anciens libellés compris), les autres gardés.
-  if (balances.length) {
-    const { data: cl } = await admin.from("clients").select("cost_params").eq("id", clientId).maybeSingle();
-    const cp = { ...(((cl as { cost_params?: Obj } | null)?.cost_params) ?? {}) } as { bank_anchors?: { account: string; date: string; balance: number; source?: string }[] };
-    const mine = new Set([...(meta.accounts ?? []).map((a) => a.label), ...accounts.map((a) => a.label)]);
-    cp.bank_anchors = [...(cp.bank_anchors ?? []).filter((x) => !mine.has(x.account)), ...balances.map((b) => ({ account: b.account, date: b.date ?? to, balance: b.balance, source: LEAN_SOURCE }))];
-    await admin.from("clients").update({ cost_params: cp }).eq("id", clientId);
-  }
+  if (balances.length) await mergeBankAnchors(admin, { client_id: clientId, dropAccounts: [...(meta.accounts ?? []).map((a) => a.label), ...accounts.map((a) => a.label)],
+    anchors: balances.map((b) => ({ account: b.account, date: b.date ?? to, balance: b.balance, source: LEAN_SOURCE })) });
   await admin.from("src_connections").update({ status: "active", last_synced_at: new Date().toISOString(), last_error: warnings.length ? warnings.join(" ; ").slice(0, 500) : null,
     meta: { ...meta, accounts, reconnect_id: null } }).eq("id", conn.id);
   return { ok: true, transactions: rows.length, accounts: accounts.map((a) => a.label), warnings,

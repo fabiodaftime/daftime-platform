@@ -13,6 +13,7 @@ import { corsHeaders, json } from "../_shared/cors.ts";
 import { requireDossierAccess } from "../_shared/guard.ts";
 import { serviceClient, userClient } from "../_shared/supabaseClients.ts";
 import { LEAN_SOURCE } from "../_shared/lean.ts";
+import { mergeBankAnchors, replaceBankTransactions } from "../_shared/connectorWrites.ts";
 import { customerToken, ensureCustomer, lean, LEAN_APP_ID, LEAN_ENV, LeanError, leanConfigured, NOT_CONFIGURED, syncEntities } from "../_shared/leanApi.ts";
 
 const BASE = (Deno.env.get("LEAN_REDIRECT_BASE") ?? "https://www.daftime-advisory-platform.com").replace(/\/$/, "");
@@ -63,18 +64,10 @@ Deno.serve(async (req) => {
         catch (e) { if (!(e instanceof LeanError) || e.status !== 404) throw e; } // déjà supprimée chez Lean
       }
       const accounts = ((conn.meta as { accounts?: { id: string; label: string }[] } | null)?.accounts ?? []);
-      for (const a of accounts) {
-        const { error } = await admin.from("src_bank_transactions").delete().eq("client_id", clientId).eq("source", LEAN_SOURCE).like("dedup_key", `${clientId}|${LEAN_SOURCE}|${a.id}|%`);
-        if (error) throw error;
-      }
+      // Mouvements de cette banque retirés (tout ou rien), puis ses soldes de référence.
       if (accounts.length) {
-        const { data: cl } = await admin.from("clients").select("cost_params").eq("id", clientId).maybeSingle();
-        const cp = { ...(((cl as { cost_params?: Record<string, unknown> } | null)?.cost_params) ?? {}) } as { bank_anchors?: { account: string; source?: string }[] };
-        const labels = new Set(accounts.map((a) => a.label));
-        if (cp.bank_anchors?.some((x) => labels.has(x.account))) {
-          cp.bank_anchors = cp.bank_anchors.filter((x) => !labels.has(x.account));
-          await admin.from("clients").update({ cost_params: cp }).eq("id", clientId);
-        }
+        await replaceBankTransactions(admin, { client_id: clientId, source: LEAN_SOURCE, from: null, keyPrefixes: accounts.map((a) => `${clientId}|${LEAN_SOURCE}|${a.id}|`), rows: [] });
+        await mergeBankAnchors(admin, { client_id: clientId, dropAccounts: accounts.map((a) => a.label), anchors: [] });
       }
       await admin.from("src_connections").delete().eq("id", conn.id);
       return json({ ok: true });

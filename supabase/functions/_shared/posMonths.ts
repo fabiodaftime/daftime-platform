@@ -4,6 +4,7 @@
 // dans son curseur, et l'erreur reste affichée jusqu'à un recalcul réussi.
 import { ratesToReporting } from "./fx.ts";
 import { aggregatePosSales, posFacts } from "./posFacts.ts";
+import { replaceFacts } from "./connectorWrites.ts";
 
 type Admin = any; // client Supabase (service role)
 const SALE_COLS = "business_date, status, order_type, net_sales, discount, service_charge, tax, total, party_size";
@@ -35,12 +36,8 @@ export async function recalcPosMonths(admin: Admin, o: { client_id: string; sour
   const wanted = new Set(months);
   const byMonth = Object.fromEntries(Object.entries(aggregatePosSales(stored)).filter(([p]) => wanted.has(p)));
   const rows = posFacts(byMonth, { client_id: o.client_id, source: o.source, doc: o.doc, factor });
-  // Un mois qui n'a plus aucune vente (tout annulé) perd ses anciens chiffres.
-  const empty = months.filter((p) => !rows.some((f) => f.period === p));
-  if (empty.length) {
-    const { error } = await admin.from("std_facts").delete().eq("client_id", o.client_id).eq("source", o.source).in("period", empty);
-    if (error) throw error;
-  }
-  if (rows.length) { const { error } = await admin.from("std_facts").upsert(rows, { onConflict: "dedup_key" }); if (error) throw error; }
+  // Remplacement « tout ou rien » des mois recalculés : une valeur revenue à zéro (livraison, service, couverts…) perd
+  // son ancien montant, et un mois qui n'a plus aucune vente (tout annulé) perd ses anciens chiffres.
+  await replaceFacts(admin, { client_id: o.client_id, source: o.source, periods: months, rows });
   return { facts: rows.length, currency, factor };
 }

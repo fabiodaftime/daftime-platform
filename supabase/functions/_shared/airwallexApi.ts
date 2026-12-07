@@ -13,6 +13,7 @@
 import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { counterparty } from "./parsers.ts";
 import { uniqueKeys } from "./accountingBank.ts";
+import { mergeBankAnchors, replaceBankTransactions } from "./connectorWrites.ts";
 import {
   AIRWALLEX_API_VERSION, parseSecret, AIRWALLEX_SOURCE, airwallexBalances, airwallexFrom, airwallexHosts, airwallexTxRows, airwallexWindows,
   checkWithBalances, isRevokedGrant, type AirwallexEnv,
@@ -177,16 +178,10 @@ export async function readAirwallex(admin: SupabaseClient, conn: Conn): Promise<
       balances = airwallexBalances((Array.isArray(cur.items) ? cur.items : []) as Obj[], today, new Set(txs.map((t) => t.currency ?? "")));
     } catch (e) { warnings.push(`soldes du jour non lus (${e instanceof Error ? e.message.slice(0, 120) : e})`); }
 
-    // Remplacement de la période lue (clé = compte Airwallex, toutes devises).
-    const { error: de } = await admin.from("src_bank_transactions").delete().eq("client_id", clientId).eq("source", AIRWALLEX_SOURCE)
-      .like("dedup_key", `${clientId}|${AIRWALLEX_SOURCE}|${accountId}|%`).gte("tx_date", from);
-    if (de) throw de;
+    // Remplacement « tout ou rien » de la période lue (clé = compte Airwallex, toutes devises).
     const rows = txs.map((t) => ({ client_id: clientId, source: AIRWALLEX_SOURCE, account: t.account, tx_date: t.date, amount: t.amount, currency: t.currency,
       label: t.label, counterparty: counterparty(t.label), dedup_key: `${clientId}|${t.key}` }));
-    for (let i = 0; i < rows.length; i += 500) {
-      const { error } = await admin.from("src_bank_transactions").upsert(rows.slice(i, i + 500), { onConflict: "dedup_key" });
-      if (error) throw error;
-    }
+    await replaceBankTransactions(admin, { client_id: clientId, source: AIRWALLEX_SOURCE, from, keyPrefixes: [`${clientId}|${AIRWALLEX_SOURCE}|${accountId}|`], rows });
 
     // Comptes (une ligne par devise) et soldes de référence : ceux d'Airwallex remplacés, les autres gardés.
     const labels = new Map<string, string>();
@@ -194,14 +189,8 @@ export async function readAirwallex(admin: SupabaseClient, conn: Conn): Promise<
     for (const b of balances) labels.set(b.currency ?? "", b.account);
     for (const a of meta.accounts ?? []) if (!labels.has(a.id)) labels.set(a.id, a.label);
     const accounts = [...labels].filter(([id]) => id).map(([id, label]) => ({ id, label })).sort((a, b) => a.id.localeCompare(b.id));
-    if (balances.length) {
-      const { data: cl } = await admin.from("clients").select("cost_params").eq("id", clientId).maybeSingle();
-      const cp = { ...(((cl as { cost_params?: Obj } | null)?.cost_params) ?? {}) } as { bank_anchors?: { account: string; date: string; balance: number; source?: string }[] };
-      const mine = new Set([...accounts.map((a) => a.label), ...balances.map((b) => b.account)]);
-      cp.bank_anchors = [...(cp.bank_anchors ?? []).filter((x) => x.source !== AIRWALLEX_SOURCE && !mine.has(x.account)),
-        ...balances.map((b) => ({ account: b.account, date: b.date, balance: b.balance, source: AIRWALLEX_SOURCE }))];
-      await admin.from("clients").update({ cost_params: cp }).eq("id", clientId);
-    }
+    if (balances.length) await mergeBankAnchors(admin, { client_id: clientId, dropSource: AIRWALLEX_SOURCE, dropAccounts: accounts.map((a) => a.label),
+      anchors: balances.map((b) => ({ account: b.account, date: b.date, balance: b.balance, source: AIRWALLEX_SOURCE })) });
 
     await admin.from("src_connections").update({ status: "active", last_synced_at: new Date().toISOString(),
       last_error: warnings.length ? warnings.join(" ; ").slice(0, 500) : null, meta: { ...meta, refresh_expires_at: conn.meta?.refresh_expires_at ?? meta.refresh_expires_at, accounts }, sync_cursor: { through: today, lock_until: null } }).eq("id", conn.id);
@@ -223,12 +212,7 @@ export async function readAirwallex(admin: SupabaseClient, conn: Conn): Promise<
 export async function removeAirwallex(admin: SupabaseClient, clientId: string, connIds: string[]) {
   const { error } = await admin.from("src_bank_transactions").delete().eq("client_id", clientId).eq("source", AIRWALLEX_SOURCE);
   if (error) throw error;
-  const { data: cl } = await admin.from("clients").select("cost_params").eq("id", clientId).maybeSingle();
-  const cp = { ...(((cl as { cost_params?: Obj } | null)?.cost_params) ?? {}) } as { bank_anchors?: { account: string; source?: string }[] };
-  if (cp.bank_anchors?.some((x) => x.source === AIRWALLEX_SOURCE)) {
-    cp.bank_anchors = cp.bank_anchors.filter((x) => x.source !== AIRWALLEX_SOURCE);
-    await admin.from("clients").update({ cost_params: cp }).eq("id", clientId);
-  }
+  await mergeBankAnchors(admin, { client_id: clientId, dropSource: AIRWALLEX_SOURCE, anchors: [] });
   if (connIds.length) await admin.from("src_connections").delete().in("id", connIds);
 }
 

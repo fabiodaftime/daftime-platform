@@ -8,6 +8,7 @@
 import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { counterparty } from "./parsers.ts";
 import { uniqueKeys, type AccBalance } from "./accountingBank.ts";
+import { mergeBankAnchors, replaceBankTransactions } from "./connectorWrites.ts";
 import {
   accountBalance, accountLabel, checkWithRunningBalance, FINVERSE_API, FINVERSE_PAGE, FINVERSE_SOURCE, finverseSince, finverseTxRows,
   institutionName, loginState, readableAccounts,
@@ -182,23 +183,13 @@ export async function readLogin(admin: SupabaseClient, conn: Conn): Promise<Read
   else if (meta.invert === undefined) warnings.push("sens des montants non confirmé par les soldes : à vérifier sur un relevé");
   const txs = uniqueKeys(finverseTxRows(raw, labels, loginId, from, !!meta.invert));
 
-  const { error: de } = await admin.from("src_bank_transactions").delete().eq("client_id", clientId).eq("source", FINVERSE_SOURCE)
-    .like("dedup_key", `${clientId}|${FINVERSE_SOURCE}|${loginId}|%`).gte("tx_date", from);
-  if (de) throw de;
+  // Remplacement « tout ou rien » de la période lue pour cette banque reliée.
   const rows = txs.map((t) => ({ client_id: clientId, source: FINVERSE_SOURCE, account: t.account, tx_date: t.date, amount: t.amount, currency: t.currency,
     label: t.label, counterparty: counterparty(t.label), dedup_key: `${clientId}|${t.key}` }));
-  for (let i = 0; i < rows.length; i += 500) {
-    const { error } = await admin.from("src_bank_transactions").upsert(rows.slice(i, i + 500), { onConflict: "dedup_key" });
-    if (error) throw error;
-  }
+  await replaceBankTransactions(admin, { client_id: clientId, source: FINVERSE_SOURCE, from, keyPrefixes: [`${clientId}|${FINVERSE_SOURCE}|${loginId}|`], rows });
   const accounts = [...labels].map(([id, label]) => ({ id, label }));
-  if (balances.length) {
-    const { data: cl } = await admin.from("clients").select("cost_params").eq("id", clientId).maybeSingle();
-    const cp = { ...(((cl as { cost_params?: Obj } | null)?.cost_params) ?? {}) } as { bank_anchors?: { account: string; date: string; balance: number; source?: string }[] };
-    const mine = new Set([...(meta.accounts ?? []).map((a) => a.label), ...accounts.map((a) => a.label)]);
-    cp.bank_anchors = [...(cp.bank_anchors ?? []).filter((x) => !mine.has(x.account)), ...balances.map((b) => ({ account: b.account, date: b.date, balance: b.balance, source: FINVERSE_SOURCE }))];
-    await admin.from("clients").update({ cost_params: cp }).eq("id", clientId);
-  }
+  if (balances.length) await mergeBankAnchors(admin, { client_id: clientId, dropAccounts: [...(meta.accounts ?? []).map((a) => a.label), ...accounts.map((a) => a.label)],
+    anchors: balances.map((b) => ({ account: b.account, date: b.date, balance: b.balance, source: FINVERSE_SOURCE })) });
   await admin.from("src_connections").update({ status: "active", last_synced_at: new Date().toISOString(), last_error: warnings.length ? warnings.join(" ; ") : null,
     meta: { ...meta, bank_name: bank, accounts } }).eq("id", conn.id);
   return { ok: true, transactions: rows.length, accounts: accounts.map((a) => a.label), warnings,
@@ -219,15 +210,8 @@ export async function removeLogin(admin: SupabaseClient, conn: Conn) {
   const { error } = await admin.from("src_bank_transactions").delete().eq("client_id", conn.client_id).eq("source", FINVERSE_SOURCE)
     .like("dedup_key", `${conn.client_id}|${FINVERSE_SOURCE}|${conn.external_account_id}|%`);
   if (error) throw error;
-  const labels = new Set((conn.meta?.accounts ?? []).map((a) => a.label));
-  if (labels.size) {
-    const { data: cl } = await admin.from("clients").select("cost_params").eq("id", conn.client_id).maybeSingle();
-    const cp = { ...(((cl as { cost_params?: Obj } | null)?.cost_params) ?? {}) } as { bank_anchors?: { account: string }[] };
-    if (cp.bank_anchors?.some((x) => labels.has(x.account))) {
-      cp.bank_anchors = cp.bank_anchors.filter((x) => !labels.has(x.account));
-      await admin.from("clients").update({ cost_params: cp }).eq("id", conn.client_id);
-    }
-  }
+  const labels = (conn.meta?.accounts ?? []).map((a) => a.label);
+  if (labels.length) await mergeBankAnchors(admin, { client_id: conn.client_id, dropAccounts: labels, anchors: [] });
   await admin.from("src_connections").delete().eq("id", conn.id);
 }
 

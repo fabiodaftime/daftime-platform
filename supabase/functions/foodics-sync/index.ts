@@ -9,7 +9,8 @@
 import { corsHeaders, json } from "../_shared/cors.ts";
 import { requireDossierAccess } from "../_shared/guard.ts";
 import { ratesToReporting } from "../_shared/fx.ts";
-import { aggregateByMonth, foodicsFacts, foodicsHosts, foodicsWindow, type FoodicsEnv, type ReportRow } from "../_shared/foodics.ts";
+import { replaceFacts } from "../_shared/connectorWrites.ts";
+import { aggregateByMonth, FOODICS_SOURCE, foodicsFacts, foodicsHosts, foodicsWindow, type FoodicsEnv, type ReportRow } from "../_shared/foodics.ts";
 
 const ENV: FoodicsEnv = Deno.env.get("FOODICS_ENV") === "sandbox" ? "sandbox" : "production";
 const PER_PAGE = 500, MAX_PAGES = 20;
@@ -84,7 +85,9 @@ Deno.serve(async (req) => {
       factor = f;
     }
     const facts = foodicsFacts(byMonth, { client_id, business: conn.external_account_id ?? "foodics", factor });
-    if (facts.length) { const { error } = await admin.from("std_facts").upsert(facts, { onConflict: "dedup_key" }); if (error) throw error; }
+    // Remplacement « tout ou rien » des mois lus : une valeur revenue à zéro (livraison, couverts…) ou un mois sans
+    // activité perd ses anciens chiffres.
+    await replaceFacts(admin, { client_id, source: FOODICS_SOURCE, from: win.from, rows: facts });
     await admin.from("src_connections").update({ last_synced_at: new Date().toISOString(), last_error: null }).eq("id", conn.id);
     const months = [...new Set(facts.map((f) => f.period))].sort();
     return json({ ok: true, months, facts: facts.length, rows: rows.length, currency, factor, from: win.from, to: win.to });

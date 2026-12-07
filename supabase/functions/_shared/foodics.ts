@@ -73,7 +73,8 @@ export const foodicsFacts = (byMonth: Record<string, MonthSales>, ctx: { client_
 // de 13 mois. Un dossier resté longtemps sans synchro rattrape ainsi les mois du milieu.
 export function foodicsWindow(now: Date, lastSynced: string | null | undefined, from?: string | null): { from: string; to: string } {
   const to = now.toISOString().slice(0, 10);
-  if (from && /^\d{4}-\d{2}-\d{2}$/.test(from)) return { from, to };
+  // Date de départ imposée : ramenée au 1er du mois (un mois est toujours lu et remplacé en entier).
+  if (from && /^\d{4}-\d{2}-\d{2}$/.test(from)) return { from: `${from.slice(0, 7)}-01`, to };
   const monthStart = (y: number, m: number) => new Date(Date.UTC(y, m, 1)).toISOString().slice(0, 10);
   const oldest = monthStart(now.getUTCFullYear(), now.getUTCMonth() - 13);
   const last = lastSynced ? new Date(lastSynced) : null;
