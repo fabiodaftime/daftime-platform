@@ -2,11 +2,13 @@
 // fournit une navigation, un menu latéral sur ordinateur + une barre d'onglets en bas sur mobile (façon app).
 // Le style v2 (`.v2`, index.css) ne s'applique qu'aux pages qui utilisent ce shell.
 //
-// Disposition (alignée sur le hub Portugal, déc. 2026) : la barre du haut prend toute la largeur, le menu est épinglé
-// au bord gauche de l'écran dans un panneau teinté sur toute la hauteur, et seul le contenu est borné (1600 px par
-// défaut). Sur un grand écran on profite donc de la largeur, et le menu ne bouge jamais d'une page à l'autre.
-// Une page étroite (formulaire) passe son propre `maxWidth` : son contenu reste alors calé à gauche, à côté du menu.
-import { useState, type ComponentType, type ReactNode } from 'react';
+// Disposition (charte d'interface, déc. 2026) : la barre du haut prend toute la largeur, le menu est épinglé au bord
+// gauche de l'écran dans un panneau teinté sur toute la hauteur, et le contenu part du menu jusqu'au bord droit.
+// Rien n'est centré : une page ne « saute » pas d'une largeur à l'autre et un grand écran n'a pas de vide d'un côté.
+// Pleine largeur ne veut pas dire blocs étirés : sur grand écran, les pages posent leurs blocs côte à côte.
+// Une page étroite (formulaire) passe son propre `maxWidth` : sa colonne de lecture reste calée à gauche.
+// Sur téléphone, les actions de la page passent dans une rangée sous la barre du haut (défilable), comme sur le hub.
+import { useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { useAuth } from '@/hooks/useAuth';
@@ -20,7 +22,11 @@ const STAFF_ROLES = ['admin', 'manager', 'collaborateur', 'super_admin'];
 // Entrée du contenu à chaque page : fondu court (la barre du haut ne bouge pas → pas de « coupure »).
 const ENTER = { initial: { opacity: 0, y: 6 }, animate: { opacity: 1, y: 0 }, transition: { duration: 0.28, ease: [0.22, 1, 0.36, 1] } } as const;
 
-export const SHELL_WIDTH = 'max-w-[1600px]';
+// Largeur par défaut du contenu : jusqu'au bord droit (aucun plafond centré).
+export const SHELL_WIDTH = 'max-w-none';
+// Actions des pages : écrites pour l'ancienne barre bleu nuit (texte blanc) → recolorées pour la barre claire.
+const ACTIONS_CLASS = 'flex items-center gap-2 [&_button:hover]:bg-muted [&_.text-emerald-300]:text-[hsl(var(--good))] [&_select]:border [&_input]:border';
+const ACTIONS_STYLE = { ['--primary-foreground' as string]: 'var(--foreground)' };
 // short : libellé de la barre mobile ; group : intertitre affiché au-dessus du premier élément du groupe ; count : compteur à droite ;
 // done : étape terminée (coche à droite) ; badge : point d'attention (étape en cours, nouveauté).
 export interface ShellNavItem { key: string; label: string; short?: string; icon: ComponentType<{ className?: string }>; badge?: boolean; group?: string; count?: number; done?: boolean }
@@ -46,6 +52,16 @@ export function AppShell({
   const [menu, setMenu] = useState(false);
   const [more, setMore] = useState(false);
   const [theme, setTheme] = useV2Theme();
+  const menuRef = useRef<HTMLDivElement>(null);
+  // Menu du compte : un toucher ou un clic ailleurs, ou Échap, le ferme (le survol n'existe pas sur téléphone).
+  useEffect(() => {
+    if (!menu) return;
+    const onDown = (e: PointerEvent) => { if (!menuRef.current?.contains(e.target as Node)) setMenu(false); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setMenu(false); };
+    document.addEventListener('pointerdown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => { document.removeEventListener('pointerdown', onDown); document.removeEventListener('keydown', onKey); };
+  }, [menu]);
   const doSignOut = async () => { await signOut(); navigate('/auth'); };
   const initials = (user?.email ?? '?').slice(0, 2).toUpperCase();
 
@@ -65,13 +81,10 @@ export function AppShell({
           {title && <div className="font-medium text-sm md:text-[15px] border-l pl-3 truncate text-foreground/90">{title}</div>}
           <div className="flex-1" />
           {isStaff && <StaffCommand />}
-          {/* Actions des pages : écrites pour l'ancienne barre bleu nuit (texte blanc) → recolorées pour la barre claire. */}
-          {actions && (
-            <div className="flex items-center gap-2 [&_button:hover]:bg-muted [&_.text-emerald-300]:text-[hsl(var(--good))] [&_select]:border [&_input]:border"
-              style={{ ['--primary-foreground' as string]: 'var(--foreground)' }}>{actions}</div>
-          )}
+          {/* Ordinateur : actions dans la barre. Téléphone : rangée sous la barre (plus rien ne pousse le compte hors écran). */}
+          {actions && <div className={`hidden md:flex ${ACTIONS_CLASS}`} style={ACTIONS_STYLE}>{actions}</div>}
           {user && (
-            <div className="relative shrink-0">
+            <div className="relative shrink-0" ref={menuRef}>
               <button onClick={() => setMenu((m) => !m)} aria-label="Mon compte" aria-expanded={menu}
                 className="h-9 w-9 rounded-full bg-primary text-primary-foreground text-xs font-semibold grid place-items-center ring-2 ring-background hover:ring-accent/60 transition">
                 {initials}
@@ -101,6 +114,11 @@ export function AppShell({
             </div>
           )}
         </div>
+        {actions && (
+          <div className="md:hidden border-t">
+            <div className={`px-4 py-2 overflow-x-auto overflow-y-hidden overscroll-x-contain touch-pan-x no-scrollbar [&>*]:shrink-0 ${ACTIONS_CLASS}`} style={ACTIONS_STYLE}>{actions}</div>
+          </div>
+        )}
       </header>
 
       {nav && nav.length ? (
@@ -131,12 +149,13 @@ export function AppShell({
             </div>
           </aside>
           <div className="min-w-0 px-4 sm:px-6 lg:px-8 pt-6 pb-28 lg:pb-10">
-            {/* Largeur par défaut : contenu centré dans l'espace restant (pas de trou d'un seul côté sur un très grand écran). Largeur réduite : calé à gauche. */}
-            <motion.main className={`min-w-0 w-full ${maxWidth} ${maxWidth === SHELL_WIDTH ? 'mx-auto' : ''}`} {...ENTER}>{children}</motion.main>
+            <motion.main className={`min-w-0 w-full ${maxWidth}`} {...ENTER}>{children}</motion.main>
           </div>
         </div>
       ) : (
-        <motion.main className={`${maxWidth} mx-auto px-4 sm:px-6 py-8`} {...ENTER}>{children}</motion.main>
+        <div className="px-4 sm:px-6 lg:px-8 pt-6 pb-10">
+          <motion.main className={`min-w-0 w-full ${maxWidth}`} {...ENTER}>{children}</motion.main>
+        </div>
       )}
 
       {/* Barre d'onglets mobile */}
