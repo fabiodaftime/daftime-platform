@@ -11,7 +11,7 @@ import type { BankMove, StatementFacts } from "./parsers.ts";
 import type { PieceFacts } from "./pieceFacts.ts";
 import { debitNature } from "./chargesAudit.ts";
 import { labelWords, supplierKey } from "./purchasesAudit.ts";
-import { carryFor, dayText, pctText, plain, sum2, type AuditCarry, type NotCovered, type Thresholds } from "./auditPlan.ts";
+import { carryFor, dayText, detailText, gapFields, pctText, plain, sum2, type AuditCarry, type NotCovered, type Thresholds } from "./auditPlan.ts";
 
 type V = Record<string, number | undefined>;
 export type CashAuditInput = {
@@ -54,10 +54,10 @@ export function cashAudit(inp: CashAuditInput): { controls: Control[]; notCovere
   const controls: Control[] = [], notCovered: NotCovered[] = [], carry: Partial<AuditCarry> = {};
   const prevCarry = carryFor(inp.period, inp.carry);
   const miss = (test: string, missing: string) => notCovered.push({ cycle: "tresorerie", test, missing });
-  const emit = (id: string, label: string, assertions: Control["assertions"], parts: string[], issues: string[], actions: string[], gap = 0, notes: string[] = []) =>
+  const emit = (id: string, label: string, assertions: Control["assertions"], parts: string[], issues: string[], actions: string[], gap: number | number[] = 0, notes: string[] = [], same = true) =>
     controls.push({ id, label, cycle: "tresorerie", assertions, status: issues.length ? "ecart" : "ok",
-      detail: `${parts.join(" · ").replace(/\.$/, "")}.${issues.length ? ` ${issues.join(". ")}.` : ""}${notes.length ? ` ${notes.join(". ")}.` : ""}`,
-      ...(actions.length ? { action: [...new Set(actions)].join(" ") } : {}), ...(issues.length && Math.abs(gap) >= 0.01 ? { gap: Math.round(gap * 100) / 100 } : {}) });
+      detail: detailText(parts, issues, notes),
+      ...(actions.length ? { action: [...new Set(actions)].join(" ") } : {}), ...gapFields(issues, gap, same) });
   const moves = inp.moves.filter((m) => inMonth(m[0])).map((m) => ({ date: m[0], amount: m[1], label: plain(m[2]), words: labelWords(m[2]), raw: m[2], acc: accKey(m[3] ?? "") }));
   const trivial = t?.trivial ?? 1;
 
@@ -69,21 +69,22 @@ export function cashAudit(inp: CashAuditInput): { controls: Control[]; notCovere
   } else {
     const total = sum2(sts.map((s) => s.end ?? 0));
     const parts = [`${sts.length} compte${sts.length > 1 ? "s" : ""}, ${money(total)} en fin de mois`], issues: string[] = [], actions: string[] = [], notes: string[] = [];
-    let gap = 0, rolled = 0, chained = 0;
+    // Un solde de début faux fait décrocher le compte et la jonction avec le mois précédent : un seul montant.
+    const gap: number[] = []; let rolled = 0, chained = 0;
     const bankClose: Record<string, number> = {};
     for (const s of sts) {
       const k = accKey(s.account), name = s.account;
       if (s.end != null) bankClose[k] = s.end;
       if (s.start != null && s.end != null) {
         const d = sum2([s.start, s.inflow, -s.outflow, -s.end]);
-        if (Math.abs(d) > 1) { gap += d; issues.push(`Compte ${name} : début ${money(s.start)} + entrées ${money(s.inflow)} − sorties ${money(s.outflow)} ne donne pas la fin ${money(s.end)} (${signed(-d)})`); actions.push("Des lignes manquent au relevé ou y ont été retirées : redemande l'export complet à la banque."); }
+        if (Math.abs(d) > 1) { gap.push(d); issues.push(`Compte ${name} : début ${money(s.start)} + entrées ${money(s.inflow)} − sorties ${money(s.outflow)} ne donne pas la fin ${money(s.end)} (${signed(-d)})`); actions.push("Des lignes manquent au relevé ou y ont été retirées : redemande l'export complet à la banque."); }
         else rolled++;
       }
       if (s.breaks > 0) { issues.push(`Compte ${name} : le solde ne suit plus les mouvements ${s.breaks > 1 ? `à ${s.breaks} endroits, d'abord` : ""} le ${dayText(s.breakAt ?? inp.period)}`.replace(/\s+/g, " ")); actions.push("Une ligne a été retirée, ajoutée ou modifiée dans le relevé : compare avec l'original de la banque."); }
-      if (s.closing != null && s.end != null && Math.abs(s.closing - s.end) > 1) { gap += s.end - s.closing; issues.push(`Compte ${name} : solde de clôture affiché ${money(s.closing)}, dernier solde des lignes ${money(s.end)}`); actions.push("Le relevé est tronqué : des mouvements de fin de mois manquent."); }
+      if (s.closing != null && s.end != null && Math.abs(s.closing - s.end) > 1) { gap.push(s.end - s.closing); issues.push(`Compte ${name} : solde de clôture affiché ${money(s.closing)}, dernier solde des lignes ${money(s.end)}`); actions.push("Le relevé est tronqué : des mouvements de fin de mois manquent."); }
       const before = prevCarry?.bankClose?.[k];
       if (before != null && s.start != null) {
-        if (Math.abs(before - s.start) > 1) { gap += s.start - before; issues.push(`Compte ${name} : le mois démarre à ${money(s.start)} alors que le mois précédent finissait à ${money(before)} (${signed(s.start - before)})`); actions.push("Des jours manquent entre les deux relevés, ou ce n'est pas le même compte : demande le relevé qui fait la jonction."); }
+        if (Math.abs(before - s.start) > 1) { gap.push(s.start - before); issues.push(`Compte ${name} : le mois démarre à ${money(s.start)} alors que le mois précédent finissait à ${money(before)} (${signed(s.start - before)})`); actions.push("Des jours manquent entre les deux relevés, ou ce n'est pas le même compte : demande le relevé qui fait la jonction."); }
         else chained++;
       }
     }
@@ -98,7 +99,7 @@ export function cashAudit(inp: CashAuditInput): { controls: Control[]; notCovere
       const subset = ends.length <= 8 && Array.from({ length: (1 << ends.length) - 1 }, (_, m) => m + 1).some((m) => Math.abs(sum2(ends.filter((_, i) => m & (1 << i))) - v.cash_end!) <= tol);
       if (Math.abs(v.cash_end - total) <= tol) parts.push(sts.length > 1 ? `la trésorerie retenue est la somme des ${sts.length} comptes` : "c'est la trésorerie retenue");
       else if (subset) notes.push(`La trésorerie retenue (${money(v.cash_end)}) reprend une partie des comptes : les autres sont tenus hors trésorerie`);
-      else { gap += v.cash_end - total; issues.push(`Trésorerie retenue ${money(v.cash_end)}, somme des comptes ${money(total)} (${signed(v.cash_end - total)})`); actions.push("Un compte manque ou est compté deux fois dans la trésorerie : vérifie le périmètre des comptes dans Données, vue Vérifier."); }
+      else { gap.push(v.cash_end - total); issues.push(`Trésorerie retenue ${money(v.cash_end)}, somme des comptes ${money(total)} (${signed(v.cash_end - total)})`); actions.push("Un compte manque ou est compté deux fois dans la trésorerie : vérifie le périmètre des comptes dans Données, vue Vérifier."); }
     }
     const low = sts.filter((s) => s.low != null && s.low < 0);
     if (low.length) notes.push(`Découvert : ${cut(low.map((s) => `${s.account} à ${money(s.low!)} le ${dayText(s.lowAt ?? inp.period)}`))}`);
@@ -165,19 +166,21 @@ export function cashAudit(inp: CashAuditInput): { controls: Control[]; notCovere
   const debits = moves.filter((m) => m.amount < 0 && !INTERNAL.test(m.label)).map((m) => ({ ...m, amount: -m.amount }));
   if (debits.length) {
     const parts = [`${debits.length} sorties, ${money(sum2(debits.map((d) => d.amount)))} hors virements internes`], issues: string[] = [], actions: string[] = [], notes: string[] = [];
-    let gap = 0;
+    // Chaque sortie est une erreur à part : les montants sont gardés un à un, pour qu'un paiement déjà relevé par un
+    // autre test (fournisseur payé deux fois) ne soit cumulé qu'une fois dans la conclusion du mois.
+    const gap: number[] = [];
     const known = (d: { label: string; words: string }) => debitNature(d.label) != null || CASUAL.test(d.label) || FEES.test(d.label) || TAX.test(d.label) || CASH_OUT.test(d.label) || OWNERS.test(d.label) || toSupplier(d.words);
     if (!suppliers.length) miss("Sorties importantes rattachées à une pièce", "un grand livre des achats et des frais (pour reconnaître les fournisseurs payés)");
     else if (t) {
       const big = debits.filter((d) => d.amount >= t.overall && !known(d)).sort((a, b) => b.amount - a.amount);
-      if (big.length) { gap -= sum2(big.map((d) => d.amount)); issues.push(`Sortie${big.length > 1 ? "s" : ""} importante${big.length > 1 ? "s" : ""} sans pièce identifiée, ${money(sum2(big.map((d) => d.amount)))} : ${cut(big.map((d) => `${short(d.raw)} (${money(d.amount)} le ${dayText(d.date)})`))}`);
+      if (big.length) { gap.push(...big.map((d) => -d.amount)); issues.push(`Sortie${big.length > 1 ? "s" : ""} importante${big.length > 1 ? "s" : ""} sans pièce identifiée, ${money(sum2(big.map((d) => d.amount)))} : ${cut(big.map((d) => `${short(d.raw)} (${money(d.amount)} le ${dayText(d.date)})`))}`);
         actions.push("Demande la facture ou le justificatif : achat non saisi, immobilisation, remboursement d'un proche, ou dépense personnelle à sortir des comptes."); }
       else parts.push(`aucune sortie de plus de ${money(t.overall)} sans pièce identifiée`);
     }
     // Paiement en double : même jour, même libellé, même montant.
     const seen = new Map<string, number>(), dup: typeof debits = [];
     for (const d of debits) { const k = `${d.acc}|${d.date}|${d.label}|${d.amount}`; const n = (seen.get(k) ?? 0) + 1; seen.set(k, n); if (n === 2 && d.amount > trivial && !FEES.test(d.label)) dup.push(d); }
-    if (dup.length) { gap -= sum2(dup.map((d) => d.amount)); issues.push(`Paiement${dup.length > 1 ? "s" : ""} en double possible${dup.length > 1 ? "s" : ""} : ${cut(dup.map((d) => `${short(d.raw)}, deux fois ${money(d.amount)} le ${dayText(d.date)}`))}`);
+    if (dup.length) { gap.push(...dup.map((d) => -d.amount)); issues.push(`Paiement${dup.length > 1 ? "s" : ""} en double possible${dup.length > 1 ? "s" : ""} : ${cut(dup.map((d) => `${short(d.raw)}, deux fois ${money(d.amount)} le ${dayText(d.date)}`))}`);
       actions.push("Vérifie qu'il s'agit bien de deux factures : sinon demande le remboursement au bénéficiaire."); }
     else parts.push("aucun paiement en double");
     const atm = sum2(debits.filter((d) => CASH_OUT.test(d.label)).map((d) => d.amount));
@@ -186,7 +189,7 @@ export function cashAudit(inp: CashAuditInput): { controls: Control[]; notCovere
     if (own > trivial) notes.push(`${money(own)} versés aux associés ou au dirigeant (dividende, prélèvement) : hors charges d'exploitation, à confirmer avec la décision correspondante`);
     const tax = sum2(debits.filter((d) => TAX.test(d.label)).map((d) => d.amount));
     if (tax > trivial) notes.push(`${money(tax)} payés à l'administration fiscale : à rattacher à la bonne période, hors charges d'exploitation du mois`);
-    emit("bank_unusual", "Sorties de banque : pièces, doublons, espèces", ["existence"], parts, issues, actions, gap, notes);
+    emit("bank_unusual", "Sorties de banque : pièces, doublons, espèces", ["existence"], parts, issues, actions, gap, notes, false);
   }
   const amt = (xs: { amount: number }[]) => sum2(xs.map((x) => x.amount));
   const flows: BankFlows = {

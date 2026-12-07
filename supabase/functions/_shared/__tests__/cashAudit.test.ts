@@ -212,3 +212,23 @@ describe("cycle trésorerie — flux hors exploitation remis à la revue d'ensem
     expect(run((w) => { w.moves = []; }).flows).toBeUndefined();
   });
 });
+
+describe("cycle trésorerie — une erreur vue sous plusieurs angles", () => {
+  it("un solde de début faux : le compte et la jonction décrochent, le montant n'est compté qu'une fois", () => {
+    const c = run((w) => { w.fix = (s) => s.map((x) => (x.account === SAV ? { ...x, start: x.start! - 10000, opening: x.opening! - 10000 } : x)); }).get("bank_roll")!;
+    expect(c.status).toBe("ecart"); expect(c.detail).toContain("ne donne pas la fin"); expect(c.detail).toContain("alors que le mois précédent finissait à 200000 HKD (−10000 HKD)");
+    expect(c.gap).toBe(-10000);
+  });
+  it("deux comptes faux de montants différents : les deux écarts s'additionnent et sont gardés un à un", () => {
+    const c = run((w) => { w.carry!.bankClose!["000123456001"] = 412000; w.carry!.bankClose!["000123456002"] = 195000; }).get("bank_roll")!;
+    expect(c.gap).toBe(-7000); expect(c.gap_parts).toEqual([-12000, 5000]);
+  });
+  it("sorties : chaque montant est gardé à part, deux sorties égales restent deux erreurs", () => {
+    const c = run((w) => { w.moves.push(["2026-03-19", -20000, "FPS TO CHAN SIU FAI", CUR], ["2026-03-20", -20000, "FPS TO CHAN SIU FAI", CUR], ["2026-03-13", -90000, "FPS TO HARBOUR PRIME MEATS LTD", CUR]); }).get("bank_unusual")!;
+    expect(c.gap).toBe(-130000); expect(c.gap_parts).toEqual([-90000, -20000, -20000]);
+  });
+  it("une phrase qui finit par une date abrégée ne reçoit pas deux points", () => {
+    const c = run((w) => { w.fix = (s) => s.map((x) => (x.account === CUR ? { ...x, breaks: 1, breakAt: "2026-11-05" } : x)); }).get("bank_roll")!;
+    expect(c.detail).toContain("le 5 nov."); expect(c.detail).not.toContain("..");
+  });
+});

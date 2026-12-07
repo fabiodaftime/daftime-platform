@@ -16,7 +16,7 @@ import type { DocKind } from "./docKinds.ts";
 import type { FileExtract } from "./reconcile.ts";
 import { convert } from "./fx.ts";
 import { labelWords, ledgerRows, supplierKey } from "./purchasesAudit.ts";
-import { carryFor, dayText, pctText, plain, sum2, type AuditCarry, type NotCovered, type Thresholds } from "./auditPlan.ts";
+import { carryFor, dayText, detailText, gapFields, pctText, plain, sum2, type AuditCarry, type NotCovered, type Thresholds } from "./auditPlan.ts";
 
 // Composantes d'un avis de loyer (souvent un PDF) : repères lus par l'IA en plus des postes (identifiants « _… »),
 // retirés des pièces avant l'arbitrage.
@@ -91,10 +91,10 @@ export function chargesAudit(inp: ChargesAuditInput): { controls: Control[]; not
   const controls: Control[] = [], notCovered: NotCovered[] = [], carry: Partial<AuditCarry> = {};
   const prevCarry = carryFor(inp.period, inp.carry);
   const miss = (test: string, missing: string) => notCovered.push({ cycle: "charges", test, missing });
-  const emit = (id: string, label: string, assertions: Control["assertions"], parts: string[], issues: string[], actions: string[], gap = 0, notes: string[] = []) =>
+  const emit = (id: string, label: string, assertions: Control["assertions"], parts: string[], issues: string[], actions: string[], gap: number | number[] = 0, notes: string[] = []) =>
     controls.push({ id, label, cycle: "charges", assertions, status: issues.length ? "ecart" : "ok",
-      detail: `${parts.join(" · ").replace(/\.$/, "")}.${issues.length ? ` ${issues.join(". ")}.` : ""}${notes.length ? ` ${notes.join(". ")}.` : ""}`,
-      ...(actions.length ? { action: [...new Set(actions)].join(" ") } : {}), ...(issues.length && Math.abs(gap) >= 0.01 ? { gap: Math.round(gap * 100) / 100 } : {}) });
+      detail: detailText(parts, issues, notes),
+      ...(actions.length ? { action: [...new Set(actions)].join(" ") } : {}), ...gapFields(issues, gap) });
   // Un loyer ou une facture se paie au montant exact : l'égalité se juge à l'arrondi près, l'écart négligeable au seuil.
   const exact = (a: number, b: number) => Math.abs(a - b) <= Math.max(1, Math.abs(b) * 0.0005);
   const trivial = (b: number) => t?.trivial ?? Math.abs(b) * 0.002;

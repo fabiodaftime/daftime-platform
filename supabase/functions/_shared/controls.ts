@@ -12,9 +12,10 @@ import type { AssertionKey } from "./audit.ts";
 
 export type ControlStatus = "ok" | "ecart" | "non_controlable";
 /** cycle, assertions : rangement dans le programme d'audit (auditPlan.ts). gap : écart en montant, quand le contrôle
- *  compare deux montants : l'audit approfondi le mesure au seuil de signification du mois. */
+ *  compare deux montants : l'audit approfondi le mesure au seuil de signification du mois. gap_parts : les montants
+ *  qui le composent quand il y en a plusieurs, pour qu'une erreur vue par deux tests ne soit cumulée qu'une fois. */
 export interface Control { id: string; label: string; status: ControlStatus; detail: string; action?: string;
-  cycle?: AuditCycle; assertions?: AssertionKey[]; gap?: number }
+  cycle?: AuditCycle; assertions?: AssertionKey[]; gap?: number; gap_parts?: number[] }
 export interface Reliability { score: number; completeness: number; controls: number; classified: number; missing: string[] }
 
 type V = Record<string, number | undefined>;
@@ -280,7 +281,7 @@ function runRestaurantControls(v: V, prev: V | null, kept: ParsedExtract[], curr
     const ok = Math.abs(gap) <= Math.max(500, Math.abs(n("cash_start")!) * 0.01);
     out.push({ id: "cash", label: "Trésorerie vs flux bancaire", status: ok ? "ok" : "ecart",
       detail: `Variation de trésorerie ${money(variation)} vs flux net du relevé ${money(netFlow)}${ok ? "." : ` : écart ${money(gap)}.`}`,
-      ...(ok ? {} : { gap, action: "Un compte manque au relevé (compte du terminal de paiement, compte des plateformes de livraison, caisse espèces) ou un compte du relevé n'est pas dans la trésorerie." }) });
+      ...(ok ? {} : { gap: Math.round(gap * 100) / 100, action: "Un compte manque au relevé (compte du terminal de paiement, compte des plateformes de livraison, caisse espèces) ou un compte du relevé n'est pas dans la trésorerie." }) });
   }
 
   // 2) Ventes vs encaissements : cartes versées à J+1 ou J+2, plateformes de livraison à la semaine, espèces déposées ou non.

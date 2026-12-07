@@ -250,3 +250,15 @@ describe("lecteur du registre de paie", () => {
     expect(r.controls[1].detail).toContain("cotisations du mois précédent versées (4490 €)");
   });
 });
+
+describe("cycle personnel — une erreur vue sous plusieurs angles", () => {
+  it("un net gonflé sur une ligne : la ligne et le total décrochent, le montant n'est compté qu'une fois", () => {
+    const c = run((w) => { w.staff[0].net += 12000; w.totals = { net: NET }; }).get("pay_register")!;
+    expect(c.status).toBe("ecart"); expect(c.detail).toContain("Brut − cotisations ne donne pas le net pour E01"); expect(c.detail).toContain("La ligne de total ne reprend pas la somme des salariés pour le net");
+    expect(c.gap).toBe(-12000); expect(c.gap_parts).toBeUndefined();
+  });
+  it("deux erreurs de montants différents s'additionnent", () => {
+    const c = run((w) => { w.staff[0].net += 12000; w.staff[3].net -= 700; }).get("pay_register")!;
+    expect(c.gap).toBe(-11300);
+  });
+});

@@ -72,6 +72,37 @@ export function carryFor(period: string, carry: AuditCarry | null | undefined): 
 // Outils d'écriture communs aux cycles.
 export const plain = (s: string) => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 export const sum2 = (xs: number[]) => Math.round(xs.reduce((a, b) => a + b, 0) * 100) / 100;
+/** Une même erreur se voit souvent sous plusieurs angles (la ligne, le total, le report du mois précédent) : les
+ *  montants égaux, au signe près, ne sont gardés qu'une fois. */
+export function distinctGaps(gaps: number[], tol = 1): number[] {
+  const out: number[] = [];
+  for (const g of gaps) if (Math.abs(g) >= 0.01 && !out.some((x) => Math.abs(Math.abs(x) - Math.abs(g)) <= tol)) out.push(Math.round(g * 100) / 100);
+  return out;
+}
+/** Montant d'écart d'un test. Un tableau liste les vérifications qui ont décroché : par défaut ce sont des vues de la
+ *  même erreur (un montant égal n'est compté qu'une fois) ; `same` à false quand chaque montant est une erreur à part. */
+export function gapFields(issues: string[], gap: number | number[] | undefined, same = true): { gap?: number; gap_parts?: number[] } {
+  if (!issues.length || gap == null) return {};
+  const parts = Array.isArray(gap) ? (same ? distinctGaps(gap) : gap.filter((g) => Math.abs(g) >= 0.01).map((g) => Math.round(g * 100) / 100)) : [Math.round(gap * 100) / 100];
+  const total = sum2(parts);
+  if (Math.abs(total) < 0.01) return {};
+  return { gap: total, ...(parts.length > 1 ? { gap_parts: [...parts].sort((a, b) => Math.abs(b) - Math.abs(a)).slice(0, 20) } : {}) };
+}
+/** Cumul d'écarts : un même montant relevé par deux tests du même cycle, ou par la revue des sorties de banque (qui
+ *  recoupe tous les paiements), est la même erreur vue deux fois. Il n'entre qu'une fois dans le cumul. Deux montants
+ *  égaux dans des cycles différents restent deux erreurs. */
+export function cumulGaps(items: { id: string; cycle?: string | null; gap: number; gap_parts?: number[] | null }[]): { total: number; twice: number } {
+  const kept: { id: string; cycle?: string | null; x: number }[] = []; let twice = 0;
+  for (const c of items) for (const x of (c.gap_parts?.length ? c.gap_parts : [c.gap]).map(Math.abs)) {
+    const same = kept.some((k) => k.id !== c.id && Math.abs(k.x - x) <= 0.01 && ((!!c.cycle && k.cycle === c.cycle) || k.id === "bank_unusual" || c.id === "bank_unusual"));
+    if (same) twice++; else kept.push({ id: c.id, cycle: c.cycle, x });
+  }
+  return { total: sum2(kept.map((k) => k.x)), twice };
+}
+/** Texte d'un test : ce qui a été vérifié, puis les écarts, puis les remarques. Une phrase qui finit par une
+ *  abréviation (« le 5 nov. ») ne reçoit pas un second point. */
+export const detailText = (parts: string[], issues: string[] = [], notes: string[] = []) =>
+  `${[parts.join(" · "), ...issues, ...notes].filter(Boolean).map((s) => s.replace(/\.+$/, "")).join(". ")}.`;
 export const pctText = (x: number, d = 1) => `${(x * 100).toLocaleString("fr-FR", { maximumFractionDigits: d })} %`;
 export const dayText = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString("fr-FR", { day: "numeric", month: "short", timeZone: "UTC" });
 

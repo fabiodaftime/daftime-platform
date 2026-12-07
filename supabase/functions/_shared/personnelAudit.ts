@@ -10,7 +10,7 @@
 import type { Control } from "./controls.ts";
 import type { BankMove } from "./parsers.ts";
 import type { PieceFacts, StaffRow } from "./pieceFacts.ts";
-import { agrees, carryFor, dayText, pctText, plain, sum2, type AuditCarry, type NotCovered, type Thresholds } from "./auditPlan.ts";
+import { agrees, carryFor, dayText, detailText, gapFields, pctText, plain, sum2, type AuditCarry, type NotCovered, type Thresholds } from "./auditPlan.ts";
 
 type V = Record<string, number | undefined>;
 export type PersonnelAuditInput = {
@@ -37,10 +37,10 @@ export function personnelAudit(inp: PersonnelAuditInput): { controls: Control[];
   const exact = (a: number, b: number) => Math.abs(a - b) <= Math.max(1, Math.abs(b) * 0.0005);
   const small = (a: number, b: number) => Math.abs(a - b) <= (t?.trivial ?? Math.abs(b) * 0.002);
   const miss = (test: string, missing: string) => notCovered.push({ cycle: "personnel", test, missing });
-  const emit = (id: string, label: string, assertions: Control["assertions"], parts: string[], issues: string[], actions: string[], gap = 0, notes: string[] = []) =>
+  const emit = (id: string, label: string, assertions: Control["assertions"], parts: string[], issues: string[], actions: string[], gap: number | number[] = 0, notes: string[] = []) =>
     controls.push({ id, label, cycle: "personnel", assertions, status: issues.length ? "ecart" : "ok",
-      detail: `${parts.join(" · ")}.${issues.length ? ` ${issues.join(". ")}.` : ""}${notes.length ? ` ${notes.join(". ")}.` : ""}`,
-      ...(actions.length ? { action: [...new Set(actions)].join(" ") } : {}), ...(issues.length && Math.abs(gap) >= 0.01 ? { gap: Math.round(gap * 100) / 100 } : {}) });
+      detail: detailText(parts, issues, notes),
+      ...(actions.length ? { action: [...new Set(actions)].join(" ") } : {}), ...gapFields(issues, gap) });
 
   const pay = inp.pieces.map((p) => p.facts.payroll).filter((p): p is NonNullable<typeof p> => !!p).sort((a, b) => b.staff.length - a.staff.length)[0];
   const staff = pay?.staff ?? [];
@@ -56,15 +56,16 @@ export function personnelAudit(inp: PersonnelAuditInput): { controls: Control[];
   // 1) Registre : lignes, totaux, cotisations.
   if (staff.length) {
     const parts = [`${staff.length} salarié${staff.length > 1 ? "s" : ""}${gross != null ? `, brut ${money(gross)}` : ""}${net != null ? `, net ${money(net)}` : ""}`], issues: string[] = [], actions: string[] = [], notes: string[] = [];
-    let gap = 0;
+    // Une erreur sur une ligne fait décrocher la ligne et le total : les montants égaux ne comptent qu'une fois.
+    const gap: number[] = [];
     const b1 = staff.filter((r) => r.basic != null && r.overtime != null && r.gross != null), bad1 = b1.filter((r) => Math.abs(r.basic! + r.overtime! - r.gross!) > 1);
-    if (b1.length) { if (bad1.length) { gap += sum2(bad1.map((r) => r.gross! - r.basic! - r.overtime!)); issues.push(`Base + heures supplémentaires ne donne pas le brut pour ${cut(bad1.map(who))}`);
+    if (b1.length) { if (bad1.length) { gap.push(sum2(bad1.map((r) => r.gross! - r.basic! - r.overtime!))); issues.push(`Base + heures supplémentaires ne donne pas le brut pour ${cut(bad1.map(who))}`);
       actions.push("Une prime, une indemnité ou une retenue n'a pas sa colonne dans le registre : demande le détail de ces bulletins."); } else parts.push("base + heures supplémentaires = brut"); }
     const b2 = staff.filter((r) => r.gross != null && r.ee != null && r.net != null), bad2 = b2.filter((r) => Math.abs(r.gross! - r.ee! - r.net!) > 1);
-    if (b2.length) { if (bad2.length) { gap += sum2(bad2.map((r) => r.gross! - r.ee! - r.net!)); issues.push(`Brut − cotisations ne donne pas le net pour ${cut(bad2.map(who))}`);
+    if (b2.length) { if (bad2.length) { gap.push(sum2(bad2.map((r) => r.gross! - r.ee! - r.net!))); issues.push(`Brut − cotisations ne donne pas le net pour ${cut(bad2.map(who))}`);
       actions.push("Une retenue (avance, saisie, avantage en nature) n'apparaît pas au registre : demande le détail de ces bulletins."); } else parts.push("brut − cotisations = net"); }
     const offTotals = (["gross", "ee", "net", "er"] as const).filter((k) => pay!.totals?.[k] != null && col(k) != null && Math.abs(pay!.totals![k]! - col(k)!) > 1);
-    if (pay!.totals) { if (offTotals.length) { gap += sum2(offTotals.map((k) => pay!.totals![k]! - col(k)!));
+    if (pay!.totals) { if (offTotals.length) { gap.push(...offTotals.map((k) => pay!.totals![k]! - col(k)!));
       issues.push(`La ligne de total ne reprend pas la somme des salariés pour ${offTotals.map((k) => ({ gross: "le brut", ee: "les cotisations salariales", net: "le net", er: "les cotisations patronales" })[k]).join(", ")}`);
       actions.push("Un salarié manque dans le détail, ou le total a été saisi à la main."); } else parts.push("les lignes redonnent le total"); }
     // Cotisations : taux affiché dans l'en-tête, sinon le taux le plus fréquent du registre. Une cotisation plus basse

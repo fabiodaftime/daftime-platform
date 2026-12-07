@@ -174,3 +174,26 @@ describe("revue d'ensemble — conclusion du mois", () => {
     expect(c.level).toBe("a_trancher"); expect(c.threshold).toBeNull(); expect(c.text).toContain("sans seuil pour le mesurer (CA non lu) : Inventaire (4000 HKD).");
   });
 });
+
+describe("revue d'ensemble — une erreur vue par deux tests n'est cumulée qu'une fois", () => {
+  const gap = (id: string, label: string, g: number, cycle: Control["cycle"], parts?: number[]): Control => ({ id, label, status: "ecart", detail: "", cycle, gap: g, ...(parts ? { gap_parts: parts } : {}) });
+  const v = { ca: 1_000_000 }, t = thresholdsOf(v.ca);
+  const run3 = (controls: Control[]) => auditConclusion(controls, [], v, t, money);
+  it("même montant, même cycle : compté une fois, et dit", () => {
+    const c = run3([gap("bank_roll", "Relevés", -6_000, "tresorerie"), gap("cash", "Trésorerie vs flux", 6_000, "tresorerie")]);
+    expect(c.total).toBe(6_000); expect(c.level).toBe("ecarts_mineurs");
+    expect(c.text).toContain("2 écarts chiffrés pour 6000 HKD au total (un même montant relevé par plusieurs tests n'est compté qu'une fois), sous le seuil");
+  });
+  it("même montant, cycles différents : deux erreurs, les deux comptent", () => {
+    const c = run3([gap("bank_roll", "Relevés", -6_000, "tresorerie"), gap("stock_count", "Inventaire", 6_000, "achats")]);
+    expect(c.total).toBe(12_000); expect(c.level).toBe("ecarts_significatifs"); expect(c.text).not.toContain("compté qu'une fois");
+  });
+  it("un paiement en double relevé côté fournisseurs et côté sorties de banque : compté une fois", () => {
+    const c = run3([gap("bank_unusual", "Sorties de banque", -40_468, "tresorerie", [-25_000, -15_468]), gap("purch_bank", "Fournisseurs", 15_468, "achats")]);
+    expect(c.total).toBe(40_468);
+  });
+  it("les montants d'un même test ne se confondent pas entre eux", () => {
+    const c = run3([gap("bank_unusual", "Sorties de banque", -40_000, "tresorerie", [-20_000, -20_000])]);
+    expect(c.total).toBe(40_000);
+  });
+});
