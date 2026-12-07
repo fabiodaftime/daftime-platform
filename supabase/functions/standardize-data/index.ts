@@ -43,7 +43,8 @@ import { salesAudit, salesAuxLines, splitSalesAux, type AuditCarry } from "../_s
 import { purchasesAudit } from "../_shared/purchasesAudit.ts";
 import { personnelAudit } from "../_shared/personnelAudit.ts";
 import { chargesAudit, chargesAuxLines, splitChargesAux } from "../_shared/chargesAudit.ts";
-import type { BankMove } from "../_shared/parsers.ts";
+import { cashAudit } from "../_shared/cashAudit.ts";
+import type { BankMove, StatementFacts } from "../_shared/parsers.ts";
 import { convert } from "../_shared/fx.ts";
 import { auditCoverage, tagControls, thresholdsOf, type NotCovered } from "../_shared/auditPlan.ts";
 import { CLASSIFY_SYSTEM, CLASSIFY_TOOL, classifyUserText, mergeRules, sanitizeClassified, splitByConfidence, toClassify,
@@ -399,7 +400,7 @@ Deno.serve(async (req) => {
       // bancaires (une nouvelle règle « paypal → pub » ne relit pas les 34 fichiers).
       const baseHash = await sha1(JSON.stringify({ ENGINE_VERSION, currency, factor }));
       // bankParser : version du lecteur de relevés (nouvelles données extraites → relecture des seuls relevés).
-      const bankHash = await sha1(JSON.stringify({ baseHash, categoryRules, bankAnchors: bankAnchors ?? null, perimeter: perimeter ?? null, bankParser: "moves-1" }));
+      const bankHash = await sha1(JSON.stringify({ baseHash, categoryRules, bankAnchors: bankAnchors ?? null, perimeter: perimeter ?? null, bankParser: "moves-2" }));
       const fpOf = (f: FileRow, bank = false) => `${f.updated_at ?? ""}|${bank ? bankHash : baseHash}`;
       const isBank = (e: ParsedExtract | null | undefined) => e?.role === "bank";
 
@@ -789,8 +790,10 @@ Deno.serve(async (req) => {
           const personnel = personnelAudit(common);
           const rentSource = String(outRows.find((r) => r.id === "rent")?.source ?? "");
           const charges = chargesAudit({ ...common, rentParts, establishment: costParams?.restaurant as { rent?: number } | undefined, rentFromDossier: rentSource.startsWith("paramètres de l'établissement") });
-          for (const part of [sales, purchases, personnel, charges]) { controls.push(...part.controls); notCovered.push(...part.notCovered); }
-          auditCarry = { ...sales.carry, ...purchases.carry, ...personnel.carry, ...charges.carry };
+          const statements = merged.kept.flatMap((e) => (e.aux?.statement ? [e.aux.statement as StatementFacts] : []));
+          const cash = cashAudit({ ...common, statements });
+          for (const part of [sales, purchases, personnel, charges, cash]) { controls.push(...part.controls); notCovered.push(...part.notCovered); }
+          auditCarry = { ...sales.carry, ...purchases.carry, ...personnel.carry, ...charges.carry, ...cash.carry };
         } catch (e) { console.warn("programme d'audit :", e instanceof Error ? e.message : String(e)); }
       }
       const reliability = reliabilityIndex(cur, controls, merged.kept, activity);

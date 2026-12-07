@@ -15,7 +15,7 @@ import type { CatalogLine } from "./templates.ts";
 import type { DocKind } from "./docKinds.ts";
 import type { FileExtract } from "./reconcile.ts";
 import { convert } from "./fx.ts";
-import { ledgerRows, supplierKey } from "./purchasesAudit.ts";
+import { labelWords, ledgerRows, supplierKey } from "./purchasesAudit.ts";
 import { carryFor, dayText, pctText, plain, sum2, type AuditCarry, type NotCovered, type Thresholds } from "./auditPlan.ts";
 
 // Composantes d'un avis de loyer (souvent un PDF) : repères lus par l'IA en plus des postes (identifiants « _… »),
@@ -74,6 +74,10 @@ const MKT = /marketing|publicit|advertis|communication|\bpr\b|promotion/;
 const CAPEX = /equipment|equipement|materiel|machine|\boven\b|\bfours?\b|fridge|refriger|freezer|congelat|furniture|mobilier|renovation|travaux|fit.?out|amenagement|installation|vehicle|vehicule|computer|ordinateur|dishwasher|lave.vaisselle|\bhood\b|\bhotte\b|air.?con|purchase of|acquisition|fixed asset|immobilis/;
 const NOT_CAPEX = /maintenance|repair|reparation|entretien|rental|\blocation\b|\bhire\b|subscription|abonnement|licen|consumable|consommable|cleaning|nettoyage|servic/;
 const MONTH_WORD = /^(jan|janv|january|janvier|feb|fev|february|fevrier|mar|march|mars|apr|avr|april|avril|may|mai|jun|june|juin|jul|july|juil|juillet|aug|august|aout|sep|sept|september|septembre|oct|october|octobre|nov|november|novembre|dec|december|decembre)$/;
+/** Nature d'une sortie de banque d'après son libellé (déjà mis en minuscules sans accents), quand il la dit. */
+export function debitNature(label: string): "loyer" | "energie" | "personnel" | "interne" | "fixe" | null {
+  return OWN_LBL.test(label) ? "interne" : STAFF_LBL.test(label) ? "personnel" : RENT_LBL.test(label) && !NOT_RENT.test(label) ? "loyer" : UTIL_LBL.test(label) ? "energie" : FIXED_LBL.test(label) ? "fixe" : null;
+}
 const cut = (xs: string[], max = 3) => `${xs.slice(0, max).join(" ; ")}${xs.length > max ? ` ; et ${xs.length - max} autre${xs.length - max > 1 ? "s" : ""}` : ""}`;
 /** Clé d'un prélèvement récurrent : ses quatre premiers mots, sans chiffres ni mois (« LOAN REPAYMENT TL-0098231 » d'un mois sur l'autre). */
 export const debitKey = (label: string) => plain(label).split(/[^a-z0-9]+/).filter((w) => w.length >= 2 && !/\d/.test(w) && !MONTH_WORD.test(w)).slice(0, 4).join(" ");
@@ -94,7 +98,7 @@ export function chargesAudit(inp: ChargesAuditInput): { controls: Control[]; not
   // Un loyer ou une facture se paie au montant exact : l'égalité se juge à l'arrondi près, l'écart négligeable au seuil.
   const exact = (a: number, b: number) => Math.abs(a - b) <= Math.max(1, Math.abs(b) * 0.0005);
   const trivial = (b: number) => t?.trivial ?? Math.abs(b) * 0.002;
-  const debits = inp.moves.filter((m) => m[1] < 0 && inMonth(m[0])).map((m) => ({ date: m[0], amount: -m[1], label: plain(m[2]), raw: m[2] }));
+  const debits = inp.moves.filter((m) => m[1] < 0 && inMonth(m[0])).map((m) => ({ date: m[0], amount: -m[1], label: plain(m[2]), words: labelWords(m[2]), raw: m[2] }));
   const ca = num(v.ca) && v.ca > 0 ? v.ca : null;
 
   // 1) Loyer : avis, dossier, banque.
@@ -229,7 +233,7 @@ export function chargesAudit(inp: ChargesAuditInput): { controls: Control[]; not
       const twice = assets.filter((a) => rows.some((r) => r.key === supplierKey(a.supplier) && Math.abs(r.amount - a.amount) < 1));
       if (twice.length) { gap += sum2(twice.map((a) => a.amount)); issues.push(`Immobilisation aussi passée en charges au grand livre : ${cut(twice.map((a) => `${a.supplier} (${money(a.amount)})`))}`); actions.push("Retire la ligne du grand livre des charges : l'équipement ne se compte qu'une fois, en immobilisation."); }
       if (inp.hasBank) {
-        const paid = assets.filter((a) => { const k = supplierKey(a.supplier); return debits.some((d) => (k && d.label.includes(k) && Math.abs(d.amount - a.amount) <= Math.max(1, a.amount * 0.02)) || (exact(d.amount, a.amount) && Math.abs(Date.parse(d.date) - Date.parse(a.paidOn ?? a.date)) <= 5 * 86400000)); });
+        const paid = assets.filter((a) => { const k = supplierKey(a.supplier); return debits.some((d) => (k && d.words.includes(` ${k} `) && Math.abs(d.amount - a.amount) <= Math.max(1, a.amount * 0.02)) || (exact(d.amount, a.amount) && Math.abs(Date.parse(d.date) - Date.parse(a.paidOn ?? a.date)) <= 5 * 86400000)); });
         if (paid.length === assets.length) parts.push(assets.length > 1 ? "toutes payées en banque" : "payée en banque");
         else notes.push(`${assets.length - paid.length} immobilisation${assets.length - paid.length > 1 ? "s" : ""} non retrouvée${assets.length - paid.length > 1 ? "s" : ""} en banque ce mois-ci : crédit fournisseur, financement ou autre compte`);
       }
@@ -246,7 +250,7 @@ export function chargesAudit(inp: ChargesAuditInput): { controls: Control[]; not
   else {
     const now = new Map<string, { amount: number; name: string }>();
     for (const d of debits) {
-      if (!FIXED_LBL.test(d.label) || RENT_LBL.test(d.label) || UTIL_LBL.test(d.label) || STAFF_LBL.test(d.label) || OWN_LBL.test(d.label) || supplierKeys.some((k) => d.label.includes(k))) continue;
+      if (!FIXED_LBL.test(d.label) || RENT_LBL.test(d.label) || UTIL_LBL.test(d.label) || STAFF_LBL.test(d.label) || OWN_LBL.test(d.label) || supplierKeys.some((k) => d.words.includes(` ${k} `))) continue;
       const k = debitKey(d.raw); if (!k) continue;
       const x = now.get(k); if (x) x.amount = sum2([x.amount, d.amount]); else now.set(k, { amount: d.amount, name: d.raw.replace(/\s+/g, " ").trim().slice(0, 48) });
     }

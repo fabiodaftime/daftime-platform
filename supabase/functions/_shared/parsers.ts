@@ -57,6 +57,10 @@ export interface ParsedExtract {
  *  du dossier, libellé, compte. */
 export type BankMove = [date: string, amount: number, label: string, account: string];
 const MOVES_CAP = 4000;
+/** Ce qu'un relevé dit d'un compte sur le mois (montants dans la devise du dossier) : soldes calculés (start, end) et
+ *  affichés (opening, closing), entrées et sorties, lignes où le solde ne suit plus les mouvements, point bas. */
+export type StatementFacts = { account: string; start?: number; end?: number; opening?: number; closing?: number; inflow: number; outflow: number; n: number;
+  breaks: number; breakAt?: string; low?: number; lowAt?: string };
 const keepMoves = (ctx: { activity?: string | null }) => /^restau/.test(ctx.activity ?? "");
 
 const topN = (m: Record<string, number>, n = 8): { label: string; value: number }[] =>
@@ -942,13 +946,21 @@ export function debitCreditStatement(text: string, ctx: ParseCtx): ParsedExtract
   const ym = ctx.period.slice(0, 7);
   let first: { bal: number; amt: number } | null = null, last: number | null = null, inflow = 0, outflow = 0, net = 0, internal = 0, used = 0, before = false;
   const moves: BankMove[] = [];
+  let closing: number | null = null, allIn = 0, allOut = 0, breaks = 0, breakAt: string | undefined, low: number | null = null, lowAt: string | undefined, prevBal: number | null = null;
   for (const r of rows.slice(hi + 1)) {
     const d = isoOf(r[iDate]);
-    if (!d) continue;                       // solde de clôture, mentions de bas de page
-    if (d.slice(0, 7) < ym) { before = true; const b = toNum(r[iBal]); if (b != null) last = b; continue; }
+    if (!d) {                               // solde de clôture, mentions de bas de page
+      if (/^(closing|ending|final) balance|^solde (final|de cloture|de clôture|fin)/i.test((r[0] ?? "").trim())) closing = toNum(r.slice(1).find((c) => toNum(c) != null)) ?? closing;
+      continue;
+    }
+    if (d.slice(0, 7) < ym) { before = true; const b = toNum(r[iBal]); if (b != null) { last = b; prevBal = b; } continue; }
     if (d.slice(0, 7) > ym) continue;
     const deb = Math.abs(toNum(r[iDeb]) ?? 0), cre = Math.abs(toNum(r[iCre]) ?? 0), bal = toNum(r[iBal]);
     const amt = cre - deb;
+    // Suite des soldes : chaque ligne doit donner le solde précédent plus son mouvement (sinon une ligne manque).
+    const from: number | null = prevBal ?? (!before && opening != null && !first ? opening : null);
+    if (bal != null) { if (from != null && Math.abs(from + amt - bal) > 0.011) { breaks++; breakAt ??= d; } prevBal = bal; if (low == null || bal < low) { low = bal; lowAt = d; } }
+    allIn += cre; allOut += deb;
     if (!first && bal != null) first = { bal, amt };
     if (bal != null) last = bal;
     net += amt; used++;
@@ -965,8 +977,10 @@ export function debitCreditStatement(text: string, ctx: ParseCtx): ParsedExtract
   const start = fromOpening ? opening : first ? first.bal - first.amt : before ? last : null;
   if (start != null) { v.cash_start = conv(start); sources.cash_start = fromOpening ? `« Opening balance » du relevé (${account})` : `solde avant le premier mouvement du mois (${account})`; }
   if (last != null) { v.cash_end = conv(last); sources.cash_end = `dernier solde du mois, colonne « ${h[iBal]} » (${account})`; }
+  const statement: StatementFacts = { account, ...(start != null ? { start: conv(start) } : {}), ...(last != null ? { end: conv(last) } : {}), ...(fromOpening ? { opening: conv(opening!) } : {}),
+    ...(closing != null ? { closing: conv(closing) } : {}), inflow: conv(allIn), outflow: conv(allOut), n: used, breaks, ...(breakAt ? { breakAt } : {}), ...(low != null ? { low: conv(low), lowAt } : {}) };
   return { parser: "bank_debit_credit", role: "bank", source_type: "bank_statement", currency: ctx.reporting, values: v, sources, count: used,
-    aux: { bankAccounts: [account], ...(moves.length ? { moves } : {}), inflow: conv(inflow), totalDebits: conv(outflow), netFlow: conv(net) },
+    aux: { bankAccounts: [account], ...(moves.length ? { moves } : {}), ...(keepMoves(ctx) ? { statement } : {}), inflow: conv(inflow), totalDebits: conv(outflow), netFlow: conv(net) },
     note: `Relevé ${account} (${cur}) : ${used} mouvement(s) du mois, encaissements ${fmtE(conv(inflow))}, sorties ${fmtE(conv(outflow))}${internal ? `, virements entre comptes ${fmtE(conv(internal))} (hors encaissements)` : ""}. Les charges se lisent dans les pièces, pas dans les libellés bancaires.` };
 }
 

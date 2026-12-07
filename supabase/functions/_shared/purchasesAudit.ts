@@ -28,6 +28,8 @@ const STOP = new Set(["ltd", "limited", "co", "company", "inc", "llc", "sarl", "
 const words = (s: string) => plain(s).replace(/[^a-z0-9]+/g, " ").split(" ").filter((w) => w.length >= 2 && !STOP.has(w));
 /** Clé d'un fournisseur : ses trois premiers mots utiles (« Cave & Terroir Wines (HK) Ltd » → « cave terroir wines »). */
 export const supplierKey = (name: string) => words(name.replace(/\([^)]*\)/g, " ")).slice(0, 3).join(" ");
+/** Libellé bancaire ramené à ses mots utiles, pour y chercher la clé d'un fournisseur. */
+export const labelWords = (label: string) => ` ${words(label.replace(/\([^)]*\)/g, " ")).join(" ")} `;
 const cut = (xs: string[], max = 3) => `${xs.slice(0, max).join(" ; ")}${xs.length > max ? ` ; et ${xs.length - max} autre${xs.length - max > 1 ? "s" : ""}` : ""}`;
 
 /** Factures de tous les grands livres, chacune rangée en matières (true) ou en frais généraux (false) d'après sa
