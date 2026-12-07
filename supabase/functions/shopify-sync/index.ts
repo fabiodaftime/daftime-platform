@@ -6,6 +6,7 @@
 
 import { corsHeaders, json } from "../_shared/cors.ts";
 import { forbidClient, requireStaff } from "../_shared/guard.ts";
+import { isNightly, nightlyGuard } from "../_shared/nightly.ts"; // appel de la synchro de nuit (pg_cron)
 import { parseSalesTable, salesQuery, salesToFacts, type TableData } from "../_shared/shopifyql.ts";
 import { monthFactors } from "../_shared/fx.ts";
 import { clientTimeZone, monthStartLocal, type ZoneClient } from "../_shared/clientZone.ts";
@@ -37,7 +38,7 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
   let connId: string | null = null; let adminRef: any = null;
   try {
-    const guard = await requireStaff(req);
+    const guard = (await nightlyGuard(req)) ?? await requireStaff(req);
     if (!guard.ok) return json({ error: guard.error }, guard.status);
     const { admin } = guard;
     if (!NANGO_SECRET_KEY) return json({ error: "NANGO_SECRET_KEY non configuré" }, 500);
@@ -45,7 +46,7 @@ Deno.serve(async (req) => {
     const body = await req.json().catch(() => ({}));
     const client_id: string | undefined = body.client_id;
     if (!client_id) return json({ error: "client_id requis" }, 400);
-    const forbidden = await forbidClient(guard, client_id); if (forbidden) return forbidden;
+    const forbidden = isNightly(guard) ? null : await forbidClient(guard, client_id); if (forbidden) return forbidden;
     const now = new Date();
     const { data: client } = await admin.from("clients").select("currency, location, timezone").eq("id", client_id).maybeSingle();
     // Mois en cours inclus (le mois qui se construit sert aussi, ex. vue quotidienne) ; 13 mois d'historique. Mois
