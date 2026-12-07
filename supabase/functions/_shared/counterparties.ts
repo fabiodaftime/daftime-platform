@@ -4,8 +4,9 @@
 //  - l'IA ne reçoit QUE des libellés de contrepartie et des montants (jamais IBAN, lignes complètes, noms de fichiers) ;
 //  - confiance ≥ seuil → règle du dossier marquée « IA » (appliquée, visible et révocable dans la revue) ;
 //  - en dessous → PROPOSITION : rien n'est appliqué tant que le conseiller ne l'a pas validée ;
-//  - une contrepartie « universelle » (même nature chez tous les clients : Qonto, Alan, Canva…) alimente
-//    le dictionnaire global std_counterparties ; jamais une personne, un fournisseur de stock ni PayPal.
+//  - une contrepartie « universelle » (même nature chez tous les clients : Qonto, Alan, Canva…) est PROPOSÉE au
+//    dictionnaire commun std_counterparties ; elle n'y est appliquée qu'une fois validée par l'équipe (voir plus bas) ;
+//    jamais une personne, un fournisseur de stock ni PayPal.
 
 export const CP_CATEGORIES = ["ads", "stock", "internal", "loan", "payroll", "tools", "logistics", "tax", "vat", "bankfees", "other", "ignore"] as const;
 export type CpCategory = typeof CP_CATEGORIES[number];
@@ -137,4 +138,39 @@ export function mergeRules(existing: BankRule[], incoming: BankRule[]): BankRule
     m.set(k, { ...r, match: normMatch(r.match) });
   }
   return [...m.values()];
+}
+
+// ── DICTIONNAIRE COMMUN (std_counterparties) : l'IA propose, l'équipe valide (audit de production C18) ──────────────
+// Une entrée commune vaut pour TOUS les dossiers. L'IA ne fait que la PROPOSER (statut « proposee ») : elle n'est
+// appliquée nulle part tant qu'un membre de l'équipe ne l'a pas validée. Le dossier où l'IA l'a trouvée garde, lui,
+// sa propre règle « IA » (≥ 90 %), visible et révocable : l'application automatique reste propre au dossier.
+export type SharedStatus = "proposee" | "validee" | "refusee";
+/** Seul statut lu par le moteur. */
+export const SHARED_APPLIED: SharedStatus = "validee";
+
+/** Ligne insérée quand l'IA juge une contrepartie universelle : une proposition, jamais une entrée appliquée. */
+export const aiSharedProposal = (u: Pick<Classified, "match" | "category" | "label" | "confidence">) =>
+  ({ match: normMatch(u.match), category: u.category, label: u.label, source: "ai" as const, confidence: u.confidence, status: "proposee" as SharedStatus });
+
+export type SharedOp = { op: "share" | "validate_shared" | "refuse_shared"; match: string; category?: string; label?: string };
+export const isSharedOp = (o: { op?: string }): o is SharedOp => o.op === "share" || o.op === "validate_shared" || o.op === "refuse_shared";
+
+/**
+ * Écriture du dictionnaire commun demandée par l'équipe, ou null si elle est invalide.
+ *  share : la règle du dossier devient commune (validée d'emblée : c'est un humain qui la pousse) ;
+ *  validate_shared : une proposition de l'IA est validée, avec la catégorie choisie ;
+ *  refuse_shared : une proposition de l'IA est écartée (jamais reproposée).
+ * `onlyIf` : la mise à jour ne touche qu'une entrée encore proposée (une décision déjà prise n'est pas réécrite).
+ */
+export function sharedWrite(o: SharedOp, by: string, at: string):
+  { match: string; upsert: boolean; onlyIf?: SharedStatus; row: Record<string, unknown> } | null {
+  const match = normMatch(o.match ?? "");
+  if (match.length < 3) return null;
+  const okCat = (CP_CATEGORIES as readonly string[]).includes(String(o.category));
+  const signed = { validated_by: by, validated_at: at, updated_at: at };
+  if (o.op === "share") return okCat
+    ? { match, upsert: true, row: { match, category: o.category, label: o.label ?? null, source: "staff", confidence: 1, status: "validee", ...signed } } : null;
+  if (o.op === "validate_shared") return okCat
+    ? { match, upsert: false, onlyIf: "proposee", row: { category: o.category, ...(o.label ? { label: o.label } : {}), status: "validee", ...signed } } : null;
+  return { match, upsert: false, onlyIf: "proposee", row: { status: "refusee", ...signed } };
 }

@@ -1,7 +1,7 @@
 // @vitest-environment node
 // Qualification des contreparties : l'IA ne décide seule qu'au-dessus du seuil, jamais contre le conseiller.
 import { describe, expect, it } from "vitest";
-import { applyRuleOps, mergeRules, sanitizeClassified, splitByConfidence, toClassify } from "../counterparties.ts";
+import { aiSharedProposal, applyRuleOps, isSharedOp, mergeRules, sanitizeClassified, SHARED_APPLIED, sharedWrite, splitByConfidence, toClassify } from "../counterparties.ts";
 import { parseFile } from "../parsers.ts";
 import { mergeParsed } from "../standardizeCore.ts";
 import * as F from "./fixtures.ts";
@@ -82,5 +82,32 @@ describe("règle au montant (ex. PayPal 6 628 €/semaine = remboursement de pr�
     const st = applyRuleOps({ bank_rules: [{ match: "paypal", category: "ads", source: "staff" }, { match: "paypal", category: "loan", amount: 6628, source: "staff" }] },
       [{ op: "set", match: "paypal", category: "stock" }]);
     expect(st.bank_rules.map((r) => [r.category, r.amount ?? null])).toEqual([["loan", 6628], ["stock", null]]);
+  });
+});
+
+// Audit de production C18 : le dictionnaire commun (tous les dossiers) ne reçoit de l'IA que des propositions.
+describe("dictionnaire commun : l'IA propose, l'équipe valide", () => {
+  const at = "2026-12-08T10:00:00.000Z";
+  it("une contrepartie universelle selon l'IA est insérée comme proposition, jamais appliquée d'emblée", () => {
+    const row = aiSharedProposal({ match: "Qonto ", category: "bankfees", label: "abonnement Qonto", confidence: 0.97 });
+    expect(row).toEqual({ match: "qonto", category: "bankfees", label: "abonnement Qonto", source: "ai", confidence: 0.97, status: "proposee" });
+    expect(row.status).not.toBe(SHARED_APPLIED);
+  });
+  it("le dossier garde sa propre règle IA (≥ 90 %), seule application automatique", () => {
+    const cls = sanitizeClassified({ items: [{ counterparty: "Qonto SAS", match: "qonto", category: "bankfees", label: "Qonto", confidence: 0.97, universal: true }] }, asked);
+    const s = splitByConfidence(cls, new Map(), "2026-08-01");
+    expect(s.auto.map((r) => [r.match, r.source])).toEqual([["qonto", "ia"]]);
+    expect(s.universal.map((u) => aiSharedProposal(u).status)).toEqual(["proposee"]);
+  });
+  it("valider, refuser, partager : signé, et seule une entrée encore proposée est touchée", () => {
+    expect(sharedWrite({ op: "validate_shared", match: "Qonto", category: "bankfees" }, "u1", at)).toEqual({ match: "qonto", upsert: false, onlyIf: "proposee",
+      row: { category: "bankfees", status: "validee", validated_by: "u1", validated_at: at, updated_at: at } });
+    expect(sharedWrite({ op: "refuse_shared", match: "qonto" }, "u1", at)).toMatchObject({ onlyIf: "proposee", row: { status: "refusee", validated_by: "u1" } });
+    expect(sharedWrite({ op: "share", match: "canva", category: "tools", label: "Canva" }, "u1", at))
+      .toMatchObject({ upsert: true, row: { match: "canva", source: "staff", status: "validee", validated_by: "u1" } });
+    expect(sharedWrite({ op: "validate_shared", match: "qonto", category: "salaire" }, "u1", at)).toBeNull();
+    expect(sharedWrite({ op: "share", match: "ab", category: "tools" }, "u1", at)).toBeNull();
+    expect(isSharedOp({ op: "accept" })).toBe(false);
+    expect(isSharedOp({ op: "refuse_shared" })).toBe(true);
   });
 });

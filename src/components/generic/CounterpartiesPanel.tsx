@@ -2,12 +2,30 @@
 // qualifications automatiques de l'IA (hypothèses, révocables) et règles du conseiller.
 // Une décision = une règle valable pour tous les mois ; la standardisation du mois est relancée.
 // Les propositions se valident une à une, ou à plusieurs : on coche des lignes, puis « Valider la sélection ».
+// Dictionnaire COMMUN (audit de production C18) : ce que l'IA juge valable pour tous les dossiers n'y est appliqué
+// qu'après validation par l'équipe ; le panneau montre les propositions qui concernent ce dossier.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { supabase } from '@/integrations/supabase/client';
 import { Check, X, Loader2, Globe, Trash2 } from 'lucide-react';
-import { CP_CATEGORIES, CP_CATEGORY_LABELS, type BankRule, type CpCategory, type Proposal } from '../../../supabase/functions/_shared/counterparties';
+import { CP_CATEGORIES, CP_CATEGORY_LABELS, normMatch, type BankRule, type CpCategory, type Proposal } from '../../../supabase/functions/_shared/counterparties';
 
-export type CpOp = { op: 'accept' | 'set' | 'reject' | 'delete' | 'share'; match: string; category?: string; label?: string };
+export type CpOp = { op: 'accept' | 'set' | 'reject' | 'delete' | 'share' | 'validate_shared' | 'refuse_shared'; match: string; category?: string; label?: string };
+type SharedProposal = { match: string; category: string; label: string | null; confidence: number | null; hits: number | null };
+
+/** Propositions de l'IA pour le dictionnaire commun qui concernent ce dossier (une de ses règles porte le même libellé). */
+function useSharedProposals(matches: string[], context: unknown) {
+  const [rows, setRows] = useState<SharedProposal[]>([]);
+  const key = [...new Set(matches.map(normMatch))].sort().join('|');
+  useEffect(() => {
+    if (!key) { setRows([]); return; }
+    let live = true;
+    supabase.from('std_counterparties' as never).select('match, category, label, confidence, hits').eq('status', 'proposee').in('match', key.split('|'))
+      .then(({ data }) => { if (live) setRows(((data ?? []) as SharedProposal[])); });
+    return () => { live = false; };
+  }, [key, context]);
+  return rows;
+}
 
 const fmt = (x: number) => Math.round(x).toLocaleString('fr-FR');
 const pct = (x?: number) => (typeof x === 'number' ? `${Math.round(x * 100)} %` : '');
@@ -30,6 +48,8 @@ export function CounterpartiesPanel({ context, busy, onApply }: {
   const rules = context?.bank_rules ?? [];
   const iaRules = rules.filter((r) => r.source === 'ia');
   const staffRules = rules.filter((r) => r.source !== 'ia');
+  const shared = useSharedProposals(rules.map((r) => r.match), context);
+  const [sharedCat, setSharedCat] = useState<Record<string, string>>({});
   const [choice, setChoice] = useState<Record<string, string>>({});
   // Lignes cochées pour une validation groupée (par `match`) ; `lastPick` sert au Maj + clic (cocher une suite de lignes).
   const [picked, setPicked] = useState<Set<string>>(() => new Set());
@@ -60,6 +80,7 @@ export function CounterpartiesPanel({ context, busy, onApply }: {
         Contreparties bancaires
         {proposals.length > 0 && <span className="text-xs px-2 py-0.5 rounded-full bg-warn/15 text-warn">{proposals.length} à valider</span>}
         {iaRules.length > 0 && <span className="text-xs px-2 py-0.5 rounded-full bg-info/15 text-info">{iaRules.length} qualifiée(s) par l'IA</span>}
+        {shared.length > 0 && <span className="text-xs px-2 py-0.5 rounded-full bg-warn/15 text-warn">{shared.length} proposée(s) pour tous les dossiers</span>}
         <span className="text-xs text-muted-foreground">{staffRules.length} règle(s) validée(s)</span>
         {busy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
       </summary>
@@ -163,6 +184,42 @@ export function CounterpartiesPanel({ context, busy, onApply }: {
                       </td>
                     </tr>
                   ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {shared.length > 0 && (
+          <div>
+            <p className="text-xs text-muted-foreground mb-1.5"><Globe className="inline w-3.5 h-3.5 mr-1 align-[-2px]" />Proposé par l'IA pour le <b>dictionnaire commun</b> : une entrée validée s'applique à <b>tous les dossiers</b>. Tant que personne ne l'a validée, elle ne s'applique nulle part (ce dossier garde sa propre règle ci-dessus).</p>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <tbody>
+                  {shared.map((x) => {
+                    const cat = sharedCat[x.match] ?? x.category;
+                    return (
+                      <tr key={x.match} className="border-t">
+                        <td className="py-1.5 pr-2 max-w-[260px]">
+                          <span className="font-mono text-xs">{x.match}</span>
+                          {x.label && <span className="text-xs text-muted-foreground"> · {x.label}</span>}
+                          {(x.hits ?? 1) > 1 && <div className="text-[11px] text-muted-foreground">proposée {x.hits} fois par l'IA</div>}
+                        </td>
+                        <td className="py-1.5 pr-2 whitespace-nowrap">
+                          <CatSelect value={cat} disabled={busy} onChange={(v) => setSharedCat((c) => ({ ...c, [x.match]: v }))} />
+                          {x.confidence != null && <span className="ml-1.5 text-[11px] px-1.5 rounded bg-info/15 text-info">IA {pct(x.confidence)}</span>}
+                        </td>
+                        <td className="py-1.5 whitespace-nowrap text-right">
+                          <Button size="sm" variant="outline" className="h-7 px-2" disabled={busy}
+                            onClick={() => onApply([{ op: 'validate_shared', match: x.match, category: cat, label: x.label ?? undefined }])}>
+                            <Check className="w-3.5 h-3.5 mr-1" />Valider pour tous
+                          </Button>
+                          <button className="ml-1 text-muted-foreground hover:text-destructive align-middle" disabled={busy} title="Refuser : rester propre à chaque dossier, ne plus proposer"
+                            onClick={() => onApply([{ op: 'refuse_shared', match: x.match }])}><X className="w-4 h-4" /></button>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
