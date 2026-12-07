@@ -1,6 +1,7 @@
 // Contrôles croisés du mois + indice de fiabilité (/100), calculés par le moteur à la standardisation.
 // Chaque contrôle : OK · écart (montants, explication, action) · non contrôlable (pièce à fournir).
 import type { Control, Reliability } from '../../../supabase/functions/_shared/controls';
+import { CYCLE_LABELS, CYCLE_ORDER, type AuditCoverage, type AuditCycle } from '../../../supabase/functions/_shared/auditPlan';
 
 const STATUS: Record<Control['status'], { label: string; cls: string }> = {
   ok: { label: 'OK', cls: 'bg-emerald-100 text-emerald-800' },
@@ -9,10 +10,22 @@ const STATUS: Record<Control['status'], { label: string; cls: string }> = {
 };
 export const reliabilityTone = (s: number) => (s >= 90 ? 'text-emerald-700 bg-emerald-50 border-emerald-200' : s >= 70 ? 'text-amber-800 bg-amber-50 border-amber-200' : 'text-red-700 bg-red-50 border-red-200');
 
-export function ControlsPanel({ controls, reliability, bare = false }: { controls?: Control[] | null; reliability?: Reliability | null; bare?: boolean }) {
+export function ControlsPanel({ controls, reliability, coverage, bare = false }: { controls?: Control[] | null; reliability?: Reliability | null; coverage?: AuditCoverage | null; bare?: boolean }) {
   if (!controls?.length && !reliability) return null;
   const order = { ecart: 0, non_controlable: 1, ok: 2 } as const;
   const list = [...(controls ?? [])].sort((a, b) => order[a.status] - order[b.status]);
+  // Programme d'audit : dès qu'un contrôle porte un cycle, la liste est rangée par cycle (ventes, achats, personnel…),
+  // les contrôles sans cycle à la fin. Les tests non réalisés faute de pièce sont listés sous leur cycle, sans statut.
+  const byCycle = list.some((c) => c.cycle);
+  const groups: { key: AuditCycle | 'autres'; label: string; items: Control[] }[] = byCycle
+    ? [...CYCLE_ORDER.map((k) => ({ key: k, label: CYCLE_LABELS[k], items: list.filter((c) => c.cycle === k) })),
+       { key: 'autres' as const, label: 'Autres contrôles', items: list.filter((c) => !c.cycle) }]
+        .filter((g) => g.items.length || (coverage?.not_covered ?? []).some((n) => n.cycle === g.key))
+    : [{ key: 'autres', label: '', items: list }];
+  const count = (items: Control[]) => {
+    const e = items.filter((c) => c.status === 'ecart').length, n = items.filter((c) => c.status === 'non_controlable').length, o = items.length - e - n;
+    return [o ? `${o} OK` : '', e ? `${e} en écart` : '', n ? `${n} non contrôlable${n > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ');
+  };
   return (
     <div className={`${bare ? 'mb-3' : 'mb-5'} border rounded-lg bg-background`}>
       {!bare && <div className="flex flex-wrap items-center gap-3 px-3 py-2.5 border-b">
@@ -30,18 +43,39 @@ export function ControlsPanel({ controls, reliability, bare = false }: { control
           Complétude {Math.round(reliability.completeness * 100)} % · contrôles {Math.round(reliability.controls * 100)} % · débits classés {Math.round(reliability.classified * 100)} %.
         </p>
       )}
-      <ul className="divide-y">
-        {list.map((c) => (
-          <li key={c.id} className="px-3 py-2 text-sm flex flex-wrap gap-x-3 gap-y-1">
-            <span className={`text-[11px] px-1.5 py-0.5 rounded h-fit whitespace-nowrap ${STATUS[c.status].cls}`}>{STATUS[c.status].label}</span>
-            <div className="flex-1 min-w-[220px]">
-              <div className="font-medium">{c.label}</div>
-              <div className="text-muted-foreground text-xs">{c.detail}</div>
-              {c.action && <div className="text-xs mt-0.5">→ {c.action}</div>}
-            </div>
-          </li>
-        ))}
-      </ul>
+      {groups.map((g) => {
+        const missing = (coverage?.not_covered ?? []).filter((n) => n.cycle === g.key);
+        return (
+          <div key={g.key} className="border-t first:border-t-0">
+            {byCycle && (
+              <div className="flex flex-wrap items-baseline gap-x-3 px-3 py-1.5 bg-muted/40 text-xs">
+                <span className="font-semibold uppercase tracking-wide">{g.label}</span>
+                <span className="text-muted-foreground">{[count(g.items), missing.length ? `${missing.length} non couvert${missing.length > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ')}</span>
+              </div>
+            )}
+            <ul className="divide-y">
+              {g.items.map((c) => (
+                <li key={c.id} className="px-3 py-2 text-sm flex flex-wrap gap-x-3 gap-y-1">
+                  <span className={`text-[11px] px-1.5 py-0.5 rounded h-fit whitespace-nowrap ${STATUS[c.status].cls}`}>{STATUS[c.status].label}</span>
+                  <div className="flex-1 min-w-[220px]">
+                    <div className="font-medium">{c.label}</div>
+                    <div className="text-muted-foreground text-xs">{c.detail}</div>
+                    {c.action && <div className="text-xs mt-0.5">→ {c.action}</div>}
+                  </div>
+                </li>
+              ))}
+            </ul>
+            {missing.length > 0 && (
+              <details className="px-3 py-1.5 text-xs text-muted-foreground border-t">
+                <summary className="cursor-pointer">Tests non réalisés faute de pièce ({missing.length}) : sans effet sur la fiabilité</summary>
+                <ul className="mt-1 space-y-0.5">
+                  {missing.map((n, i) => <li key={i}><span className="text-foreground">{n.test}</span> : {n.missing}</li>)}
+                </ul>
+              </details>
+            )}
+          </div>
+        );
+      })}
     </div>
   );
 }

@@ -292,7 +292,7 @@ export interface AuditInput {
   forecast?: Record<string, number> | null;
   cashEvents?: CashEvent[];
   benchOverrides?: Record<string, BenchOverride>;
-  controls?: { id: string; label: string; status: string; detail: string; action?: string }[];
+  controls?: { id: string; label: string; status: string; detail: string; action?: string; gap?: number }[];
   documents?: { file: string; kind?: string | null }[];
   /** Signalements du moteur (lignes vendues sans coût, pour la fourchette du coût des marchandises). */
   flags?: { id?: string; label?: string }[] | null;
@@ -470,8 +470,11 @@ export function runAudit(inp: AuditInput): AuditFile {
   for (const c of inp.controls ?? []) {
     if (checks.some((x) => x.id === c.id)) continue;
     const soft = ENGINE_VARIATIONS.has(c.id);
-    checks.push({ id: `ctl_${c.id}`, kind: soft ? "variation" : "engine", label: c.label, expected: null, actual: null, gap: null,
-      status: c.status === "ok" ? "ok" : c.status === "ecart" ? (soft ? "minor" : "material") : "na", detail: c.detail,
+    // Un contrôle qui chiffre son écart est mesuré au seuil du mois, comme les recoupements au montant.
+    const g = !soft && c.status === "ecart" && typeof c.gap === "number" && isFinite(c.gap) && c.gap !== 0 ? c.gap : null;
+    const byGap: CheckStatus | null = g == null ? null : Math.abs(g) <= Math.max(m.trivial, 1) ? "ok" : Math.abs(g) <= m.performance ? "minor" : "material";
+    checks.push({ id: `ctl_${c.id}`, kind: soft ? "variation" : g != null ? "amount" : "engine", label: c.label, expected: null, actual: null, gap: g, ...(g != null ? { unit: currency } : {}),
+      status: c.status === "ok" ? "ok" : c.status === "ecart" ? (byGap ?? (soft ? "minor" : "material")) : "na", detail: c.detail,
       ...(c.status !== "ok" && c.action ? { action: c.action } : {}) });
   }
   const order: Record<CheckStatus, number> = { material: 0, minor: 1, na: 3, ok: 2 };
@@ -507,6 +510,11 @@ export function suggestOpinion(file: AuditFile, review: AuditReview | null | und
   if (!ca || ca.value == null) return { opinion: "impossible", reasons: ["Le CA du mois n'est pas lu : il manque le rapport de ventes."] };
   const big = file.checks.filter((c) => c.status === "material" && c.kind === "amount" && c.gap != null && Math.abs(c.gap) > file.materiality.overall);
   if (big.length) return { opinion: "defavorable", reasons: big.map((c) => `${c.label} : ${c.detail}`) };
+  // État des écarts : plusieurs écarts qui tiennent chacun sous le seuil peuvent le dépasser ensemble.
+  const counted = file.checks.filter((c) => c.kind === "amount" && c.gap != null && (c.status === "material" || c.status === "minor"));
+  const cumul = counted.reduce((t, c) => t + Math.abs(c.gap as number), 0);
+  if (counted.length > 1 && cumul > file.materiality.overall)
+    return { opinion: "defavorable", reasons: [`Écarts cumulés de ${nf(cumul)} sur ${counted.length} recoupements, au-dessus du seuil de signification (${nf(file.materiality.overall)}) : ${counted.map((c) => c.label).join(", ")}.`] };
   if (o.weak.length) reasons.push(`Preuve insuffisante sur ${o.weak.map((p) => `${p.label} (${PROOF_LABELS[p.proof]})`).join(", ")}.`);
   if (o.missing.length) reasons.push(`${o.missing.length} poste${o.missing.length > 1 ? "s" : ""} sans pièce : ${o.missing.map((p) => p.label).join(", ")}.`);
   if (o.checks.length) reasons.push(`${o.checks.length} recoupement${o.checks.length > 1 ? "s" : ""} en écart significatif.`);
