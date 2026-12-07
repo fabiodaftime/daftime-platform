@@ -49,7 +49,7 @@ import { ClientAccessPanel } from '@/components/generic/ClientAccessPanel';
 import { ReportLayoutPanel } from '@/components/generic/ReportLayoutPanel';
 import { ClientRatiosPanel } from '@/components/generic/ClientRatiosPanel';
 import { brandIsSet, fullSiteUrl, sameSite, siteFollowUp, type SiteSide } from '@/lib/siteLink';
-import { invokeFn, currentPeriod, shiftPeriod, periodLabel, DASHBOARD_STATUSES, STATUS_LABELS, logActivity, deleteClient } from '@/lib/genericApi';
+import { invokeFn, currentPeriod, shiftPeriod, periodLabel, periodFromParam, productionPeriod, DASHBOARD_STATUSES, STATUS_LABELS, logActivity, deleteClient } from '@/lib/genericApi';
 import { CLIENT_CATEGORIES } from '@/lib/staff';
 import { extractTextFromFile } from '@/lib/extractText';
 import { otherPublished } from '../../../supabase/functions/_shared/publishedReport';
@@ -154,8 +154,15 @@ export default function AdminClientCockpit() {
 
   const [client, setClient] = useState<any>(null);
   const [clientMissing, setClientMissing] = useState<string | null>(null);
-  const [period, setPeriod] = useState(currentPeriod());
+  // Mois ouvert : celui de l'adresse (`mois=2026-11`, posé par l'accueil et la production), sinon le mois à produire
+  // (le mois précédent). Avant, le dossier s'ouvrait sur le dernier mois ayant des données : en début de mois, on
+  // tombait sur le mois déjà publié au lieu du mois à commencer.
+  const moisFromUrl = periodFromParam(new URLSearchParams(window.location.search).get('mois'));
+  const [period, setPeriodState] = useState(() => moisFromUrl ?? productionPeriod());
+  const periodPicked = useRef(!!moisFromUrl);   // mois choisi (adresse ou geste) : plus de choix automatique
+  const setPeriod = (p: string) => { periodPicked.current = true; setPeriodState(p); };
   const [availablePeriods, setAvailablePeriods] = useState<string[]>([]);
+  const [periodsLoaded, setPeriodsLoaded] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [showPay, setShowPay] = useState(false);   // panneau « Lien de paiement » d'un dossier essai (phase 60)
   const [error, setError] = useState<string | null>(null);
@@ -339,10 +346,29 @@ export default function AdminClientCockpit() {
       const periods = [...new Set([...((dRows as any[]) ?? []), ...((sRows as any[]) ?? []), ...((fRows as any[]) ?? [])].map((r) => r.period).filter(Boolean))]
         .sort((a, b) => (a < b ? 1 : -1)); // décroissant (plus récent d'abord)
       setAvailablePeriods(periods);
-      if (periods.length) setPeriod(periods[0]);
+      setPeriodsLoaded(true);
     })();
     return () => { cancelled = true; };
   }, [id]);
+  // Dossier hors production (test, ponctuel…) sans rien pour le mois à produire : on ouvre son dernier mois travaillé.
+  useEffect(() => {
+    if (periodPicked.current || !client || !periodsLoaded) return;
+    periodPicked.current = true;
+    if (client.category !== 'production' && availablePeriods.length && !availablePeriods.includes(productionPeriod())) setPeriodState(availablePeriods[0]);
+  }, [client, periodsLoaded, availablePeriods]);
+  // Le mois suit l'adresse : recharger la page ou revenir d'un autre écran garde le mois travaillé.
+  useEffect(() => {
+    setSearchParams((prev) => {
+      if (prev.get('mois') === period.slice(0, 7)) return prev;
+      const n = new URLSearchParams(prev); n.set('mois', period.slice(0, 7)); return n;
+    }, { replace: true });
+  }, [period]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Liste du choix du mois : mois travaillés + mois à produire + mois en cours + mois affiché, du plus récent au plus ancien.
+  const monthOptions = useMemo(
+    () => [...new Set([...availablePeriods, productionPeriod(), currentPeriod(), period])].sort((a, b) => (a < b ? 1 : -1)),
+    [availablePeriods, period],
+  );
 
   // --- actions ---
   const extractContext = () => run('context', async () => {
@@ -970,7 +996,7 @@ export default function AdminClientCockpit() {
   const docH = useFitHeight(docRef, { enabled: tab === 'data' && dataView === 'review' && !!sd && isTemplate, minWidth: 1280, stickyTop: STICK_TOP, min: 420 });
 
   if (!client && clientMissing) return (
-    <StaffShell title="Dossier" maxWidth="max-w-3xl" onBack={() => navigate('/?view=clients')}>
+    <StaffShell title="Dossier" maxWidth="max-w-3xl" onBack={() => navigate(sessionStorage.getItem('staff:lastList') ?? '/?view=clients')}>
       <div className="surface px-5 py-4 text-sm">{clientMissing}</div>
     </StaffShell>
   );
@@ -1022,7 +1048,7 @@ export default function AdminClientCockpit() {
       onNav={(k) => setTab(k as typeof tab)}
       // Retour = accueil, jamais « page précédente » : venant de l'aperçu client, l'historique renvoyait à la vue
       // client, dont « Retour au dossier » ramenait ici (boucle sans sortie).
-      onBack={() => navigate('/')}
+      onBack={() => navigate(sessionStorage.getItem('staff:lastList') ?? '/')}
       actions={
         <>
           <Button variant="ghost" size="sm" onClick={() => navigate(`/client/${id}`, { state: { fromCockpit: true } })} className="text-primary-foreground hover:bg-white/10">
@@ -1041,17 +1067,14 @@ export default function AdminClientCockpit() {
             <select
               value={period}
               onChange={(e) => setPeriod(e.target.value)}
-              className="h-8 rounded-md bg-background text-foreground px-2 text-sm font-medium capitalize min-w-[130px]"
-              title="Mois travaillés"
+              className="h-8 rounded-md bg-background text-foreground px-2 text-sm font-medium min-w-[150px]"
+              title="Mois du dossier : les mois déjà travaillés, le mois à produire et le mois en cours"
             >
-              {!availablePeriods.includes(period) && <option value={period}>{periodLabel(period)}</option>}
-              {availablePeriods.map((p) => <option key={p} value={p}>{periodLabel(p)}</option>)}
+              {monthOptions.map((p) => <option key={p} value={p}>{periodLabel(p)}{p === productionPeriod() ? ' · à produire' : ''}</option>)}
             </select>
             <Button variant="ghost" size="icon" onClick={() => setPeriod(shiftPeriod(period, 1))} aria-label="Mois suivant" className="text-primary-foreground hover:bg-white/10 h-8 w-8">
               <ChevronRight className="w-4 h-4" />
             </Button>
-            <input type="month" value={period.slice(0, 7)} onChange={(e) => setPeriod(`${e.target.value}-01`)}
-              className="text-foreground rounded px-2 py-1 text-sm h-8" title="Aller à un autre mois (ou en créer un nouveau)" />
           </div>
         </>
       }
