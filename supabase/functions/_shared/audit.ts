@@ -310,6 +310,9 @@ export interface AuditInput {
   benchOverrides?: Record<string, BenchOverride>;
   controls?: { id: string; label: string; status: string; detail: string; action?: string; gap?: number; gap_parts?: number[]; cycle?: string }[];
   documents?: { file: string; kind?: string | null }[];
+  /** Pièces déposées du mois avec leur type. Les relevés bancaires, lus à part, ne sont pas dans `documents` : cette
+   *  liste ne sert qu'à nommer les pièces à l'origine d'un recoupement, elle ne change ni les assertions ni les statuts. */
+  pieces?: { file: string; kind?: string | null }[];
   /** Signalements du moteur (lignes vendues sans coût, pour la fourchette du coût des marchandises). */
   flags?: { id?: string; label?: string }[] | null;
   materiality?: number | null;
@@ -388,13 +391,17 @@ export function runAudit(inp: AuditInput): AuditFile {
   // Origine d'un recoupement : les chiffres mis en jeu, les pièces qui les portent, et ce que la comparaison prouve.
   // Sans nature imposée : « entre sources » dès que deux pièces différentes portent les chiffres, sinon « cohérence d'une source ».
   const PREV: CheckSource = { file: "Lecture du mois précédent", kind: "historique" };
+  // Type de chaque pièce connue du mois : celles lues par le moteur, complétées par celles déposées (relevés bancaires).
+  const known = new Map<string, DocKind | null>();
+  for (const d of [...(inp.documents ?? []), ...(inp.pieces ?? [])]) if (d.file && !known.get(d.file)) known.set(d.file, isDocKind(d.kind) ? d.kind : null);
+  const pieceKind = (file: string) => known.get(file) ?? null;
   const filesOf = (r: Row) => [...new Set((r.refs?.length ? r.refs.map((x) => x.file ?? "") : sourcesOf(r).map((x) => x.file)).filter(Boolean))];
   // Deux pièces ne sont indépendantes que si elles ne sortent pas du même système (le détail de la caisse et son rapport n'en font qu'un).
   const systemOf = (s: CheckSource) => (s.kind === "pos_detail" ? "pos" : s.kind || s.file);
   const origin = (ids: string[], nature?: CheckNature, extra: CheckSource[] = [], keepEmpty = false): Pick<CrossCheck, "nature" | "sources" | "rows"> => {
     const used = ids.map((id) => by.get(id)).filter((r): r is Row => !!r && (keepEmpty || num(r.value) != null));
     const sources: CheckSource[] = [];
-    for (const r of used) for (const file of filesOf(r)) if (!sources.some((s) => s.file === file)) sources.push({ file, kind: kindOf(file), rowId: r.id });
+    for (const r of used) for (const file of filesOf(r)) if (!sources.some((s) => s.file === file)) sources.push({ file, kind: pieceKind(file), rowId: r.id });
     const independent = new Set(sources.map(systemOf)).size >= 2;
     return { nature: nature ?? (independent ? "croise" : "interne"), sources: [...sources, ...extra], rows: used.map((r) => ({ id: r.id, label: r.label })) };
   };
@@ -505,12 +512,12 @@ export function runAudit(inp: AuditInput): AuditFile {
     if (!o) return {};
     const fromRows = origin(o.rows, o.nature, [], true);
     const carried = new Map((fromRows.sources ?? []).map((s) => [s.file, s.rowId]));
-    // Les pièces du mois des familles que le contrôle lit. Dossier dont le type des pièces n'est pas connu : celles qui
-    // portent ses chiffres. Type connu mais pièce de la famille absente : aucune, plutôt qu'une pièce qu'il ne lit pas.
-    const byKind: CheckSource[] = (inp.documents ?? []).filter((d) => d.kind && o.kinds.includes(d.kind))
-      .map((d) => ({ file: d.file, kind: d.kind, ...(carried.get(d.file) ? { rowId: carried.get(d.file) } : {}) }));
-    const typed = (inp.documents ?? []).some((d) => isDocKind(d.kind));
-    const sources = [...(typed ? byKind : fromRows.sources ?? []), ...(o.nature === "historique" ? [PREV] : [])];
+    // Les pièces du mois des familles que le contrôle lit, puis celles qui portent ses chiffres quand leur type n'est
+    // pas connu (dossier ancien). Une pièce d'une autre famille n'est pas citée : le contrôle ne la lit pas.
+    const byKind: CheckSource[] = [...known].filter(([, kind]) => !!kind && o.kinds.includes(kind))
+      .map(([file, kind]) => ({ file, kind, ...(carried.get(file) ? { rowId: carried.get(file) } : {}) }));
+    const untyped = (fromRows.sources ?? []).filter((s) => !isDocKind(s.kind));
+    const sources = [...byKind, ...untyped, ...(o.nature === "historique" ? [PREV] : [])];
     return { nature: o.nature, sources, rows: fromRows.rows };
   };
   // Contrôles du moteur (banque, encaissements, TVA…) repris tels quels.

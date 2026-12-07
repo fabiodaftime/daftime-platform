@@ -288,6 +288,24 @@ describe("origine des recoupements : ce qui est comparé, depuis quelles pièces
     expect(c("ctl_purch_ledger", b).sources).toEqual([]);
     expect(c("ctl_purch_ledger", b).rows!.map((r) => r.id)).toEqual(["food_cost"]);
   });
+  it("reconnaît les relevés bancaires déposés, lus à part, sans rien changer d'autre à l'audit", () => {
+    const controls = [{ id: "cash", label: "Trésorerie vs flux bancaire", status: "ok", detail: "ok", cycle: "tresorerie" },
+      { id: "cash_in", label: "Ventes vs encaissements", status: "ok", detail: "ok", cycle: "ventes" }];
+    const BANK = "04_Bank-statement_current-account_2026-11.csv", SAV = "05_Bank-statement_savings-account_2026-11.csv";
+    const noBank = docs.filter((d) => d.kind !== "bank");
+    const without = runAudit({ ...base, documents: noBank, controls });
+    expect(c("ctl_cash_in", without).sources!.map((x) => x.file)).toEqual([POS]);
+    const b = runAudit({ ...base, documents: noBank, controls, pieces: [{ file: BANK, kind: "bank" }, { file: SAV, kind: "bank" }, { file: POS, kind: null }] });
+    expect(c("ctl_cash_in", b).sources).toEqual([{ file: POS, kind: "pos", rowId: "ca" }, { file: BANK, kind: "bank" }, { file: SAV, kind: "bank" }]);
+    expect(c("ctl_cash", b).sources).toEqual([{ file: BANK, kind: "bank", rowId: "cash_end" }, { file: SAV, kind: "bank" }]);
+    expect(b.posts).toEqual(without.posts);
+    expect(b.checks.map((x) => [x.id, x.status])).toEqual(without.checks.map((x) => [x.id, x.status]));
+  });
+  it("dossier ancien : le relevé repéré par son rôle s'ajoute aux pièces qui portent les chiffres", () => {
+    const e = runAudit({ ...eshop, pieces: [{ file: "PENNYLANE_transaction_banking.xlsx", kind: "bank" }] });
+    expect(c("ctl_cash", e).sources).toEqual([{ file: "PENNYLANE_transaction_banking.xlsx", kind: "bank" }]);
+    expect(c("ctl_returns", e).sources!.map((x) => x.file)).toEqual(["Total sales over time - 2026-01-01 - 2026-08-31.csv", "Lecture du mois précédent"]);
+  });
   it("sans type de pièce connu, renvoie vers les pièces qui portent les chiffres (e-commerce)", () => {
     const e = runAudit(eshop);
     expect(c("ctl_returns", e).sources).toEqual([
