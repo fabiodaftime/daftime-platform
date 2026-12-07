@@ -16,6 +16,7 @@ import { corsHeaders, json } from "../_shared/cors.ts";
 import { forbidClient, requireStaff } from "../_shared/guard.ts";
 import { callAnthropicTool, MODELS, type AnthropicMessage } from "../_shared/anthropic.ts";
 import { insertVersion } from "../_shared/versioning.ts";
+import { mergeBankAnchors, mergeCostParam } from "../_shared/connectorWrites.ts";
 import { readClientFiles, filesToContentBlocks } from "../_shared/readFiles.ts";
 import { getCatalog, inputLines } from "../_shared/templates.ts";
 
@@ -178,18 +179,14 @@ Deno.serve(async (req) => {
       await insertVersion(admin, "contexts", { client_id }, { data: ctxData, created_by: user.id });
     }
     // 2) Soldes de référence + tarifs des prestataires → onboarding (Paramètres shop), fusionnés.
-    if (anchors.length || pspRates.length) {
-      const cp = { ...(((client as { cost_params?: Record<string, unknown> }).cost_params) ?? {}) } as {
-        bank_anchors?: { account: string; date: string; balance: number }[]; psp_rates?: Record<string, { pct: number; fixed?: number }> };
-      if (anchors.length) {
-        const key = (a: { account: string; date: string }) => `${a.account.trim()}|${a.date}`;
-        const m = new Map((cp.bank_anchors ?? []).map((a) => [key(a), a]));
-        for (const a of anchors) m.set(key(a), { account: a.account.trim(), date: a.date, balance: a.balance });
-        cp.bank_anchors = [...m.values()];
-      }
-      if (pspRates.length) cp.psp_rates = { ...(cp.psp_rates ?? {}), ...Object.fromEntries(pspRates.map((r) => [r.psp.trim(), { pct: r.pct, ...(r.fixed != null ? { fixed: r.fixed } : {}) }])) };
-      await admin.from("clients").update({ cost_params: cp }).eq("id", client_id);
+    // Fusion en base sur la ligne verrouillée (pas de réécriture de tout cost_params depuis une copie lue avant l'appel
+    // IA : un solde lu entre-temps par un connecteur n'est plus écrasé).
+    if (anchors.length) {
+      const m = new Map(anchors.map((a) => [`${a.account.trim()}|${a.date}`, { account: a.account.trim(), date: a.date, balance: a.balance }]));
+      await mergeBankAnchors(admin, { client_id, anchors: [...m.values()], byDate: true });
     }
+    if (pspRates.length) await mergeCostParam(admin, client_id, "psp_rates",
+      Object.fromEntries(pspRates.map((r) => [r.psp.trim(), { pct: r.pct, ...(r.fixed != null ? { fixed: r.fixed } : {}) }])));
 
     // Mois à re-standardiser : celui de la conversation (règles / soldes valent pour tous les mois, dont
     // celui-ci) + chaque mois visé par une correction (ex. trésorerie de juillet donnée depuis août ;

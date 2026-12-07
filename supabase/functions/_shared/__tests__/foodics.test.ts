@@ -51,6 +51,7 @@ describe("Foodics : fenêtre de lecture et autorisation", () => {
     expect(foodicsWindow(now, null)).toEqual({ from: "2025-11-01", to: "2026-12-06" });
     expect(foodicsWindow(now, "2026-12-01T08:00:00Z")).toEqual({ from: "2026-10-01", to: "2026-12-06" });
     expect(foodicsWindow(now, "2026-12-01T08:00:00Z", "2026-01-01")).toEqual({ from: "2026-01-01", to: "2026-12-06" });
+    expect(foodicsWindow(now, "2026-12-01T08:00:00Z", "2026-01-15")).toEqual({ from: "2026-01-01", to: "2026-12-06" }); // mois entier
     expect(foodicsWindow(now, "2026-12-01T08:00:00Z", "n'importe quoi")).toEqual({ from: "2026-10-01", to: "2026-12-06" });
   });
   it("dernière synchro ancienne : les mois du milieu sont relus, jamais plus de 13 mois", () => {

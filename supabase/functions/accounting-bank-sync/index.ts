@@ -19,6 +19,7 @@ import {
 } from "../_shared/accountingBank.ts";
 import { monthRanges, pnlFacts, pnlSkeleton, qboPnl, qboPnlCurrency, sameEveryMonth, xeroPnl, zohoPnl, type PnlMonth } from "../_shared/accountingPnl.ts";
 import { ratesToReporting } from "../_shared/fx.ts";
+import { mergeBankAnchors, replaceBankTransactions, replaceFacts } from "../_shared/connectorWrites.ts";
 
 const NANGO_API_URL = Deno.env.get("NANGO_API_URL") ?? "https://api.nango.dev";
 const NANGO_SECRET_KEY = Deno.env.get("NANGO_SECRET_KEY") ?? "";
@@ -205,15 +206,8 @@ async function accountingPnl(src: PnlSource, label: string, admin: any, client_i
       if (period < old) oldFactor = f;
     }
     const facts = pnlFacts(byMonth, { client_id, source, doc: src.doc, factorOf: (p) => factor[p] ?? 1 });
-    // Remplacement : une écriture corrigée ou supprimée dans la comptabilité disparaît aussi ici.
-    let del = admin.from("std_facts").delete().eq("client_id", client_id).eq("source", source).is("file_id", null);
-    if (!replaceAll) del = del.gte("period", `${from.slice(0, 7)}-01`);
-    const { error: delErr } = await del;
-    if (delErr) throw delErr;
-    for (let i = 0; i < facts.length; i += 500) {
-      const { error } = await admin.from("std_facts").upsert(facts.slice(i, i + 500), { onConflict: "dedup_key" });
-      if (error) throw error;
-    }
+    // Remplacement « tout ou rien » : une écriture corrigée ou supprimée dans la comptabilité disparaît aussi ici.
+    await replaceFacts(admin, { client_id, source, from: replaceAll ? null : `${from.slice(0, 7)}-01`, rows: facts });
     return { months: [...new Set(facts.filter((x) => x.concept === "ca").map((x) => x.period))].sort() };
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
@@ -277,25 +271,10 @@ Deno.serve(async (req) => {
 
     // Remplacement de la période : ce qui a été corrigé ou supprimé dans la compta disparaît aussi ici.
     // Changement d'organisation : tout l'historique de l'ancienne disparaît, pas seulement la période relue.
-    // Aucun compte bancaire : la banque n'est pas touchée (sauf changement d'organisation).
-    if (!got.noBank || switched) {
-      let del = admin.from("src_bank_transactions").delete().eq("client_id", client_id).eq("source", source);
-      if (!switched) del = del.gte("tx_date", from);
-      const { error: delErr } = await del;
-      if (delErr) throw delErr;
-    }
-    for (let i = 0; i < rows.length; i += 500) {
-      const { error } = await admin.from("src_bank_transactions").upsert(rows.slice(i, i + 500), { onConflict: "dedup_key" });
-      if (error) throw error;
-    }
-    // Soldes de référence : solde actuel de chaque compte, daté d'aujourd'hui.
-    if (got.balances.length) {
-      const { data: cl } = await admin.from("clients").select("cost_params").eq("id", client_id).maybeSingle();
-      const cp = { ...(((cl as { cost_params?: Record<string, unknown> } | null)?.cost_params) ?? {}) } as { bank_anchors?: { account: string; date: string; balance: number; source?: string }[] };
-      const names = new Set(got.balances.map((b) => b.account));
-      cp.bank_anchors = [...(cp.bank_anchors ?? []).filter((a) => a.source !== source && !names.has(a.account)), ...got.balances.map((b) => ({ account: b.account, date: to, balance: b.balance, source }))];
-      await admin.from("clients").update({ cost_params: cp }).eq("id", client_id);
-    }
+    // Aucun compte bancaire : la banque n'est pas touchée (sauf changement d'organisation). Remplacement « tout ou rien ».
+    if (!got.noBank || switched) await replaceBankTransactions(admin, { client_id, source, from: switched ? null : from, rows });
+    // Soldes de référence : solde actuel de chaque compte, daté d'aujourd'hui ; ceux de cette source sont remplacés.
+    if (got.balances.length) await mergeBankAnchors(admin, { client_id, dropSource: source, anchors: got.balances.map((b) => ({ account: b.account, date: to, balance: b.balance, source })) });
     // Ventes et charges selon la comptabilité : une source de plus pour le croisement du mois.
     let salesMonths: string[] = [];
     const pnlSrc = pnlSource(provider, get, cfg);

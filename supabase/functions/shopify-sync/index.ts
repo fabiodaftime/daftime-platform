@@ -8,6 +8,7 @@ import { corsHeaders, json } from "../_shared/cors.ts";
 import { forbidClient, requireStaff } from "../_shared/guard.ts";
 import { parseSalesTable, salesQuery, salesToFacts, type TableData } from "../_shared/shopifyql.ts";
 import { ratesToReporting } from "../_shared/fx.ts";
+import { replaceFacts } from "../_shared/connectorWrites.ts";
 
 const NANGO_API_URL = Deno.env.get("NANGO_API_URL") ?? "https://api.nango.dev";
 const NANGO_SECRET_KEY = Deno.env.get("NANGO_SECRET_KEY") ?? "";
@@ -46,7 +47,9 @@ Deno.serve(async (req) => {
     const now = new Date();
     // Mois en cours inclus (le mois qui se construit sert aussi, ex. vue quotidienne) ; 13 mois d'historique.
     const to: string = body.to ?? monthStart(now);
-    const from: string = body.from ?? monthStart(new Date(Date.UTC(Number(to.slice(0, 4)), Number(to.slice(5, 7)) - 13, 1)));
+    // Toujours des mois entiers : chaque mois lu est remplacé en entier.
+    const from: string = typeof body.from === "string" && /^\d{4}-\d{2}/.test(body.from) ? `${body.from.slice(0, 7)}-01`
+      : monthStart(new Date(Date.UTC(Number(to.slice(0, 4)), Number(to.slice(5, 7)) - 13, 1)));
 
     const { data: conn } = await admin.from("src_connections").select("id, nango_connection_id, external_account_id")
       .eq("client_id", client_id).eq("provider", "shopify").eq("status", "active").maybeSingle();
@@ -72,7 +75,8 @@ Deno.serve(async (req) => {
     if (shopCur !== reporting) { const fx = await ratesToReporting(to, reporting); factor = fx.factor[shopCur] ?? 1; }
 
     const facts = salesToFacts(byMonth, { client_id, shop, factor });
-    if (facts.length) { const { error } = await admin.from("std_facts").upsert(facts, { onConflict: "dedup_key" }); if (error) throw error; }
+    // Remplacement « tout ou rien » des mois lus : un chiffre revenu à zéro ou retiré chez Shopify disparaît aussi ici.
+    await replaceFacts(admin, { client_id, source: "shopify_api", from, rows: facts });
     await admin.from("src_connections").update({ last_synced_at: new Date().toISOString(), last_error: null, external_account_id: shop }).eq("id", conn.id);
     return json({ ok: true, shop, api_version: version, months: Object.keys(byMonth).sort(), facts: facts.length, currency: shopCur, factor });
   } catch (e) {
