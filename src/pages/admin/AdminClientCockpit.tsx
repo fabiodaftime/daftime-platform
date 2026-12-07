@@ -22,6 +22,7 @@ import { QualityCheck } from '@/components/generic/QualityCheck';
 import { AuditDeep, type AuditPatch } from '@/components/generic/AuditDeep';
 import { applyAuditPatch, type AuditReview } from '../../../supabase/functions/_shared/audit';
 import { overridesFrom, reviewFrom, type MonthDecision } from '../../../supabase/functions/_shared/decisions';
+import { carryOutdated, type CarryUsed } from '../../../supabase/functions/_shared/auditPlan';
 import { RowDecision, hasDecision, type DecisionMeta } from '@/components/generic/RowDecision';
 import { StandardizedTableEditor } from '@/components/generic/StandardizedTableEditor';
 import { DataStepBar, SectorChecklist, StepDot } from '@/components/generic/DataGuide';
@@ -912,6 +913,29 @@ export default function AdminClientCockpit() {
     setFigFilter('check'); setSelRow(null);
     setSearchParams((prev) => { const p = new URLSearchParams(prev); p.set('tab', 'data'); p.set('step', 'review'); return p; }, { replace: true });
   };
+  // Report d'audit (C27) : ce que le mois précédent laisse à celui-ci (paiements en transit, dettes, stock de fin…). S'il a
+  // été relu depuis et que son report a changé, ce mois le dit et propose de relancer sa lecture.
+  const carryFrom = ((sd as any)?.data?.meta?.audit_carry_used ?? null) as CarryUsed | null;
+  const [carryStale, setCarryStale] = useState(false);
+  useEffect(() => {
+    setCarryStale(false);
+    if (!id || !carryFrom?.from) return;
+    let gone = false;
+    supabase.from('standardized_data' as any).select('audit_carry:data->audit_carry').eq('client_id', id).eq('period', carryFrom.from).eq('is_current', true).maybeSingle()
+      .then(({ data, error }) => { if (!gone && !error) setCarryStale(!!carryOutdated(carryFrom, data ? { data } : null)); });
+    return () => { gone = true; };
+  }, [id, (sd as any)?.id, carryFrom?.from, carryFrom?.sig]); // eslint-disable-line react-hooks/exhaustive-deps
+  const carryNotice = carryStale && carryFrom && busy !== 'standardize' ? (
+    <div className="mb-4 rounded-lg border border-warn/30 bg-warn/[0.04] px-4 py-3 text-sm flex items-center gap-x-4 gap-y-2 flex-wrap">
+      <AlertCircle className="w-4 h-4 text-warn shrink-0" />
+      <p className="min-w-[200px] flex-1">
+        <b>{periodLabel(carryFrom.from)} a été relu depuis la lecture de ce mois</b> : ce qu'il laisse à ce mois a changé
+        <span className="text-muted-foreground"> (paiements en transit, dettes fournisseurs, stock de fin, paie à verser…). Relance la lecture pour que les contrôles en tiennent compte.</span>
+      </p>
+      <Button size="sm" variant="outline" onClick={() => standardize()} disabled={!!busy}><Wand2 className="w-3.5 h-3.5 mr-1.5" />Relancer la lecture</Button>
+    </div>
+  ) : null;
+
   // Contrôle qualité : les trois mois précédents déjà lus, pour les variations.
   useEffect(() => {
     if (tab !== 'audit' || !id) return;
@@ -1409,6 +1433,7 @@ export default function AdminClientCockpit() {
                       {busy === 'standardize' ? <><Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />Lecture…</> : <><Wand2 className="w-3.5 h-3.5 mr-1.5" />{sd ? 'Relancer la lecture' : 'Lancer la lecture'}</>}
                     </Button>
                   </div>
+                  {carryNotice}
                   {(busy === 'standardize' || stdProgress) && (
                     <div className="mb-3">
                       <p className="text-sm text-primary flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />
@@ -1577,6 +1602,7 @@ export default function AdminClientCockpit() {
                 </button>
               ))}
             </div>
+            {carryNotice}
             {pieceAsks.length > 0 && (
               <div className="mb-4 rounded-lg border border-warn/30 bg-warn/[0.04] px-4 py-3 text-sm flex items-center gap-x-4 gap-y-2 flex-wrap">
                 <FileQuestion className="w-4 h-4 text-warn shrink-0" />
