@@ -76,7 +76,7 @@ export function monthGuide(i: GuideInput): GuideStep[] {
   const cov = sectorCoverage(i.activity, monthKinds(i.files));
   const missEss = (cov ?? []).filter((c) => c.essential && c.state === "missing");
   const partial = (cov ?? []).filter((c) => c.state === "partial" || (!c.essential && c.state === "missing"));
-  const reqMissing = (i.requests ?? []).filter((r) => r.required && r.status === "attendu");
+  const reqMissing = (i.requests ?? []).filter((r) => r.required && (r.status === "attendu" || r.status === "a_refaire"));
   const live = i.liveSources ?? [];
   let gather: GuideStep;
   if (!i.files.length && live.length) gather = { key: "gather", title: "Rassembler les pièces", state: "done",

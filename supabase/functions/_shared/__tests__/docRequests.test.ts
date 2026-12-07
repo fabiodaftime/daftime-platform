@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { freeFileName, kindsForLabel, MAX_REMINDERS, missingRequired, nextReminderAt, postponeAfterUpload, progress, reminderEmail, reminderText } from "../docRequests";
+import { freeFileName, kindsForLabel, MAX_REMINDERS, missingItems, missingRequired, nextReminderAt, postponeAfterUpload, progress, reminderEmail, reminderText } from "../docRequests";
 
 describe("données attendues", () => {
   it("nature de fichier d'après le libellé de l'aide-mémoire", () => {
@@ -22,6 +22,22 @@ describe("données attendues", () => {
     ];
     expect(progress(items)).toEqual({ required: 3, requiredDone: 2, total: 4, done: 2 });
     expect(missingRequired(items)).toHaveLength(1);
+  });
+
+  it("une pièce à refaire compte comme manquante et dit pourquoi dans les relances", () => {
+    const items = [
+      { label: "Relevé bancaire", required: true, status: "a_refaire" as const, redo_reason: "la page 2 manque" },
+      { label: "Z de caisse", required: true, status: "recu" as const, redo_reason: null },
+      { label: "Inventaire", required: false, status: "attendu" as const, redo_reason: null },
+    ];
+    expect(progress(items)).toEqual({ required: 2, requiredDone: 1, total: 3, done: 1 });
+    expect(missingRequired(items)).toHaveLength(1);
+    const missing = missingItems(items);
+    expect(missing).toEqual([{ label: "Relevé bancaire", required: true, redo: "la page 2 manque" }, { label: "Inventaire", required: false }]);
+    const text = reminderText({ establishment: "Le Pavillon", link: "https://x/depot/t", missing });
+    expect(text).toContain("• Relevé bancaire (à refaire : la page 2 manque)");
+    expect(text).toContain("• Inventaire");
+    expect(reminderEmail({ establishment: "Le Pavillon", link: "https://x/depot/t", missing }).html).toContain("Relevé bancaire (à refaire : la page 2 manque)");
   });
 
   it("calendrier des relances : J+2, J+5, J+10 puis plus rien", () => {

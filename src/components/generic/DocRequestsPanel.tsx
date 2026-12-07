@@ -15,14 +15,15 @@ import {
   loadSuggestions, noteManualReminder, rejectSuggestion, updateLink, updateRequest, type DocRequest, type DocStatus, type DocSuggestion, type LeadContact,
   type UploadLink,
 } from '@/lib/docRequests';
-import { MAX_REMINDERS, progress, reminderText } from '../../../supabase/functions/_shared/docRequests';
+import { MAX_REMINDERS, isMissing, missingItems, progress, reminderText } from '../../../supabase/functions/_shared/docRequests';
 import { useGmailCompose } from '@/lib/gmail';
 import type { PieceAsk } from '../../../supabase/functions/_shared/reliability';
 
-const VIA: Record<string, string> = { lien: 'déposé par le lien', auto: 'fichier reconnu', equipe: "coché par l'équipe" };
+const VIA: Record<string, string> = { lien: 'déposé par le lien', espace: 'déposé depuis son espace', auto: 'fichier reconnu', equipe: "coché par l'équipe" };
 const STATUS_TONE: Record<DocStatus, string> = {
   attendu: 'border-amber-300 bg-amber-50 text-amber-800',
   recu: 'border-emerald-300 bg-emerald-50 text-emerald-800',
+  a_refaire: 'border-rose-300 bg-rose-50 text-rose-800',
   non_dispo: 'border-border bg-muted text-muted-foreground',
 };
 const ACTION: Record<DocSuggestion['action'], { label: string; tone: string }> = {
@@ -101,7 +102,7 @@ function Suggestions({ list, busy, onAccept, onReject, templateLabel, listEmpty 
   );
 }
 
-const ASK_STATE: Record<DocStatus, string> = { attendu: 'Demandée', recu: 'Reçue', non_dispo: 'Pas disponible' };
+const ASK_STATE: Record<DocStatus, string> = { attendu: 'Demandée', recu: 'Reçue', a_refaire: 'À refaire', non_dispo: 'Pas disponible' };
 
 /** Pièces qui justifieraient les chiffres fragiles du mois : l'équipe les ajoute à la liste, elles suivent alors le lien et les relances. */
 function Asks({ asks, month, items, busy, onAdd }: {
@@ -213,10 +214,10 @@ export function DocRequestsPanel({ clientId, clientName, activitySlug, userId, o
     for (const r of items ?? []) { const g = r.grp || 'Autres'; m.set(g, [...(m.get(g) ?? []), r]); }
     return [...m.entries()];
   }, [items]);
-  const missing = (items ?? []).filter((r) => r.status === 'attendu');
+  const missing = (items ?? []).filter(isMissing);
   const url = link && !link.revoked_at ? depotUrl(link.token) : null;
   const template = activitySlug ? DOC_CHECKLIST[activitySlug] : undefined;
-  const draft = url ? reminderText({ firstName: link?.contact_name ?? lead?.name, establishment: clientName, link: url, missing: missing.map((r) => ({ label: r.label, required: r.required })) }) : '';
+  const draft = url ? reminderText({ firstName: link?.contact_name ?? lead?.name, establishment: clientName, link: url, missing: missingItems(missing) }) : '';
   const text = message ?? draft;
   const phone = (link?.contact_phone ?? lead?.phone ?? '').replace(/[^0-9]/g, '');
   const email = link?.contact_email ?? lead?.email ?? '';
@@ -268,13 +269,19 @@ export function DocRequestsPanel({ clientId, clientName, activitySlug, userId, o
                 {rows.map((r) => (
                   <li key={r.id} className="flex items-start gap-3 px-3 py-2.5">
                     <select value={r.status} aria-label={`Statut de ${r.label}`}
-                      onChange={(e) => act(() => updateRequest(r.id, { status: e.target.value as DocStatus, received_via: e.target.value === 'recu' ? 'equipe' : null }))}
+                      onChange={(e) => { const status = e.target.value as DocStatus; act(() => updateRequest(r.id, { status, received_via: status === 'recu' ? 'equipe' : null, ...(status !== 'a_refaire' ? { redo_reason: null } : {}) })); }}
                       className={`h-7 shrink-0 rounded-md border px-1.5 text-xs font-medium outline-none ${STATUS_TONE[r.status]}`}>
                       {(Object.keys(STATUS_LABEL) as DocStatus[]).map((s) => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}
                     </select>
                     <div className="min-w-0 flex-1 text-sm">
-                      <span className={r.status === 'attendu' ? 'font-medium' : 'text-muted-foreground'}>{r.label}</span>
+                      <span className={isMissing(r) ? 'font-medium' : 'text-muted-foreground'}>{r.label}</span>
                       {r.note && <span className="block text-xs text-muted-foreground">{r.note}</span>}
+                      {r.status === 'a_refaire' && (
+                        <Input key={`${r.id}-${r.redo_reason ?? ''}`} defaultValue={r.redo_reason ?? ''} maxLength={500}
+                          placeholder="Ce qui ne va pas, en une phrase (le client le lit)" aria-label={`Pourquoi ${r.label} est à refaire`}
+                          onBlur={(e) => { const v = e.target.value.trim(); if (v !== (r.redo_reason ?? '')) act(() => updateRequest(r.id, { redo_reason: v || null })); }}
+                          className="mt-1.5 h-8 text-xs" />
+                      )}
                       {r.status === 'recu' && r.received_via && <span className="block text-[11px] text-[hsl(var(--good))]">{VIA[r.received_via]}</span>}
                     </div>
                     <button onClick={() => act(() => updateRequest(r.id, { required: !r.required }))} title={r.required ? 'Obligatoire (cliquer pour rendre facultatif)' : 'Facultatif (cliquer pour rendre obligatoire)'}

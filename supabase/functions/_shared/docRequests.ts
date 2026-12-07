@@ -2,9 +2,12 @@
 // page publique de dépôt et les edge functions client-upload / doc-reminders. Testée dans __tests__/docRequests.test.ts.
 // Rédaction des messages au prospect : pas de tiret long (consigne de Fabio pour tout texte envoyé à un prospect).
 
-export type DocStatus = "attendu" | "recu" | "non_dispo";
+// « a_refaire » (phase 65) : arrivée mais inutilisable (illisible, incomplète, mauvais mois) ; l'équipe dit pourquoi dans
+// redo_reason, que le client lit. Elle compte comme manquante jusqu'au prochain dépôt.
+export type DocStatus = "attendu" | "recu" | "non_dispo" | "a_refaire";
 export type DocRequest = {
   id: string; grp: string | null; label: string; note: string | null; required: boolean; status: DocStatus; kinds?: string[] | null;
+  redo_reason?: string | null;
 };
 
 /** Natures de fichier (docKinds) qui cochent un élément quand un fichier reconnu arrive, d'après son libellé. */
@@ -25,7 +28,9 @@ export function kindsForLabel(label: string, note = ""): string[] {
   return [...k];
 }
 
-export const isMissing = (r: Pick<DocRequest, "status">) => r.status === "attendu";
+export const isMissing = (r: Pick<DocRequest, "status">) => r.status === "attendu" || r.status === "a_refaire";
+/** Statuts qu'un nouveau dépôt du client fait passer à « reçu ». */
+export const RECEIVABLE: DocStatus[] = ["attendu", "a_refaire"];
 export const missingRequired = <T extends Pick<DocRequest, "status" | "required">>(items: T[]) => items.filter((r) => r.required && isMissing(r));
 export function progress(items: Pick<DocRequest, "status" | "required">[]) {
   const req = items.filter((r) => r.required);
@@ -56,8 +61,16 @@ export function postponeAfterUpload(next: string | null, now: Date = new Date())
 
 // ─────────────────────────────────────────────────────────────── messages ──
 export type ReminderInput = {
-  firstName?: string | null; establishment: string; link: string; missing: { label: string; required: boolean }[]; n?: number;
+  firstName?: string | null; establishment: string; link: string; missing: MissingItem[]; n?: number;
 };
+/** Une donnée encore attendue ; `redo` : elle est arrivée mais est à refaire, avec le mot de l'équipe. */
+export type MissingItem = { label: string; required: boolean; redo?: string | null };
+/** Libellé d'une donnée attendue dans un message : « Relevé (à refaire : la page 2 manque) ». */
+export const missingLabel = (m: MissingItem) =>
+  m.redo === undefined || m.redo === null ? m.label : `${m.label} (à refaire${m.redo.trim() ? ` : ${m.redo.trim()}` : ""})`;
+/** Les données à citer dans une relance, depuis la liste du dossier. */
+export const missingItems = (items: Pick<DocRequest, "label" | "required" | "status" | "redo_reason">[]): MissingItem[] =>
+  items.filter(isMissing).map((r) => ({ label: r.label, required: r.required, ...(r.status === "a_refaire" ? { redo: r.redo_reason ?? "" } : {}) }));
 
 const firstNameOf = (name?: string | null) => (name ?? "").trim().split(/\s+/)[0] ?? "";
 const listOf = (missing: ReminderInput["missing"]) => {
@@ -70,10 +83,10 @@ export function reminderText(i: ReminderInput): string {
   const hello = firstNameOf(i.firstName) ? `Bonjour ${firstNameOf(i.firstName)},` : "Bonjour,";
   const { req, opt } = listOf(i.missing);
   const lines = [hello, "", `Pour finaliser le tableau de bord de ${i.establishment}, il nous manque encore :`];
-  for (const m of req) lines.push(`• ${m.label}`);
+  for (const m of req) lines.push(`• ${missingLabel(m)}`);
   if (opt.length) {
     lines.push("", "Et si vous les avez sous la main (facultatif) :");
-    for (const m of opt) lines.push(`• ${m.label}`);
+    for (const m of opt) lines.push(`• ${missingLabel(m)}`);
   }
   lines.push("", "Vous pouvez tout déposer ici, sans créer de compte :", i.link, "", "Merci, et à très vite.", "L'équipe Daftime");
   return lines.join("\n");
@@ -89,7 +102,7 @@ export function reminderEmail(i: ReminderInput): { subject: string; html: string
     : n === 1 ? `Vos documents pour le tableau de bord de ${i.establishment}` : `Rappel : quelques documents pour ${i.establishment}`;
   const { req, opt } = listOf(i.missing);
   const fn = firstNameOf(i.firstName);
-  const li = (m: { label: string }) => `<li style="margin:0 0 6px">${esc(m.label)}</li>`;
+  const li = (m: MissingItem) => `<li style="margin:0 0 6px">${esc(missingLabel(m))}</li>`;
   const html = `<!DOCTYPE html><html><body style="margin:0;background:#F4F5F9;font-family:Helvetica,Arial,sans-serif;color:#1A1D56">
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#F4F5F9;padding:24px 0"><tr><td align="center">
 <table role="presentation" width="560" cellspacing="0" cellpadding="0" style="max-width:560px;width:100%;background:#ffffff;border-radius:12px;overflow:hidden">

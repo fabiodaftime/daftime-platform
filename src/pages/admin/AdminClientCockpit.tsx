@@ -1312,7 +1312,7 @@ export default function AdminClientCockpit() {
 
                   <aside className="surface p-5 min-w-0 xl:sticky xl:top-20">
                     <h2 className="font-semibold mb-1">Ce qui manque</h2>
-                    {(() => { const waiting = docReqs.filter((r) => r.required && r.status === 'attendu'); return waiting.length > 0 && (
+                    {(() => { const waiting = docReqs.filter((r) => r.required && (r.status === 'attendu' || r.status === 'a_refaire')); return waiting.length > 0 && (
                       <div className="mb-3 rounded-md bg-amber-50 border border-amber-200 px-3 py-2 text-xs text-amber-900">
                         <b>Demandé au client, pas encore reçu :</b> {waiting.map((r) => r.label).join(', ')}.
                       </div>

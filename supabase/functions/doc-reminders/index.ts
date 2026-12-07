@@ -14,7 +14,7 @@
 // passée, et au moins une donnée OBLIGATOIRE encore attendue. Trois au plus (J+2, J+5, J+10).
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
-import { MAX_REMINDERS, missingRequired, nextReminderAt, reminderEmail, type DocRequest } from "../_shared/docRequests.ts";
+import { MAX_REMINDERS, missingItems, missingRequired, nextReminderAt, reminderEmail, type DocRequest } from "../_shared/docRequests.ts";
 import { INVITE_DAYS } from "../_shared/clientInvite.ts";
 import { welcomeEmail } from "../_shared/payments.ts";
 
@@ -49,7 +49,7 @@ Deno.serve(async (req) => {
         .lte("next_remind_at", new Date().toISOString()).lt("reminders_sent", MAX_REMINDERS).limit(50);
       for (const l of (links ?? []) as Row[]) {
         const client_id = String(l.client_id);
-        const { data: items } = await admin.from("client_doc_requests").select("id, grp, label, note, required, status")
+        const { data: items } = await admin.from("client_doc_requests").select("id, grp, label, note, required, status, redo_reason")
           .eq("client_id", client_id).order("position");
         const all = (items ?? []) as DocRequest[];
         if (!missingRequired(all).length) {
@@ -60,7 +60,7 @@ Deno.serve(async (req) => {
         const n = Number(l.reminders_sent ?? 0) + 1;
         const mail = reminderEmail({
           firstName: l.contact_name as string | null, establishment: String((l.clients as Row | null)?.name ?? ""),
-          link: `${SITE}/depot/${l.token}`, n, missing: all.filter((r) => r.status === "attendu").map((r) => ({ label: r.label, required: r.required })),
+          link: `${SITE}/depot/${l.token}`, n, missing: missingItems(all),
         });
         due.push({ kind: "relance", ref: client_id, client_id, n, to: String(l.contact_email), ...mail });
       }
