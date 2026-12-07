@@ -4,10 +4,14 @@
 //
 //  { action: "save", client_id, token } → { ok, merchant, stores, currency } (équipe ou client du dossier)
 //  { action: "remove", client_id }      → { ok } : connexion, jeton, reçus et chiffres Loyverse retirés du dossier
+//  { action: "sites", client_id, sites: string[] | null } → { ok, sites } (équipe) : magasins retenus pour ce dossier
+//     (null = tous, par défaut). La lecture repart du début (13 mois) pour ranger chaque reçu sous son magasin et
+//     recalculer tous les mois avec ce choix.
 
 import { corsHeaders, json } from "../_shared/cors.ts";
 import { requireDossierAccess } from "../_shared/guard.ts";
 import { cleanToken, LOYVERSE_SOURCE } from "../_shared/loyverse.ts";
+import { chosenSites } from "../_shared/posFacts.ts";
 import { LoyverseError, loyverseMerchant } from "../_shared/loyverseApi.ts";
 
 Deno.serve(async (req) => {
@@ -25,6 +29,21 @@ Deno.serve(async (req) => {
       await admin.from("src_pos_sales").delete().eq("client_id", client_id).eq("source", LOYVERSE_SOURCE);
       await admin.from("std_facts").delete().eq("client_id", client_id).eq("source", LOYVERSE_SOURCE);
     };
+
+    if (body.action === "sites") {
+      if (!guard.staff) return json({ error: "Le choix des magasins est réservé au cabinet." }, 403);
+      const { data: conn } = await admin.from("src_connections").select("id, meta").eq("client_id", client_id).eq("provider", "loyverse").maybeSingle();
+      if (!conn) return json({ error: "Aucune caisse Loyverse reliée à ce dossier." }, 404);
+      const meta = (conn.meta as Record<string, unknown> | null) ?? {};
+      const stores = Array.isArray(meta.stores) ? meta.stores as { id: string; name: string }[] : [];
+      const known = new Set(stores.map((x) => String(x.id)));
+      if (Array.isArray(body.sites) && body.sites.some((x: unknown) => !known.has(String(x)))) return json({ error: "Magasin inconnu de ce compte Loyverse : relance la synchro pour relire la liste." }, 400);
+      const sites = chosenSites(body.sites, stores);
+      // Lecture reprise du début : chaque reçu est rangé sous son magasin, puis tous les mois sont recalculés.
+      const { error } = await admin.from("src_connections").update({ meta: { ...meta, sites }, sync_cursor: null }).eq("id", conn.id);
+      if (error) throw error;
+      return json({ ok: true, sites });
+    }
 
     if (body.action === "remove") {
       const { data: olds } = await admin.from("src_connections").select("id").eq("client_id", client_id).eq("provider", "loyverse");
@@ -44,12 +63,13 @@ Deno.serve(async (req) => {
       const { data: taken } = await admin.from("src_connections").select("client_id").eq("provider", "loyverse").eq("external_account_id", m.id).neq("client_id", client_id).maybeSingle();
       if (taken) return json({ error: "Ce compte Loyverse est déjà relié à un autre dossier." }, 409);
       // Un compte Loyverse par dossier : un autre compte remplace l'ancien, avec ses reçus et ses chiffres.
-      const { data: olds } = await admin.from("src_connections").select("id, external_account_id").eq("client_id", client_id).eq("provider", "loyverse");
+      const { data: olds } = await admin.from("src_connections").select("id, external_account_id, meta").eq("client_id", client_id).eq("provider", "loyverse");
       const stale = (olds ?? []).filter((o: { external_account_id: string | null }) => o.external_account_id !== m.id);
       if (stale.length) await purge(stale.map((o: { id: string }) => o.id));
-      const keep = (olds ?? []).find((o: { external_account_id: string | null }) => o.external_account_id === m.id) as { id: string } | undefined;
+      const keep = (olds ?? []).find((o: { external_account_id: string | null }) => o.external_account_id === m.id) as { id: string; meta: Record<string, unknown> | null } | undefined;
+      // Même compte recollé (jeton renouvelé) : le choix des magasins et le contrôle des reçus restent.
       const row = { client_id, provider: "loyverse", nango_connection_id: null, external_account_id: m.id, scopes: ["personal_access_token"], status: "active", last_error: null,
-        meta: { business_name: m.name, country: m.country, currency: m.currency, stores: m.stores } };
+        meta: { ...(keep?.meta ?? {}), business_name: m.name, country: m.country, currency: m.currency, stores: m.stores } };
       const { data: saved, error: se } = keep
         ? await admin.from("src_connections").update(row).eq("id", keep.id).select("id").single()
         : await admin.from("src_connections").insert({ ...row, sync_cursor: null }).select("id").single();
@@ -59,7 +79,7 @@ Deno.serve(async (req) => {
       return json({ ok: true, merchant: m.name, stores: m.stores.map((s) => s.name), currency: m.currency });
     }
 
-    return json({ error: "action inconnue (save | remove)" }, 400);
+    return json({ error: "action inconnue (save | sites | remove)" }, 400);
   } catch (e) {
     console.error("loyverse-connect:", e);
     return json({ error: e instanceof Error ? e.message : String(e) }, 500);

@@ -53,6 +53,8 @@ export type PosSaleRow = {
   // Contrôle de lecture du ticket (cohérence d'une pièce) : « ok », « tips » (total = CA net + taxes + pourboires),
   // « ecart » (les montants du ticket ne se recoupent pas) ou « sans_lignes » (Loyverse : reçu sans détail).
   read_check?: string | null;
+  // Site (magasin) du ticket quand la caisse en gère plusieurs sous un même compte (Loyverse : store_id).
+  site?: string | null;
 };
 
 // Journée d'exploitation d'un instant, dans le fuseau du restaurant.
@@ -136,4 +138,13 @@ export function mergeMonthChecks(prev: unknown, months: string[], fresh: Record<
   for (const [p, c] of kept) if (/^\d{4}-\d{2}-01$/.test(p) && p >= floor && !redone.has(p) && c && typeof c === "object") out[p] = c;
   for (const [p, c] of Object.entries(fresh)) if (redone.has(p) && p >= floor) out[p] = c;
   return Object.fromEntries(Object.entries(out).sort(([a], [b]) => a.localeCompare(b)));
+}
+
+// Sites retenus d'une connexion (src_connections.meta.sites) : null = tous (par défaut). Seuls les identifiants encore
+// connus du compte (meta.stores) comptent ; une liste vide ou devenue sans objet revient à « tous ».
+export function chosenSites(sites: unknown, known: { id: string }[] | null | undefined): string[] | null {
+  if (!Array.isArray(sites)) return null;
+  const ids = new Set((known ?? []).map((k) => String(k.id)));
+  const kept = [...new Set(sites.map(String))].filter((s) => ids.has(s));
+  return kept.length && kept.length < ids.size ? kept.sort() : null;
 }
