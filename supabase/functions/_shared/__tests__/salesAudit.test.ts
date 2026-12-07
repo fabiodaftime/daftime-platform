@@ -287,6 +287,26 @@ describe("cycle ventes : pièces manquantes, jamais bloquant", () => {
   });
 });
 
+describe("cycle ventes : tickets d'une caisse lue ticket par ticket (Eats365, Loyverse, C10)", () => {
+  const base = { v: { ca: 100000 }, period: PERIOD, pieces: [], moves: [], hasBank: false, money };
+  it("chaque ticket se recoupe : le test tourne et concorde, cohérence d'une pièce", () => {
+    const c = salesAudit({ ...base, posChecks: [{ source: "Eats365", lus: 812, ecarts: 0, sans_lignes: 0, exemples: [] }] }).controls.find((x) => x.id === "pos_tickets")!;
+    expect(c).toMatchObject({ status: "ok", cycle: "ventes", nature: "interne", sources: [{ file: "Caisse Eats365 (connecteur)", kind: "pos" }] });
+    expect(c.detail).toMatch(/812 tickets lus un par un, chaque total se recoupe avec ses lignes/);
+  });
+  it("des tickets ne se recoupent pas : à expliquer (pas un écart chiffré), avec des exemples et la piste de la règle de calcul", () => {
+    const c = salesAudit({ ...base, posChecks: [{ source: "Loyverse", lus: 400, ecarts: 3, sans_lignes: 2, exemples: ["R-1", "R-2", "R-3", "R-4"] }] }).controls.find((x) => x.id === "pos_tickets")!;
+    expect(c).toMatchObject({ status: "ecart", soft: true });
+    expect(c.gap).toBeUndefined();
+    expect(c.detail).toMatch(/3 tickets sur 400 dont le total ne se recoupe pas avec ses lignes \(par exemple R-1, R-2, R-3\)/);
+    expect(c.detail).toMatch(/2 tickets sans lignes d'articles/);
+    expect(c.action).toMatch(/règle de calcul du CA de la caisse/);
+  });
+  it("aucun ticket lu ce mois : pas de test", () => {
+    expect(salesAudit({ ...base, posChecks: [{ source: "Eats365", lus: 0, ecarts: 0, sans_lignes: 0, exemples: [] }] }).controls.find((x) => x.id === "pos_tickets")).toBeUndefined();
+  });
+});
+
 describe("repères des modes de paiement", () => {
   it("demandés aux rapports de caisse et aux documents non classés, pas aux autres", () => {
     expect(salesAuxLines("pos").map((l) => l.id)).toEqual(["_tender_cards", "_tender_cash", "_tender_other"]);

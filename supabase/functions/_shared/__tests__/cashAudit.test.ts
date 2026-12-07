@@ -109,6 +109,25 @@ describe("cycle trésorerie — relevés", () => {
   });
 });
 
+describe("cycle trésorerie — relevés sans soldes (ancien contrôle « Trésorerie vs flux bancaire », C34)", () => {
+  // Mouvements du mois : +301 210 net sur les deux comptes. Trésorerie déclarée 600 000 → 901 210.
+  it("la trésorerie retenue suit les mouvements du mois : concorde, et la continuité reste non couverte", () => {
+    const r = run((w) => { w.noStatements = true; w.v = { ...w.v, cash_start: 600000, cash_end: 901210 }; });
+    expect(r.get("cash")).toMatchObject({ status: "ok", cycle: "tresorerie" });
+    expect(r.get("cash")!.detail).toMatch(/= mouvements du mois sur les relevés \(301210 HKD\)/);
+    expect(r.get("bank_roll")).toBeUndefined();
+    expect(r.notCovered.map((n) => n.missing)).toContain("un relevé bancaire qui porte les soldes (seuls les mouvements sont connus)");
+  });
+  it("un compte manque : écart chiffré", () => {
+    const r = run((w) => { w.noStatements = true; w.v = { ...w.v, cash_start: 600000, cash_end: 951210 }; });
+    expect(r.get("cash")).toMatchObject({ status: "ecart", gap: 50000 });
+    expect(r.get("cash")!.action).toMatch(/Un compte manque aux relevés/);
+  });
+  it("trésorerie de début inconnue : pas de contrôle, rien d'inventé", () => {
+    expect(run((w) => { w.noStatements = true; }).get("cash")).toBeUndefined();
+  });
+});
+
 describe("cycle trésorerie — virements entre comptes", () => {
   it("la contrepartie manque alors que les deux comptes sont au dossier", () => {
     const c = run((w) => { w.moves = w.moves.filter((m) => !/TRANSFER FROM/.test(m[2])); }).get("bank_transfers")!;

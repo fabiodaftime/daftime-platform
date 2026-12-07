@@ -57,8 +57,11 @@ export function QualityCheck({ data, period, prevMonths, decisions, activity, fi
   const toCheck = rows.filter((r) => toCheckIds.has(r.id));
   const decided = rows.filter(isDecided);
   const ca = rows.find((r) => r.id === 'ca')?.value;
-  const prevRows = prevMonths[0] ? rowsOf(prevMonths[0].data) : [];
-  const drifts = prevMonths[0] ? monthDrift(rows, prevRows, { ca: typeof ca === 'number' ? ca : null }) : [];
+  // Le détecteur unique des variations (C34) : la moyenne des mois précédents lus (3 au plus), le seuil du dossier. Le
+  // contrôle « Mois vs mois précédent » et la revue des ratios de l'audit approfondi lisent la même règle.
+  const past = prevMonths.slice(0, 3);
+  const drifts = past.length ? monthDrift(rows, past.map((m) => rowsOf(m.data)), { ca: typeof ca === 'number' ? ca : null, threshold: verdict?.materiality?.overall ?? null }) : [];
+  const versus = past.length > 1 ? `la moyenne de ${past.map((m) => monthShort(m.period)).reverse().join(', ')}` : past[0] ? monthShort(past[0].period) : '';
   const history = prevMonths.slice(0, 3).map((m) => ({ period: m.period, byId: new Map(rowsOf(m.data).map((r) => [r.id, r.value])) })).reverse();
   const documents = (data?.meta?.documents ?? []) as { file: string; kind?: string | null; lines?: string[] }[];
   const unread = (data?.meta?.unread ?? []) as { file: string; reason: string }[];
@@ -130,11 +133,11 @@ export function QualityCheck({ data, period, prevMonths, decisions, activity, fi
 
       {/* Variations inhabituelles */}
       <Block icon={<TrendingUp className="w-4 h-4" />} title="Variations à regarder"
-        hint={prevMonths[0] ? <>Ce que le client remarquera en premier : les postes qui bougent nettement par rapport à {monthShort(prevMonths[0].period)}. Une hausse réelle se garde ; une erreur de lecture se corrige dans Données.</> : undefined}>
+        hint={prevMonths[0] ? <>Ce que le client remarquera en premier : les postes qui bougent nettement par rapport à {versus} (même règle que le contrôle « Mois vs mois précédent » et la revue des ratios). Une hausse réelle se garde ; une erreur de lecture se corrige dans Données.</> : undefined}>
         {!prevMonths[0]
           ? <p className="text-sm text-muted-foreground">Pas de mois précédent lu pour ce dossier : la comparaison sera possible le mois prochain.</p>
           : !drifts.length
-            ? <p className="text-sm text-[hsl(var(--good))] flex items-center gap-1.5"><CheckCircle2 className="w-4 h-4" />Aucune variation inhabituelle par rapport à {monthShort(prevMonths[0].period)}.</p>
+            ? <p className="text-sm text-[hsl(var(--good))] flex items-center gap-1.5"><CheckCircle2 className="w-4 h-4" />Aucune variation inhabituelle par rapport à {versus}.</p>
             : (
               <div className="border rounded-lg overflow-x-auto">
                 <table className="w-full text-sm">

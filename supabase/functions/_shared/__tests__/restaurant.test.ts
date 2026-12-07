@@ -356,19 +356,12 @@ describe("repères, secteur et vocabulaire", () => {
 
 describe("contrôles croisés d'un restaurant", () => {
   const ctl = runControls(nov, oct, [], CURRENCY, { activity: "restaurant" });
-  it("contrôles du métier, aucun contrôle e-commerce", () => {
+  it("contrôles du métier, aucun contrôle e-commerce ; ceux que les cycles font ne sont plus ici (C34)", () => {
     const ids = ctl.map((c) => c.id);
-    expect(ids).toEqual(["cash", "cash_in", "food_cost", "payroll", "ticket", "rent", "history"]);
+    // Trésorerie, encaissements, matières, loyer, sorties de banque et variations : cycles d'audit et recoupements.
+    expect(ids).toEqual(["payroll", "ticket"]);
     expect(JSON.stringify(ctl)).not.toMatch(/Shopify|3PL|shop\b/);
-    expect(ctl.find((c) => c.id === "food_cost")!.status).toBe("ok");
     expect(ctl.find((c) => c.id === "ticket")!.status).toBe("ok");
-    expect(ctl.find((c) => c.id === "rent")!.status).toBe("ok");
-  });
-  it("matières anormalement basses et loyer manquant signalés", () => {
-    const x = runControls({ ...nov, food_cost: 120_000, rent: undefined }, oct, [], CURRENCY, { activity: "restaurant" });
-    expect(x.find((c) => c.id === "food_cost")).toMatchObject({ status: "ecart" });
-    expect(x.find((c) => c.id === "food_cost")!.action).toMatch(/factures fournisseurs manquent/);
-    expect(x.find((c) => c.id === "rent")).toMatchObject({ status: "non_controlable" });
   });
   it("indice de fiabilité : complétude jugée sur les postes du restaurant", () => {
     expect(reliabilityIndex(nov, ctl, [], "restaurant").missing).toEqual([]);

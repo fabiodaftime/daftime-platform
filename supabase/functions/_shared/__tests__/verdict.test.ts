@@ -124,9 +124,11 @@ describe("recoupements des chiffres", () => {
     const rows = [R("rent", 232_000), R("cash_start", 100_000)];
     const prev = [[R("rent", 200_000), R("cash_end", 90_000)]];
     const all = rowChecks({ rows, period: "2026-11-01", prev, currency: "HKD", t: m });
-    expect(all.map((c) => c.id).sort()).toEqual(["cash_continuity", "rent_stable"]);
+    expect(all.map((c) => c.id).sort()).toEqual(["cash_continuity", "history", "rent_stable"]);
     const done = rowChecks({ rows, period: "2026-11-01", prev, currency: "HKD", t: m, engine: [{ id: "rent_notice", status: "ok" }, { id: "bank_roll", status: "ecart" }] });
-    expect(done).toHaveLength(0);
+    expect(done.map((c) => c.id)).toEqual(["history"]);
+    // Un mois rangé avant le détecteur unique garde son ancien contrôle « history » : pas de second.
+    expect(rowChecks({ rows, period: "2026-11-01", prev, currency: "HKD", t: m, engine: [{ id: "rent_notice", status: "ok" }, { id: "bank_roll", status: "ok" }, { id: "history", status: "non_controlable" }] })).toHaveLength(0);
   });
   it("un ratio hors bornes est une variation à expliquer, jamais cumulée dans les écarts", () => {
     const rows = [R("ca", 1_000_000), R("payment_fees", 80_000)];

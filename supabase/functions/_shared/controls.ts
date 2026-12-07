@@ -144,7 +144,7 @@ export function crossSourceControls(v: V, kept: ParsedExtract[], currency: strin
 }
 
 function runSectorControls(v: V, prev: V | null, kept: ParsedExtract[], currency: string, extra: { cogsMissing?: number; activity?: string }): Control[] {
-  if (sectorOf(extra.activity) === "restaurant") return runRestaurantControls(v, prev, kept, currency);
+  if (sectorOf(extra.activity) === "restaurant") return runRestaurantControls(v, prev, currency);
   const eur = (x: number) => new Intl.NumberFormat("fr-FR", { style: "currency", currency, maximumFractionDigits: 0 }).format(x);
   const pct = (x: number) => `${Math.round(x)} %`;
   const eur2 = (x: number) => new Intl.NumberFormat("fr-FR", { style: "currency", currency, maximumFractionDigits: 2 }).format(x);
@@ -265,68 +265,26 @@ function runSectorControls(v: V, prev: V | null, kept: ParsedExtract[], currency
       ...(jump ? { action: "Hausse des retours : regarde les produits concernés (page « Produits & retours ») — guide des tailles, description, qualité." } : {}) });
   }
 
-  // 7) Mois vs historique : poste qui bouge de plus de 40 % sans cause identifiée.
-  if (prev) {
-    const KEYS: [string, string][] = [["ca", "CA"], ["cogs", "coût des marchandises"], ["shipping_cost", "logistique"], ["ads_total", "pub"],
-      ["payroll", "salaires"], ["other_opex", "autres charges"], ["platform_fees", "outils"]];
-    const moves = KEYS.map(([k, l]) => { const a = n(k), b = num(prev[k]); return a != null && b != null && Math.abs(b) >= 500 ? { l, d: (a / b - 1) * 100, a, b } : null; })
-      .filter((x): x is { l: string; d: number; a: number; b: number } => !!x && Math.abs(x.d) > 40);
-    out.push({ id: "history", label: "Mois vs mois précédent", status: moves.length ? "ecart" : "ok",
-      detail: moves.length ? moves.map((m) => `${m.l} ${m.d >= 0 ? "+" : ""}${pct(m.d)} (${eur(m.b)} → ${eur(m.a)})`).join(" · ") : "Aucun poste ne bouge de plus de 40 %.",
-      ...(moves.length ? { action: "Vérifie la cause (saisonnalité, pièce manquante ou en double, nouvelle charge) et note-la en commentaire." } : {}) });
-  } else out.push({ id: "history", label: "Mois vs mois précédent", status: "non_controlable", detail: "Pas de mois précédent standardisé.", action: "Standardise le mois précédent (bouton « Tous les mois »)." });
+  // Mois vs mois précédent : le détecteur unique des variations (dataGuide.monthDrift), rangé par rowChecks (C34).
 
   return out;
 }
 
-// CONTRÔLES D'UN RESTAURANT : ce qu'un directeur financier du secteur vérifie avant d'envoyer un rapport —
-// trésorerie recoupée au relevé, ventes recoupées aux encaissements, ratios matières et personnel plausibles,
-// ticket moyen cohérent, loyer stable, postes qui bougent sans raison.
-function runRestaurantControls(v: V, prev: V | null, kept: ParsedExtract[], currency: string): Control[] {
+// CONTRÔLES D'UN RESTAURANT hors cycles d'audit : les deux vraisemblances que les cycles ne font pas (personnel sur le
+// CA, ticket moyen d'un mois à l'autre). Une seule génération de contrôles (audit de production C34) : la trésorerie
+// face au relevé (bank_roll, ou cash quand les relevés n'ont pas de soldes), les encaissements (bank_receipts et les
+// tests des ventes), les matières (cost_family), le loyer (rent_notice, rent_stable), les sorties de banque
+// (bank_unusual) et les variations (history, détecteur unique) sont faits par les cycles et les recoupements.
+function runRestaurantControls(v: V, prev: V | null, currency: string): Control[] {
   const money = (x: number) => { try { return new Intl.NumberFormat("fr-FR", { style: "currency", currency, maximumFractionDigits: 0 }).format(x); } catch { return `${Math.round(x).toLocaleString("fr-FR")} ${currency}`; } };
   const pct = (x: number) => `${Math.round(x)} %`;
   const dec1 = (x: number) => x.toLocaleString("fr-FR", { maximumFractionDigits: 1 });
   const n = (k: string) => num(v[k]);
   const pv = (k: string) => (prev ? num(prev[k]) : null);
   const out: Control[] = [];
+  const ca = n("ca");
 
-  // 1) Trésorerie vs flux net du relevé.
-  const netFlow = auxOf(kept, "netFlow");
-  if (n("cash_end") == null || n("cash_start") == null) out.push({ id: "cash", label: "Trésorerie vs flux bancaire", status: "non_controlable", detail: "Trésorerie de début et de fin de mois inconnues.", action: "Dépose les relevés bancaires du mois avec le solde de chaque compte." });
-  else if (netFlow == null) out.push({ id: "cash", label: "Trésorerie vs flux bancaire", status: "non_controlable", detail: "Pas de relevé bancaire complet du mois.", action: "Dépose le relevé bancaire complet du mois, pour chaque compte." });
-  else {
-    const variation = n("cash_end")! - n("cash_start")!, gap = variation - netFlow;
-    const ok = Math.abs(gap) <= Math.max(500, Math.abs(n("cash_start")!) * 0.01);
-    out.push({ id: "cash", label: "Trésorerie vs flux bancaire", status: ok ? "ok" : "ecart",
-      detail: `Variation de trésorerie ${money(variation)} vs flux net du relevé ${money(netFlow)}${ok ? "." : ` : écart ${money(gap)}.`}`,
-      ...(ok ? {} : { gap: Math.round(gap * 100) / 100, action: "Un compte manque au relevé (compte du terminal de paiement, compte des plateformes de livraison, caisse espèces) ou un compte du relevé n'est pas dans la trésorerie." }) });
-  }
-
-  // 2) Ventes vs encaissements : cartes versées à J+1 ou J+2, plateformes de livraison à la semaine, espèces déposées ou non.
-  const inflow = auxOf(kept, "inflow"), ca = n("ca");
-  if (ca == null || inflow == null) out.push({ id: "cash_in", label: "Ventes vs encaissements", status: "non_controlable",
-    detail: ca == null ? "CA du mois inconnu." : "Encaissements du mois inconnus.",
-    action: ca == null ? "Dépose le rapport de caisse du mois." : "Dépose le relevé bancaire complet du mois." });
-  else {
-    const net = ca - (n("delivery_fees") ?? 0) - (n("payment_fees") ?? 0);
-    const ratio = net > 0 ? inflow / net : 0, ok = ratio >= 0.85 && ratio <= 1.2;
-    out.push({ id: "cash_in", label: "Ventes vs encaissements", status: ok ? "ok" : "ecart",
-      detail: `Encaissements ${money(inflow)} pour ${money(net)} de CA net de commissions (${pct(ratio * 100)}).`,
-      ...(ok ? {} : { action: ratio < 0.85
-        ? "Ventes non retrouvées en banque : espèces non déposées, reversement d'une plateforme de livraison en attente, compte du terminal de paiement absent des relevés."
-        : "Encaissements supérieurs aux ventes : taxes et service charge compris dans les encaissements, apport, prêt ou virement interne compté comme encaissement ?" }) });
-  }
-
-  // 3) Ratio matières plausible (15 à 50 % du CA).
-  const fc = n("food_cost");
-  if (fc == null || !ca) out.push({ id: "food_cost", label: "Matières vs CA", status: "non_controlable", detail: "Coût des matières inconnu.", action: "Dépose les factures fournisseurs matières du mois (ou les relevés bancaires pour reconstituer les achats)." });
-  else {
-    const r = (fc / ca) * 100, ok = r >= 15 && r <= 50;
-    out.push({ id: "food_cost", label: "Matières vs CA", status: ok ? "ok" : "ecart", detail: `Matières ${money(fc)} pour ${money(ca)} de CA (${dec1(r)} %).`,
-      ...(ok ? {} : { action: r < 15 ? "Ratio très bas : des factures fournisseurs manquent probablement, ou des achats sont classés ailleurs." : "Ratio très élevé : achat groupé pour plusieurs mois, stock constitué, facture en double, ou CA incomplet ?" }) });
-  }
-
-  // 4) Ratio personnel plausible (15 à 50 % du CA).
+  // 1) Ratio personnel plausible (15 à 50 % du CA).
   const pay = n("payroll");
   if (pay == null || !ca) out.push({ id: "payroll", label: "Personnel vs CA", status: "non_controlable", detail: "Coût du personnel inconnu.", action: "Dépose le journal de paie ou le récapitulatif des salaires du mois (charges et MPF compris)." });
   else {
@@ -335,7 +293,7 @@ function runRestaurantControls(v: V, prev: V | null, kept: ParsedExtract[], curr
       ...(ok ? {} : { action: r < 15 ? "Ratio très bas : charges patronales, extras ou une partie de l'équipe manquent probablement." : "Ratio très élevé : prime, solde de tout compte, double paie, ou CA incomplet ?" }) });
   }
 
-  // 5) Ticket moyen cohérent d'un mois à l'autre (un saut signale un nombre de couverts ou un CA mal lu).
+  // 2) Ticket moyen cohérent d'un mois à l'autre (un saut signale un nombre de couverts ou un CA mal lu).
   const cov = n("covers");
   if (cov == null || !ca || cov <= 0) out.push({ id: "ticket", label: "Couverts et ticket moyen", status: "non_controlable", detail: "Nombre de couverts inconnu.", action: "Dépose le rapport de caisse avec le nombre de couverts du mois." });
   else {
@@ -350,36 +308,6 @@ function runRestaurantControls(v: V, prev: V | null, kept: ParsedExtract[], curr
         ...(ok ? {} : { action: "Saut du ticket moyen : couverts comptés autrement (tables au lieu de couverts, livraison incluse), changement de carte, ou CA partiel ?" }) });
     }
   }
-
-  // 6) Loyer stable (une échéance manquante ou payée d'avance fausse le résultat du mois).
-  const rent = n("rent"), prent = pv("rent");
-  if (rent == null) out.push({ id: "rent", label: "Loyer du mois", status: "non_controlable", detail: "Loyer inconnu.", action: "Dépose le bail ou le dernier avis de loyer (loyer, charges, part variable)." });
-  else if (prent == null || prent <= 0) out.push({ id: "rent", label: "Loyer du mois", status: "non_controlable", detail: `${money(rent)} ce mois ; pas de mois précédent pour comparer.` });
-  else {
-    const d = (rent / prent - 1) * 100, ok = Math.abs(d) <= 10;
-    out.push({ id: "rent", label: "Loyer du mois", status: ok ? "ok" : "ecart", detail: `${money(rent)} vs ${money(prent)} le mois précédent (${d >= 0 ? "+" : ""}${pct(d)}).`,
-      ...(ok ? {} : { action: d > 0 ? "Hausse : trimestre payé d'avance, régularisation de charges, part variable sur le CA, ou échéance comptée deux fois ?" : "Baisse : échéance non payée ou non lue ce mois, franchise de loyer ?" }) });
-  }
-
-  // 7) Débits bancaires qualifiés.
-  const debits = auxOf(kept, "totalDebits"), unq = auxOf(kept, "unqualifiedTotal") ?? 0;
-  if (debits != null && debits > 0) {
-    const share = (1 - unq / debits) * 100, ok = share >= 90;
-    out.push({ id: "debits", label: "Débits bancaires qualifiés", status: ok ? "ok" : "ecart",
-      detail: `${pct(share)} des débits classés (${money(unq)} à qualifier).`,
-      ...(ok ? {} : { action: "Valide les propositions dans « Contreparties » (onglet Données)." }) });
-  }
-
-  // 8) Mois vs mois précédent : poste qui bouge de plus de 40 %.
-  if (prev) {
-    const KEYS: [string, string][] = [["ca", "CA"], ["food_cost", "matières"], ["payroll", "personnel"], ["energy", "énergie"], ["delivery_fees", "commissions de livraison"], ["other_opex", "autres charges"], ["covers", "couverts"]];
-    const moves = KEYS.map(([k, l]) => { const a = n(k), b = num(prev[k]); return a != null && b != null && Math.abs(b) >= 500 ? { k, l, d: (a / b - 1) * 100, a, b } : null; })
-      .filter((x): x is { k: string; l: string; d: number; a: number; b: number } => !!x && Math.abs(x.d) > 40);
-    const show = (m: { k: string; a: number; b: number }) => m.k === "covers" ? `${Math.round(m.b).toLocaleString("fr-FR")} → ${Math.round(m.a).toLocaleString("fr-FR")}` : `${money(m.b)} → ${money(m.a)}`;
-    out.push({ id: "history", label: "Mois vs mois précédent", status: moves.length ? "ecart" : "ok",
-      detail: moves.length ? moves.map((m) => `${m.l} ${m.d >= 0 ? "+" : ""}${pct(m.d)} (${show(m)})`).join(" · ") : "Aucun poste ne bouge de plus de 40 %.",
-      ...(moves.length ? { action: "Vérifie la cause (saison, fermeture, pièce manquante ou en double, nouvelle charge) et note-la en commentaire." } : {}) });
-  } else out.push({ id: "history", label: "Mois vs mois précédent", status: "non_controlable", detail: "Pas de mois précédent standardisé.", action: "Standardise le mois précédent (bouton « Tous les mois »)." });
 
   return out;
 }

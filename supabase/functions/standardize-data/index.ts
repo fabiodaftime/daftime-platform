@@ -47,7 +47,7 @@ import { carriesItemCosts, materialAuxLines } from "../_shared/materialsCross.ts
 import { PERFILE_SYSTEM, contextText, readingKeyText, readingParams } from "../_shared/pieceReading.ts";
 import { itemCostsFromTable } from "../_shared/itemCosts.ts";
 import { FACTS_VERSION, pieceFacts } from "../_shared/pieceFacts.ts";
-import { salesAuxLines } from "../_shared/salesAudit.ts";
+import { salesAuxLines, type PosTicketCheck } from "../_shared/salesAudit.ts";
 import { chargesAuxLines } from "../_shared/chargesAudit.ts";
 import { aiSharedProposal, CLASSIFY_SYSTEM, CLASSIFY_TOOL, classifyUserText, mergeRules, normMatch, sanitizeClassified, SHARED_APPLIED, splitByConfidence, toClassify,
   CP_CATEGORY_LABELS, type BankRule, type CpCategory, type Proposal } from "../_shared/counterparties.ts";
@@ -770,11 +770,21 @@ Deno.serve(async (req) => {
         const { data: ev } = await admin.from("client_cash_events").select("label, amount, direction, first_date, every_months, until_date, spread_months").eq("client_id", client_id);
         cashEvents = ((ev ?? []) as CashEvent[]).map((e) => ({ ...e, amount: Number(e.amount) }));
       } catch (e) { console.warn("échéances du dossier (recoupements) :", e instanceof Error ? e.message : String(e)); }
+      // Caisses lues ticket par ticket (Eats365, Loyverse) : le contrôle des tickets du mois, gardé sur la connexion à chaque
+      // synchro, entre dans les tests des ventes (C10). Une lecture impossible ne fait que le priver.
+      const posChecks: PosTicketCheck[] = [];
+      if (sectorTable) try {
+        const { data: pc } = await admin.from("src_connections").select("provider, meta").eq("client_id", client_id).in("provider", ["eats365", "loyverse"]).eq("status", "active");
+        for (const c of pc ?? []) {
+          const ch = ((c.meta as { read_checks?: Record<string, Omit<PosTicketCheck, "source">> } | null)?.read_checks ?? {})[`${period.slice(0, 7)}-01`];
+          if (ch && Number(ch.lus) > 0) posChecks.push({ source: c.provider === "eats365" ? "Eats365" : "Loyverse", lus: Number(ch.lus), ecarts: Number(ch.ecarts) || 0, sans_lignes: Number(ch.sans_lignes) || 0, exemples: Array.isArray(ch.exemples) ? ch.exemples.map(String) : [] });
+        }
+      } catch (e) { console.warn("contrôle des tickets de caisse :", e instanceof Error ? e.message : String(e)); }
       const { controlsOut, auditCarry, reliability, coverage, failed: auditFailed } = auditMonth({ sectorTable: !!sectorTable, activity, currency, period, factor,
         merged, llmExtracts, finalized, controls, prev: prevSd ? prevSd.data : null, registryTxs: txsUsed,
         establishment: costParams?.restaurant as { service_charge_pct?: number; rent?: number } | undefined,
         pct: materialityPct(costParams), review: reviewFrom(decisionsNow, period),
-        prevMonths: prevSd ? [prevSd.data, ...older] : [], cashEvents });
+        prevMonths: prevSd ? [prevSd.data, ...older] : [], cashEvents, posChecks });
       // Un cycle d'audit qui a planté (C30) : les autres sont gardés, et le mois le dit en clair.
       if (auditFailed.length) (out.data as { flags?: unknown[] }).flags = [...(((out.data as { flags?: unknown[] }).flags) ?? []), auditFailedFlag(auditFailed)];
       // 7) TRÉSORERIE À 13 SEMAINES (registre : flux au jour) — seulement si la trésorerie de fin de mois est connue.

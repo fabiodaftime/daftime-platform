@@ -1507,7 +1507,7 @@ export default function AdminClientCockpit() {
                       costParams={(client?.cost_params ?? null) as CostParamsLite | null}
                       missingProducts={((sd as any)?.data?.meta?.cogs_missing_products ?? []) as { title: string; lines: number }[]}
                       askCash={!((sd as any)?.data?.sections ?? []).some((s: any) => (s.rows ?? []).some((r: any) => r.id === 'cash_end' && typeof r.value === 'number'))
-                        || ((sd as any)?.data?.controls ?? []).some((c: any) => c.id === 'cash' && c.status === 'ecart')}
+                        || ((sd as any)?.data?.controls ?? []).some((c: any) => (c.id === 'cash' || c.id === 'bank_roll') && c.status === 'ecart')}
                       busy={busy === 'structured'}
                       onSave={saveStructured}
                     />

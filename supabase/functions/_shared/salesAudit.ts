@@ -63,7 +63,11 @@ export type SalesAuditInput = {
   establishment?: { service_charge_pct?: number } | null;
   carry?: AuditCarry | null;
   money: (x: number) => string; t?: Thresholds | null;
+  /** Caisses lues ticket par ticket (Eats365, Loyverse) : le contrôle de lecture des tickets du mois, rangé par la
+   *  synchro sur la connexion (src_connections.meta.read_checks). */
+  posChecks?: PosTicketCheck[];
 };
+export type PosTicketCheck = { source: string; lus: number; ecarts: number; sans_lignes: number; exemples: string[] };
 
 const nrm = (s: string) => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 const sum = (xs: number[]) => Math.round(xs.reduce((a, b) => a + b, 0) * 100) / 100;
@@ -347,6 +351,25 @@ export function salesAudit(inp: SalesAuditInput): { controls: Control[]; notCove
     if (odd.length) { issues.push(`Offerts et annulations inhabituels le ${odd.slice(0, 3).map((x) => `${day(x.date)} (${pct(x.r)})`).join(", ")}, contre ${pct(med)} un jour normal`);
       actions.push("Fais justifier les offerts et annulations de ces jours (qui les a passés, pour quelle table) : c'est le premier signal d'une fraude en caisse."); }
     emit("sales_reductions", "Remises, offerts et annulations", ASSERT.exact, parts, issues, actions);
+  }
+  // 7) Caisse lue ticket par ticket (Eats365, Loyverse) : chaque ticket se recoupe-t-il avec ses lignes (ventes nettes +
+  //    taxes, arrondi, pourboires) ? Calculé à la synchro, il entre dans les tests du mois au lieu d'être jeté (C10).
+  //    Cohérence d'une pièce : sans montant, un ticket qui ne se recoupe pas s'explique (règle de calcul de la caisse
+  //    à confirmer, remise ou pourboire rendu autrement).
+  const tickets = (inp.posChecks ?? []).filter((p) => p.lus > 0);
+  if (tickets.length) {
+    const s = (n: number) => (n > 1 ? "s" : "");
+    const parts: string[] = [], issues: string[] = [], actions: string[] = [], notes: string[] = [];
+    for (const p of tickets) {
+      parts.push(`${p.source} : ${p.lus} ticket${s(p.lus)} lu${s(p.lus)} un par un${p.ecarts ? "" : p.sans_lignes ? `, ${p.lus - p.sans_lignes} se recoupent avec leurs lignes` : ", chaque total se recoupe avec ses lignes (ventes nettes + taxes)"}`);
+      if (p.ecarts) issues.push(`${p.source} : ${p.ecarts} ticket${s(p.ecarts)} sur ${p.lus} dont le total ne se recoupe pas avec ses lignes${p.exemples.length ? ` (par exemple ${p.exemples.slice(0, 3).join(", ")})` : ""}`);
+      if (p.sans_lignes) notes.push(`${p.source} : ${p.sans_lignes} ticket${s(p.sans_lignes)} sans lignes d'articles, total repris tel quel`);
+    }
+    if (issues.length) actions.push("Ouvre ces tickets dans la caisse : remise, pourboire ou arrondi rendu autrement. Si l'écart revient sur la plupart des tickets, c'est la règle de calcul du CA de la caisse qui est à confirmer.");
+    emit("pos_tickets", "Tickets de la caisse : chaque total se recoupe", ASSERT.exact, parts, issues, actions, undefined, notes);
+    const c = controls[controls.length - 1];
+    c.soft = true; c.nature = "interne";
+    c.sources = tickets.map((p) => ({ file: `Caisse ${p.source} (connecteur)`, kind: "pos" }));
   }
   // Sans modes de paiement jour par jour, les tests des encaissements s'appuient sur ceux lus par l'IA dans le rapport de
   // caisse (PDF, photo) : chaque croisement qui s'en sert le dit, le repère est à confirmer (C33).

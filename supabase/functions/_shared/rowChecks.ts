@@ -12,8 +12,9 @@ import type { Control } from "./controls.ts";
 import { FLOOR } from "./materiality.ts";
 import type { AuditCycle, Thresholds } from "./auditPlan.ts";
 import { spreadShares, type CashEvent } from "./cashEvents.ts";
+import { baseText, driftText, monthDrift } from "./variations.ts";
 
-type Row = { id: string; value: unknown; derived?: boolean };
+type Row = { id: string; value: unknown; derived?: boolean; label?: string; unit?: string };
 export interface RowChecksInput {
   rows: Row[];
   period: string;
@@ -35,6 +36,7 @@ const DONE_BY: Record<string, string[]> = { rent_stable: ["rent", "rent_notice"]
 export const ROW_CHECK_CYCLE: Record<string, AuditCycle> = {
   ca_bridge: "ventes", sales_mix: "ventes", open_days: "ventes", capacity: "ventes", psp_rate: "ventes", delivery_rate: "ventes", service_rate: "ventes",
   cash_continuity: "tresorerie", rent_lease: "charges", rent_stable: "charges", hourly_cost: "personnel", cost_per_fte: "personnel",
+  history: "ensemble",
 };
 /** Les chiffres du mois que chaque recoupement met en jeu, et ce qu'il compare quand ce n'est pas déduit des pièces. */
 export const ROW_CHECK_ORIGIN: Record<string, { rows: string[]; nature?: "croise" | "interne" | "historique" | "plausibilite"; extra?: "prev" | "dossier" }> = {
@@ -50,6 +52,8 @@ export const ROW_CHECK_ORIGIN: Record<string, { rows: string[]; nature?: "croise
   service_rate: { rows: ["service_charge", "gross_sales", "discounts", "comps"], nature: "plausibilite" },
   hourly_cost: { rows: ["payroll", "labor_hours"], nature: "historique", extra: "prev" },
   cost_per_fte: { rows: ["payroll", "headcount"], nature: "historique", extra: "prev" },
+  // Les chiffres qui bougent sont posés par le contrôle lui-même (rows), selon le mois.
+  history: { rows: [], nature: "historique", extra: "prev" },
 };
 
 const num = (v: unknown): number | null => (typeof v === "number" && isFinite(v) ? v : null);
@@ -170,6 +174,29 @@ export function rowChecks(inp: RowChecksInput): Control[] {
     const base = v("gross_sales")! - (v("discounts") ?? 0) - (v("comps") ?? 0);
     if (base > 0) ratio("service_rate", "Service charge / ventes nettes", (v("service_charge")! / base) * 100, 5, 12, "%",
       (x) => `${nf(x, 1)} % (10 % usuel sur les additions en salle, la livraison n'en porte pas).`, "service_charge", 2, 15, "Vérifie le taux appliqué et ce qui est reversé au personnel.");
+  }
+
+  // Variations d'un mois sur l'autre : le détecteur unique (variations.ts, C34), avec le seuil du dossier. Ici les
+  // chiffres LUS (montants et comptages) ; les ratios et indicateurs unitaires se lisent dans la revue des ratios de
+  // l'audit approfondi ; les montants calculés (résultat, variation de trésorerie) s'expliquent par le pont d'écarts du
+  // mois (doctrine restauration § 7) et la trésorerie à 13 semaines. Le Contrôle qualité montre le tout. Un mois rangé
+  // avant le 8 déc. 2026 garde son ancien contrôle.
+  if (!(inp.engine ?? []).some((c) => c.id === "history")) {
+    const months = inp.prev.filter((m) => m.length).slice(0, 3);
+    if (!months.length) push({ id: "history", label: "Mois vs mois précédent", status: "non_controlable", detail: "Pas de mois précédent lu : la comparaison sera possible le mois prochain." });
+    else {
+      const drifts = monthDrift(inp.rows.map((r) => ({ id: r.id, label: r.label ?? r.id, unit: r.unit, value: r.value, derived: r.derived })), months,
+        { threshold: inp.t?.overall ?? null, ca: v("ca") }).filter((d) => !d.ratio && !by.get(d.id)?.derived);
+      const fmt = (x: number, unit?: string) => (!unit || unit === currency ? fmtM(x) : `${nf(x, 1)} ${unit}`);
+      const shown = drifts.slice(0, 6).map((d) => driftText(d, fmt));
+      const vs = months.length > 1 ? `à ${baseText({ months: months.length })}` : "au mois précédent";
+      push({ id: "history", label: "Mois vs mois précédent", status: drifts.length ? "ecart" : "ok", soft: true,
+        ...(drifts.length ? { rows: drifts.map((d) => ({ id: d.id, label: d.label })) } : {}),
+        detail: drifts.length
+          ? `Face ${vs} : ${shown.join(" · ")}${drifts.length > 6 ? ` · et ${drifts.length - 6} autre${drifts.length - 6 > 1 ? "s" : ""}` : ""}.`
+          : `Aucun montant ni comptage ne bouge nettement face ${vs}.`,
+        ...(drifts.length ? { action: "Note la cause (saison, fermeture, nouvelle charge, prix) avec « Expliquer », ou corrige le chiffre s'il est mal lu (pièce manquante ou en double)." } : {}) });
+    }
   }
   return out;
 }

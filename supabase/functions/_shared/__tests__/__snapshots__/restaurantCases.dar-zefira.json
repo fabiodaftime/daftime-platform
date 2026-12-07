@@ -200,13 +200,8 @@
    "info _completeness"
   ],
   "controles": [
-   "ecart tresorerie cash (écart -58437.81)",
-   "ecart ventes cash_in",
-   "ok achats food_cost",
    "ok personnel payroll",
    "non_controlable ventes ticket",
-   "non_controlable charges rent",
-   "non_controlable ensemble history",
    "ecart ventes sales_daily (écart -63386.59)",
    "ecart ventes sales_tenders (écart -92060.82)",
    "ok ventes sales_cards",
@@ -229,16 +224,12 @@
    "ok ventes open_days",
    "ok ventes psp_rate",
    "ok ventes delivery_rate",
-   "ok ventes service_rate"
+   "ok ventes service_rate",
+   "non_controlable ensemble history"
   ],
   "preuve_des_controles": [
-   "cash · interne · trancher ← 04_Bank-statement_current-account_2026-10.pdf, 05_Bank-statement_call-account_2026-10.csv",
-   "cash_in · croise · trancher ← 01_POS_Z-report_2026-10.pdf, 04_Bank-statement_current-account_2026-10.pdf, 05_Bank-statement_call-account_2026-10.csv",
-   "food_cost · plausibilite ← 08_Purchases-and-overheads_ledger_2026-10.xlsx",
    "payroll · plausibilite ← 09_Payroll-register_2026-10.xlsx, 09b_WPS-salary-transfer-advice_2026-10.pdf",
    "ticket · historique ← 01_POS_Z-report_2026-10.pdf, Lecture du mois précédent",
-   "rent · historique ← 10_Rent_tax-invoice_Q4-2026.pdf, Lecture du mois précédent",
-   "history · historique ← Lecture du mois précédent",
    "sales_daily · interne · trancher ← 01_POS_Z-report_2026-10.pdf, 02_POS_daily-sales_2026-10.csv, 03_POS_item-sales_2026-10.csv",
    "sales_tenders · interne · trancher ← 01_POS_Z-report_2026-10.pdf, 02_POS_daily-sales_2026-10.csv, 03_POS_item-sales_2026-10.csv",
    "sales_cards · croise ← 01_POS_Z-report_2026-10.pdf, 04_Bank-statement_current-account_2026-10.pdf, 06_Card-terminal_settlement-report_2026-10.csv, 05_Bank-statement_call-account_2026-10.csv",
@@ -261,7 +252,8 @@
    "open_days · plausibilite ← 01_POS_Z-report_2026-10.pdf, 02_POS_daily-sales_2026-10.csv",
    "psp_rate · plausibilite ← 06_Card-terminal_settlement-report_2026-10.csv, 01_POS_Z-report_2026-10.pdf, 02_POS_daily-sales_2026-10.csv, 07a_Talabat_statement_2026-10.csv, 07b_Deliveroo_statement_2026-10.pdf, 07c_NoonFood_statement_2026-10.xlsx",
    "delivery_rate · plausibilite ← 07a_Talabat_statement_2026-10.csv, 07b_Deliveroo_statement_2026-10.pdf, 07c_NoonFood_statement_2026-10.xlsx, 01_POS_Z-report_2026-10.pdf, 02_POS_daily-sales_2026-10.csv",
-   "service_rate · plausibilite ← 01_POS_Z-report_2026-10.pdf, 02_POS_daily-sales_2026-10.csv"
+   "service_rate · plausibilite ← 01_POS_Z-report_2026-10.pdf, 02_POS_daily-sales_2026-10.csv",
+   "history · historique ← Lecture du mois précédent"
   ],
   "non_couverts": [
    "ventes Versements du terminal retrouvés en banque : le relevé du compte qui reçoit les versements du terminal de paiement",
@@ -274,12 +266,12 @@
    "ensemble Passage du résultat à la variation de trésorerie : le mois précédent lu avec ses pièces : encaissements en attente, dettes fournisseurs, stock, paie à verser"
   ],
   "fiabilite": {
-   "score": 85,
+   "score": 87,
    "completeness": 1,
-   "controls": 0.85,
+   "controls": 0.87,
    "classified": 1,
    "missing": [],
-   "tested": 27,
+   "tested": 24,
    "base": {
     "ca": 448887.78,
     "costs": 353483.22000000003
@@ -288,11 +280,11 @@
   },
   "couverture": {
    "cycles": [
-    "ventes ok 8 · écart 4 · non contrôlable 1 · non couvert 2",
-    "achats ok 3 · écart 1 · non contrôlable 0 · non couvert 2",
+    "ventes ok 8 · écart 3 · non contrôlable 1 · non couvert 2",
+    "achats ok 2 · écart 1 · non contrôlable 0 · non couvert 2",
     "personnel ok 2 · écart 2 · non contrôlable 0 · non couvert 1",
-    "charges ok 2 · écart 1 · non contrôlable 1 · non couvert 0",
-    "tresorerie ok 2 · écart 2 · non contrôlable 0 · non couvert 2",
+    "charges ok 2 · écart 1 · non contrôlable 0 · non couvert 0",
+    "tresorerie ok 2 · écart 1 · non contrôlable 0 · non couvert 2",
     "ensemble ok 0 · écart 0 · non contrôlable 1 · non couvert 1"
    ],
    "conclusion": "ecarts_significatifs — Écarts au-dessus du seuil"

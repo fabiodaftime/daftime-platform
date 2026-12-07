@@ -15,7 +15,7 @@ import { costKeysOf, reliabilityIndex, runControls, type Control, type Reliabili
 import { flatValues } from "./marginBridge.ts";
 import { withCustomRatios } from "./customRatios.ts";
 import { materialMeasures, splitMaterialAux, type MaterialMeasures } from "./materialsCross.ts";
-import { salesAudit, splitSalesAux, type AuditCarry } from "./salesAudit.ts";
+import { salesAudit, splitSalesAux, type AuditCarry, type PosTicketCheck } from "./salesAudit.ts";
 import { purchasesAudit } from "./purchasesAudit.ts";
 import { personnelAudit } from "./personnelAudit.ts";
 import { chargesAudit, splitChargesAux } from "./chargesAudit.ts";
@@ -87,17 +87,8 @@ export function completeMerged(merged: Merged, inp: { costParams: CostParams | n
     merged.traces.cash_start = [{ src: merged.sources.cash_start, value: prevEnd.value }];
     merged.confidence.cash_start = "manual";
   }
-  // Contrôle : une trésorerie DÉCLARÉE doit être cohérente avec le flux net du relevé bancaire du mois.
-  const flows = merged.kept.map((e) => e.aux?.netFlow as number | undefined).filter((x): x is number => typeof x === "number");
-  const netFlow = flows.length ? Math.round(flows.reduce((a, b) => a + b, 0) * 100) / 100 : undefined; // un relevé par compte : flux additionnés
-  const declared = merged.confidence.cash_end === "manual" || merged.confidence.cash_start === "manual";
-  if (declared && netFlow != null && merged.values.cash_end != null && merged.values.cash_start != null) {
-    const fe = (x: number) => Math.round(x).toLocaleString("fr-FR");
-    const variation = merged.values.cash_end - merged.values.cash_start, gap = variation - netFlow;
-    merged.flags.push(Math.abs(gap) > Math.max(500, Math.abs(merged.values.cash_start) * 0.01)
-      ? { id: "_cash_recon", severity: "warn" as const, label: `Contrôle trésorerie : variation du mois ${fe(variation)} ${currency} (fin − début déclarées) vs flux net du relevé bancaire ${fe(netFlow)} ${currency} — écart ${fe(gap)} ${currency}. Un compte manque au relevé, ou un compte du relevé n'est pas dans ta trésorerie déclarée (ex. solde Shopify Payments, carte).` }
-      : { id: "_cash_recon", severity: "info" as const, label: `Contrôle trésorerie OK : la variation déclarée correspond au flux net du relevé (${fe(netFlow)} ${currency}).` });
-  }
+  // Trésorerie déclarée face au flux du relevé : un seul affichage, le contrôle (C34). E-commerce : « cash » (controls.ts) ;
+  // restauration : « bank_roll », ou « cash » quand les relevés n'ont pas de soldes (cycle trésorerie, cashAudit.ts).
 }
 
 export type OutRow = { id: string; value?: unknown; source?: unknown; candidates?: Candidate[] };
@@ -188,6 +179,8 @@ export interface AuditMonthInput {
   /** Mois précédents (données standardisées, du plus récent au plus ancien, 3 au plus) et échéances du dossier : pour
    *  les recoupements des chiffres (coût horaire, loyer, trésorerie d'ouverture). Sans eux : le seul mois précédent. */
   prevMonths?: unknown[];
+  /** Caisses lues ticket par ticket (Eats365, Loyverse) : contrôle de lecture des tickets du mois (C10). */
+  posChecks?: PosTicketCheck[];
   cashEvents?: CashEvent[];
 }
 export interface AuditedMonth {
@@ -226,7 +219,7 @@ export function auditMonth(inp: AuditMonthInput): AuditedMonth {
   const notCovered: NotCovered[] = [];
   const failed: FailedCycle[] = [];
   // Seuil unique du dossier (C29) : le pourcentage réglé par l'équipe, pris sur le CA net du mois (à défaut, les charges).
-  const rowsNow = outRows.map((r) => ({ id: r.id, value: r.value, unit: (r as { unit?: string }).unit, derived: (r as { derived?: boolean }).derived }));
+  const rowsNow = outRows.map((r) => ({ id: r.id, value: r.value, unit: (r as { unit?: string }).unit, derived: (r as { derived?: boolean }).derived, label: (r as { label?: string }).label }));
   const base = materialityBase(rowsNow, currency);
   const m = materiality(base, inp.pct);
   // Une pièce lue par l'IA (PDF, photo) : les repères qu'elle donne aux croisements sont à confirmer, le contrôle le dit (C33).
@@ -248,7 +241,7 @@ export function auditMonth(inp: AuditMonthInput): AuditedMonth {
     });
     if (!common) { const error = failed[0].error; failed.length = 0; for (const cycle of CYCLE_ORDER) failed.push({ cycle, error }); }
     else {
-      const sales = guarded("ventes", failed, () => salesAudit({ ...common, tenders: tenders ? { ...tenders, ai: aiRead(tenders.file) } : null, establishment: inp.establishment as { service_charge_pct?: number } | undefined }));
+      const sales = guarded("ventes", failed, () => salesAudit({ ...common, tenders: tenders ? { ...tenders, ai: aiRead(tenders.file) } : null, establishment: inp.establishment as { service_charge_pct?: number } | undefined, posChecks: inp.posChecks }));
       const purchases = guarded("achats", failed, () => purchasesAudit({ ...common, materials }));
       const personnel = guarded("personnel", failed, () => personnelAudit(common));
       const rentSource = String(outRows.find((r) => r.id === "rent")?.source ?? "");
