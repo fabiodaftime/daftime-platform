@@ -66,7 +66,14 @@ export function LeadPipeline({
   onPrepareTrial?: (id: string) => Promise<string | null>;
   onOpenClient?: (clientId: string) => void;
 }) {
-  const [view, setView] = useState<View>(() => { try { return localStorage.getItem(VIEW_KEY) === 'liste' ? 'liste' : 'tableau'; } catch { return 'tableau'; } });
+  // Sans choix mémorisé : liste sur téléphone (le tableau en colonnes y défile mal), tableau ailleurs.
+  const [view, setView] = useState<View>(() => {
+    try {
+      const saved = localStorage.getItem(VIEW_KEY);
+      if (saved === 'liste' || saved === 'tableau') return saved;
+      return window.matchMedia('(max-width: 767px)').matches ? 'liste' : 'tableau';
+    } catch { return 'tableau'; }
+  });
   const gmail = useGmailCompose();   // e-mails de l'équipe : rédaction Gmail plutôt qu'Apple Mail
   const [filter, setFilter] = useState<Filter>('ouverts');   // vue Liste
   const [showClosed, setShowClosed] = useState(false);       // vue Tableau : colonnes Gagné / Perdu

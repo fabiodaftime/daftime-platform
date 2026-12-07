@@ -18,17 +18,18 @@ import {
 import { MAX_REMINDERS, isMissing, missingItems, progress, reminderText } from '../../../supabase/functions/_shared/docRequests';
 import { useGmailCompose } from '@/lib/gmail';
 import type { PieceAsk } from '../../../supabase/functions/_shared/reliability';
+import { askConfirm } from '@/components/common/ConfirmDialog';
 
 const VIA: Record<string, string> = { lien: 'déposé par le lien', espace: 'déposé depuis son espace', auto: 'fichier reconnu', equipe: "coché par l'équipe" };
 const STATUS_TONE: Record<DocStatus, string> = {
-  attendu: 'border-amber-300 bg-amber-50 text-amber-800',
-  recu: 'border-emerald-300 bg-emerald-50 text-emerald-800',
-  a_refaire: 'border-rose-300 bg-rose-50 text-rose-800',
+  attendu: 'border-warn/40 bg-warn/[0.07] text-warn',
+  recu: 'border-good/40 bg-good/[0.07] text-good',
+  a_refaire: 'border-bad/40 bg-bad/[0.07] text-bad',
   non_dispo: 'border-border bg-muted text-muted-foreground',
 };
 const ACTION: Record<DocSuggestion['action'], { label: string; tone: string }> = {
-  ajouter: { label: 'Ajouter', tone: 'bg-sky-100 text-sky-800' },
-  preciser: { label: 'Préciser', tone: 'bg-violet-100 text-violet-800' },
+  ajouter: { label: 'Ajouter', tone: 'bg-info/15 text-info' },
+  preciser: { label: 'Préciser', tone: 'bg-primary/10 text-primary' },
   pas_dispo: { label: 'Pas disponible', tone: 'bg-muted text-muted-foreground' },
 };
 const mmss = (s: number | null) => (s == null ? '' : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`);
@@ -44,9 +45,9 @@ function Suggestions({ list, busy, onAccept, onReject, templateLabel, listEmpty 
   const [req, setReq] = useState(false);
   if (!list.length) return null;
   return (
-    <div className="rounded-xl border border-violet-200 bg-violet-50/40 p-3 sm:p-4 space-y-3">
+    <div className="rounded-xl border border-primary/25 bg-primary/[0.03] p-3 sm:p-4 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2 text-sm font-medium"><Sparkles className="w-4 h-4 text-violet-600" /> Proposé par l'IA d'après le call <span className="text-muted-foreground font-normal">({list.length})</span></div>
+        <div className="flex items-center gap-2 text-sm font-medium"><Sparkles className="w-4 h-4 text-primary" /> Proposé par l'IA d'après le call <span className="text-muted-foreground font-normal">({list.length})</span></div>
         {list.length > 1 && <Button size="sm" variant="outline" className="h-7 text-xs" disabled={!!busy} onClick={() => list.forEach((s) => onAccept(s))}>Tout accepter</Button>}
       </div>
       <p className="text-xs text-muted-foreground">
@@ -91,7 +92,7 @@ function Suggestions({ list, busy, onAccept, onReject, templateLabel, listEmpty 
               </div>
             </div>
             {s.quote && (
-              <p className="text-xs text-muted-foreground italic border-l-2 border-violet-200 pl-2">
+              <p className="text-xs text-muted-foreground italic border-l-2 border-primary/25 pl-2">
                 « {s.quote} »<span className="not-italic"> · call{s.call?.started_at ? ` du ${callDay(s.call.started_at)}` : ''}{s.at_s != null ? ` à ${mmss(s.at_s)}` : ''}</span>
               </p>
             )}
@@ -111,10 +112,10 @@ function Asks({ asks, month, items, busy, onAdd }: {
   if (!asks.length) return null;
   const todo = asks.filter((a) => !askRequest(items, a.label));
   return (
-    <div className="rounded-xl border border-amber-200 bg-amber-50/40 p-3 sm:p-4 space-y-3">
+    <div className="rounded-xl border border-warn/30 bg-warn/[0.03] p-3 sm:p-4 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 text-sm font-medium">
-          <FileQuestion className="w-4 h-4 text-amber-600" /> À demander pour justifier les chiffres{month ? `, ${month}` : ''}
+          <FileQuestion className="w-4 h-4 text-warn" /> À demander pour justifier les chiffres{month ? `, ${month}` : ''}
           <span className="text-muted-foreground font-normal">({todo.length ? `${todo.length} à ajouter` : 'tout est demandé'})</span>
         </div>
         {todo.length > 1 && <Button size="sm" variant="outline" className="h-7 text-xs" disabled={busy} onClick={() => onAdd(todo)}>Tout ajouter</Button>}
@@ -131,7 +132,7 @@ function Asks({ asks, month, items, busy, onAdd }: {
                 <div className="min-w-[12rem] flex-1">
                   <span className="font-medium">{a.label}</span>
                   <span className="block text-xs text-muted-foreground">{a.note}</span>
-                  <span className="block text-xs text-amber-800 mt-0.5">Justifierait : {a.lifts.join(' · ')}</span>
+                  <span className="block text-xs text-warn mt-0.5">Justifierait : {a.lifts.join(' · ')}</span>
                 </div>
                 {r
                   ? <span className={`shrink-0 rounded-md border px-1.5 py-0.5 text-xs font-medium ${STATUS_TONE[r.status]}`}>{ASK_STATE[r.status]}</span>
@@ -231,8 +232,8 @@ export function DocRequestsPanel({ clientId, clientName, activitySlug, userId, o
           {collapsible
             ? <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="font-semibold inline-flex items-center gap-1.5 hover:text-primary">
                 <ChevronRight className={`w-4 h-4 transition-transform ${open ? 'rotate-90' : ''}`} />Demandes au client, lien de dépôt et relances
-                {sugg.length > 0 && <span className="ml-1 text-[11px] font-medium rounded-full px-1.5 py-0.5 bg-violet-100 text-violet-800">{sugg.length} proposée{sugg.length > 1 ? 's' : ''} par l'IA</span>}
-                {asksTodo.length > 0 && <span className="ml-1 text-[11px] font-medium rounded-full px-1.5 py-0.5 bg-amber-100 text-amber-800">{asksTodo.length} pièce{asksTodo.length > 1 ? 's' : ''} à demander</span>}
+                {sugg.length > 0 && <span className="ml-1 text-[11px] font-medium rounded-full px-1.5 py-0.5 bg-primary/10 text-primary">{sugg.length} proposée{sugg.length > 1 ? 's' : ''} par l'IA</span>}
+                {asksTodo.length > 0 && <span className="ml-1 text-[11px] font-medium rounded-full px-1.5 py-0.5 bg-warn/15 text-warn">{asksTodo.length} pièce{asksTodo.length > 1 ? 's' : ''} à demander</span>}
               </button>
             : <h2 className="font-semibold">Données attendues</h2>}
           {(open || !collapsible) && <p className="text-sm text-muted-foreground">Ce qu'il nous faut du client pour son tableau de bord. Il dépose par son lien, sans compte ; la liste se coche seule.</p>}
@@ -329,7 +330,7 @@ export function DocRequestsPanel({ clientId, clientName, activitySlug, userId, o
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
                   <span>{link?.last_upload_at ? `Dernier dépôt : ${day(link.last_upload_at)}` : 'Aucun dépôt par ce lien pour l\'instant.'}</span>
                   <button className="inline-flex items-center gap-1 hover:text-foreground" title="L'ancien lien cesse de marcher"
-                    onClick={() => { if (confirm('Créer un nouveau lien ? L\'ancien cessera de marcher.')) act(() => createLink(clientId, userId, lead)); }}>
+                    onClick={async () => { if (await askConfirm({ title: 'Créer un nouveau lien de dépôt ?', description: 'L’ancien lien cessera de marcher : envoie le nouveau à ton contact.', confirmLabel: 'Créer le lien' })) act(() => createLink(clientId, userId, lead)); }}>
                     <RefreshCw className="w-3 h-3" /> Nouveau lien
                   </button>
                 </div>
