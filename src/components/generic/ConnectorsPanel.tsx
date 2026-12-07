@@ -251,7 +251,7 @@ export function ConnectorsPanel({ clientId, clientMode = false }: { clientId: st
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                 <span className="font-medium">{title}</span>
                 <span className="flex flex-1 items-center gap-2 whitespace-nowrap">
-                  <span className={`text-[11px] px-1.5 py-0.5 rounded whitespace-nowrap ${st ? st.cls : 'bg-muted text-muted-foreground'}`}>{st ? st.label : 'non connectée'}</span>
+                  <span className={`text-xs px-1.5 py-0.5 rounded whitespace-nowrap ${st ? st.cls : 'bg-muted text-muted-foreground'}`}>{st ? st.label : 'non connectée'}</span>
                   {guide}
                 </span>
               </div>
@@ -273,17 +273,17 @@ export function ConnectorsPanel({ clientId, clientMode = false }: { clientId: st
                   <p>2. Coche seulement <b>Read</b> sur <b>Balances</b>, rien en Write. Jamais une clé « admin » : elle permettrait de payer et de virer.</p>
                   <p>3. Colle ici l'identifiant (Client ID) et la clé :</p>
                   <input value={keyId} onChange={(e) => setKeyId(e.target.value)} autoComplete="off" spellCheck={false} placeholder="Client ID"
-                    className="w-full h-7 rounded border bg-background px-2 font-mono text-[11px]" />
+                    className="w-full h-7 rounded border bg-background px-2 font-mono text-xs" />
                   <input value={tokenValue} onChange={(e) => setTokenValue(e.target.value)} type="password" autoComplete="new-password" spellCheck={false} placeholder="Clé API"
-                    className="w-full h-7 rounded border bg-background px-2 font-mono text-[11px]" />
+                    className="w-full h-7 rounded border bg-background px-2 font-mono text-xs" />
                   <div className="flex items-center gap-2">
                     <Button type="submit" size="sm" className="h-7" disabled={!!busy || !keyId.trim() || tokenValue.trim().length < 20}>
                       {busy === `token:${p.key}` ? <><Loader2 className="w-3.5 h-3.5 mr-1 animate-spin" />Vérification…</> : 'Relier'}
                     </Button>
-                    <button type="button" className="text-[11px] text-muted-foreground underline" onClick={() => setTokenFor(null)}>Annuler</button>
-                    <button type="button" className="ml-auto text-[11px] text-muted-foreground underline disabled:opacity-50" disabled={!!busy} onClick={() => { setTokenFor(null); void startDirect(p.key); }}>Autoriser chez Airwallex (partenaire)</button>
+                    <button type="button" className="text-xs text-muted-foreground underline" onClick={() => setTokenFor(null)}>Annuler</button>
+                    <button type="button" className="ml-auto text-xs text-muted-foreground underline disabled:opacity-50" disabled={!!busy} onClick={() => { setTokenFor(null); void startDirect(p.key); }}>Autoriser chez Airwallex (partenaire)</button>
                   </div>
-                  <p className="text-[11px] text-muted-foreground">La clé est vérifiée auprès d'Airwallex puis gardée chiffrée : elle ne sert qu'à lire les mouvements et les soldes. {clientMode ? 'Tu peux' : 'Le client peut'} la supprimer à tout moment dans Airwallex pour couper l'accès.</p>
+                  <p className="text-xs text-muted-foreground">La clé est vérifiée auprès d'Airwallex puis gardée chiffrée : elle ne sert qu'à lire les mouvements et les soldes. {clientMode ? 'Tu peux' : 'Le client peut'} la supprimer à tout moment dans Airwallex pour couper l'accès.</p>
                 </form>
               )}
               {tokenFor === p.key && p.key !== 'airwallex' && (
@@ -291,14 +291,14 @@ export function ConnectorsPanel({ clientId, clientMode = false }: { clientId: st
                   <p>1. {clientMode ? 'Dans ton' : 'Dans le'} back-office Loyverse : <a href={LOYVERSE_TOKEN_PAGE} target="_blank" rel="noreferrer" className="underline">Paramètres → Intégrations → Jetons d'accès</a>, bouton <b>+ Ajouter un jeton</b>, nom « Daftime », sans date d'expiration.</p>
                   <p>2. Copie le jeton et colle-le ici :</p>
                   <input value={tokenValue} onChange={(e) => setTokenValue(e.target.value)} autoComplete="off" spellCheck={false} placeholder="Jeton d'accès Loyverse"
-                    className="w-full h-7 rounded border bg-background px-2 font-mono text-[11px]" />
+                    className="w-full h-7 rounded border bg-background px-2 font-mono text-xs" />
                   <div className="flex items-center gap-2">
                     <Button type="submit" size="sm" className="h-7" disabled={!!busy || tokenValue.trim().length < 20}>
                       {busy === `token:${p.key}` ? <><Loader2 className="w-3.5 h-3.5 mr-1 animate-spin" />Vérification…</> : 'Relier'}
                     </Button>
-                    <button type="button" className="text-[11px] text-muted-foreground underline" onClick={() => setTokenFor(null)}>Annuler</button>
+                    <button type="button" className="text-xs text-muted-foreground underline" onClick={() => setTokenFor(null)}>Annuler</button>
                   </div>
-                  <p className="text-[11px] text-muted-foreground">Le jeton est vérifié auprès de Loyverse puis gardé chiffré : il ne sert qu'à lire les reçus. {clientMode ? 'Tu peux' : 'Le restaurant peut'} le supprimer à tout moment dans Loyverse pour couper l'accès.</p>
+                  <p className="text-xs text-muted-foreground">Le jeton est vérifié auprès de Loyverse puis gardé chiffré : il ne sert qu'à lire les reçus. {clientMode ? 'Tu peux' : 'Le restaurant peut'} le supprimer à tout moment dans Loyverse pour couper l'accès.</p>
                 </form>
               )}
               {choose?.provider === p.key && (
@@ -307,7 +307,7 @@ export function ConnectorsPanel({ clientId, clientMode = false }: { clientId: st
                   {choose.orgs.map((o) => (
                     <Button key={o.id} size="sm" variant="outline" className="h-7 justify-start" disabled={!!busy || o.disabled} onClick={() => sync(p, o.id)}>{o.name}</Button>
                   ))}
-                  <span className="text-[11px] text-muted-foreground">{p.grant ? 'Le restaurant est rattaché à ce dossier ; ses ventes sont ensuite lues à chaque synchro.' : clientMode ? 'Ton choix est gardé. Pour en changer, clique sur Reconnecter.' : 'Le choix est gardé pour les prochaines synchros. Pour en changer, reconnecte la source.'}</span>
+                  <span className="text-xs text-muted-foreground">{p.grant ? 'Le restaurant est rattaché à ce dossier ; ses ventes sont ensuite lues à chaque synchro.' : clientMode ? 'Ton choix est gardé. Pour en changer, clique sur Reconnecter.' : 'Le choix est gardé pour les prochaines synchros. Pour en changer, reconnecte la source.'}</span>
                 </div>
               )}
               <div className="mt-auto pt-1.5 flex items-center gap-2">
@@ -324,7 +324,7 @@ export function ConnectorsPanel({ clientId, clientMode = false }: { clientId: st
                   </Button>
                 )}
                 {(p.token || p.removable) && c && (
-                  <button type="button" className="ml-auto text-[11px] text-muted-foreground underline disabled:opacity-50" disabled={!!busy} onClick={() => unlink(p)}>
+                  <button type="button" className="ml-auto text-xs text-muted-foreground underline disabled:opacity-50" disabled={!!busy} onClick={() => unlink(p)}>
                     {busy === `remove:${p.key}` ? 'Suppression…' : 'Délier'}
                   </button>
                 )}

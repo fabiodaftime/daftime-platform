@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Nango from '@nangohq/frontend';
 import { supabase } from '@/integrations/supabase/client';
+import { ConnectFrame } from '@/components/layout/ConnectFrame';
 
 type State = { step: 'idle' | 'loading' | 'open' | 'done' | 'error'; text?: string; shop?: string };
 
@@ -38,21 +39,19 @@ export default function ShopifyInstall() {
   useEffect(() => { if (hasShop && !started.current) { started.current = true; start(); } }, []);
 
   return (
-    <main className="min-h-screen bg-background flex items-center justify-center p-4">
-      <div className="max-w-md w-full border rounded-xl p-6 space-y-3 bg-card">
-        <h1 className="text-lg font-semibold">Daftime × Shopify</h1>
+    <ConnectFrame provider="Shopify">
         {!hasShop && <p className="text-sm text-muted-foreground">Installe l’app Daftime depuis ton admin Shopify (lien envoyé par ton conseiller). Cette page s’ouvre ensuite automatiquement.</p>}
         {s.step === 'loading' && <p className="text-sm">Préparation de la connexion…</p>}
         {s.step === 'open' && <p className="text-sm">Autorise l’accès en lecture dans la fenêtre qui s’est ouverte{ s.shop ? ` pour ${s.shop}` : '' }.</p>}
         {s.step === 'done' && (
           <div className="space-y-2">
-            <p className="text-sm font-medium text-emerald-700">C’est connecté.</p>
+            <p className="text-sm font-medium text-good">C’est connecté.</p>
             <p className="text-sm text-muted-foreground">Ton conseiller Daftime reçoit désormais automatiquement tes chiffres de vente mensuels. Tu peux fermer cette page.</p>
           </div>
         )}
         {s.step === 'error' && (
           <div className="space-y-2">
-            <p className="text-sm text-destructive">{s.text}</p>
+            <p role="alert" className="text-sm text-bad">{s.text}</p>
             <button className="text-sm underline" onClick={start}>Réessayer</button>
           </div>
         )}
@@ -60,7 +59,6 @@ export default function ShopifyInstall() {
           Accès en lecture seule aux ventes, produits, stock et versements. Aucune donnée personnelle de tes clients n’est conservée.{' '}
           <a href="/confidentialite" className="underline">Politique de confidentialité</a>
         </p>
-      </div>
-    </main>
+    </ConnectFrame>
   );
 }

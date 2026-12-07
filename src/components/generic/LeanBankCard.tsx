@@ -88,7 +88,7 @@ export function LeanBankCard({ clientId, clientMode, conns, title, hint, guide, 
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <span className="font-medium">{title}</span>
         <span className="flex flex-1 items-center gap-2 whitespace-nowrap">
-          <span className={`text-[11px] px-1.5 py-0.5 rounded whitespace-nowrap ${active.length ? 'bg-good/15 text-good' : 'bg-muted text-muted-foreground'}`}>
+          <span className={`text-xs px-1.5 py-0.5 rounded whitespace-nowrap ${active.length ? 'bg-good/15 text-good' : 'bg-muted text-muted-foreground'}`}>
             {active.length ? `${active.length} banque${active.length > 1 ? 's' : ''} reliée${active.length > 1 ? 's' : ''}` : 'non connectée'}
           </span>
           {guide}
@@ -104,16 +104,16 @@ export function LeanBankCard({ clientId, clientMode, conns, title, hint, guide, 
               <li key={c.external_account_id ?? c.created_at} className="rounded border bg-background/70 px-2 py-1.5 flex flex-col gap-0.5">
                 <div className="flex items-center gap-2">
                   <span className="font-medium text-xs">{c.meta?.bank_name ?? 'Banque'}</span>
-                  <span className={`text-[10px] px-1 rounded ${revoked || reconnect ? 'bg-warn/15 text-warn' : 'bg-good/15 text-good'}`}>{revoked ? 'accord expiré' : reconnect ? 'à reconnecter' : 'active'}</span>
-                  <button type="button" className="ml-auto text-[11px] text-muted-foreground underline disabled:opacity-50" disabled={!!busy} onClick={() => remove(c)}>
+                  <span className={`text-xs px-1 rounded ${revoked || reconnect ? 'bg-warn/15 text-warn' : 'bg-good/15 text-good'}`}>{revoked ? 'accord expiré' : reconnect ? 'à reconnecter' : 'active'}</span>
+                  <button type="button" className="ml-auto text-xs text-muted-foreground underline disabled:opacity-50" disabled={!!busy} onClick={() => remove(c)}>
                     {busy === `remove:${c.external_account_id}` ? 'Suppression…' : 'Délier'}
                   </button>
                 </div>
-                {!!c.meta?.accounts?.length && <span className="text-[11px] text-muted-foreground">{c.meta.accounts.map((a) => a.label).join(' · ')}</span>}
-                <span className="text-[11px] text-muted-foreground">{clientMode ? 'reliée' : 'depuis'} le {day(c.created_at)} · dernière lecture {when(c.last_synced_at)}{c.meta?.consent_expires ? ` · accord jusqu'au ${day(c.meta.consent_expires)}` : ''}</span>
-                {c.last_error && <span className="text-[11px] text-destructive break-words">{clientMode && !revoked && !reconnect ? 'Un souci de lecture : ton conseiller est prévenu.' : c.last_error}</span>}
+                {!!c.meta?.accounts?.length && <span className="text-xs text-muted-foreground">{c.meta.accounts.map((a) => a.label).join(' · ')}</span>}
+                <span className="text-xs text-muted-foreground">{clientMode ? 'reliée' : 'depuis'} le {day(c.created_at)} · dernière lecture {when(c.last_synced_at)}{c.meta?.consent_expires ? ` · accord jusqu'au ${day(c.meta.consent_expires)}` : ''}</span>
+                {c.last_error && <span className="text-xs text-destructive break-words">{clientMode && !revoked && !reconnect ? 'Un souci de lecture : ton conseiller est prévenu.' : c.last_error}</span>}
                 {(revoked || reconnect) && (
-                  <Button size="sm" variant="outline" className="h-6 self-start text-[11px]" disabled={!!busy} onClick={() => connect(revoked ? null : reconnect)}>
+                  <Button size="sm" variant="outline" className="h-6 self-start text-xs" disabled={!!busy} onClick={() => connect(revoked ? null : reconnect)}>
                     {clientMode ? 'Reconnecter ma banque' : 'Reconnecter'}
                   </Button>
                 )}

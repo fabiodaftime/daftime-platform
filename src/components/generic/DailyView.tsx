@@ -17,9 +17,9 @@ const addDays = (d: Date, n: number) => { const x = new Date(d); x.setDate(x.get
 const dayLabel = (s: string) => { try { return new Date(s).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }); } catch { return s; } };
 
 function Delta({ cur, base, label }: { cur: number | null; base: number | null; label: string }) {
-  if (cur == null || base == null || base === 0) return <span className="text-[11px] text-muted-foreground">{label ? `${label} : ` : ''}{MISSING}</span>;
+  if (cur == null || base == null || base === 0) return <span className="text-xs text-muted-foreground">{label ? `${label} : ` : ''}{MISSING}</span>;
   const x = deltaOf(((cur - base) / Math.abs(base)) * 100);
-  return <span className={`text-[11px] ${deltaToneClass[x.tone]}`}>{x.text}{label ? ` ${label}` : ''}</span>;
+  return <span className={`text-xs ${deltaToneClass[x.tone]}`}>{x.text}{label ? ` ${label}` : ''}</span>;
 }
 
 function Sparkline({ values }: { values: number[] }) {
@@ -117,12 +117,12 @@ export function DailyView({ clientId, currency = 'EUR', resto = false }: { clien
           <div className="flex gap-3 mt-1"><Delta cur={m.yesterday?.ca ?? null} base={m.wow?.ca ?? null} label="vs sem. préc." /><Delta cur={m.yesterday?.ca ?? null} base={m.yoy?.ca ?? null} label="vs an dernier" /></div>
         </div>
         <div className="surface p-5">
-          <div className="text-xs text-muted-foreground flex items-center gap-1.5"><ShoppingBag className="w-3.5 h-3.5" /> {resto ? 'Couverts' : 'Commandes'} <span className="text-[10px] opacity-70">estimé</span></div>
+          <div className="text-xs text-muted-foreground flex items-center gap-1.5"><ShoppingBag className="w-3.5 h-3.5" /> {resto ? 'Couverts' : 'Commandes'} <span className="text-xs opacity-70">estimé</span></div>
           <div className="num text-[26px] leading-tight font-semibold mt-1.5">{fmtInt(m.yesterday?.orders ?? null)}</div>
           <div className="flex gap-3 mt-1"><Delta cur={m.yesterday?.orders ?? null} base={m.wow?.orders ?? null} label="vs sem. préc." /></div>
         </div>
         <div className="surface p-5">
-          <div className="text-xs text-muted-foreground flex items-center gap-1.5"><Coins className="w-3.5 h-3.5" /> Marge <span className="text-[10px] opacity-70">estimée</span></div>
+          <div className="text-xs text-muted-foreground flex items-center gap-1.5"><Coins className="w-3.5 h-3.5" /> Marge <span className="text-xs opacity-70">estimée</span></div>
           <div className="num text-[26px] leading-tight font-semibold mt-1.5">{fmtMoney(m.yesterday?.marge_estimee ?? null, currency)}</div>
           <div className="flex gap-3 mt-1"><Delta cur={m.yesterday?.marge_estimee ?? null} base={m.yoy?.marge_estimee ?? null} label="vs an dernier" /></div>
         </div>
@@ -141,7 +141,7 @@ export function DailyView({ clientId, currency = 'EUR', resto = false }: { clien
           <div><div className="text-xs text-muted-foreground">Même période, an dernier</div><div className="num text-xl font-semibold">{fmtMoney(m.caLastYear, currency)}</div><Delta cur={m.caMonth} base={m.caLastYear} label="" /></div>
         </div>
         <Sparkline values={m.spark} />
-        <div className="text-[11px] text-muted-foreground mt-1">CA des 30 derniers jours</div>
+        <div className="text-xs text-muted-foreground mt-1">CA des 30 derniers jours</div>
       </div>
 
       {/* Tendance 24 mois — barres maison (SVG/div), cohérent avec le reste du portail */}
@@ -158,7 +158,7 @@ export function DailyView({ clientId, currency = 'EUR', resto = false }: { clien
                   </div>
                 ))}
               </div>
-              <div className="flex justify-between text-[10px] text-muted-foreground mt-1.5">
+              <div className="flex justify-between text-xs text-muted-foreground mt-1.5">
                 <span>{m.monthly[0]?.m}</span><span>{m.monthly[m.monthly.length - 1]?.m}</span>
               </div>
             </>

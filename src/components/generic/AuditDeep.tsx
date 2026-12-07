@@ -13,6 +13,7 @@ import type { BenchOverride } from '../../../supabase/functions/_shared/benchmar
 import type { CashEvent } from '../../../supabase/functions/_shared/cashEvents';
 import { dateFr } from './RowDecision';
 import { SourceDocViewer } from './SourceDocViewer';
+import { rowAction } from '@/lib/a11y';
 
 const rowsOf = (data: any): any[] => ((data?.sections ?? []) as any[]).flatMap((s) => (s.rows ?? []) as any[]);
 const nf = (n: number, d = 0) => n.toLocaleString('fr-FR', { maximumFractionDigits: d });
@@ -283,7 +284,7 @@ function PostRow({ p, rv, isOpen, hist, period, busy, note, setNote, onToggle, o
 }) {
   return (
     <>
-      <tr className={`border-b last:border-0 cursor-pointer hover:bg-muted/30 ${isOpen ? 'bg-muted/30' : ''}`} onClick={onToggle}>
+      <tr className={`border-b last:border-0 cursor-pointer hover:bg-muted/30 ${isOpen ? 'bg-muted/30' : ''}`} {...rowAction(onToggle, { expanded: isOpen })}>
         <td className="pl-2 text-muted-foreground">{isOpen ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}</td>
         <td className="px-3 py-1.5">{p.label}</td>
         <td className="px-3 py-1.5 text-right num whitespace-nowrap">{fmt(p.value, p.unit)}</td>

@@ -62,9 +62,9 @@ export function KpiPins({ clientId, currency = 'EUR' }: { clientId: string; curr
               </div>
               <div className="flex items-baseline gap-2 mt-1">
                 <div className={`text-xl font-semibold tabular-nums ${m ? stColor[st] : ''}`}>{m ? fmtVal(m.value, m.unit, currency) : MISSING}</div>
-                {pin.target != null && <div className="text-[11px] text-muted-foreground">obj. {fmtVal(pin.target, m?.unit, currency)}</div>}
+                {pin.target != null && <div className="text-xs text-muted-foreground">obj. {fmtVal(pin.target, m?.unit, currency)}</div>}
               </div>
-              {pin.comment && <p className="text-[11px] text-muted-foreground mt-2 leading-snug">{pin.comment}</p>}
+              {pin.comment && <p className="text-xs text-muted-foreground mt-2 leading-snug">{pin.comment}</p>}
             </div>
           );
         })}
