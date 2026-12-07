@@ -21,6 +21,7 @@ import { BenchmarksPanel } from '@/components/generic/BenchmarksPanel';
 import { QualityCheck } from '@/components/generic/QualityCheck';
 import { AuditDeep, type AuditPatch } from '@/components/generic/AuditDeep';
 import { applyAuditPatch, type AuditReview } from '../../../supabase/functions/_shared/audit';
+import { overridesFrom, reviewFrom, type MonthDecision } from '../../../supabase/functions/_shared/decisions';
 import { RowDecision, hasDecision, type DecisionMeta } from '@/components/generic/RowDecision';
 import { StandardizedTableEditor } from '@/components/generic/StandardizedTableEditor';
 import { DataStepBar, SectorChecklist, StepDot } from '@/components/generic/DataGuide';
@@ -276,6 +277,14 @@ export default function AdminClientCockpit() {
     }
   }, [id, period]);
 
+  // Décisions du mois (chiffres tranchés, revues et notes d'audit) : journal month_decisions, la plus récente fait foi.
+  const [monthDecisions, setMonthDecisions] = useState<MonthDecision[]>([]);
+  const loadDecisions = useCallback(async () => {
+    const { data, error } = await supabase.from('month_decisions_current' as any).select('*').eq('client_id', id).eq('period', period);
+    if (error) { setNotice({ kind: 'error', text: `Décisions du mois illisibles : ${error.message}` }); return; }
+    setMonthDecisions(((data as unknown) as MonthDecision[]) ?? []);
+  }, [id, period]);
+
   const loadStandardized = useCallback(async () => {
     const { data } = await supabase.from('standardized_data' as any).select('*').eq('client_id', id).eq('period', period).eq('is_current', true).maybeSingle();
     setSd(data);
@@ -295,7 +304,7 @@ export default function AdminClientCockpit() {
   }, [id, period]);
 
   useEffect(() => { loadClient(); loadContext(); }, [loadClient, loadContext]);
-  useEffect(() => { loadFiles(); loadStandardized(); loadDashboard(); }, [loadFiles, loadStandardized, loadDashboard]);
+  useEffect(() => { loadFiles(); loadStandardized(); loadDashboard(); loadDecisions(); }, [loadFiles, loadStandardized, loadDashboard, loadDecisions]);
   useEffect(() => { setGuidanceText(client?.dashboard_guidance ?? ''); }, [client]);
   // Adresse du site : une par dossier. Celle déjà lue pour le contexte, sinon celle donnée pour la charte graphique.
   useEffect(() => { setSiteUrl(''); }, [id]);
@@ -594,7 +603,7 @@ export default function AdminClientCockpit() {
           await runStandardize(id!, p, { filesPeriod: stdFilesPeriod(), onProgress: onStdProgress(list.length > 1 ? `Mise à jour ${i + 1}/${list.length} (${periodLabel(p)}) — ` : 'Mise à jour — ') });
       } finally { setStdProgress(null); }
     }
-    await loadStandardized();
+    await Promise.all([loadStandardized(), loadDecisions()]);
     return res?.summary || 'Données mises à jour.';
   };
 
@@ -655,11 +664,11 @@ export default function AdminClientCockpit() {
   const decideValue = (lineId: string, value: number | null, source: string) => run('decide', async () => {
     await invokeFn('standardize-data', { client_id: id, period, files_period: stdFilesPeriod(), mode: 'decide', id: lineId, value, source });
     try { await runStandardize(id!, period, { filesPeriod: stdFilesPeriod(), onProgress: onStdProgress('Mise à jour — ') }); } finally { setStdProgress(null); }
-    await Promise.all([loadStandardized(), loadContext()]);
+    await Promise.all([loadStandardized(), loadDecisions()]);
     return value == null ? 'Choix automatique rétabli pour ce poste.' : 'Décision enregistrée : le chiffre sort de « À vérifier » et garde ta valeur pour ce mois.';
   });
 
-  // Corrections saisies dans « Relecture » : enregistrées comme corrections du mois (contexte du dossier), puis le mois
+  // Corrections saisies dans « Relecture » : enregistrées comme décisions du mois (journal month_decisions), puis le mois
   // est relu. Elles survivent donc à toute relecture ultérieure, et le mois garde contrôles, traces et origines (ce que
   // l'ancien « Recalculer » perdait). Vider une case = revenir à la valeur lue dans les pièces.
   const saveCorrections = () => run('save-corrections', async () => {
@@ -668,7 +677,7 @@ export default function AdminClientCockpit() {
     const decisions = pendingEdits.map((e) => ({ id: e.id, value: e.value, source: why || 'saisie dans la relecture' }));
     await invokeFn('standardize-data', { client_id: id, period, files_period: stdFilesPeriod(), mode: 'decide', decisions });
     try { await runStandardize(id!, period, { filesPeriod: stdFilesPeriod(), onProgress: onStdProgress('Mise à jour — ') }); } finally { setStdProgress(null); }
-    await Promise.all([loadStandardized(), loadContext()]);
+    await Promise.all([loadStandardized(), loadDecisions()]);
     setCorrectionNote('');
     return `${decisions.length} correction${decisions.length > 1 ? 's' : ''} enregistrée${decisions.length > 1 ? 's' : ''} : ratios recalculés, à revalider.`;
   });
@@ -851,15 +860,15 @@ export default function AdminClientCockpit() {
     const next = order[(i + 1) % order.length];
     return next.id === selRow?.id ? null : next;
   }, [reviewRows, checkIds, selRow]);
-  // Décisions du mois (contexte du dossier) : qui a tranché, quand, pourquoi.
-  const decisionsMeta = ((currentContext as any)?.data?.value_overrides?.[period] ?? {}) as Record<string, DecisionMeta>;
-  const ctxAudit = ((currentContext as any)?.data?.audit_reviews?.[period] ?? null) as AuditReview | null;
+  // Décisions du mois (journal month_decisions) : qui a tranché, quand, pourquoi ; revues et notes de l'audit.
+  const decisionsMeta = useMemo(() => (overridesFrom(monthDecisions)[`${period.slice(0, 7)}-01`] ?? {}) as Record<string, DecisionMeta>, [monthDecisions, period]);
+  const ctxAudit = useMemo(() => reviewFrom(monthDecisions, period), [monthDecisions, period]);
   const auditReview = auditLocal !== undefined ? auditLocal : ctxAudit;
   const qcView = (searchParams.get('qc') === 'deep' ? 'deep' : 'check') as 'check' | 'deep';
   const setQcView = (v: 'check' | 'deep') => setSearchParams((prev) => { const p = new URLSearchParams(prev); if (v === 'deep') p.set('qc', 'deep'); else p.delete('qc'); return p; }, { replace: true });
   // Audit approfondi : les notes de l'équipe (revue des postes, explications, avis), gardées avec le mois. Aucun chiffre
-  // ne change. La note s'affiche tout de suite ; l'enregistrement part en arrière-plan, un à la fois (chaque appel écrit
-  // une version du contexte : en parallèle, l'un écraserait l'autre). En cas d'échec, l'écran revient à l'état enregistré.
+  // ne change. La note s'affiche tout de suite ; l'enregistrement part en arrière-plan, un à la fois, dans l'ordre où
+  // l'équipe les a notées (une ligne par décision). En cas d'échec, l'écran revient à l'état enregistré.
   const saveAudit = (patch: AuditPatch) => {
     const stamp = { by: (user?.user_metadata as { full_name?: string } | undefined)?.full_name || user?.email?.split('@')[0], at: new Date().toISOString() };
     setAuditLocal((prev) => applyAuditPatch(prev !== undefined ? prev : ctxAudit, patch, stamp));
@@ -870,7 +879,7 @@ export default function AdminClientCockpit() {
       catch (e) { setNotice({ kind: 'error', text: `Enregistrement de l'audit : échec — ${e instanceof Error ? e.message : String(e)}` }); }
       finally {
         auditPending.current -= 1;
-        if (!auditPending.current) { await loadContext(); setAuditLocal(undefined); }
+        if (!auditPending.current) { await loadDecisions(); setAuditLocal(undefined); }
       }
     });
   };

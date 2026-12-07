@@ -16,6 +16,7 @@ export { NATURE_LABELS, type CheckNature } from "./auditPlan.ts";
 import { estimateRange, rangeSwingPct, type EstimateRange } from "./estimateRange.ts";
 import { spreadShares, type CashEvent } from "./cashEvents.ts";
 import { KIND_LABELS, isDocKind, lineSources, type DocKind } from "./docKinds.ts";
+import { stillJudged } from "./decisions.ts";
 
 export type Level = "ok" | "warn" | "ko" | "na";
 export type AssertionKey = "existence" | "exhaustivite" | "exactitude" | "periode" | "classement";
@@ -99,16 +100,27 @@ export const OPINION_HINTS: Record<Opinion, string> = {
   impossible: "Il manque des pièces essentielles : on ne peut pas se prononcer.",
 };
 
-/** Ce que l'équipe a noté pour le mois (contexte du dossier, `audit_reviews[période]`). */
-export interface PostReview { status: "ok" | "reserve"; note?: string; by?: string; at?: string }
+/** Ce que l'équipe a noté pour le mois (table month_decisions, voir decisions.ts). `value` : le chiffre jugé (poste),
+ *  le ratio ou l'écart expliqué. Si le chiffre a changé depuis, la note est « à revoir » : elle ne compte plus. */
+export interface PostReview { status: "ok" | "reserve"; note?: string; value?: number; by?: string; at?: string }
+export interface AuditNote { note: string; value?: number; by?: string; at?: string }
 export interface AuditReview {
   materiality?: number;
   posts?: Record<string, PostReview>;
-  analytics?: Record<string, { note: string; by?: string; at?: string }>;
+  analytics?: Record<string, AuditNote>;
   /** Écart d'un recoupement expliqué par l'équipe (décalage de date, pièce à venir…) : traité, mais le montant reste compté dans l'avis. */
-  checks?: Record<string, { note: string; by?: string; at?: string }>;
+  checks?: Record<string, AuditNote>;
   conclusion?: { opinion: Opinion; note?: string; by?: string; at?: string };
 }
+/** La revue d'un poste, si elle porte encore sur le chiffre d'aujourd'hui. */
+export function validPost(review: AuditReview | null | undefined, id: string, value: unknown): PostReview | null {
+  const r = review?.posts?.[id];
+  return r && stillJudged(r.value, value) ? r : null;
+}
+/** Une note (ratio, écart) écrite, et qui porte encore sur la valeur d'aujourd'hui. */
+export const validNote = (n: AuditNote | null | undefined, value: unknown): boolean => !!n?.note?.trim() && stillJudged(n.value, value);
+/** Une note devenue « à revoir » : écrite, mais le chiffre a changé depuis. */
+export const staleNote = (n: { note?: string; value?: number } | null | undefined, value: unknown): boolean => !!n && n.value != null && !stillJudged(n.value, value);
 
 export type Row = { id: string; label: string; value: number | string | null; unit?: string; derived?: boolean; confidence?: string; source?: string;
   candidates?: { value: number; file: string; kind?: string; loc?: string }[]; refs?: { file?: string; loc?: string }[];
@@ -554,13 +566,14 @@ export const needsReview = (p: AuditPost) => p.significant || p.assertions.some(
 
 /** Ce qui reste ouvert, compte tenu des revues notées par l'équipe. */
 export function openPoints(file: AuditFile, review: AuditReview | null | undefined) {
-  const posts = file.posts.filter((p) => needsReview(p) && !review?.posts?.[p.id]);
-  const reserved = file.posts.filter((p) => review?.posts?.[p.id]?.status === "reserve");
-  const analytics = file.analytics.filter((a) => a.flag && !review?.analytics?.[a.id]?.note?.trim());
+  // Une revue ou une note dont le chiffre a changé depuis ne compte plus : le point est de nouveau ouvert.
+  const posts = file.posts.filter((p) => needsReview(p) && !validPost(review, p.id, p.value));
+  const reserved = file.posts.filter((p) => validPost(review, p.id, p.value)?.status === "reserve");
+  const analytics = file.analytics.filter((a) => a.flag && !validNote(review?.analytics?.[a.id], a.value));
   // Un écart significatif expliqué par l'équipe est traité ; son montant reste compté dans l'avis (suggestOpinion).
-  const checks = file.checks.filter((c) => c.status === "material" && !review?.checks?.[c.id]?.note?.trim());
+  const checks = file.checks.filter((c) => c.status === "material" && !validNote(review?.checks?.[c.id], c.gap));
   // Estimé = pas de pièce : déjà compté dans la preuve faible quand le montant est significatif.
-  const weak = file.posts.filter((p) => p.weak && !review?.posts?.[p.id]);
+  const weak = file.posts.filter((p) => p.weak && !validPost(review, p.id, p.value));
   const missing = file.posts.filter((p) => !p.weak && p.assertions.some((a) => a.key === "existence" && a.status === "ko"));
   return { posts, reserved, analytics, checks, missing, weak };
 }
@@ -600,11 +613,23 @@ export function suggestOpinion(file: AuditFile, review: AuditReview | null | und
 /** Une modification des notes d'audit, telle que l'écran l'envoie (null efface). */
 export type AuditPatch = {
   materiality?: number | null;
-  posts?: Record<string, { status: "ok" | "reserve"; note?: string } | null>;
-  analytics?: Record<string, { note: string } | null>;
-  checks?: Record<string, { note: string } | null>;
+  /** value : le chiffre jugé (poste), le ratio expliqué, l'écart expliqué — ajouté par withJudgedValues. */
+  posts?: Record<string, { status: "ok" | "reserve"; note?: string; value?: number | null } | null>;
+  analytics?: Record<string, { note: string; value?: number | null } | null>;
+  checks?: Record<string, { note: string; value?: number | null } | null>;
   conclusion?: { opinion: Opinion; note?: string } | null;
 };
+/** Joint à chaque note la valeur qu'elle juge, telle que l'écran la montre : chiffre du poste, ratio, écart. */
+export function withJudgedValues(patch: AuditPatch, file: Pick<AuditFile, "posts" | "analytics" | "checks">): AuditPatch {
+  const out: AuditPatch = { ...patch };
+  const fill = <T extends { value?: number | null }>(m: Record<string, T | null> | undefined, valueOf: (id: string) => number | null | undefined) =>
+    m ? Object.fromEntries(Object.entries(m).map(([id, v]) => [id, v ? { ...v, value: v.value ?? valueOf(id) ?? null } : v])) : m;
+  out.posts = fill(patch.posts, (id) => file.posts.find((p) => p.id === id)?.value);
+  out.analytics = fill(patch.analytics, (id) => file.analytics.find((a) => a.id === id)?.value);
+  out.checks = fill(patch.checks, (id) => file.checks.find((c) => c.id === id)?.gap);
+  for (const k of ["posts", "analytics", "checks"] as const) if (out[k] === undefined) delete out[k];
+  return out;
+}
 /** Applique une modification aux notes du mois, comme le serveur le fera : l'écran l'affiche sans attendre. */
 export function applyAuditPatch(review: AuditReview | null | undefined, patch: AuditPatch, stamp: { by?: string; at: string }): AuditReview {
   const out: AuditReview = { ...(review ?? {}) };
@@ -613,7 +638,7 @@ export function applyAuditPatch(review: AuditReview | null | undefined, patch: A
   if (patch.posts) {
     const p = { ...(out.posts ?? {}) };
     for (const [id, v] of Object.entries(patch.posts)) {
-      if (!v) delete p[id]; else p[id] = { status: v.status, ...(v.note?.trim() ? { note: v.note.trim() } : {}), ...meta };
+      if (!v) delete p[id]; else p[id] = { status: v.status, ...(v.note?.trim() ? { note: v.note.trim() } : {}), ...(typeof v.value === "number" ? { value: v.value } : {}), ...meta };
     }
     if (Object.keys(p).length) out.posts = p; else delete out.posts;
   }
@@ -622,7 +647,7 @@ export function applyAuditPatch(review: AuditReview | null | undefined, patch: A
     if (!p) continue;
     const a = { ...(out[part] ?? {}) };
     for (const [id, v] of Object.entries(p)) {
-      if (!v || !v.note.trim()) delete a[id]; else a[id] = { note: v.note.trim(), ...meta };
+      if (!v || !v.note.trim()) delete a[id]; else a[id] = { note: v.note.trim(), ...(typeof v.value === "number" ? { value: v.value } : {}), ...meta };
     }
     if (Object.keys(a).length) out[part] = a; else delete out[part];
   }

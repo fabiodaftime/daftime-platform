@@ -1,11 +1,12 @@
 // CONTRÔLE QUALITÉ › AUDIT APPROFONDI : la vérification interne de l'équipe, poste par poste, comme un auditeur.
 // La synthèse (avis, seuil, avancement) reste en tête ; le travail se fait une étape à la fois : 1 postes (5 assertions
 // + vérifications à la main), 2 ratios face au secteur, 3 recoupements rangés par cycle, 4 avis. Chaque étape dit ce
-// qu'il reste à faire. Ne bloque pas l'envoi du rapport. Les notes sont gardées avec le mois
-// (contexte du dossier, `audit_reviews`) ; rien ne change les chiffres ici : un chiffre faux se règle dans Données.
+// qu'il reste à faire. Ne bloque pas l'envoi du rapport. Les notes sont gardées avec le mois (journal des décisions,
+// month_decisions), avec le chiffre qu'elles jugent : si ce chiffre change, la note revient « à revoir ». Rien ne change
+// les chiffres ici : un chiffre faux se règle dans Données.
 import { useMemo, useRef, useState } from 'react';
 import { AlertTriangle, ArrowRight, Check, CheckCircle2, ChevronDown, ChevronRight, CircleDashed, FileText, Gavel, Link2, ListChecks, Scale, ShieldCheck, TrendingUp, XCircle } from 'lucide-react';
-import { ASSERTIONS, OPINION_HINTS, OPINION_LABELS, PROOF_HINTS, PROOF_LABELS, RISK_LABELS, isWeakProof, needsReview, openPoints, runAudit, suggestOpinion,
+import { ASSERTIONS, OPINION_HINTS, OPINION_LABELS, PROOF_HINTS, PROOF_LABELS, RISK_LABELS, isWeakProof, needsReview, openPoints, runAudit, staleNote, suggestOpinion, validPost, withJudgedValues,
   type AnalyticLine, type AuditPatch, type AuditPost, type AuditReview, type CheckSource, type CheckStatus, type CrossCheck, type Level, type Opinion, type Proof } from '../../../supabase/functions/_shared/audit';
 import { CYCLE_LABELS, CYCLE_ORDER, NATURE_LABELS, type CheckNature } from '../../../supabase/functions/_shared/auditPlan';
 import { KIND_LABELS as DOC_KIND_LABELS, isDocKind } from '../../../supabase/functions/_shared/docKinds';
@@ -90,7 +91,11 @@ export function AuditDeep({ data, period, prevMonths, activity, currency, foreca
   const open = openPoints(file, review);
   const suggestion = suggestOpinion(file, review);
   const toReview = file.posts.filter(needsReview);
-  const reviewed = toReview.filter((p) => review?.posts?.[p.id]).length;
+  const reviewed = toReview.filter((p) => validPost(review, p.id, p.value)).length;
+  // Chaque note part avec le chiffre qu'elle juge (poste, ratio, écart) : s'il change, elle revient « à revoir ».
+  const save = (patch: AuditPatch) => onSave(withJudgedValues(patch, file));
+  const noteOf = (n: { note?: string; value?: number; by?: string; at?: string } | undefined, now: number | null | undefined): SavedNote =>
+    n && { ...n, ...(staleNote(n, now) ? { stale: true } : {}) };
   const [filter, setFilter] = useState<'review' | 'all'>('review');
   const [openId, setOpenId] = useState<string | null>(null);
   const [notes, setNotes] = useState<Record<string, string>>({});
@@ -122,7 +127,7 @@ export function AuditDeep({ data, period, prevMonths, activity, currency, foreca
 
   const saveMat = async () => {
     const x = Number(String(matEdit ?? '').replace(/\s/g, '').replace(',', '.'));
-    await onSave({ materiality: matEdit != null && matEdit.trim() && x > 0 ? x : null });
+    await save({ materiality: matEdit != null && matEdit.trim() && x > 0 ? x : null });
     setMatEdit(null);
   };
 
@@ -149,7 +154,7 @@ export function AuditDeep({ data, period, prevMonths, activity, currency, foreca
               <div className="mt-1 flex items-center gap-1.5">
                 <input value={matEdit} onChange={(e) => setMatEdit(e.target.value)} inputMode="decimal" className="w-28 bg-background border rounded px-2 py-1 text-sm num" />
                 <button type="button" disabled={busy} onClick={saveMat} className="text-xs px-2 py-1 rounded bg-primary text-primary-foreground disabled:opacity-50">OK</button>
-                {m.custom && <button type="button" disabled={busy} onClick={async () => { await onSave({ materiality: null }); setMatEdit(null); }} className="text-xs text-muted-foreground hover:underline">défaut</button>}
+                {m.custom && <button type="button" disabled={busy} onClick={async () => { await save({ materiality: null }); setMatEdit(null); }} className="text-xs text-muted-foreground hover:underline">défaut</button>}
                 <button type="button" onClick={() => setMatEdit(null)} className="text-xs text-muted-foreground hover:underline">annuler</button>
               </div>
             )}
@@ -225,10 +230,10 @@ export function AuditDeep({ data, period, prevMonths, activity, currency, foreca
                 const rv = review?.posts?.[p.id];
                 const isOpen = openId === p.id;
                 return (
-                  <PostRow key={p.id} p={p} rv={rv} isOpen={isOpen} hist={hist} period={period} busy={busy}
+                  <PostRow key={p.id} p={p} rv={rv} stale={!!rv && !validPost(review, p.id, p.value)} isOpen={isOpen} hist={hist} period={period} busy={busy}
                     note={notes[p.id] ?? rv?.note ?? ''} setNote={(t) => setNotes((n) => ({ ...n, [p.id]: t }))}
                     onToggle={() => setOpenId(isOpen ? null : p.id)} onOpenRow={onOpenRow}
-                    onReview={(status) => onSave({ posts: { [p.id]: status ? { status, note: notes[p.id] ?? rv?.note ?? '' } : null } })} />
+                    onReview={(status) => save({ posts: { [p.id]: status ? { status, note: notes[p.id] ?? rv?.note ?? '' } : null } })} />
                 );
               })}
               {!posts.length && <tr><td colSpan={12} className="px-3 py-4 text-sm text-muted-foreground">Aucun poste à revoir : tous sont sous le seuil de travail et sans assertion en défaut.</td></tr>}
@@ -238,8 +243,8 @@ export function AuditDeep({ data, period, prevMonths, activity, currency, foreca
       </Block>}
 
       {/* Revue analytique, recoupements */}
-      {part === 'ratios' && <RatiosView lines={file.analytics} saved={(id) => review?.analytics?.[id]} period={period} notes={notes} setNotes={setNotes} busy={busy} onSave={onSave} />}
-      {part === 'checks' && <ChecksView checks={file.checks} saved={(id) => review?.checks?.[id]} notes={notes} setNotes={setNotes} busy={busy} onSave={onSave} onOpenRow={onOpenRow}
+      {part === 'ratios' && <RatiosView lines={file.analytics} saved={(id) => noteOf(review?.analytics?.[id], file.analytics.find((a) => a.id === id)?.value)} period={period} notes={notes} setNotes={setNotes} busy={busy} onSave={save} />}
+      {part === 'checks' && <ChecksView checks={file.checks} saved={(id) => noteOf(review?.checks?.[id], file.checks.find((c) => c.id === id)?.gap)} notes={notes} setNotes={setNotes} busy={busy} onSave={save} onOpenRow={onOpenRow}
         hasFile={(name) => !!fileId(name)} onOpenFile={openFile} />}
       <SourceDocViewer open={!!doc} onOpenChange={(o) => !o && setDoc(null)} refs={doc ? [{ ...doc, role: 'retenu' }] : []} index={0} title={doc?.file} />
 
@@ -258,11 +263,11 @@ export function AuditDeep({ data, period, prevMonths, activity, currency, foreca
         <textarea rows={2} value={conclNote ?? concl?.note ?? ''} onChange={(e) => setConclNote(e.target.value)}
           placeholder="Commentaire (réserves, points à suivre le mois prochain)…" className="mt-3 w-full bg-background border rounded px-2.5 py-1.5 text-sm" />
         <div className="mt-2 flex flex-wrap items-center gap-3">
-          <button type="button" disabled={busy} onClick={async () => { await onSave({ conclusion: { opinion: chosen, note: conclNote ?? concl?.note ?? '' } }); setOpinion(null); setConclNote(null); }}
+          <button type="button" disabled={busy} onClick={async () => { await save({ conclusion: { opinion: chosen, note: conclNote ?? concl?.note ?? '' } }); setOpinion(null); setConclNote(null); }}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-primary text-primary-foreground text-sm disabled:opacity-50">
             <Gavel className="w-4 h-4" />{concl ? 'Mettre à jour l\'avis' : 'Arrêter l\'avis'}
           </button>
-          {concl && <button type="button" disabled={busy} onClick={() => onSave({ conclusion: null })} className="text-xs text-muted-foreground hover:underline">Retirer l'avis</button>}
+          {concl && <button type="button" disabled={busy} onClick={() => save({ conclusion: null })} className="text-xs text-muted-foreground hover:underline">Retirer l'avis</button>}
           {concl && <span className="text-xs text-muted-foreground">{OPINION_LABELS[concl.opinion]}{concl.by ? ` · ${concl.by}` : ''}{concl.at ? ` le ${dateFr(concl.at)}` : ''}</span>}
         </div>
       </Block>}
@@ -278,8 +283,8 @@ export function AuditDeep({ data, period, prevMonths, activity, currency, foreca
   );
 }
 
-function PostRow({ p, rv, isOpen, hist, period, busy, note, setNote, onToggle, onOpenRow, onReview }: {
-  p: AuditPost; rv?: { status: 'ok' | 'reserve'; note?: string; by?: string; at?: string }; isOpen: boolean; hist: string[]; period: string; busy?: boolean;
+function PostRow({ p, rv, stale, isOpen, hist, period, busy, note, setNote, onToggle, onOpenRow, onReview }: {
+  p: AuditPost; rv?: { status: 'ok' | 'reserve'; note?: string; value?: number; by?: string; at?: string }; stale?: boolean; isOpen: boolean; hist: string[]; period: string; busy?: boolean;
   note: string; setNote: (t: string) => void; onToggle: () => void; onOpenRow: (id: string) => void; onReview: (s: 'ok' | 'reserve' | null) => void;
 }) {
   return (
@@ -296,7 +301,8 @@ function PostRow({ p, rv, isOpen, hist, period, busy, note, setNote, onToggle, o
           return <td key={a.key} className="px-1.5 py-1.5 text-center" title={`${ASSERTIONS.find((x) => x.key === a.key)!.label} : ${a.detail}`}><L.Icon className={`w-4 h-4 inline ${L.cls}`} /></td>;
         })}
         <td className="px-3 py-1.5 whitespace-nowrap">
-          {rv ? <span className={`text-xs px-1.5 py-0.5 rounded ${rv.status === 'ok' ? 'bg-good/[0.07] text-good' : 'bg-warn/[0.07] text-warn'}`}>{rv.status === 'ok' ? 'revu' : 'réserve'}</span>
+          {rv && stale ? <span className="text-xs px-1.5 py-0.5 rounded bg-warn/[0.07] text-warn" title={`Revu sur ${fmt(rv.value, p.unit)} ; le chiffre a changé depuis : la revue ne compte plus`}>à revoir</span>
+            : rv ? <span className={`text-xs px-1.5 py-0.5 rounded ${rv.status === 'ok' ? 'bg-good/[0.07] text-good' : 'bg-warn/[0.07] text-warn'}`}>{rv.status === 'ok' ? 'revu' : 'réserve'}</span>
             : p.weak ? <span className="text-xs px-1.5 py-0.5 rounded bg-warn/[0.07] text-warn" title="Montant significatif sans preuve solide : réserve tant que la revue ne la lève pas">réserve auto</span>
             : needsReview(p) ? <span className="text-xs text-muted-foreground">à revoir</span> : <span className="text-xs text-muted-foreground/60">—</span>}
         </td>
@@ -350,7 +356,8 @@ function PostRow({ p, rv, isOpen, hist, period, busy, note, setNote, onToggle, o
                   {rv && <button type="button" disabled={busy} onClick={() => onReview(null)} className="text-xs text-muted-foreground hover:underline">Effacer la revue</button>}
                   <button type="button" onClick={() => onOpenRow(p.id)} className="ml-auto text-xs text-primary hover:underline inline-flex items-center gap-1">Voir le chiffre<ArrowRight className="w-3 h-3" /></button>
                 </div>
-                {rv && <p className="text-[11px] text-muted-foreground">{rv.status === 'ok' ? 'Revu' : 'Réserve'}{rv.by ? ` par ${rv.by}` : ''}{rv.at ? ` le ${dateFr(rv.at)}` : ''}</p>}
+                {rv && <p className="text-[11px] text-muted-foreground">{rv.status === 'ok' ? 'Revu' : 'Réserve'}{rv.by ? ` par ${rv.by}` : ''}{rv.at ? ` le ${dateFr(rv.at)}` : ''}
+                  {stale && <span className="text-warn">{` sur ${fmt(rv.value, p.unit)} : le chiffre est maintenant ${fmt(p.value, p.unit)}, revois-le`}</span>}</p>}
               </div>
             </div>
           </td>
@@ -366,7 +373,8 @@ const POSITION = {
   warn: { label: 'en limite', cls: 'bg-warn/[0.07] text-warn border-warn/30' },
   good: { label: 'dans le repère', cls: 'bg-good/[0.07] text-good border-good/30' },
 } as const;
-type SavedNote = { note?: string; by?: string; at?: string } | undefined;
+/** stale : la note porte sur un chiffre qui a changé depuis ; elle ne compte plus (à revoir). */
+type SavedNote = { note?: string; value?: number; by?: string; at?: string; stale?: boolean } | undefined;
 
 function Pill({ n, label, cls }: { n: number; label: string; cls: string }) {
   return <span className={`inline-flex items-baseline gap-1.5 px-2.5 py-1 rounded-md border text-xs whitespace-nowrap ${n ? cls : 'bg-muted/40 text-muted-foreground border-border'}`}><b className="num text-sm">{n}</b>{label}</span>;
@@ -384,7 +392,7 @@ function RatiosView({ lines, saved, period, notes, setNotes, busy, onSave }: {
   setNotes: React.Dispatch<React.SetStateAction<Record<string, string>>>; busy?: boolean; onSave: (patch: AuditPatch) => Promise<void> | void;
 }) {
   // Un ratio signalé attend une explication ; une fois écrite, il reste affiché avec sa note.
-  const state = (a: AnalyticLine): 'todo' | 'done' | 'none' => (saved(a.id)?.note?.trim() ? 'done' : a.flag ? 'todo' : 'none');
+  const state = (a: AnalyticLine): 'todo' | 'done' | 'none' => (saved(a.id)?.note?.trim() && !saved(a.id)?.stale ? 'done' : a.flag ? 'todo' : 'none');
   const flagged = lines.filter((a) => state(a) !== 'none'), todo = flagged.filter((a) => state(a) === 'todo');
   const [show, setShow] = useState<'flag' | 'all'>(flagged.length ? 'flag' : 'all');
   const rank = { todo: 0, done: 1, none: 2 } as const, lvl = { bad: 0, warn: 1, good: 2 } as const;
@@ -487,6 +495,7 @@ function Explain({ id, part = 'analytics', st, saved, notes, setNotes, busy, onS
   const val = draft ?? '';
   return (
     <div>
+      {saved?.stale && draft === undefined && <p className="mb-1 text-[11px] text-warn">À revoir : « {saved.note} »{saved.by ? ` (${saved.by}${saved.at ? `, ${dateFr(saved.at)}` : ''})` : ''} portait sur une autre valeur, qui a changé depuis.</p>}
       <textarea rows={2} value={val} onChange={(e) => setNotes((n) => ({ ...n, [key]: e.target.value }))}
         placeholder={placeholder} className="w-full bg-background border rounded px-2 py-1 text-xs text-foreground resize-y" />
       <div className="mt-1 flex items-center gap-2">
@@ -562,7 +571,7 @@ function ChecksView({ checks, saved, notes, setNotes, busy, onSave, onOpenRow, h
   const toggle = (id: string) => setOpened((s) => { const t = new Set(s); if (t.has(id)) t.delete(id); else t.add(id); return t; });
   const cell = (c: CrossCheck, x: number | null) => (c.kind === 'engine' || c.kind === 'variation' || x == null ? '' : fmt(x, c.unit));
   const gapOf = (c: CrossCheck) => (c.gap == null || Math.abs(c.gap) < 0.005 ? '' : `${c.gap > 0 ? '+' : '−'}${fmt(Math.abs(c.gap), c.unit)}`);
-  const told = (c: CrossCheck) => !!saved(c.id)?.note?.trim();
+  const told = (c: CrossCheck) => !!saved(c.id)?.note?.trim() && !saved(c.id)?.stale;
   const main = (c: CrossCheck) => c.rowId ?? c.rows?.[0]?.id;
   const summary = (items: CrossCheck[]) => {
     const g = items.filter((c) => c.status === 'material' || c.status === 'minor').length, na = items.filter((c) => c.status === 'na').length, ok = items.length - g - na;

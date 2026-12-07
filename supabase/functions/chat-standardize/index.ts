@@ -16,6 +16,7 @@ import { corsHeaders, json } from "../_shared/cors.ts";
 import { forbidClient, requireStaff } from "../_shared/guard.ts";
 import { callAnthropicTool, MODELS, type AnthropicMessage } from "../_shared/anthropic.ts";
 import { insertVersion } from "../_shared/versioning.ts";
+import { engineValue, recordDecisions, rowOf } from "../_shared/decisions.ts";
 import { mergeBankAnchors, mergeCostParam } from "../_shared/connectorWrites.ts";
 import { readClientFiles, filesToContentBlocks } from "../_shared/readFiles.ts";
 import { getCatalog, inputLines } from "../_shared/templates.ts";
@@ -133,10 +134,10 @@ Deno.serve(async (req) => {
     }>({ model: MODELS.quality, system: SYSTEM, messages: [...history, { role: "user", content } as AnthropicMessage], tool: TOOL, max_tokens: 2000, signal: AbortSignal.timeout(120_000) });
     if (!input) return json({ error: "Réponse du modèle inexploitable — reformule ta réponse." }, 502);
 
-    // 1) Règles bancaires + corrections du mois → nouvelle version du CONTEXTE (tous les mois en profitent).
+    // 1) Règles bancaires et dépenses publicitaires → nouvelle version du CONTEXTE (tous les mois en profitent) ;
+    //    corrections de chiffres → journal des décisions du mois (month_decisions).
     const ctxData = { ...((ctx?.data as Record<string, unknown>) ?? {}) } as Record<string, unknown> & {
       bank_rules?: { match: string; category: string; label?: string; source?: string; amount?: number }[];
-      value_overrides?: Record<string, Record<string, { value: number; source: string }>>;
     };
     const rules = (input.bank_rules ?? []).filter((r) => r.match?.trim() && (CATEGORIES as readonly string[]).includes(r.category))
       .map((r) => ({ match: r.match.trim().toLowerCase(), category: r.category, ...(r.label ? { label: r.label } : {}) }));
@@ -162,7 +163,7 @@ Deno.serve(async (req) => {
       }
       (ctxData as { ads_spend?: unknown }).ads_spend = cur;
     }
-    if (rules.length || overrides.length || adsSpend.length) {
+    if (rules.length || adsSpend.length) {
       // Décision du conseiller → règle « staff » (prime sur une règle IA) ; la proposition IA couverte disparaît.
       // Clé = libellé + montant éventuel : une règle « au montant » n'est pas écrasée par la règle générale.
       const byMatch = new Map((ctxData.bank_rules ?? []).map((r) => [`${r.match.toLowerCase()}|${r.amount ?? ""}`, r]));
@@ -171,12 +172,19 @@ Deno.serve(async (req) => {
       const props = (ctxData as { bank_rule_proposals?: { match: string }[] }).bank_rule_proposals;
       if (props?.length) (ctxData as { bank_rule_proposals?: { match: string }[] }).bank_rule_proposals =
         props.filter((p) => !rules.some((r) => p.match.includes(r.match) || r.match.includes(p.match)));
-      if (overrides.length) {
-        const vo = { ...(ctxData.value_overrides ?? {}) };
-        for (const o of overrides) vo[o.period] = { ...(vo[o.period] ?? {}), [o.id]: { value: o.value, source: o.source } };
-        ctxData.value_overrides = vo;
-      }
       await insertVersion(admin, "contexts", { client_id }, { data: ctxData, created_by: user.id });
+    }
+    if (overrides.length) {
+      // Une décision par chiffre, signée, avec la valeur que le moteur retenait seul pour ce mois à cet instant : si une
+      // nouvelle pièce la change, le chiffre revient « à vérifier » (decisions.ts).
+      const { data: prof } = await admin.from("profiles").select("full_name, email").eq("id", user.id).maybeSingle();
+      const author = String((prof as { full_name?: string | null } | null)?.full_name || ((prof as { email?: string | null } | null)?.email ?? "").split("@")[0] || "").slice(0, 80) || null;
+      const months = new Map<string, unknown>([[period, sd?.data ?? null]]);
+      for (const o of overrides) if (!months.has(o.period)) months.set(o.period,
+        (await admin.from("standardized_data").select("data").eq("client_id", client_id).eq("period", o.period).eq("is_current", true).maybeSingle()).data?.data ?? null);
+      await recordDecisions(admin, client_id, overrides.map((o) => ({ period: o.period, scope: "value" as const, target: o.id, kind: "trancher" as const,
+        value: o.value, seen_value: engineValue(rowOf(months.get(o.period), o.id)), note: String(o.source ?? "correction de l'assistant").slice(0, 240),
+        author_id: user.id, author_name: author, origin: "assistant" as const })));
     }
     // 2) Soldes de référence + tarifs des prestataires → onboarding (Paramètres shop), fusionnés.
     // Fusion en base sur la ligne verrouillée (pas de réécriture de tout cost_params depuis une copie lue avant l'appel

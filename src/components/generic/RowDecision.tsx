@@ -1,6 +1,7 @@
 // Données › Vérifier : trancher le chiffre ouvert à côté de sa pièce. Les valeurs lues dans chaque pièce, celle que le
 // moteur a retenue et pourquoi ; « Retenir celle-ci », « Confirmer ce chiffre », ou revenir au choix automatique.
-// Une décision est enregistrée tout de suite : le poste sort des chiffres « à vérifier » et reste dans « Tous ».
+// Une décision est enregistrée tout de suite : le poste sort des chiffres « à vérifier » et reste dans « Tous ». Si une
+// nouvelle pièce change ensuite la valeur que le moteur retient seul, le chiffre tranché revient « à revoir ».
 import { Check, ChevronDown, GitMerge, Info, Scale, Undo2, UserCheck } from 'lucide-react';
 import { KIND_LABELS, divergenceHints, isDocKind, type DocKind } from '../../../supabase/functions/_shared/docKinds';
 import { isDecided } from '../../../supabase/functions/_shared/dataGuide';
@@ -9,8 +10,10 @@ export interface Candidate { value: number; file: string; type?: string; kind?: 
 export interface DecisionRow {
   id: string; label: string; value: number | string | null; unit?: string; derived?: boolean;
   confidence?: string; source?: string; candidates?: Candidate[]; why?: string; auto?: number;
+  /** Décision « à revoir » : valeur du moteur au moment de la décision, et aujourd'hui (decisions.ts). */
+  decision_stale?: { seen: number; now: number };
 }
-/** Qui a tranché, et quand (contexte du dossier). */
+/** Qui a tranché, et quand (journal des décisions du mois). */
 export interface DecisionMeta { by?: string; at?: string; source?: string }
 export type Decide = (id: string, value: number | null, source: string) => void;
 
@@ -40,7 +43,12 @@ export function RowDecision({ row, activity, busy, onDecide, meta }: {
   const hints = cands.length >= 2 ? divergenceHints(row.id, cands.map((c) => (isDocKind(c.kind) ? c.kind : null)), activity) : [];
   const same = (a: number, b: number | null) => b != null && Math.abs(a - b) < 0.005;
 
-  const head = decided
+  const stale = decided ? row.decision_stale : undefined;
+  const head = stale
+    ? { cls: 'bg-warn/[0.07] text-warn border-warn/30', Icon: Info,
+        text: <>Tranché{meta?.by ? <> par <b>{meta.by}</b></> : ''}{meta?.at ? <> le {dateFr(meta.at)}</> : ''} : <b className="num">{current != null ? nf(current) : '—'}{unit}</b>. Les pièces ont
+          changé depuis : le moteur retenait <span className="num">{nf(stale.seen)}{unit}</span>, il retient maintenant <span className="num">{nf(stale.now)}{unit}</span>. <b>Revois ce chiffre.</b></> }
+    : decided
     ? { cls: 'bg-info/[0.07] text-info border-info/30', Icon: UserCheck,
         text: <>Tranché{meta?.by ? <> par <b>{meta.by}</b></> : ''}{meta?.at ? <> le {dateFr(meta.at)}</> : ''} : <b className="num">{current != null ? nf(current) : '—'}{unit}</b>.
           {typeof row.auto === 'number' && !same(row.auto, current) ? <> Le moteur, seul, retiendrait <span className="num">{nf(row.auto)}{unit}</span>.</> : null}</> }
@@ -118,6 +126,12 @@ export function RowDecision({ row, activity, busy, onDecide, meta }: {
             <button type="button" disabled={busy} onClick={() => onDecide(row.id, current, conf === 'estimated' ? 'estimation confirmée à la vérification' : 'choix du moteur confirmé à la vérification')}
               className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-primary text-primary-foreground hover:opacity-90 disabled:opacity-50">
               <Check className="w-3.5 h-3.5" />Confirmer ce chiffre
+            </button>
+          )}
+          {stale && current != null && (
+            <button type="button" disabled={busy} onClick={() => onDecide(row.id, current, decisionReason(meta?.source) || 'valeur gardée après changement des pièces')}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-primary text-primary-foreground hover:opacity-90 disabled:opacity-50">
+              <Check className="w-3.5 h-3.5" />Garder ma valeur
             </button>
           )}
           {decided && (
