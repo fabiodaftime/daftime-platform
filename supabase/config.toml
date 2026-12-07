@@ -1,1 +1,158 @@
 project_id = "emsixhbnlvnhpfleecln"
+
+# Réglage verify_jwt de chaque edge function (« la fonction exige-t-elle une session connectée ? »).
+# - Il DOIT rester identique à la liste blanche de scripts/deploy-edge-functions.mjs (source, avec la raison de chaque
+#   réglage) : `node scripts/deploy-edge-functions.mjs --check` le vérifie, et la CI aussi.
+# - Il sert aux déploiements faits à la main avec la CLI Supabase (`supabase functions deploy <nom>`) : sans lui, la CLI
+#   remettrait verify_jwt à true et couperait les adresses publiques ci-dessous (Stripe, Lean, Nango, Shopify, Finverse,
+#   cal.com via Make, Zapier, dépôt client, invitations…).
+# - Toujours déployer une fonction NOMMÉE : jamais `supabase functions deploy` sans nom (le backend est partagé avec la
+#   prod Lovable ; sync-gsheet-to-inputs lui appartient et ne doit jamais partir d'ici).
+# Relevé en prod le 7 déc. 2026 : les 47 fonctions de la liste blanche ont exactement ces réglages.
+
+# ── Adresses publiques : l'appelant n'a pas de session Daftime, la signature ou le jeton est vérifié dans le code ──
+[functions.shopify-install]
+verify_jwt = false
+
+[functions.shopify-compliance]
+verify_jwt = false
+
+[functions.nango-webhook]
+verify_jwt = false
+
+[functions.ingest-records]
+verify_jwt = false
+
+[functions.client-invite-accept]
+verify_jwt = false
+
+[functions.lead-intake]
+verify_jwt = false
+
+[functions.call-intake]
+verify_jwt = false
+
+[functions.prospect-intake]
+verify_jwt = false
+
+[functions.client-upload]
+verify_jwt = false
+
+[functions.doc-reminders]
+verify_jwt = false
+
+[functions.lean-webhook]
+verify_jwt = false
+
+[functions.finverse-callback]
+verify_jwt = false
+
+[functions.stripe-advisory-webhook]
+verify_jwt = false
+
+# ── Fonctions appelées par l'équipe ou le client connectés ──
+[functions.generate-dashboard]
+verify_jwt = true
+
+[functions.standardize-data]
+verify_jwt = true
+
+[functions.chat-standardize]
+verify_jwt = true
+
+[functions.chat-iterate]
+verify_jwt = true
+
+[functions.extract-context]
+verify_jwt = true
+
+[functions.extract-brand]
+verify_jwt = true
+
+[functions.client-chat]
+verify_jwt = true
+
+[functions.template-recompute]
+verify_jwt = true
+
+[functions.distill-feedback]
+verify_jwt = true
+
+[functions.restyle-dashboard]
+verify_jwt = true
+
+[functions.dashboard-chat]
+verify_jwt = true
+
+[functions.map-sku-costs]
+verify_jwt = true
+
+[functions.bank-rules]
+verify_jwt = true
+
+[functions.shopify-sync]
+verify_jwt = true
+
+[functions.pennylane-sync]
+verify_jwt = true
+
+[functions.client-access]
+verify_jwt = true
+
+[functions.nango-connect-session]
+verify_jwt = true
+
+[functions.flow-map]
+verify_jwt = true
+
+[functions.meta-ads-sync]
+verify_jwt = true
+
+[functions.accounting-bank-sync]
+verify_jwt = true
+
+[functions.calls]
+verify_jwt = true
+
+[functions.prospect-trial]
+verify_jwt = true
+
+[functions.eats365-connect]
+verify_jwt = true
+
+[functions.eats365-sync]
+verify_jwt = true
+
+[functions.loyverse-connect]
+verify_jwt = true
+
+[functions.loyverse-sync]
+verify_jwt = true
+
+[functions.lean-connect]
+verify_jwt = true
+
+[functions.lean-sync]
+verify_jwt = true
+
+[functions.airwallex-connect]
+verify_jwt = true
+
+[functions.airwallex-sync]
+verify_jwt = true
+
+[functions.finverse-connect]
+verify_jwt = true
+
+[functions.finverse-sync]
+verify_jwt = true
+
+[functions.foodics-connect]
+verify_jwt = true
+
+[functions.foodics-sync]
+verify_jwt = true
+
+# ── Partagée avec la prod Lovable : JAMAIS déployée depuis ce dépôt (refusée par le script). Réglage de la prod. ──
+[functions.sync-gsheet-to-inputs]
+verify_jwt = true
