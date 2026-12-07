@@ -1,0 +1,381 @@
+// CATALOGUE DES CONNEXIONS : un seul endroit pour le nom de chaque connexion (côté cabinet et côté client), sa
+// famille, ce qu'elle apporte et son GUIDE (comment la brancher). Deux guides par connexion : celui du cabinet
+// (quand l'équipe branche ou accompagne) et celui du client (ce qu'il fait lui-même, dans ses mots).
+// Règle de nom : « Famille · Zone ou logiciel », le prestataire technique entre parenthèses côté cabinet seulement.
+// L'écran Connecteurs (ConnectorsPanel, LeanBankCard, FinverseBankCard) lit tout ici : pas de nom écrit ailleurs.
+
+export type ConnectorKind = 'bank' | 'accounting' | 'pos' | 'shop';
+export type Audience = 'team' | 'client';
+export type Guide = {
+  /** Qui fait quoi, en une phrase. */
+  who: string;
+  /** À avoir sous la main avant de commencer. */
+  need: string[];
+  /** Les étapes, dans l'ordre. */
+  steps: string[];
+  /** Ce qui se passe une fois la connexion faite. */
+  after: string;
+  /** Comment couper l'accès. */
+  stop: string;
+  /** Points d'attention et pannes courantes. */
+  watch?: string[];
+};
+export type ConnectorDoc = {
+  key: string;
+  kind: ConnectorKind;
+  /** Titre de la carte côté cabinet. */
+  label: string;
+  /** Prestataire technique, montré au cabinet entre parenthèses. */
+  via?: string;
+  /** Titre de la carte côté client. */
+  clientLabel: string;
+  /** Nom court du logiciel, pour les phrases (« Délier Airwallex ? »). */
+  short: string;
+  /** Ce que la connexion apporte, côté cabinet. */
+  hint: string;
+  /** Ce que la connexion apporte, dit au client. Absent : connexion faite par le cabinet seulement. */
+  clientHint?: string;
+  guide: { team: Guide; client?: Guide };
+};
+
+export const KIND_ORDER: ConnectorKind[] = ['bank', 'accounting', 'pos', 'shop'];
+export const KIND_LABELS: Record<ConnectorKind, { team: string; client: string; hint: string }> = {
+  bank: { team: 'Banques en direct', client: 'Ta banque', hint: 'le relevé de la banque elle-même, ligne par ligne, avec les soldes' },
+  accounting: { team: 'Logiciels comptables', client: 'Ton logiciel comptable', hint: 'la banque telle qu\'elle est saisie dans le logiciel, plus les ventes et les charges du compte de résultat' },
+  pos: { team: 'Caisses', client: 'Ta caisse', hint: 'les ventes du restaurant, jour par jour' },
+  shop: { team: 'Boutiques en ligne', client: 'Ta boutique en ligne', hint: 'les ventes, les produits et les versements' },
+};
+
+const NOT_CONFIGURED = (who: string) => `Message « pas encore configuré » : les accès de Daftime chez ${who} ne sont pas encore posés côté serveur. Rien à faire dans le dossier : préviens Fabio.`;
+const AFTER_TEAM = 'La connexion passe à « connectée ». Clique sur « Synchroniser », puis relance la lecture du mois dans Données : la source remplace l\'export correspondant.';
+const AFTER_CLIENT = 'Tes comptes sont lus tout de suite, puis à chaque rapport. Tu n\'as plus à envoyer ces documents chaque mois.';
+
+// Logiciels comptables branchés par la fenêtre de connexion sécurisée (Nango) : même parcours pour les trois.
+const accounting = (short: string, o: { right: string; stop: string; watch: string[] }): { team: Guide; client: Guide } => ({
+  team: {
+    who: `Le plus simple : le client se connecte lui-même depuis son espace (onglet « Mes connexions »). Sinon tu le fais ici avec un accès ${short} à son entreprise.`,
+    need: [`Un compte ${short} qui a accès à l'entreprise du client (${o.right}).`, 'Le nom exact de l\'entreprise dans le logiciel, si le compte en voit plusieurs.'],
+    steps: [
+      'Clique sur « Connecter » : une fenêtre de connexion sécurisée s\'ouvre.',
+      `Connecte-toi à ${short} et accepte l'accès en lecture.`,
+      'Ferme la fenêtre : la connexion apparaît ici en quelques secondes.',
+      'Clique sur « Synchroniser ». Si le compte voit plusieurs entreprises, choisis celle du dossier : le choix est gardé.',
+    ],
+    after: AFTER_TEAM,
+    stop: o.stop,
+    watch: [...o.watch, 'Mauvaise entreprise choisie : clique sur « Reconnecter », le choix est redemandé à la synchro suivante.'],
+  },
+  client: {
+    who: 'Tu le fais toi-même, en deux minutes. Lecture seule : Daftime ne peut rien modifier dans ta comptabilité.',
+    need: [`Ton identifiant ${short} (${o.right}).`],
+    steps: [
+      'Clique sur « Connecter ».',
+      `Connecte-toi à ${short} dans la fenêtre qui s'ouvre et accepte l'accès en lecture.`,
+      'Si on te le demande, choisis ton entreprise.',
+    ],
+    after: AFTER_CLIENT,
+    stop: o.stop.replace(/^Le client coupe/, 'Tu coupes').replace(/^Le client/, 'Tu'),
+  },
+});
+
+export const CONNECTORS: ConnectorDoc[] = [
+  {
+    key: 'lean', kind: 'bank', label: 'Banque en direct · Émirats', via: 'Lean', clientLabel: 'Ma banque · Émirats', short: 'la banque',
+    hint: 'banques des Émirats en open finance (Al Tareq) : relevé ligne par ligne et soldes, plusieurs banques par dossier',
+    clientHint: 'ta banque aux Émirats, en direct : mouvements et soldes de tes comptes, sans passer par ton logiciel comptable',
+    guide: {
+      team: {
+        who: 'C\'est le titulaire du compte qui valide, dans l\'appli de sa banque. Le client le fait depuis son espace (onglet « Mes connexions »), ou tu lances la connexion ici pendant qu\'il est avec toi.',
+        need: ['Le client disponible, avec l\'appli de sa banque sur son téléphone.', 'La liste de ses banques aux Émirats : une connexion par banque.'],
+        steps: [
+          'Clique sur « Connecter » : la fenêtre Lean s\'ouvre.',
+          'Le client choisit sa banque, puis valide l\'accord dans l\'appli de sa banque (comptes à partager, durée).',
+          'Au retour, la banque apparaît dans la carte avec ses comptes ; les mouvements sont lus dans la foulée.',
+          'Une autre banque ? « Ajouter une banque », même parcours.',
+        ],
+        after: 'Lean prévient la plateforme quand de nouvelles données sont prêtes : elles sont lues toutes seules. « Synchroniser » force une lecture (2 par jour et par banque au maximum chez Lean). Relance ensuite la lecture du mois dans Données.',
+        stop: '« Délier » sur la banque : ses mouvements et soldes sont retirés du dossier. Le client peut aussi retirer l\'accord dans l\'appli de sa banque.',
+        watch: [
+          '« accord expiré » ou « à reconnecter » : l\'accord a une date de fin (affichée sur la banque). Le client refait le parcours avec « Reconnecter ».',
+          'Le relevé lu en direct passe avant la même banque lue dans le logiciel comptable : pas de doublon.',
+          NOT_CONFIGURED('Lean'),
+        ],
+      },
+      client: {
+        who: 'Tu le fais toi-même : tu valides dans l\'appli de ta banque. Lecture seule : Daftime voit tes mouvements et tes soldes, et ne peut faire aucun paiement.',
+        need: ['L\'appli de ta banque sur ton téléphone.'],
+        steps: [
+          'Clique sur « Connecter ma banque ».',
+          'Choisis ta banque dans la liste.',
+          'Valide l\'accord dans l\'appli de ta banque : choisis les comptes de l\'entreprise.',
+          'Tu as une autre banque ? « Ajouter une banque », et tu recommences.',
+        ],
+        after: 'Tes mouvements et tes soldes sont lus tout de suite, puis tout seuls. Tu n\'as plus à envoyer tes relevés.',
+        stop: '« Délier » sur la banque, ou retire l\'accord dans l\'appli de ta banque.',
+        watch: ['L\'accord a une date de fin : quand il arrive à terme, clique sur « Reconnecter ma banque ».'],
+      },
+    },
+  },
+  {
+    key: 'finverse', kind: 'bank', label: 'Banque en direct · Hong Kong', via: 'Finverse', clientLabel: 'Ma banque · Hong Kong', short: 'la banque',
+    hint: 'banques de Hong Kong en open banking (HSBC, Hang Seng, Bank of China HK, Standard Chartered, DBS…) : relevé ligne par ligne et soldes, plusieurs banques par dossier',
+    clientHint: 'ta banque à Hong Kong (HSBC, Hang Seng, Bank of China…), en direct : mouvements et soldes de tes comptes, sans passer par ton logiciel comptable',
+    guide: {
+      team: {
+        who: 'C\'est le titulaire du compte qui se connecte à sa banque en ligne. Le client le fait depuis son espace (onglet « Mes connexions »), ou tu lances la connexion ici pendant qu\'il est avec toi.',
+        need: ['Le client disponible, avec ses identifiants de banque en ligne et son moyen de validation (appli, boîtier, SMS).', 'La liste de ses banques à Hong Kong : une connexion par banque.'],
+        steps: [
+          'Clique sur « Connecter » : la page Finverse s\'ouvre.',
+          'Le client choisit sa banque et s\'y connecte, sur la page de Finverse : ses identifiants ne passent pas par Daftime.',
+          'Au retour sur la plateforme, la banque apparaît dans la carte et ses mouvements sont lus.',
+          'Une autre banque ? « Ajouter une banque », même parcours.',
+        ],
+        after: '« Synchroniser » relit les banques et demande à chacune une nouvelle lecture quand elle le permet sans le client. Relance ensuite la lecture du mois dans Données.',
+        stop: '« Délier » sur la banque : ses mouvements et soldes sont retirés du dossier.',
+        watch: [
+          '« à reconnecter » : la banque a fermé l\'accès. Le client refait le parcours avec « Reconnecter ».',
+          '« Finverse rassemble encore les données » : relance « Synchroniser » quelques minutes plus tard.',
+          NOT_CONFIGURED('Finverse'),
+        ],
+      },
+      client: {
+        who: 'Tu le fais toi-même : tu te connectes à ta banque en ligne sur une page sécurisée. Lecture seule : Daftime voit tes mouvements et tes soldes, et ne peut faire aucun paiement.',
+        need: ['Tes identifiants de banque en ligne et ton moyen de validation (appli, boîtier, SMS).'],
+        steps: [
+          'Clique sur « Connecter ma banque ».',
+          'Choisis ta banque et connecte-toi comme d\'habitude : tes identifiants ne passent pas par Daftime.',
+          'Tu reviens ici tout seul : ta banque apparaît avec ses comptes.',
+          'Tu as une autre banque ? « Ajouter une banque », et tu recommences.',
+        ],
+        after: 'Tes mouvements et tes soldes sont lus tout de suite. Tu n\'as plus à envoyer tes relevés.',
+        stop: '« Délier » sur la banque.',
+        watch: ['Si ta banque ferme l\'accès, la carte affiche « à reconnecter » : clique sur « Reconnecter ma banque ».'],
+      },
+    },
+  },
+  {
+    key: 'airwallex', kind: 'bank', label: 'Banque en direct · Airwallex', clientLabel: 'Mon compte Airwallex', short: 'Airwallex',
+    hint: 'compte Airwallex en direct (Hong Kong, Émirats…) : mouvements et soldes de toutes les devises, sans passer par le logiciel comptable',
+    clientHint: 'ton compte Airwallex, en direct : mouvements et soldes de toutes tes devises',
+    guide: {
+      team: {
+        who: 'Le client crée une clé de lecture dans son compte Airwallex et la colle dans son espace. Si tu as un accès à son compte Airwallex, tu peux la créer et la coller ici.',
+        need: ['Un accès au compte Airwallex avec le droit de créer une clé API (propriétaire ou administrateur).'],
+        steps: [
+          'Dans Airwallex : Settings → Developer → API keys, crée une clé restreinte (scoped) nommée « Daftime ».',
+          'Coche seulement Read sur Balances. Rien en Write.',
+          'Ici, clique sur « Connecter », colle l\'identifiant (Client ID) et la clé, puis « Relier ».',
+          'La clé est vérifiée auprès d\'Airwallex, puis le compte est lu : une ligne par devise.',
+        ],
+        after: 'Clique sur « Synchroniser » avant chaque mois (il n\'y a pas de lecture automatique), puis relance la lecture du mois dans Données.',
+        stop: '« Délier » : mouvements et soldes retirés du dossier. Le client peut aussi supprimer la clé dans Airwallex.',
+        watch: [
+          'Jamais une clé « admin » : elle permettrait de payer et de virer. Si le client en envoie une, refuse-la et fais-lui créer une clé restreinte.',
+          'Une clé ne s\'envoie ni par mail ni par message : elle se colle seulement dans la carte, où elle est gardée chiffrée.',
+          '« Autoriser chez Airwallex (partenaire) » : parcours sans clé, disponible quand l\'accord partenaire sera en place.',
+        ],
+      },
+      client: {
+        who: 'Tu crées une clé de lecture dans ton compte Airwallex et tu la colles ici. Elle ne permet que de lire : aucun paiement, aucun virement.',
+        need: ['Ton accès Airwallex, avec le droit de créer une clé API (propriétaire ou administrateur).'],
+        steps: [
+          'Dans Airwallex : Settings → Developer → API keys, crée une clé restreinte (scoped) nommée « Daftime ».',
+          'Coche seulement Read sur Balances. Rien en Write.',
+          'Reviens ici, clique sur « Connecter », colle l\'identifiant (Client ID) et la clé, puis « Relier ».',
+        ],
+        after: 'Tes mouvements et tes soldes sont lus tout de suite, dans toutes tes devises.',
+        stop: '« Délier », ou supprime la clé dans Airwallex.',
+        watch: ['Ne crée jamais une clé « admin » pour nous, et n\'envoie pas la clé par mail : colle-la seulement ici.'],
+      },
+    },
+  },
+  {
+    key: 'xero', kind: 'accounting', label: 'Comptabilité · Xero', clientLabel: 'Ma comptabilité · Xero', short: 'Xero',
+    hint: 'relevés et soldes de tous les comptes bancaires (Hong Kong : HSBC, Hang Seng, DBS, Airwallex…), ventes et charges du compte de résultat pour recouper le mois',
+    clientHint: 'ta banque telle qu\'elle est saisie dans Xero (comptes, mouvements, soldes) et ton compte de résultat du mois : ventes et charges',
+    guide: accounting('Xero', {
+      right: 'rôle Standard ou Adviser, avec le droit de connecter des applications',
+      stop: 'Le client coupe l\'accès dans Xero : Settings → Connected apps → Daftime Advisory → Disconnect.',
+      watch: [
+        'Connexion refusée par Xero : le compte utilisé n\'a pas le droit de connecter des applications (« Connected apps »). Le client se connecte lui-même, ou te donne le rôle Adviser.',
+        'Xero donne les écritures bancaires saisies, pas les lignes brutes du relevé : une banque non rapprochée dans Xero sera incomplète.',
+        'L\'appli Xero de Daftime est limitée en nombre d\'entreprises reliées : si Xero refuse une nouvelle entreprise, préviens Fabio.',
+      ],
+    }),
+  },
+  {
+    key: 'quickbooks', kind: 'accounting', label: 'Comptabilité · QuickBooks', clientLabel: 'Ma comptabilité · QuickBooks', short: 'QuickBooks',
+    hint: 'mouvements et soldes bancaires (Émirats : Emirates NBD, FAB, ADCB, DIB, RAKBANK…), ventes et charges du compte de résultat pour recouper le mois',
+    clientHint: 'ta banque telle qu\'elle est saisie dans QuickBooks (comptes, mouvements, soldes) et ton compte de résultat du mois : ventes et charges',
+    guide: accounting('QuickBooks', {
+      right: 'administrateur de l\'entreprise',
+      stop: 'Le client coupe l\'accès dans QuickBooks : menu des applications (Apps → My apps) → Daftime Advisory → Disconnect.',
+      watch: [
+        'QuickBooks donne les écritures bancaires saisies, pas les lignes brutes du relevé.',
+        'Aucun dossier réel n\'est encore passé par QuickBooks : relis de près le premier mois synchronisé.',
+      ],
+    }),
+  },
+  {
+    key: 'zoho-books', kind: 'accounting', label: 'Comptabilité · Zoho Books', clientLabel: 'Ma comptabilité · Zoho Books', short: 'Zoho Books',
+    hint: 'relevés et soldes bancaires (Émirats : Mashreq, Wio…), ventes et charges du compte de résultat pour recouper le mois, centre de données .ae compris',
+    clientHint: 'tes comptes bancaires Zoho Books (mouvements et soldes) et ton compte de résultat du mois : ventes et charges',
+    guide: accounting('Zoho Books', {
+      right: 'administrateur de l\'organisation',
+      stop: 'Le client coupe l\'accès dans son compte Zoho (accounts.zoho.com) : applications connectées → Daftime Advisory → retirer.',
+      watch: [
+        'Un compte Zoho de cabinet voit plusieurs organisations : vérifie le nom choisi à la première synchro.',
+        'Sans flux bancaire dans Zoho Books, c\'est le solde comptable du compte qui est lu.',
+      ],
+    }),
+  },
+  {
+    key: 'pennylane', kind: 'accounting', label: 'Comptabilité · Pennylane', clientLabel: 'Ma comptabilité · Pennylane', short: 'Pennylane',
+    hint: 'transactions et soldes bancaires (le client crée un jeton API en lecture)',
+    guide: {
+      team: {
+        who: 'Connexion faite par le cabinet : le client crée un jeton de lecture dans Pennylane et le saisit dans la fenêtre de connexion, avec toi.',
+        need: ['Le client (ou un accès administrateur à son Pennylane) pour créer le jeton API en lecture seule, dans les paramètres de Pennylane.'],
+        steps: [
+          'Clique sur « Connecter » : la fenêtre de connexion sécurisée s\'ouvre.',
+          'Le client y colle son jeton API Pennylane (lecture seule).',
+          'Ferme la fenêtre : la connexion apparaît ici en quelques secondes.',
+          'Clique sur « Synchroniser ».',
+        ],
+        after: AFTER_TEAM,
+        stop: 'Le client supprime le jeton dans Pennylane.',
+        watch: ['Le jeton se colle dans la fenêtre de connexion, jamais dans un mail ni un message.'],
+      },
+    },
+  },
+  {
+    key: 'foodics', kind: 'pos', label: 'Caisse · Foodics', clientLabel: 'Ma caisse · Foodics', short: 'Foodics',
+    hint: 'caisse (Émirats, Arabie saoudite) : CA net, remises, livraison, couverts et jours d\'ouverture, mois par mois',
+    clientHint: 'ta caisse Foodics : ventes, couverts et livraison, mois par mois',
+    guide: {
+      team: {
+        who: 'Le restaurant autorise Daftime depuis son compte Foodics. Il le fait depuis son espace, ou tu lances la connexion ici avec le propriétaire du compte.',
+        need: ['Le compte Foodics du propriétaire (ou d\'un administrateur) du restaurant.'],
+        steps: [
+          'Clique sur « Connecter » : tu pars sur la page de Foodics.',
+          'Le restaurant se connecte à Foodics et accepte l\'accès en lecture.',
+          'Retour automatique sur le dossier : la caisse passe à « connectée ».',
+          'Clique sur « Synchroniser » : les ventes sont lues mois par mois.',
+        ],
+        after: AFTER_TEAM,
+        stop: 'Le restaurant retire l\'application Daftime dans Foodics (menu des applications).',
+        watch: ['Une lecture longue se fait en plusieurs passes : laisse l\'écran ouvert.', NOT_CONFIGURED('Foodics')],
+      },
+      client: {
+        who: 'Tu le fais toi-même depuis ton compte Foodics. Lecture seule : Daftime lit tes ventes et ne change rien dans ta caisse.',
+        need: ['Ton identifiant Foodics (propriétaire ou administrateur).'],
+        steps: ['Clique sur « Connecter ».', 'Connecte-toi à Foodics et accepte l\'accès en lecture.', 'Tu reviens ici tout seul : ta caisse est reliée.'],
+        after: 'Tes ventes sont lues tout de suite. Tu n\'as plus à envoyer tes rapports de caisse.',
+        stop: 'Retire l\'application Daftime dans Foodics (menu des applications).',
+      },
+    },
+  },
+  {
+    key: 'eats365', kind: 'pos', label: 'Caisse · Eats365', clientLabel: 'Ma caisse · Eats365', short: 'Eats365',
+    hint: 'caisse (Hong Kong) : CA net, service charge, livraison, couverts et jours d\'ouverture, recalculés ticket par ticket',
+    clientHint: 'ta caisse Eats365 : ventes, couverts et livraison, mois par mois',
+    guide: {
+      team: {
+        who: 'En deux temps : le restaurant donne l\'accès depuis son portail Eats365 avec le code de Daftime, puis tu rattaches son restaurant au dossier.',
+        need: ['Le code de Daftime (« Production Token ») : le client le voit dans son espace, bouton « Comment donner l\'accès ».', 'Un accès du restaurant à son portail Eats365 (Merchant Portal).'],
+        steps: [
+          'Le restaurant ouvre son portail Eats365 : Integration → Developer Portal Application → Connect New App.',
+          'Il saisit le code de Daftime, vérifie que seule la lecture des ventes est demandée, puis Confirm.',
+          'Ici, clique sur « Connecter » : la liste des restaurants qui ont donné accès s\'affiche.',
+          'Choisis celui du dossier : il est rattaché et ses ventes sont lues, ticket par ticket.',
+        ],
+        after: 'Clique sur « Synchroniser » avant chaque mois, puis relance la lecture du mois dans Données.',
+        stop: 'Le restaurant retire l\'application Daftime dans son portail Eats365.',
+        watch: [
+          '« Aucun restaurant n\'a encore donné accès » : le restaurant n\'a pas saisi le code, ou pas confirmé.',
+          'Un restaurant marqué « déjà sur un autre dossier » ne peut pas être rattaché deux fois.',
+          'Première lecture longue (tout l\'historique) : elle avance par lots, laisse l\'écran ouvert.',
+          NOT_CONFIGURED('Eats365'),
+        ],
+      },
+      client: {
+        who: 'Tu donnes l\'accès depuis ton portail Eats365, puis ton conseiller relie ton restaurant. Lecture seule : Daftime lit tes ventes et ne change rien dans ta caisse.',
+        need: ['Ton accès au portail Eats365 (Merchant Portal).'],
+        steps: [
+          'Clique sur « Comment donner l\'accès » : le code à saisir s\'affiche.',
+          'Dans ton portail Eats365 : Integration → Developer Portal Application → Connect New App.',
+          'Saisis le code, vérifie que seule la lecture des ventes est demandée, puis Confirm.',
+          'Préviens ton conseiller : il relie ton restaurant à ton espace.',
+        ],
+        after: 'Tes ventes sont lues par ton conseiller avant chaque rapport. Tu n\'as plus à envoyer tes rapports de caisse.',
+        stop: 'Retire l\'application Daftime dans ton portail Eats365.',
+      },
+    },
+  },
+  {
+    key: 'loyverse', kind: 'pos', label: 'Caisse · Loyverse', clientLabel: 'Ma caisse · Loyverse', short: 'Loyverse',
+    hint: 'caisse (cafés, petits restaurants, Émirats et Hong Kong) : CA net, remises, livraison et jours d\'ouverture, recalculés reçu par reçu',
+    clientHint: 'ta caisse Loyverse : ventes, remises et livraison, mois par mois',
+    guide: {
+      team: {
+        who: 'Le restaurant crée un jeton d\'accès dans son back-office Loyverse et le colle dans son espace. Si tu as un accès à son back-office, tu peux le créer et le coller ici.',
+        need: ['Un accès au back-office Loyverse du restaurant (propriétaire ou administrateur).'],
+        steps: [
+          'Dans le back-office Loyverse : Paramètres → Intégrations → Jetons d\'accès → « + Ajouter un jeton ».',
+          'Nom « Daftime », sans date d\'expiration. Copie le jeton.',
+          'Ici, clique sur « Connecter », colle le jeton, puis « Relier ».',
+          'Le jeton est vérifié auprès de Loyverse, puis les reçus sont lus.',
+        ],
+        after: 'Clique sur « Synchroniser » avant chaque mois, puis relance la lecture du mois dans Données.',
+        stop: '« Délier » : ventes lues retirées du dossier. Le restaurant peut aussi supprimer le jeton dans Loyverse.',
+        watch: ['« Loyverse refuse le jeton » : jeton supprimé ou mal copié. En créer un nouveau, puis « Changer de jeton ».', 'Un jeton ne s\'envoie ni par mail ni par message : il se colle seulement dans la carte, où il est gardé chiffré.'],
+      },
+      client: {
+        who: 'Tu crées un jeton d\'accès dans ton back-office Loyverse et tu le colles ici. Il ne sert qu\'à lire tes reçus.',
+        need: ['Ton accès au back-office Loyverse (propriétaire ou administrateur).'],
+        steps: [
+          'Dans ton back-office Loyverse : Paramètres → Intégrations → Jetons d\'accès → « + Ajouter un jeton ».',
+          'Nom « Daftime », sans date d\'expiration. Copie le jeton.',
+          'Reviens ici, clique sur « Connecter », colle le jeton, puis « Relier ».',
+        ],
+        after: 'Tes ventes sont lues tout de suite. Tu n\'as plus à envoyer tes rapports de caisse.',
+        stop: '« Délier », ou supprime le jeton dans Loyverse.',
+      },
+    },
+  },
+  {
+    key: 'shopify', kind: 'shop', label: 'Boutique · Shopify', clientLabel: 'Ma boutique · Shopify', short: 'Shopify',
+    hint: 'ventes, produits, stock, versements Shopify Payments',
+    guide: {
+      team: {
+        who: 'Connexion faite par le cabinet, avec le propriétaire de la boutique (ou un compte collaborateur qui peut installer des applications).',
+        need: ['L\'adresse de la boutique (xxx.myshopify.com).', 'Un compte Shopify qui peut installer une application sur cette boutique.'],
+        steps: [
+          'Clique sur « Connecter » : la fenêtre de connexion sécurisée s\'ouvre.',
+          'Saisis l\'adresse de la boutique, connecte-toi à Shopify et accepte l\'accès en lecture.',
+          'Ferme la fenêtre : la connexion apparaît ici en quelques secondes.',
+          'Clique sur « Synchroniser » : les ventes sont lues mois par mois.',
+        ],
+        after: AFTER_TEAM,
+        stop: 'Le propriétaire désinstalle l\'application dans Shopify : Paramètres → Applications et canaux de vente.',
+        watch: ['Boutique installée depuis Shopify, sans passer par un dossier : elle apparaît en bas de l\'écran, bouton « Rattacher à ce dossier ».'],
+      },
+    },
+  },
+];
+
+export const connectorDoc = (key: string): ConnectorDoc | undefined => CONNECTORS.find((c) => c.key === key);
+/** Titre de la carte : côté cabinet « Banque en direct · Émirats (Lean) », côté client « Ma banque · Émirats ». */
+export const connectorTitle = (c: ConnectorDoc, audience: Audience): string => (audience === 'client' ? c.clientLabel : `${c.label}${c.via ? ` (${c.via})` : ''}`);
+
+/** Le guide en texte simple, prêt à coller dans un mail ou un message au client. */
+export function guideText(c: ConnectorDoc, audience: Audience): string {
+  const g = audience === 'client' ? c.guide.client : c.guide.team;
+  if (!g) return '';
+  const title = audience === 'client' ? `Relier ${c.clientLabel.replace(/^Ma |^Mon /, (m) => (m === 'Ma ' ? 'ta ' : 'ton '))} à ton espace Daftime` : `${connectorTitle(c, 'team')} : comment connecter`;
+  const lines = [title, '', g.who, ''];
+  if (g.need.length) lines.push('À avoir sous la main :', ...g.need.map((x) => `- ${x}`), '');
+  lines.push('Les étapes :', ...g.steps.map((x, i) => `${i + 1}. ${x}`), '', `Ensuite : ${g.after}`, `Pour couper l'accès : ${g.stop}`);
+  if (g.watch?.length) lines.push('', 'À savoir :', ...g.watch.map((x) => `- ${x}`));
+  return lines.join('\n');
+}
