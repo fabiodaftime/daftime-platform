@@ -47,11 +47,16 @@ describe("Foodics : lecture du rapport des ventes", () => {
 
 describe("Foodics : fenêtre de lecture et autorisation", () => {
   const now = new Date("2026-12-06T10:00:00Z");
-  it("première synchro : 13 mois d'historique ; ensuite les 3 derniers mois", () => {
-    expect(foodicsWindow(now, true)).toEqual({ from: "2025-11-01", to: "2026-12-06" });
-    expect(foodicsWindow(now, false)).toEqual({ from: "2026-10-01", to: "2026-12-06" });
-    expect(foodicsWindow(now, false, "2026-01-01")).toEqual({ from: "2026-01-01", to: "2026-12-06" });
-    expect(foodicsWindow(now, false, "n'importe quoi")).toEqual({ from: "2026-10-01", to: "2026-12-06" });
+  it("première synchro : 13 mois d'historique ; ensuite les 3 derniers mois au moins", () => {
+    expect(foodicsWindow(now, null)).toEqual({ from: "2025-11-01", to: "2026-12-06" });
+    expect(foodicsWindow(now, "2026-12-01T08:00:00Z")).toEqual({ from: "2026-10-01", to: "2026-12-06" });
+    expect(foodicsWindow(now, "2026-12-01T08:00:00Z", "2026-01-01")).toEqual({ from: "2026-01-01", to: "2026-12-06" });
+    expect(foodicsWindow(now, "2026-12-01T08:00:00Z", "n'importe quoi")).toEqual({ from: "2026-10-01", to: "2026-12-06" });
+  });
+  it("dernière synchro ancienne : les mois du milieu sont relus, jamais plus de 13 mois", () => {
+    expect(foodicsWindow(now, "2026-06-15T10:00:00Z")).toEqual({ from: "2026-06-01", to: "2026-12-06" });
+    expect(foodicsWindow(now, "2024-03-01T10:00:00Z")).toEqual({ from: "2025-11-01", to: "2026-12-06" });
+    expect(foodicsWindow(now, "pas une date")).toEqual({ from: "2025-11-01", to: "2026-12-06" });
   });
   it("adresse d'autorisation selon l'environnement", () => {
     expect(foodicsAuthorizeUrl("production", "abc", "s 1")).toBe("https://console.foodics.com/authorize?client_id=abc&state=s%201");

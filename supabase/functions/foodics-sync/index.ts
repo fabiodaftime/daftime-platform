@@ -2,7 +2,8 @@
 // Un rapport Foodics « ventes par type de commande » groupé par jour : CA net, remises, annulations, livraison,
 // couverts (sur place), jours d'ouverture, TTC et taxes. Lecture seule ; jeton lu dans Supabase Vault.
 //
-// Body : { client_id, from?: "YYYY-MM-DD" } (défaut : 13 mois à la première synchro, puis les 3 derniers mois).
+// Body : { client_id, from?: "YYYY-MM-DD" } (défaut : 13 mois à la première synchro, puis depuis la dernière synchro
+// réussie, 3 mois au moins).
 // Équipe ou client du dossier (has_client_access).
 
 import { corsHeaders, json } from "../_shared/cors.ts";
@@ -61,7 +62,7 @@ Deno.serve(async (req) => {
     try { const s = await foodics(`${hosts.api}/v5/settings`, token as string); currency = String((s.data as { business_currency?: string } | undefined)?.business_currency ?? s.business_currency ?? reporting).toUpperCase(); }
     catch (e) { console.warn("foodics settings :", e instanceof Error ? e.message : String(e)); }
 
-    const win = foodicsWindow(new Date(), !conn.last_synced_at, body.from);
+    const win = foodicsWindow(new Date(), conn.last_synced_at, body.from);
     const rows: ReportRow[] = [];
     for (let page = 1; page <= MAX_PAGES; page++) {
       const res = await foodics(`${hosts.reports}/v2/sales-by-order-type`, token as string, {

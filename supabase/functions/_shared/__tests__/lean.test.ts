@@ -90,10 +90,25 @@ describe("Lean : signature des avis", () => {
 });
 
 describe("Banque : Lean préféré aux logiciels comptables", () => {
-  it("avec Lean : relevé déposé et banques comptables écartés ; sans Lean, rien ne change", () => {
-    const txs = [{ source: "lean_api" }, { source: "zoho_books_api" }, { source: "pennylane_file" }, { source: "xero_api" }];
-    expect(preferDirectBank(txs).map((t) => t.source)).toEqual(["lean_api"]);
-    const sans = [{ source: "zoho_books_api" }, { source: "pennylane_file" }];
+  it("avec Lean : seuls les comptes de la MÊME banque lus ailleurs sont écartés ; sans Lean, rien ne change", () => {
+    const txs = [
+      { source: "lean_api", account: "Emirates NBD AED ···3456", currency: "AED" },
+      { source: "xero_api", account: "ENBD Current Account", currency: "AED" },        // même banque, même devise → écarté
+      { source: "xero_api", account: "Emirates NBD USD", currency: "USD" },             // même banque, devise non lue en direct → gardé
+      { source: "zoho_books_api", account: "Emirates Islamic Business", currency: "AED" }, // autre banque → gardé
+      { source: "xero_api", account: "Mashreq Neo", currency: "AED" },                  // autre banque → gardé
+      { source: "pennylane_file", account: "Emirates NBD", currency: "AED" },           // relevé déposé de la même banque → écarté
+    ];
+    expect(preferDirectBank(txs).map((t) => t.account)).toEqual(["Emirates NBD AED ···3456", "Emirates NBD USD", "Emirates Islamic Business", "Mashreq Neo"]);
+    const sans = [{ source: "zoho_books_api", account: "ENBD" }, { source: "pennylane_file", account: "FAB" }];
     expect(preferDirectBank(sans)).toBe(sans);
+  });
+  it("Lean : banques proches mais distinctes ne se confondent pas", () => {
+    const keep = (lean: string, other: string) => preferDirectBank([{ source: "lean_api", account: lean }, { source: "xero_api", account: other }]).length === 2;
+    expect(keep("United Arab Bank AED ···1", "Arab Bank current")).toBe(true);
+    expect(keep("Arab Bank AED ···1", "United Arab Bank current")).toBe(true);
+    expect(keep("Abu Dhabi Islamic Bank AED ···1", "ADCB current")).toBe(true);
+    expect(keep("First Abu Dhabi Bank AED ···1", "FAB current")).toBe(false);
+    expect(keep("Wio AED ···1", "Wio Business")).toBe(false);
   });
 });

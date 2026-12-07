@@ -103,8 +103,9 @@ describe("Finverse : banque en direct préférée aux mêmes comptes du logiciel
     ];
     expect(preferDirectBank(txs).map((t) => `${t.source}:${t.account}`)).toEqual(["finverse_api:HSBC HKD ···1234", "xero_api:HSBC UAE", "xero_api:Hang Seng 001", "hsbc_pdf:HSBC"]);
   });
-  it("avec Lean : la règle Lean reste, Finverse est gardé", () => {
-    const txs = [{ source: "lean_api", account: "ENBD AED ···1" }, { source: "finverse_api", account: "HSBC HKD ···2" }, { source: "xero_api", account: "Hang Seng" }];
-    expect(preferDirectBank(txs).map((t) => t.source)).toEqual(["lean_api", "finverse_api"]);
+  it("avec Lean : chaque banque en direct n'écarte que la sienne, les autres banques comptables restent", () => {
+    const txs = [{ source: "lean_api", account: "ENBD AED ···1" }, { source: "finverse_api", account: "HSBC HKD ···2" }, { source: "xero_api", account: "Hang Seng" },
+      { source: "xero_api", account: "Emirates NBD" }, { source: "xero_api", account: "HSBC HK" }];
+    expect(preferDirectBank(txs).map((t) => `${t.source}:${t.account}`)).toEqual(["lean_api:ENBD AED ···1", "finverse_api:HSBC HKD ···2", "xero_api:Hang Seng"]);
   });
 });

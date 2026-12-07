@@ -84,7 +84,8 @@ export function receiptToRow(r: Receipt, ctx: { client_id: string; account: stri
 // Reprise de lecture (src_connections.sync_cursor). Une passe lit tous les reçus modifiés depuis `since` (au premier
 // passage : créés depuis `oldest`), page par page ; `page` garde la page suivante si l'appel s'arrête en route.
 // À la fin d'une passe, `since` avance au début de cette passe (moins 5 minutes de marge : l'upsert dédoublonne).
-export type LoyverseCursor = { since?: string | null; page?: string | null; pass_started?: string | null };
+// `pending` : mois dont le recalcul reste à faire (voir pendingMonths dans posFacts.ts).
+export type LoyverseCursor = { since?: string | null; page?: string | null; pass_started?: string | null; pending?: string[] };
 export function receiptsQuery(c: LoyverseCursor, oldest: string): Record<string, string> {
   // Les filtres de la passe sont renvoyés avec le curseur de page (la page suivante reprend les mêmes filtres).
   const q: Record<string, string> = { limit: String(LOYVERSE_PAGE) };

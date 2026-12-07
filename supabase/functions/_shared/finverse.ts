@@ -130,18 +130,5 @@ export function loginState(li: unknown): "ready" | "pending" | "error" {
   return "pending";
 }
 
-// Banques connues de Hong Kong : leur nom tel qu'il apparaît dans un logiciel comptable (Xero, QuickBooks…). Sert
-// à écarter, quand une banque est reliée en direct par Finverse, les MÊMES comptes lus dans le logiciel comptable.
-const HK_BANKS: RegExp[] = [
-  /\bhsbc\b|hongkong and shanghai/i, /hang\s*seng/i, /bank of china|\bboc(hk)?\b/i, /standard chartered|\bscb\b|\bstanchart\b/i,
-  /\bdbs\b/i, /\bciti(bank)?\b/i, /bank of east asia|\bbea\b/i, /\bocbc\b|wing hang/i, /dah sing/i, /chong hing/i, /\bicbc\b/i,
-  /china construction|\bccb\b/i, /\bfubon\b/i, /\bcitic\b/i, /public bank/i, /shanghai commercial/i, /\bza\s*bank\b/i, /\bmox\b/i,
-  /\bwelab\b/i, /airstar/i, /livi\s*bank/i, /\bfusion bank\b/i, /\bant bank\b/i, /\bpaob\b|ping an one/i,
-];
-// Motif du nom de banque d'un libellé Finverse (« HSBC HKD ···1234 » → /hsbc/), à défaut le premier mot distinctif.
-export function bankPattern(label: string): RegExp | null {
-  const known = HK_BANKS.find((re) => re.test(label));
-  if (known) return known;
-  const word = label.split(/\s+/).find((w) => w.length >= 3 && !/^(bank|the|of|banque|carte|prêt|épargne|placement|[A-Z]{3}|···.*)$/i.test(w));
-  return word ? new RegExp(`\\b${word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i") : null;
-}
+// Nom de banque d'un libellé de compte (Hong Kong et Émirats) : voir bankNames.ts.
+export { bankPattern } from "./bankNames.ts";
