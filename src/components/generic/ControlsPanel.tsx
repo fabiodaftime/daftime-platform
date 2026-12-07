@@ -23,11 +23,11 @@ export function ControlsPanel({ controls, reliability, coverage, bare = false, c
   const list = [...(controls ?? [])].sort((a, b) => order[a.status] - order[b.status]);
   // Programme d'audit : dès qu'un contrôle porte un cycle, la liste est rangée par cycle (ventes, achats, personnel…),
   // les contrôles sans cycle à la fin. Les tests non réalisés faute de pièce sont listés sous leur cycle, sans statut.
-  const byCycle = list.some((c) => c.cycle);
+  const byCycle = list.some((c) => c.cycle) || !!coverage?.failed?.length;
   const groups: { key: AuditCycle | 'autres'; label: string; items: Control[] }[] = byCycle
     ? [...CYCLE_ORDER.map((k) => ({ key: k, label: CYCLE_LABELS[k], items: list.filter((c) => c.cycle === k) })),
        { key: 'autres' as const, label: 'Autres contrôles', items: list.filter((c) => !c.cycle) }]
-        .filter((g) => g.items.length || (coverage?.not_covered ?? []).some((n) => n.cycle === g.key))
+        .filter((g) => g.items.length || (coverage?.not_covered ?? []).some((n) => n.cycle === g.key) || (coverage?.failed ?? []).some((f) => f.cycle === g.key))
     : [{ key: 'autres', label: '', items: list }];
   const count = (items: Control[]) => {
     const e = items.filter((c) => c.status === 'ecart').length, n = items.filter((c) => c.status === 'non_controlable').length, o = items.length - e - n;
@@ -58,6 +58,8 @@ export function ControlsPanel({ controls, reliability, coverage, bare = false, c
       )}
       {groups.map((g) => {
         const missing = (coverage?.not_covered ?? []).filter((n) => n.cycle === g.key);
+        // Cycle qui n'a pas tourné (erreur du moteur, C30) : dit sous son titre, jamais passé sous silence.
+        const failed = (coverage?.failed ?? []).find((f) => f.cycle === g.key);
         return (
           <div key={g.key} className="border-t first:border-t-0">
             {byCycle && (
@@ -65,6 +67,11 @@ export function ControlsPanel({ controls, reliability, coverage, bare = false, c
                 <span className="font-semibold uppercase tracking-wide">{g.label}</span>
                 <span className="text-muted-foreground">{[count(g.items), missing.length ? `${missing.length} non couvert${missing.length > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ')}</span>
               </div>
+            )}
+            {failed && (
+              <p className="px-3 py-2 text-xs text-bad bg-bad/[0.05] border-t">
+                Ce cycle n'a pas tourné : erreur du moteur ({failed.error}). Ses tests manquent ce mois ; les autres cycles sont là. Relance la lecture du mois, et signale l'erreur si elle revient.
+              </p>
             )}
             <ul className="divide-y">
               {g.items.map((c) => compact && c.status === 'ok' ? (

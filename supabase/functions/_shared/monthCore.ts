@@ -22,7 +22,7 @@ import { chargesAudit, splitChargesAux } from "./chargesAudit.ts";
 import { cashAudit } from "./cashAudit.ts";
 import { convertFacts } from "./pieceFacts.ts";
 import { convert } from "./fx.ts";
-import { auditCoverage, tagControls, thresholdsOf, type AuditConclusion, type AuditCoverage, type NotCovered } from "./auditPlan.ts";
+import { auditCoverage, CYCLE_LABELS, CYCLE_ORDER, tagControls, thresholdsOf, type AuditConclusion, type AuditCoverage, type AuditCycle, type FailedCycle, type NotCovered } from "./auditPlan.ts";
 import { auditConclusion, overallAudit } from "./overallAudit.ts";
 import type { Duplicate } from "./duplicates.ts";
 import type { Catalog } from "./templates.ts";
@@ -178,8 +178,26 @@ export interface AuditMonthInput {
 export interface AuditedMonth {
   controls: Control[]; controlsOut: Control[]; notCovered: NotCovered[]; auditCarry: AuditCarry | null;
   reliability: Reliability; coverage: AuditCoverage | null;
-  /** Message de l'erreur qui a interrompu le programme d'audit (le mois est alors enregistré sans lui). */
-  auditError?: string;
+  /** Cycles d'audit qui n'ont pas tourné (erreur du moteur) : les autres restent, et le mois dit lesquels manquent
+   *  (audit de production C30). Vide quand tout a tourné. */
+  failed: FailedCycle[];
+}
+
+/** Alerte du mois quand un cycle d'audit n'a pas tourné : quel cycle, et l'erreur. */
+export function auditFailedFlag(failed: FailedCycle[]): { id: string; severity: "warn"; label: string } {
+  const cycles = [...new Set(failed.map((f) => f.cycle))];
+  const names = cycles.map((c) => `« ${CYCLE_LABELS[c]} »`).join(", ");
+  return { id: "_audit_failed", severity: "warn", label: `Programme d'audit : ${cycles.length > 1 ? `les cycles ${names} n'ont` : `le cycle ${names} n'a`} pas tourné (erreur du moteur : ${failed[0].error}). Les autres cycles sont là ; relance la lecture du mois, et signale l'erreur si elle revient.` };
+}
+
+/** Lance un cycle d'audit sous son propre garde-fou : s'il plante, il est noté et les autres cycles continuent. */
+function guarded<T>(cycle: AuditCycle, failed: FailedCycle[], run: () => T): T | null {
+  try { return run(); } catch (e) {
+    const error = (e instanceof Error ? e.message : String(e)).slice(0, 300);
+    console.warn(`programme d'audit, cycle « ${CYCLE_LABELS[cycle]} » :`, error);
+    failed.push({ cycle, error });
+    return null;
+  }
 }
 
 /** 3) Programme d'audit (restauration), cycle par cycle, puis fiabilité, couverture et conclusion. */
@@ -188,37 +206,50 @@ export function auditMonth(inp: AuditMonthInput): AuditedMonth {
   const { cur, outRows, materials, tenders, rentParts } = inp.finalized;
   // PROGRAMME D'AUDIT (restauration), cycle par cycle : chaque test ne tourne que si ses pièces sont là ; ceux qui
   // n'ont pas pu tourner sont listés à part avec la pièce qui manque, sans peser sur la fiabilité.
+  // Un garde-fou par cycle (C30) : un cycle qui plante est noté (cycle, message) et les autres restent, avec leurs
+  // tests non couverts et la conclusion, qui dit quel cycle manque.
   const notCovered: NotCovered[] = [];
+  const failed: FailedCycle[] = [];
   let auditCarry: AuditCarry | null = null;
   let conclude: ((cs: Control[]) => AuditConclusion) | null = null;
-  let auditError: string | undefined;
   if (sectorTable) {
-    try {
-      const ymA = period.slice(0, 7);
-      const money = (x: number) => { try { return new Intl.NumberFormat("fr-FR", { style: "currency", currency, maximumFractionDigits: 0 }).format(x); } catch { return `${Math.round(x).toLocaleString("fr-FR")} ${currency}`; } };
-      // Mouvements bancaires du mois : ceux des relevés déposés, sinon ceux des banques connectées (registre).
+    const ymA = period.slice(0, 7);
+    const money = (x: number) => { try { return new Intl.NumberFormat("fr-FR", { style: "currency", currency, maximumFractionDigits: 0 }).format(x); } catch { return `${Math.round(x).toLocaleString("fr-FR")} ${currency}`; } };
+    // Ce que tous les cycles lisent : mouvements bancaires du mois (relevés déposés, sinon banques connectées), faits
+    // des pièces, mois précédent. S'il ne se prépare pas, aucun cycle ne peut tourner : tous sont dits en échec.
+    const common = guarded("ensemble", failed, () => {
       const fileMoves = merged.kept.flatMap((e) => (e.aux?.moves as BankMove[] | undefined) ?? []);
       const moves: BankMove[] = fileMoves.length ? fileMoves
         : inp.registryTxs.filter((t) => t.tx_date.slice(0, 7) === ymA).map((t): BankMove => [t.tx_date, t.amount, `${t.label ?? ""} ${t.counterparty ?? ""}`.trim(), t.account ?? ""]);
       const pieces = llmExtracts.filter((e) => e.facts).map((e) => ({ file: e.file, facts: convertFacts(e.facts!, (x) => convert(x, e.currency, factor)) }));
       const prevV = inp.prev ? flatValues(inp.prev as never) : null, carry = (inp.prev as { audit_carry?: AuditCarry } | null)?.audit_carry ?? null;
-      const common = { v: cur, prev: prevV, period, pieces, moves, hasBank: moves.length > 0, carry, money, t: thresholdsOf(cur.ca) };
-      const sales = salesAudit({ ...common, tenders, establishment: inp.establishment as { service_charge_pct?: number } | undefined });
-      const purchases = purchasesAudit({ ...common, materials });
-      const personnel = personnelAudit(common);
+      return { v: cur, prev: prevV, period, pieces, moves, hasBank: moves.length > 0, carry, money, t: thresholdsOf(cur.ca) };
+    });
+    if (!common) { const error = failed[0].error; failed.length = 0; for (const cycle of CYCLE_ORDER) failed.push({ cycle, error }); }
+    else {
+      const sales = guarded("ventes", failed, () => salesAudit({ ...common, tenders, establishment: inp.establishment as { service_charge_pct?: number } | undefined }));
+      const purchases = guarded("achats", failed, () => purchasesAudit({ ...common, materials }));
+      const personnel = guarded("personnel", failed, () => personnelAudit(common));
       const rentSource = String(outRows.find((r) => r.id === "rent")?.source ?? "");
-      const charges = chargesAudit({ ...common, rentParts, establishment: inp.establishment as { rent?: number } | undefined, rentFromDossier: rentSource.startsWith("paramètres de l'établissement") });
+      const charges = guarded("charges", failed, () => chargesAudit({ ...common, rentParts, establishment: inp.establishment as { rent?: number } | undefined, rentFromDossier: rentSource.startsWith("paramètres de l'établissement") }));
       const statements = merged.kept.flatMap((e) => (e.aux?.statement ? [e.aux.statement as StatementFacts] : []));
-      const cash = cashAudit({ ...common, statements });
-      auditCarry = { ...sales.carry, ...purchases.carry, ...personnel.carry, ...charges.carry, ...cash.carry };
-      // Revue d'ensemble : du résultat à la trésorerie, avec ce que les cycles viennent d'établir.
-      const overall = overallAudit({ ...common, flows: cash.flows, now: auditCarry });
-      for (const part of [sales, purchases, personnel, charges, cash, overall]) { controls.push(...part.controls); notCovered.push(...part.notCovered); }
-      conclude = (cs) => auditConclusion(cs, notCovered, cur, common.t, money);
-    } catch (e) { auditError = e instanceof Error ? e.message : String(e); console.warn("programme d'audit :", auditError); }
+      const cash = guarded("tresorerie", failed, () => cashAudit({ ...common, statements }));
+      // Report au mois suivant : ce que les cycles qui ont tourné ont établi.
+      auditCarry = { ...sales?.carry, ...purchases?.carry, ...personnel?.carry, ...charges?.carry, ...cash?.carry } as AuditCarry;
+      // Revue d'ensemble : du résultat à la trésorerie, avec ce que les cycles viennent d'établir. Sans le cycle
+      // trésorerie, les flux hors exploitation sont inconnus (le passage le dit).
+      const overall = guarded("ensemble", failed, () => overallAudit({ ...common, flows: cash?.flows ?? null, now: auditCarry! }));
+      for (const part of [sales, purchases, personnel, charges, cash, overall]) if (part) { controls.push(...part.controls); notCovered.push(...part.notCovered); }
+      conclude = (cs) => auditConclusion(cs, notCovered, cur, common.t, money, failed);
+    }
   }
   const reliability = reliabilityIndex(cur, controls, merged.kept, activity);
   const controlsOut = sectorTable ? tagControls(controls) : controls;
-  const coverage = sectorTable ? auditCoverage(controlsOut, notCovered, conclude?.(controlsOut)) : null;
-  return { controls, controlsOut, notCovered, auditCarry, reliability, coverage, ...(auditError ? { auditError } : {}) };
+  let conclusion: AuditConclusion | null = null;
+  if (conclude) {
+    const c = conclude;
+    conclusion = guarded("ensemble", failed, () => c(controlsOut));
+  }
+  const coverage = sectorTable ? auditCoverage(controlsOut, notCovered, conclusion, failed) : null;
+  return { controls, controlsOut, notCovered, auditCarry, reliability, coverage, failed };
 }

@@ -28,7 +28,7 @@ import { forecastCash, type CashForecast } from "../_shared/cashForecast.ts";
 import { leverScenario, paymentLevers, type PaymentLevers } from "../_shared/paymentLevers.ts";
 import { sectorOf } from "../_shared/sector.ts";
 import { mergeParsed, type AdsSpend, type CostParams } from "../_shared/standardizeCore.ts";
-import { auditMonth, completeMerged, finalizeMonth, previousPeriod } from "../_shared/monthCore.ts";
+import { auditFailedFlag, auditMonth, completeMerged, finalizeMonth, previousPeriod } from "../_shared/monthCore.ts";
 import { carryUsed } from "../_shared/auditPlan.ts";
 import { contentDuplicates, storageHashes } from "../_shared/duplicates.ts";
 import { MONTH_TARGET, engineValue, loadDecisions, markStaleDecisions, num, overridesFrom, recordDecisions, reviewFrom, rowOf, type MonthDecision } from "../_shared/decisions.ts";
@@ -751,9 +751,11 @@ Deno.serve(async (req) => {
         controls.push(ctl);
       }
       // PROGRAMME D'AUDIT (restauration), cycle par cycle, puis fiabilité et couverture : _shared/monthCore.ts.
-      const { controlsOut, auditCarry, reliability, coverage } = auditMonth({ sectorTable: !!sectorTable, activity, currency, period, factor,
+      const { controlsOut, auditCarry, reliability, coverage, failed: auditFailed } = auditMonth({ sectorTable: !!sectorTable, activity, currency, period, factor,
         merged, llmExtracts, finalized, controls, prev: prevSd ? prevSd.data : null, registryTxs: txsUsed,
         establishment: costParams?.restaurant as { service_charge_pct?: number; rent?: number } | undefined });
+      // Un cycle d'audit qui a planté (C30) : les autres sont gardés, et le mois le dit en clair.
+      if (auditFailed.length) (out.data as { flags?: unknown[] }).flags = [...(((out.data as { flags?: unknown[] }).flags) ?? []), auditFailedFlag(auditFailed)];
       // 7) TRÉSORERIE À 13 SEMAINES (registre : flux au jour) — seulement si la trésorerie de fin de mois est connue.
       let cashForecast: unknown = null;
       let paymentLv: PaymentLevers | null = null;
