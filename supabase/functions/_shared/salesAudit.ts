@@ -10,7 +10,7 @@
 import type { Control } from "./controls.ts";
 import type { BankMove } from "./parsers.ts";
 import type { DayFacts, DeliveryRow, PieceFacts, PspRow } from "./pieceFacts.ts";
-import { agrees, type NotCovered, type Thresholds } from "./auditPlan.ts";
+import { agrees, type AuditCarry, type NotCovered, type Thresholds } from "./auditPlan.ts";
 import type { CatalogLine } from "./templates.ts";
 import type { DocKind } from "./docKinds.ts";
 import type { FileExtract } from "./reconcile.ts";
@@ -51,8 +51,7 @@ export function splitSalesAux(extracts: FileExtract[], factor: Record<string, nu
   return { docs, tenders: best };
 }
 
-/** Ce qu'un mois laisse au suivant : encaissements partis mais pas encore arrivés en banque à la fin du mois. */
-export type AuditCarry = { period: string; pspTransit?: number; deliveryTransit?: Record<string, number>; cashOnHand?: number };
+export type { AuditCarry } from "./auditPlan.ts";
 type V = Record<string, number | undefined>;
 export type SalesAuditInput = {
   v: V; prev?: V | null; period: string;
