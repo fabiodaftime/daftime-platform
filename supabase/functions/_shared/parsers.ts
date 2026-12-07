@@ -53,6 +53,11 @@ export interface ParsedExtract {
   priority?: number;
   aux?: Record<string, unknown>;  // données annexes pour l'orchestrateur (ex. lignes de vente sans coût)
 }
+/** Mouvement bancaire du mois gardé pour le programme d'audit (restauration) : date, montant signé dans la devise
+ *  du dossier, libellé, compte. */
+export type BankMove = [date: string, amount: number, label: string, account: string];
+const MOVES_CAP = 4000;
+const keepMoves = (ctx: { activity?: string | null }) => /^restau/.test(ctx.activity ?? "");
 
 const topN = (m: Record<string, number>, n = 8): { label: string; value: number }[] =>
   Object.entries(m).filter(([k]) => k).sort((a, b) => b[1] - a[1]).slice(0, n).map(([label, value]) => ({ label, value: Math.round(value * 100) / 100 }));
@@ -814,6 +819,7 @@ function pennylaneBank(_name: string, rows: string[][], ctx: ParseCtx): ParsedEx
   const ym = ctx.period.slice(0, 7);
   const v: Record<string, number> = {};
   const byPlat: Record<string, number> = {}; const excl: Record<string, number> = {}; const unk: Record<string, number> = {};
+  const moves: BankMove[] = [];
   let inflow = 0, used = 0, debits = 0, vatPaid = 0;
   const flowsByAcc: Record<string, { d: string; a: number }[]> = {};
   const psp: PspInflows = {};
@@ -824,6 +830,7 @@ function pennylaneBank(_name: string, rows: string[][], ctx: ParseCtx): ParsedEx
     (flowsByAcc[acc] ??= []).push({ d, a });
     if (d.slice(0, 7) !== ym) continue;
     used++;
+    if (keepMoves(ctx) && a !== 0 && moves.length < MOVES_CAP) moves.push([d, r2(a), [r[iW], iT >= 0 ? r[iT] : "", iCm >= 0 ? r[iCm] : ""].filter(Boolean).join(" ").replace(/\s+/g, " ").trim().slice(0, 140), acc]);
     if (a >= 0) { // encaissements (Shopify, Klarna, Scalapay, PayPal…) = RÉCEPTION, jamais du CA
       inflow += a;
       if (!isOutOfTreasury(acc, ctx.treasuryPerimeter)) {
@@ -901,7 +908,7 @@ function pennylaneBank(_name: string, rows: string[][], ctx: ParseCtx): ParsedEx
   ].filter(Boolean);
   return { parser: "pennylane_bank", role: "bank", source_type: "bank_statement", currency: ctx.reporting, values: v, sources, count: used,
     breakdowns: Object.keys(byPlat).length ? { ads_by_platform: { label: "Dépense pub par plateforme (banque)", rows: topN(byPlat, 8) } } : undefined,
-    aux: { bankAccounts: allAccounts, ...(outside.length ? { outsideTreasury: outside } : {}), inflow: r2(inflow),
+    aux: { bankAccounts: allAccounts, ...(outside.length ? { outsideTreasury: outside } : {}), ...(moves.length ? { moves } : {}), inflow: r2(inflow),
       ...(Object.keys(psp).length ? { pspInflows: Object.fromEntries(Object.entries(psp).map(([k, x]) => [k, { gross: r2(x.gross), net: r2(x.net), n: x.n }])) } : {}), totalDebits: r2(debits), vatPaid: r2(vatPaid),
       netFlow: r2(accounts.reduce((s, acc) => s + flowsByAcc[acc].filter((f) => f.d.slice(0, 7) === ym).reduce((a, f) => a + f.a, 0), 0)),
       ...(unkTot ? { unqualifiedDebits: unkTop.slice(0, 40).map(([label, value]) => ({ label, value: r2(value) })), unqualifiedTotal: r2(unkTot) } : {}) },
@@ -934,6 +941,7 @@ export function debitCreditStatement(text: string, ctx: ParseCtx): ParsedExtract
   const opening = openingRow ? toNum(openingRow.slice(1).find((c) => toNum(c) != null)) : null;
   const ym = ctx.period.slice(0, 7);
   let first: { bal: number; amt: number } | null = null, last: number | null = null, inflow = 0, outflow = 0, net = 0, internal = 0, used = 0, before = false;
+  const moves: BankMove[] = [];
   for (const r of rows.slice(hi + 1)) {
     const d = isoOf(r[iDate]);
     if (!d) continue;                       // solde de clôture, mentions de bas de page
@@ -944,6 +952,7 @@ export function debitCreditStatement(text: string, ctx: ParseCtx): ParsedExtract
     if (!first && bal != null) first = { bal, amt };
     if (bal != null) last = bal;
     net += amt; used++;
+    if (keepMoves(ctx) && amt !== 0 && moves.length < MOVES_CAP) moves.push([d, r2(convert(amt, cur, ctx.factor)), String(iDesc >= 0 ? r[iDesc] ?? "" : "").replace(/\s+/g, " ").trim().slice(0, 140), account]);
     if (iDesc >= 0 && DC_INTERNAL.test(r[iDesc] ?? "")) { internal += cre + deb; continue; }
     inflow += cre; outflow += deb;
   }
@@ -957,7 +966,7 @@ export function debitCreditStatement(text: string, ctx: ParseCtx): ParsedExtract
   if (start != null) { v.cash_start = conv(start); sources.cash_start = fromOpening ? `« Opening balance » du relevé (${account})` : `solde avant le premier mouvement du mois (${account})`; }
   if (last != null) { v.cash_end = conv(last); sources.cash_end = `dernier solde du mois, colonne « ${h[iBal]} » (${account})`; }
   return { parser: "bank_debit_credit", role: "bank", source_type: "bank_statement", currency: ctx.reporting, values: v, sources, count: used,
-    aux: { bankAccounts: [account], inflow: conv(inflow), totalDebits: conv(outflow), netFlow: conv(net) },
+    aux: { bankAccounts: [account], ...(moves.length ? { moves } : {}), inflow: conv(inflow), totalDebits: conv(outflow), netFlow: conv(net) },
     note: `Relevé ${account} (${cur}) : ${used} mouvement(s) du mois, encaissements ${fmtE(conv(inflow))}, sorties ${fmtE(conv(outflow))}${internal ? `, virements entre comptes ${fmtE(conv(internal))} (hors encaissements)` : ""}. Les charges se lisent dans les pièces, pas dans les libellés bancaires.` };
 }
 
