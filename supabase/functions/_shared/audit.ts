@@ -11,7 +11,8 @@
 //     face à l'échéance notée au dossier, coût horaire, capacité de la salle…).
 //  5. Conclusion : un avis proposé d'après ce qui précède ; l'équipe le confirme ou le change.
 import { assess, effectiveBench, type BenchOverride } from "./benchmarks.ts";
-import { cumulGaps } from "./auditPlan.ts";
+import { CONTROL_ORIGIN, cumulGaps, type CheckNature } from "./auditPlan.ts";
+export { NATURE_LABELS, type CheckNature } from "./auditPlan.ts";
 import { estimateRange, rangeSwingPct, type EstimateRange } from "./estimateRange.ts";
 import { spreadShares, type CashEvent } from "./cashEvents.ts";
 import { KIND_LABELS, isDocKind, lineSources, type DocKind } from "./docKinds.ts";
@@ -78,7 +79,15 @@ export type CheckStatus = "ok" | "minor" | "material" | "na";
  *  `variation` un poste qui bouge d'un mois à l'autre (à expliquer, pas un écart de recoupement). */
 export interface CrossCheck { id: string; kind: "amount" | "ratio" | "engine" | "variation"; label: string; expected: number | null; actual: number | null; gap: number | null; unit?: string; status: CheckStatus; detail: string; action?: string; rowId?: string;
   /** cycle d'audit du recoupement, parts : montants qui composent l'écart. Servent à ne cumuler qu'une fois une erreur vue par deux tests. */
-  cycle?: string; parts?: number[] }
+  cycle?: string; parts?: number[];
+  /** Ce que le recoupement prouve (entre sources, cohérence d'une source, mois précédents, vraisemblance). */
+  nature?: CheckNature;
+  /** Les sources à l'origine du recoupement : pièces du mois (avec leur type) et références hors pièce (mois précédent, dossier). */
+  sources?: CheckSource[];
+  /** Les chiffres du mois mis en jeu : à ouvrir à côté de leur pièce pour agir sur un écart. */
+  rows?: { id: string; label: string }[] }
+/** rowId : le chiffre du mois qui porte cette pièce (pour l'ouvrir à côté de lui). kind : type de pièce, ou « historique » / « dossier » hors pièce. */
+export interface CheckSource { file: string; kind?: string | null; rowId?: string }
 export type Opinion = "sans_reserve" | "avec_reserves" | "defavorable" | "impossible";
 export const OPINION_LABELS: Record<Opinion, string> = {
   sans_reserve: "Sans réserve", avec_reserves: "Avec réserves", defavorable: "Défavorable", impossible: "Impossibilité de conclure",
@@ -96,6 +105,8 @@ export interface AuditReview {
   materiality?: number;
   posts?: Record<string, PostReview>;
   analytics?: Record<string, { note: string; by?: string; at?: string }>;
+  /** Écart d'un recoupement expliqué par l'équipe (décalage de date, pièce à venir…) : traité, mais le montant reste compté dans l'avis. */
+  checks?: Record<string, { note: string; by?: string; at?: string }>;
   conclusion?: { opinion: Opinion; note?: string; by?: string; at?: string };
 }
 
@@ -374,11 +385,24 @@ export function runAudit(inp: AuditInput): AuditFile {
 
   // --- Recoupements.
   const checks: CrossCheck[] = [];
-  const money = (id: string, label: string, expected: number | null, actual: number | null, detail: (gap: number) => string, rowId?: string) => {
+  // Origine d'un recoupement : les chiffres mis en jeu, les pièces qui les portent, et ce que la comparaison prouve.
+  // Sans nature imposée : « entre sources » dès que deux pièces différentes portent les chiffres, sinon « cohérence d'une source ».
+  const PREV: CheckSource = { file: "Lecture du mois précédent", kind: "historique" };
+  const filesOf = (r: Row) => [...new Set((r.refs?.length ? r.refs.map((x) => x.file ?? "") : sourcesOf(r).map((x) => x.file)).filter(Boolean))];
+  // Deux pièces ne sont indépendantes que si elles ne sortent pas du même système (le détail de la caisse et son rapport n'en font qu'un).
+  const systemOf = (s: CheckSource) => (s.kind === "pos_detail" ? "pos" : s.kind || s.file);
+  const origin = (ids: string[], nature?: CheckNature, extra: CheckSource[] = [], keepEmpty = false): Pick<CrossCheck, "nature" | "sources" | "rows"> => {
+    const used = ids.map((id) => by.get(id)).filter((r): r is Row => !!r && (keepEmpty || num(r.value) != null));
+    const sources: CheckSource[] = [];
+    for (const r of used) for (const file of filesOf(r)) if (!sources.some((s) => s.file === file)) sources.push({ file, kind: kindOf(file), rowId: r.id });
+    const independent = new Set(sources.map(systemOf)).size >= 2;
+    return { nature: nature ?? (independent ? "croise" : "interne"), sources: [...sources, ...extra], rows: used.map((r) => ({ id: r.id, label: r.label })) };
+  };
+  const money = (id: string, label: string, expected: number | null, actual: number | null, detail: (gap: number) => string, rowId?: string, from?: Pick<CrossCheck, "nature" | "sources" | "rows">) => {
     if (expected == null || actual == null) return;
     const gap = actual - expected, a = Math.abs(gap);
     checks.push({ id, kind: "amount", label, expected, actual, gap, unit: currency, rowId,
-      status: a <= Math.max(m.trivial, 1) ? "ok" : a <= m.performance ? "minor" : "material", detail: detail(gap) });
+      status: a <= Math.max(m.trivial, 1) ? "ok" : a <= m.performance ? "minor" : "material", detail: detail(gap), ...(from ?? {}) });
   };
   const fmtM = (x: number) => `${nf(x)} ${currency}`;
   const gapTxt = (g: number) => `Écart de ${g > 0 ? "+" : "−"}${fmtM(Math.abs(g))}`;
@@ -392,7 +416,8 @@ export function runAudit(inp: AuditInput): AuditFile {
     const parts = ["brut", v("discounts") != null ? "− remises" : "", v("comps") != null ? "− offerts" : "", v("refunds") != null ? "− retours" : "", v("service_charge") != null ? "+ service" : ""].filter(Boolean).join(" ");
     const base = v("gross_sales")! - (v("discounts") ?? 0) - (v("comps") ?? 0) - (v("refunds") ?? 0) + (v("service_charge") ?? 0);
     if (hasCuts) {
-      money("ca_bridge", `Pont du CA : ${parts} = CA net`, base, v("ca"), (g) => (same(g) ? "Le CA net se reconstitue exactement depuis les ventes brutes." : `${gapTxt(g)} entre le CA net et sa reconstitution : remise, offert, retour ou service charge mal lu ?`), "ca");
+      money("ca_bridge", `Pont du CA : ${parts} = CA net`, base, v("ca"), (g) => (same(g) ? "Le CA net se reconstitue exactement depuis les ventes brutes." : `${gapTxt(g)} entre le CA net et sa reconstitution : remise, offert, retour ou service charge mal lu ?`), "ca",
+        origin(["gross_sales", "discounts", "comps", "refunds", "service_charge", "ca"]));
     } else {
       const implied = base - v("ca")!;
       const rate = v("gross_sales")! > 0 ? (implied / v("gross_sales")!) * 100 : null;
@@ -401,44 +426,48 @@ export function runAudit(inp: AuditInput): AuditFile {
         status: rate == null ? "na" : neg ? "material" : rate <= 30 ? "ok" : rate <= 45 ? "minor" : "material",
         detail: neg
           ? `Le CA net dépasse ${parts} de ${fmtM(Math.abs(implied))} : impossible, un des trois chiffres est mal lu.`
-          : `${parts} − CA net = ${fmtM(Math.max(0, implied))} de remises implicites (${nf(rate ?? 0, 1)} % du brut). Les remises ne sont pas lues comme un poste : à rapprocher de la colonne des remises de la boutique.` });
+          : `${parts} − CA net = ${fmtM(Math.max(0, implied))} de remises implicites (${nf(rate ?? 0, 1)} % du brut). Les remises ne sont pas lues comme un poste : à rapprocher de la colonne des remises de la boutique.`,
+        ...origin(["gross_sales", "refunds", "service_charge", "ca"], "plausibilite") });
     }
   }
   // Ventes par famille.
   if (v("food_sales") != null && v("beverage_sales") != null && v("ca") != null) {
     const exp = v("food_sales")! + v("beverage_sales")! + (v("service_charge") ?? 0);
     money("sales_mix", "Ventes par famille (nourriture + boissons + service) = CA net", exp, v("ca"),
-      (g) => (same(g) ? "Les ventes par famille redonnent exactement le CA net." : `${gapTxt(g)} : livraison comptée à part, ou famille manquante au détail ?`), "food_sales");
+      (g) => (same(g) ? "Les ventes par famille redonnent exactement le CA net." : `${gapTxt(g)} : livraison comptée à part, ou famille manquante au détail ?`), "food_sales",
+      origin(["food_sales", "beverage_sales", "service_charge", "ca"]));
   }
   // Continuité de la trésorerie.
   const prevEnd = num(prevBy[0]?.get("cash_end")?.value);
   if (v("cash_start") != null && prevEnd != null)
     money("cash_continuity", "Trésorerie d'ouverture = clôture du mois précédent", prevEnd, v("cash_start"),
-      (g) => (Math.abs(g) < 1 ? "Le solde d'ouverture reprend la clôture du mois précédent." : `${gapTxt(g)} : compte oublié, relevé incomplet ou opération reclassée ?`), "cash_start");
+      (g) => (Math.abs(g) < 1 ? "Le solde d'ouverture reprend la clôture du mois précédent." : `${gapTxt(g)} : compte oublié, relevé incomplet ou opération reclassée ?`), "cash_start",
+      origin(["cash_start"], "historique", [PREV]));
   // Loyer face à l'échéance notée au dossier (loyer payé d'avance, étalé).
   const rentEvents = spreadShares(inp.cashEvents ?? [], `${period.slice(0, 7)}-01`).filter((s) => /loyer|rent|bail|lease/i.test(s.event.label));
   if (v("rent") != null && rentEvents.length) {
     const exp = rentEvents.reduce((s, x) => s + x.share, 0);
-    money("rent_lease", "Loyer du mois = part mensuelle de l'échéance notée au dossier", exp, v("rent"), (g) => `${same(g) ? "Le loyer du mois correspond à la part mensuelle de l'échéance" : `${gapTxt(g)} face à l'échéance`} (${rentEvents.map((x) => x.event.label).join(", ")}).`, "rent");
+    money("rent_lease", "Loyer du mois = part mensuelle de l'échéance notée au dossier", exp, v("rent"), (g) => `${same(g) ? "Le loyer du mois correspond à la part mensuelle de l'échéance" : `${gapTxt(g)} face à l'échéance`} (${rentEvents.map((x) => x.event.label).join(", ")}).`, "rent",
+      origin(["rent"], "croise", [{ file: "Échéance notée au dossier", kind: "dossier" }]));
   }
   // Loyer : charge fixe, stable d'un mois à l'autre.
   const rentPrev = num(prevBy[0]?.get("rent")?.value);
   if (v("rent") != null && rentPrev != null && !rentEvents.length)
-    money("rent_stable", "Loyer stable d'un mois à l'autre (charge fixe)", rentPrev, v("rent"), (g) => (Math.abs(g) < 1 ? "Même montant que le mois précédent." : `${gapTxt(g)} : indexation, régularisation de charges ou loyer variable ?`), "rent");
+    money("rent_stable", "Loyer stable d'un mois à l'autre (charge fixe)", rentPrev, v("rent"), (g) => (Math.abs(g) < 1 ? "Même montant que le mois précédent." : `${gapTxt(g)} : indexation, régularisation de charges ou loyer variable ?`), "rent", origin(["rent"], "historique", [PREV]));
 
   // Indicateurs de plausibilité (ratios de contrôle).
-  const ratio = (id: string, label: string, actual: number | null, lo: number, hi: number, unit: string, detail: (x: number) => string, rowId?: string, loMinor?: number, hiMinor?: number) => {
+  const ratio = (id: string, label: string, actual: number | null, lo: number, hi: number, unit: string, detail: (x: number) => string, rowId?: string, loMinor?: number, hiMinor?: number, ids: string[] = rowId ? [rowId] : []) => {
     if (actual == null || !isFinite(actual)) return;
     const inside = actual >= lo && actual <= hi;
     const near = actual >= (loMinor ?? lo) && actual <= (hiMinor ?? hi);
-    checks.push({ id, kind: "ratio", label, expected: null, actual, gap: null, unit, rowId, status: inside ? "ok" : near ? "minor" : "material", detail: detail(actual) });
+    checks.push({ id, kind: "ratio", label, expected: null, actual, gap: null, unit, rowId, status: inside ? "ok" : near ? "minor" : "material", detail: detail(actual), ...origin(ids, "plausibilite") });
   };
   const daysInMonth = new Date(Date.UTC(Number(period.slice(0, 4)), Number(period.slice(5, 7)), 0)).getUTCDate();
   if (v("open_days") != null)
     ratio("open_days", "Jours d'ouverture ≤ jours du mois", v("open_days"), 1, daysInMonth, "j", (x) => `${nf(x)} jours d'ouverture pour ${daysInMonth} jours dans le mois.`, "open_days");
   if (v("covers") != null && v("seats") && v("open_days"))
     ratio("capacity", "Capacité : couverts par place et par jour", v("covers")! / (v("seats")! * v("open_days")!), 0.3, 4, "x",
-      (x) => `${nf(x, 2)} couverts par place et par jour (plausible jusqu'à 3 à 4 en service continu ; au-delà, couverts ou places à revoir).`, "covers", 0.15, 5);
+      (x) => `${nf(x, 2)} couverts par place et par jour (plausible jusqu'à 3 à 4 en service continu ; au-delà, couverts ou places à revoir).`, "covers", 0.15, 5, ["covers", "seats", "open_days"]);
   // Coût horaire et coût par salarié face aux mois précédents.
   const perUnit = (id: string, label: string, numId: string, denId: string, unitTxt: string, rowId: string) => {
     const cur = v(numId) != null && v(denId) ? v(numId)! / v(denId)! : null;
@@ -448,7 +477,8 @@ export function runAudit(inp: AuditInput): AuditFile {
     const dev = avg ? ((cur - avg) / avg) * 100 : 0;
     checks.push({ id, kind: "ratio", label, expected: avg, actual: cur, gap: cur - avg, unit: unitTxt, rowId,
       status: Math.abs(dev) <= 10 ? "ok" : Math.abs(dev) <= 20 ? "minor" : "material",
-      detail: `${nf(cur, 2)} ${unitTxt} contre ${nf(avg, 2)} en moyenne sur ${past.length} mois (${dev >= 0 ? "+" : "−"}${nf(Math.abs(dev), 1)} %).` });
+      detail: `${nf(cur, 2)} ${unitTxt} contre ${nf(avg, 2)} en moyenne sur ${past.length} mois (${dev >= 0 ? "+" : "−"}${nf(Math.abs(dev), 1)} %).`,
+      ...origin([numId, denId], "historique", [PREV]) });
   };
   perUnit("hourly_cost", "Coût horaire du personnel stable", "payroll", "labor_hours", `${currency}/h`, "payroll");
   perUnit("cost_per_fte", "Coût par salarié stable", "payroll", "headcount", `${currency}/ETP`, "payroll");
@@ -458,17 +488,31 @@ export function runAudit(inp: AuditInput): AuditFile {
     if (base > 0) ratio("psp_rate", online ? "Frais de paiement / CA net" : "Frais de paiement / ventes encaissées en salle", (v("payment_fees")! / base) * 100, 0.5, 3.5, "%",
       (x) => (online
         ? `${nf(x, 2)} % (vente en ligne : 1,5 à 3 % par carte, 3 à 5 % en paiement fractionné).`
-        : `${nf(x, 2)} % (contrats usuels 1 à 3 % des paiements carte ; plus bas si beaucoup d'espèces).`), "payment_fees", 0.2, 4.5);
+        : `${nf(x, 2)} % (contrats usuels 1 à 3 % des paiements carte ; plus bas si beaucoup d'espèces).`), "payment_fees", 0.2, 4.5, ["payment_fees", "ca", "delivery_sales"]);
   }
   if (v("delivery_fees") != null && v("delivery_sales"))
     ratio("delivery_rate", "Commissions / ventes en livraison", (v("delivery_fees")! / v("delivery_sales")!) * 100, 15, 35, "%",
-      (x) => `${nf(x, 1)} % (contrats plateformes usuels : 20 à 30 %).`, "delivery_fees", 10, 40);
+      (x) => `${nf(x, 1)} % (contrats plateformes usuels : 20 à 30 %).`, "delivery_fees", 10, 40, ["delivery_fees", "delivery_sales"]);
   if (v("service_charge") != null && v("gross_sales")) {
     const base = v("gross_sales")! - (v("discounts") ?? 0) - (v("comps") ?? 0);
     if (base > 0) ratio("service_rate", "Service charge / ventes nettes", (v("service_charge")! / base) * 100, 5, 12, "%",
-      (x) => `${nf(x, 1)} % (10 % usuel sur les additions en salle, la livraison n'en porte pas).`, "service_charge", 2, 15);
+      (x) => `${nf(x, 1)} % (10 % usuel sur les additions en salle, la livraison n'en porte pas).`, "service_charge", 2, 15, ["service_charge", "gross_sales", "discounts", "comps"]);
   }
 
+  // Origine d'un contrôle du moteur : les pièces du mois des familles qu'il lit, plus celles qui portent ses chiffres.
+  const engineOrigin = (id: string): Pick<CrossCheck, "nature" | "sources" | "rows"> | Record<string, never> => {
+    const o = CONTROL_ORIGIN[id];
+    if (!o) return {};
+    const fromRows = origin(o.rows, o.nature, [], true);
+    const carried = new Map((fromRows.sources ?? []).map((s) => [s.file, s.rowId]));
+    // Les pièces du mois des familles que le contrôle lit. Dossier dont le type des pièces n'est pas connu : celles qui
+    // portent ses chiffres. Type connu mais pièce de la famille absente : aucune, plutôt qu'une pièce qu'il ne lit pas.
+    const byKind: CheckSource[] = (inp.documents ?? []).filter((d) => d.kind && o.kinds.includes(d.kind))
+      .map((d) => ({ file: d.file, kind: d.kind, ...(carried.get(d.file) ? { rowId: carried.get(d.file) } : {}) }));
+    const typed = (inp.documents ?? []).some((d) => isDocKind(d.kind));
+    const sources = [...(typed ? byKind : fromRows.sources ?? []), ...(o.nature === "historique" ? [PREV] : [])];
+    return { nature: o.nature, sources, rows: fromRows.rows };
+  };
   // Contrôles du moteur (banque, encaissements, TVA…) repris tels quels.
   // Un poste qui bouge d'un mois à l'autre (retours, ticket, loyer, ratios…) est une variation à expliquer, pas un
   // écart de recoupement : il ne pèse pas sur l'avis. Une couverture incomplète (coûts d'achat) relève de la preuve.
@@ -480,7 +524,8 @@ export function runAudit(inp: AuditInput): AuditFile {
     const byGap: CheckStatus | null = g == null ? null : Math.abs(g) <= Math.max(m.trivial, 1) ? "ok" : Math.abs(g) <= m.performance ? "minor" : "material";
     checks.push({ id: `ctl_${c.id}`, kind: soft ? "variation" : g != null ? "amount" : "engine", label: c.label, expected: null, actual: null, gap: g, ...(g != null ? { unit: currency } : {}),
       status: c.status === "ok" ? "ok" : c.status === "ecart" ? (byGap ?? (soft ? "minor" : "material")) : "na", detail: c.detail,
-      ...(c.status !== "ok" && c.action ? { action: c.action } : {}), ...(c.cycle ? { cycle: c.cycle } : {}), ...(g != null && c.gap_parts?.length ? { parts: c.gap_parts } : {}) });
+      ...(c.status !== "ok" && c.action ? { action: c.action } : {}), ...(c.cycle ? { cycle: c.cycle } : {}), ...(g != null && c.gap_parts?.length ? { parts: c.gap_parts } : {}),
+      ...engineOrigin(c.id) });
   }
   // Cycle d'audit de chaque recoupement : celui du contrôle du moteur, sinon celui du poste qu'il vérifie.
   for (const c of checks) if (!c.cycle && c.rowId && ROW_CYCLE[c.rowId]) c.cycle = ROW_CYCLE[c.rowId];
@@ -501,7 +546,8 @@ export function openPoints(file: AuditFile, review: AuditReview | null | undefin
   const posts = file.posts.filter((p) => needsReview(p) && !review?.posts?.[p.id]);
   const reserved = file.posts.filter((p) => review?.posts?.[p.id]?.status === "reserve");
   const analytics = file.analytics.filter((a) => a.flag && !review?.analytics?.[a.id]?.note?.trim());
-  const checks = file.checks.filter((c) => c.status === "material");
+  // Un écart significatif expliqué par l'équipe est traité ; son montant reste compté dans l'avis (suggestOpinion).
+  const checks = file.checks.filter((c) => c.status === "material" && !review?.checks?.[c.id]?.note?.trim());
   // Estimé = pas de pièce : déjà compté dans la preuve faible quand le montant est significatif.
   const weak = file.posts.filter((p) => p.weak && !review?.posts?.[p.id]);
   const missing = file.posts.filter((p) => !p.weak && p.assertions.some((a) => a.key === "existence" && a.status === "ko"));
@@ -531,7 +577,9 @@ export function suggestOpinion(file: AuditFile, review: AuditReview | null | und
     return { opinion: "defavorable", reasons: [`Écarts cumulés de ${nf(cumul)} sur ${counted.length} recoupements${twice ? " (un même montant relevé deux fois n'est compté qu'une fois)" : ""}, au-dessus du seuil de signification (${nf(file.materiality.overall)}) : ${counted.map((c) => c.label).join(", ")}.`] };
   if (o.weak.length) reasons.push(`Preuve insuffisante sur ${o.weak.map((p) => `${p.label} (${PROOF_LABELS[p.proof]})`).join(", ")}.`);
   if (o.missing.length) reasons.push(`${o.missing.length} poste${o.missing.length > 1 ? "s" : ""} sans pièce : ${o.missing.map((p) => p.label).join(", ")}.`);
-  if (o.checks.length) reasons.push(`${o.checks.length} recoupement${o.checks.length > 1 ? "s" : ""} en écart significatif.`);
+  // Un écart expliqué reste un écart tant qu'il n'est pas corrigé : il pèse toujours sur l'avis.
+  const material = file.checks.filter((c) => c.status === "material").length, told = material - o.checks.length;
+  if (material) reasons.push(`${material} recoupement${material > 1 ? "s" : ""} en écart significatif${told ? ` (${told} expliqué${told > 1 ? "s" : ""}, non corrigé${told > 1 ? "s" : ""})` : ""}.`);
   if (o.reserved.length) reasons.push(`Réserve sur ${o.reserved.map((p) => p.label).join(", ")}.`);
   if (o.analytics.length) reasons.push(`${o.analytics.length} ratio${o.analytics.length > 1 ? "s" : ""} hors repère sans explication.`);
   if (o.posts.length) reasons.push(`${o.posts.length} poste${o.posts.length > 1 ? "s" : ""} à revoir.`);
@@ -543,6 +591,7 @@ export type AuditPatch = {
   materiality?: number | null;
   posts?: Record<string, { status: "ok" | "reserve"; note?: string } | null>;
   analytics?: Record<string, { note: string } | null>;
+  checks?: Record<string, { note: string } | null>;
   conclusion?: { opinion: Opinion; note?: string } | null;
 };
 /** Applique une modification aux notes du mois, comme le serveur le fera : l'écran l'affiche sans attendre. */
@@ -557,12 +606,14 @@ export function applyAuditPatch(review: AuditReview | null | undefined, patch: A
     }
     if (Object.keys(p).length) out.posts = p; else delete out.posts;
   }
-  if (patch.analytics) {
-    const a = { ...(out.analytics ?? {}) };
-    for (const [id, v] of Object.entries(patch.analytics)) {
+  for (const part of ["analytics", "checks"] as const) {
+    const p = patch[part];
+    if (!p) continue;
+    const a = { ...(out[part] ?? {}) };
+    for (const [id, v] of Object.entries(p)) {
       if (!v || !v.note.trim()) delete a[id]; else a[id] = { note: v.note.trim(), ...meta };
     }
-    if (Object.keys(a).length) out.analytics = a; else delete out.analytics;
+    if (Object.keys(a).length) out[part] = a; else delete out[part];
   }
   if ("conclusion" in patch) {
     if (!patch.conclusion) delete out.conclusion;

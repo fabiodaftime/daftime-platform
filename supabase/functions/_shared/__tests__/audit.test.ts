@@ -245,3 +245,69 @@ describe("niveau de preuve et réserves automatiques", () => {
     expect(runAudit(base).posts.filter((x) => x.weak)).toHaveLength(0);
   });
 });
+
+describe("origine des recoupements : ce qui est comparé, depuis quelles pièces", () => {
+  const a = runAudit(base);
+  const c = (id: string, f = a) => f.checks.find((x) => x.id === id)!;
+  const POS = "01_POS_Z-report_2026-11.pdf";
+
+  it("dit qu'un calcul refait dans une seule pièce n'est confirmé par aucune autre", () => {
+    expect(c("ca_bridge").nature).toBe("interne");
+    expect(c("ca_bridge").sources).toEqual([{ file: POS, kind: "pos", rowId: "gross_sales" }]);
+    expect(c("ca_bridge").rows!.map((r) => r.id)).toEqual(["gross_sales", "discounts", "comps", "service_charge", "ca"]);
+  });
+  it("parle de sources croisées quand les chiffres sortent de deux systèmes", () => {
+    const rows = nov.map((r) => (r.id === "ca" ? { ...r, ...ref("GL_2026-11.csv") } : r));
+    const b = runAudit({ ...base, rows, documents: [...docs, { file: "GL_2026-11.csv", kind: "accounting" }] });
+    expect(c("ca_bridge", b).nature).toBe("croise");
+    expect(c("ca_bridge", b).sources!.map((s) => s.kind)).toEqual(["pos", "accounting"]);
+    // Le détail de la caisse et son rapport sortent du même système : pas deux sources indépendantes.
+    const same = runAudit({ ...base, rows: nov.map((r) => (r.id === "ca" ? { ...r, ...ref("02_POS_detail.csv") } : r)), documents: [...docs, { file: "02_POS_detail.csv", kind: "pos_detail" }] });
+    expect(c("ca_bridge", same).nature).toBe("interne");
+  });
+  it("distingue la comparaison au mois précédent et la simple vraisemblance", () => {
+    expect(c("cash_continuity").nature).toBe("historique");
+    expect(c("cash_continuity").sources).toEqual([{ file: "Lecture du mois précédent", kind: "historique" }]);
+    expect(c("psp_rate").nature).toBe("plausibilite");
+    expect(c("psp_rate").rows!.map((r) => r.id)).toEqual(["payment_fees", "ca", "delivery_sales"]);
+  });
+  it("retrouve les pièces d'un contrôle du moteur par leur type, et le chiffre qui les porte", () => {
+    const b = runAudit({ ...base, controls: [{ id: "sales_cards", label: "Cartes : caisse, terminal, banque", status: "ecart", detail: "écart", gap: 5000, cycle: "ventes" }] });
+    const x = c("ctl_sales_cards", b);
+    expect(x.nature).toBe("croise");
+    expect(x.sources).toEqual([
+      { file: POS, kind: "pos", rowId: "ca" },
+      { file: "06_Card-terminal_settlement-report_2026-11.csv", kind: "psp", rowId: "payment_fees" },
+      { file: "04_Bank-statement_current-account_2026-11.csv", kind: "bank" },
+    ]);
+    expect(x.rows!.map((r) => r.id)).toEqual(["payment_fees", "ca"]);
+  });
+  it("ne prête pas à un contrôle une pièce qu'il ne lit pas quand la sienne manque", () => {
+    // Le grand livre d'achats n'est pas déposé : le coût matières vient de l'inventaire, que ce contrôle ne lit pas.
+    const b = runAudit({ ...base, controls: [{ id: "purch_ledger", label: "Grand livre d'achats", status: "ok", detail: "ok", cycle: "achats" }] });
+    expect(c("ctl_purch_ledger", b).sources).toEqual([]);
+    expect(c("ctl_purch_ledger", b).rows!.map((r) => r.id)).toEqual(["food_cost"]);
+  });
+  it("sans type de pièce connu, renvoie vers les pièces qui portent les chiffres (e-commerce)", () => {
+    const e = runAudit(eshop);
+    expect(c("ctl_returns", e).sources).toEqual([
+      { file: "Total sales over time - 2026-01-01 - 2026-08-31.csv", kind: null, rowId: "refunds" },
+      { file: "Lecture du mois précédent", kind: "historique" },
+    ]);
+    // Trésorerie déclarée à la main : aucune pièce, mais les deux chiffres à ouvrir pour agir.
+    expect(c("ctl_cash", e).sources).toEqual([]);
+    expect(c("ctl_cash", e).rows!.map((r) => r.id)).toEqual(["cash_start", "cash_end"]);
+  });
+  it("un écart significatif expliqué est traité, mais pèse toujours sur l'avis", () => {
+    const e = runAudit(eshop);
+    const before = openPoints(e, null).checks.map((x) => x.id);
+    expect(before).toContain("ctl_cash");
+    const review = applyAuditPatch(null, { checks: Object.fromEntries(before.map((id) => [id, { note: " compte Qonto absent du relevé " }])) }, { by: "Fabio", at: "2026-12-07T10:00:00Z" });
+    expect(review.checks!.ctl_cash).toEqual({ note: "compte Qonto absent du relevé", by: "Fabio", at: "2026-12-07T10:00:00Z" });
+    expect(openPoints(e, review).checks).toHaveLength(0);
+    const s = suggestOpinion(e, review);
+    expect(s.opinion).not.toBe("sans_reserve");
+    expect(s.reasons.join(" ")).toMatch(/en écart significatif \(\d+ expliqués?, non corrigés?\)/);
+    expect(applyAuditPatch(review, { checks: Object.fromEntries(before.map((id) => [id, null])) }, { at: "x" }).checks).toBeUndefined();
+  });
+});

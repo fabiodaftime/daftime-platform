@@ -4,13 +4,15 @@
 // qu'il reste à faire. Ne bloque pas l'envoi du rapport. Les notes sont gardées avec le mois
 // (contexte du dossier, `audit_reviews`) ; rien ne change les chiffres ici : un chiffre faux se règle dans Données.
 import { useMemo, useRef, useState } from 'react';
-import { AlertTriangle, ArrowRight, Check, CheckCircle2, ChevronDown, ChevronRight, CircleDashed, Gavel, Link2, ListChecks, Scale, ShieldCheck, TrendingUp, XCircle } from 'lucide-react';
+import { AlertTriangle, ArrowRight, Check, CheckCircle2, ChevronDown, ChevronRight, CircleDashed, FileText, Gavel, Link2, ListChecks, Scale, ShieldCheck, TrendingUp, XCircle } from 'lucide-react';
 import { ASSERTIONS, OPINION_HINTS, OPINION_LABELS, PROOF_HINTS, PROOF_LABELS, RISK_LABELS, isWeakProof, needsReview, openPoints, runAudit, suggestOpinion,
-  type AnalyticLine, type AuditPatch, type AuditPost, type AuditReview, type CheckStatus, type CrossCheck, type Level, type Opinion, type Proof } from '../../../supabase/functions/_shared/audit';
-import { CYCLE_LABELS, CYCLE_ORDER } from '../../../supabase/functions/_shared/auditPlan';
+  type AnalyticLine, type AuditPatch, type AuditPost, type AuditReview, type CheckSource, type CheckStatus, type CrossCheck, type Level, type Opinion, type Proof } from '../../../supabase/functions/_shared/audit';
+import { CYCLE_LABELS, CYCLE_ORDER, NATURE_LABELS, type CheckNature } from '../../../supabase/functions/_shared/auditPlan';
+import { KIND_LABELS as DOC_KIND_LABELS, isDocKind } from '../../../supabase/functions/_shared/docKinds';
 import type { BenchOverride } from '../../../supabase/functions/_shared/benchmarks';
 import type { CashEvent } from '../../../supabase/functions/_shared/cashEvents';
 import { dateFr } from './RowDecision';
+import { SourceDocViewer } from './SourceDocViewer';
 
 const rowsOf = (data: any): any[] => ((data?.sections ?? []) as any[]).flatMap((s) => (s.rows ?? []) as any[]);
 const nf = (n: number, d = 0) => n.toLocaleString('fr-FR', { maximumFractionDigits: d });
@@ -58,7 +60,7 @@ function Block({ icon, title, hint, right, children }: { icon: React.ReactNode; 
   );
 }
 
-export function AuditDeep({ data, period, prevMonths, activity, currency, forecast, cashEvents, benchOverrides, review, busy, onSave, onOpenRow }: {
+export function AuditDeep({ data, period, prevMonths, activity, currency, forecast, cashEvents, benchOverrides, review, files, busy, onSave, onOpenRow }: {
   data: any;
   period: string;
   prevMonths: { period: string; data: any }[];
@@ -70,8 +72,13 @@ export function AuditDeep({ data, period, prevMonths, activity, currency, foreca
   review: AuditReview | null;
   busy?: boolean;
   onSave: (patch: AuditPatch) => Promise<void> | void;
-  onOpenRow: (id: string) => void;
+  onOpenRow: (id: string, file?: string) => void;
+  /** Pièces déposées du mois : une pièce citée par un recoupement s'ouvre dans le tiroir, sans quitter l'écran. */
+  files?: { id: string; original_name: string | null }[];
 }) {
+  const [doc, setDoc] = useState<{ file_id: string; file: string } | null>(null);
+  const fileId = (name: string) => files?.find((f) => f.original_name === name)?.id;
+  const openFile = (name: string) => { const id = fileId(name); if (id) setDoc({ file_id: id, file: name }); };
   const file = useMemo(() => runAudit({
     rows: rowsOf(data), period, activity, currency,
     prev: prevMonths.map((m) => ({ period: m.period, rows: rowsOf(m.data) })),
@@ -96,11 +103,13 @@ export function AuditDeep({ data, period, prevMonths, activity, currency, foreca
   const m = file.materiality;
   // Étapes : ce qu'il reste à faire dans chacune, et celle qui s'ouvre (la première où il reste du travail).
   const gapChecks = file.checks.filter((c) => c.status === 'material' || c.status === 'minor');
+  const toldChecks = file.checks.filter((c) => c.status === 'material').length - open.checks.length;   // écarts significatifs déjà expliqués
   const left: Record<Part, number> = { posts: open.posts.length, ratios: open.analytics.length, checks: open.checks.length, opinion: concl ? 0 : 1 };
   const leftText: Record<Part, string> = {
     posts: open.posts.length ? `${open.posts.length} à revoir` : toReview.length ? 'tous revus' : 'rien à revoir',
     ratios: open.analytics.length ? `${open.analytics.length} à expliquer` : 'rien à expliquer',
-    checks: open.checks.length ? `${open.checks.length} écart${open.checks.length > 1 ? 's' : ''} significatif${open.checks.length > 1 ? 's' : ''}` : gapChecks.length ? `${gapChecks.length} à regarder` : 'tout concorde',
+    checks: open.checks.length ? `${open.checks.length} écart${open.checks.length > 1 ? 's' : ''} à traiter`
+      : toldChecks ? `${toldChecks} écart${toldChecks > 1 ? 's' : ''} expliqué${toldChecks > 1 ? 's' : ''}` : gapChecks.length ? `${gapChecks.length} à regarder` : 'tout concorde',
     opinion: concl ? 'arrêté' : 'à arrêter',
   };
   const [part, setPart] = useState<Part>(() => PARTS.find((x) => x.key !== 'opinion' && left[x.key] > 0)?.key ?? (concl ? 'posts' : 'opinion'));
@@ -149,7 +158,7 @@ export function AuditDeep({ data, period, prevMonths, activity, currency, foreca
           <p className="mt-1 text-lg font-semibold num">{reviewed}/{toReview.length}<span className="ml-1.5 text-xs font-normal text-muted-foreground">postes revus</span></p>
           <div className="mt-1.5 h-1.5 rounded bg-muted overflow-hidden"><div className="h-full bg-primary" style={{ width: `${toReview.length ? (reviewed / toReview.length) * 100 : 100}%` }} /></div>
           <p className="mt-1.5 text-xs text-muted-foreground">
-            {open.checks.length} recoupement{open.checks.length > 1 ? 's' : ''} en écart · {open.analytics.length} ratio{open.analytics.length > 1 ? 's' : ''} à expliquer
+            {open.checks.length} recoupement{open.checks.length > 1 ? 's' : ''} en écart à traiter · {open.analytics.length} ratio{open.analytics.length > 1 ? 's' : ''} à expliquer
           </p>
           {proofCount.length > 0 && (
             <p className="mt-1.5 text-xs text-muted-foreground flex flex-wrap items-center gap-1" title="Ce sur quoi reposent les montants du mois">
@@ -227,7 +236,9 @@ export function AuditDeep({ data, period, prevMonths, activity, currency, foreca
 
       {/* Revue analytique, recoupements */}
       {part === 'ratios' && <RatiosView lines={file.analytics} saved={(id) => review?.analytics?.[id]} period={period} notes={notes} setNotes={setNotes} busy={busy} onSave={onSave} />}
-      {part === 'checks' && <ChecksView checks={file.checks} onOpenRow={onOpenRow} />}
+      {part === 'checks' && <ChecksView checks={file.checks} saved={(id) => review?.checks?.[id]} notes={notes} setNotes={setNotes} busy={busy} onSave={onSave} onOpenRow={onOpenRow}
+        hasFile={(name) => !!fileId(name)} onOpenFile={openFile} />}
+      <SourceDocViewer open={!!doc} onOpenChange={(o) => !o && setDoc(null)} refs={doc ? [{ ...doc, role: 'retenu' }] : []} index={0} title={doc?.file} />
 
       {/* Conclusion */}
       {part === 'opinion' && <Block icon={<Gavel className="w-4 h-4" />} title="Conclusion de l'audit"
@@ -433,7 +444,7 @@ function RatiosView({ lines, saved, period, notes, setNotes, busy, onSave }: {
                           <td className="px-3 py-2 text-right num text-muted-foreground whitespace-nowrap">{fmt(a.avg3, a.unit)}</td>
                           <td className="px-3 py-2 text-right num whitespace-nowrap">{a.gap == null ? '—' : `${a.gap > 0 ? '+' : '−'}${nf(Math.abs(a.gap), 1)} ${a.gapUnit}`}</td>
                           <td className="px-3 py-2 text-right num text-muted-foreground whitespace-nowrap">{fmt(a.forecast, '%')}</td>
-                          <td className="px-3 py-2"><Explain a={a} st={st} saved={saved(a.id)} notes={notes} setNotes={setNotes} busy={busy} onSave={onSave} /></td>
+                          <td className="px-3 py-2"><Explain id={a.id} st={st} saved={saved(a.id)} notes={notes} setNotes={setNotes} busy={busy} onSave={onSave} /></td>
                         </tr>
                       );
                     })}
@@ -448,12 +459,14 @@ function RatiosView({ lines, saved, period, notes, setNotes, busy, onSave }: {
   );
 }
 
-/** Explication d'un ratio : à écrire (zone de saisie), écrite (texte lisible, modifiable), ou sans objet. */
-function Explain({ a, st, saved, notes, setNotes, busy, onSave }: {
-  a: AnalyticLine; st: 'todo' | 'done' | 'none'; saved: SavedNote; notes: Record<string, string>;
+/** Explication d'un ratio ou d'un écart de recoupement : à écrire (zone de saisie), écrite (texte lisible, modifiable), ou sans objet.
+ *  offer : l'explication est facultative, la zone ne s'ouvre qu'à la demande. */
+function Explain({ id, part = 'analytics', st, saved, notes, setNotes, busy, onSave, placeholder = 'Pourquoi ce ratio ? Hausse réelle, saison, événement…', offer }: {
+  id: string; part?: 'analytics' | 'checks'; st: 'todo' | 'done' | 'none'; saved: SavedNote; notes: Record<string, string>;
   setNotes: React.Dispatch<React.SetStateAction<Record<string, string>>>; busy?: boolean; onSave: (patch: AuditPatch) => Promise<void> | void;
+  placeholder?: string; offer?: string;
 }) {
-  const key = `a:${a.id}`, draft = notes[key];
+  const key = `${part === 'checks' ? 'c' : 'a'}:${id}`, draft = notes[key];
   const close = () => setNotes((n) => { const { [key]: _drop, ...rest } = n; return rest; });
   if (st === 'done' && draft === undefined) return (
     <div>
@@ -465,16 +478,18 @@ function Explain({ a, st, saved, notes, setNotes, busy, onSave }: {
       </div>
     </div>
   );
-  if (st === 'none' && draft === undefined) return <span className="text-xs text-muted-foreground/70">—</span>;
+  if (st === 'none' && draft === undefined) return offer
+    ? <button type="button" onClick={() => setNotes((n) => ({ ...n, [key]: '' }))} className="text-xs text-primary hover:underline">{offer}</button>
+    : <span className="text-xs text-muted-foreground/70">—</span>;
   const val = draft ?? '';
   return (
     <div>
       <textarea rows={2} value={val} onChange={(e) => setNotes((n) => ({ ...n, [key]: e.target.value }))}
-        placeholder="Pourquoi ce ratio ? Hausse réelle, saison, événement…" className="w-full bg-background border rounded px-2 py-1 text-xs resize-y" />
+        placeholder={placeholder} className="w-full bg-background border rounded px-2 py-1 text-xs text-foreground resize-y" />
       <div className="mt-1 flex items-center gap-2">
-        <button type="button" disabled={busy || (!val.trim() && !saved)} onClick={async () => { await onSave({ analytics: { [a.id]: val.trim() ? { note: val } : null } }); close(); }}
+        <button type="button" disabled={busy || (!val.trim() && !saved)} onClick={async () => { await onSave({ [part]: { [id]: val.trim() ? { note: val } : null } }); close(); }}
           className="text-xs px-2 py-1 rounded bg-primary text-primary-foreground disabled:opacity-50">Enregistrer</button>
-        {saved && <button type="button" onClick={close} className="text-xs text-muted-foreground hover:underline">Annuler</button>}
+        {(saved || (offer && st === 'none')) && <button type="button" onClick={close} className="text-xs text-muted-foreground hover:underline">Annuler</button>}
       </div>
     </div>
   );
@@ -484,7 +499,53 @@ function Explain({ a, st, saved, notes, setNotes, busy, onSave }: {
 // Téléphone : étiquette, libellé (l'écart passe sous le libellé), lien ; à partir de la tablette, les trois montants en colonnes.
 const CHECK_GRID = 'grid gap-x-3 grid-cols-[auto_minmax(0,1fr)_auto] sm:grid-cols-[124px_minmax(0,1fr)_repeat(3,108px)_52px]';
 
-function ChecksView({ checks, onOpenRow }: { checks: CrossCheck[]; onOpenRow: (id: string) => void }) {
+const NATURE_ORDER: CheckNature[] = ['croise', 'interne', 'historique', 'plausibilite'];
+const NATURE_CLS: Record<CheckNature, string> = {
+  croise: 'bg-sky-50 text-sky-800 border-sky-200', interne: 'bg-violet-50 text-violet-800 border-violet-200',
+  historique: 'bg-muted text-muted-foreground border-border', plausibilite: 'bg-muted text-muted-foreground border-border',
+};
+const sourceLabel = (s: CheckSource) => (isDocKind(s.kind) ? `${DOC_KIND_LABELS[s.kind]} · ${s.file}` : s.file);
+
+/** D'où vient un recoupement : ce qu'il compare, les pièces à son origine et les chiffres du mois en jeu.
+ *  Une pièce ou un chiffre s'ouvre dans Données › Vérifier : c'est là qu'un écart se corrige. */
+function Origin({ c, onOpenRow, hasFile, onOpenFile }: { c: CrossCheck; onOpenRow: (id: string, file?: string) => void; hasFile: (name: string) => boolean; onOpenFile: (name: string) => void }) {
+  if (!c.nature) return null;
+  const nat = NATURE_LABELS[c.nature], sources = c.sources ?? [], rows = c.rows ?? [];
+  const link = 'text-primary hover:underline inline-flex items-center gap-0.5';
+  // « Des sources indépendantes disent la même chose » ne s'écrit que si deux pièces au moins ont été retrouvées.
+  const pieces = sources.filter((s) => s.kind !== 'historique' && s.kind !== 'dossier').length;
+  const proven = c.status === 'ok' && !(c.nature === 'croise' && sources.length < 2);
+  return (
+    <div className="mt-1 rounded border bg-background/70 px-2 py-1.5 space-y-1">
+      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+        <span className={`px-1.5 py-0.5 rounded border whitespace-nowrap ${NATURE_CLS[c.nature]}`} title={nat.hint}>{nat.label}</span>
+        <span>{proven ? nat.proves : nat.what}</span>
+      </div>
+      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+        <span className="text-foreground">{sources.length > 1 ? 'Sources' : 'Source'} :</span>
+        {!sources.length && <span>aucune pièce rattachée, le contrôle repose sur les chiffres lus.</span>}
+        {sources.map((s, i) => hasFile(s.file)
+          ? <button key={i} type="button" onClick={() => onOpenFile(s.file)} title="Ouvrir la pièce" className={`${link} text-left break-all`}><FileText className="w-3 h-3 shrink-0" />{sourceLabel(s)}</button>
+          : s.rowId
+          ? <button key={i} type="button" onClick={() => onOpenRow(s.rowId!, s.file)} title="Ouvrir la pièce à côté du chiffre" className={`${link} text-left break-all`}>{sourceLabel(s)}<ArrowRight className="w-3 h-3 shrink-0" /></button>
+          : <span key={i} className="break-all">{sourceLabel(s)}</span>).reduce<React.ReactNode[]>((acc, x, i) => (i ? [...acc, <span key={`s${i}`} className="text-muted-foreground/50">·</span>, x] : [x]), [])}
+        {c.nature === 'croise' && pieces === 1 && <span>(seule pièce retrouvée ce mois pour ce contrôle)</span>}
+      </div>
+      {rows.length > 0 && (
+        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+          <span className="text-foreground">{rows.length > 1 ? 'Chiffres en jeu' : 'Chiffre en jeu'} :</span>
+          {rows.map((r) => <button key={r.id} type="button" onClick={() => onOpenRow(r.id)} title="Ouvrir le chiffre à côté de sa pièce, pour le vérifier ou le corriger" className={link}>{r.label}<ArrowRight className="w-3 h-3 shrink-0" /></button>)}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ChecksView({ checks, saved, notes, setNotes, busy, onSave, onOpenRow, hasFile, onOpenFile }: {
+  checks: CrossCheck[]; saved: (id: string) => SavedNote; notes: Record<string, string>;
+  setNotes: React.Dispatch<React.SetStateAction<Record<string, string>>>; busy?: boolean; onSave: (patch: AuditPatch) => Promise<void> | void;
+  onOpenRow: (id: string, file?: string) => void; hasFile: (name: string) => boolean; onOpenFile: (name: string) => void;
+}) {
   const gaps = checks.filter((c) => c.status === 'material' || c.status === 'minor');
   const [show, setShow] = useState<'gap' | 'all'>(gaps.length ? 'gap' : 'all');
   const [opened, setOpened] = useState<Set<string>>(new Set());
@@ -498,13 +559,15 @@ function ChecksView({ checks, onOpenRow }: { checks: CrossCheck[]; onOpenRow: (i
   const toggle = (id: string) => setOpened((s) => { const t = new Set(s); if (t.has(id)) t.delete(id); else t.add(id); return t; });
   const cell = (c: CrossCheck, x: number | null) => (c.kind === 'engine' || c.kind === 'variation' || x == null ? '' : fmt(x, c.unit));
   const gapOf = (c: CrossCheck) => (c.gap == null || Math.abs(c.gap) < 0.005 ? '' : `${c.gap > 0 ? '+' : '−'}${fmt(Math.abs(c.gap), c.unit)}`);
+  const told = (c: CrossCheck) => !!saved(c.id)?.note?.trim();
+  const main = (c: CrossCheck) => c.rowId ?? c.rows?.[0]?.id;
   const summary = (items: CrossCheck[]) => {
     const g = items.filter((c) => c.status === 'material' || c.status === 'minor').length, na = items.filter((c) => c.status === 'na').length, ok = items.length - g - na;
     return [g ? `${g} à regarder` : '', na ? `${na} non contrôlable${na > 1 ? 's' : ''}` : '', ok ? (g || na ? `${ok} concorde${ok > 1 ? 'nt' : ''}` : 'tout concorde') : ''].filter(Boolean).join(' · ');
   };
   return (
     <Block icon={<Link2 className="w-4 h-4" />} title="Recoupements"
-      hint="Des chiffres qui doivent se tenir entre eux, rangés par cycle. Sous le seuil négligeable, un écart concorde ; au-delà du seuil de travail, il est significatif et doit être expliqué ou corrigé. Un poste qui bouge d'un mois à l'autre est seulement à expliquer."
+      hint="Des chiffres qui doivent se tenir entre eux, rangés par cycle. Chaque recoupement dit ce qu'il compare et depuis quelles pièces. Sous le seuil négligeable, un écart concorde ; au-delà du seuil de travail, il est significatif : ouvre la pièce ou le chiffre pour le corriger dans Données, ou explique-le ici. Un poste qui bouge d'un mois à l'autre est seulement à expliquer."
       right={<Toggle<'gap' | 'all'> value={show} onPick={setShow} options={[['gap', `À regarder (${gaps.length})`], ['all', `Tous (${checks.length})`]]} />}>
       <div className="flex flex-wrap items-center gap-2">
         <Pill n={n((c) => c.status === 'material')} label="écart significatif" cls={CHECK.material.cls} />
@@ -512,8 +575,17 @@ function ChecksView({ checks, onOpenRow }: { checks: CrossCheck[]; onOpenRow: (i
         <Pill n={n((c) => c.status === 'minor' && c.kind === 'variation')} label="à expliquer" cls={CHECK.minor.cls} />
         <Pill n={n((c) => c.status === 'na')} label="non contrôlable" cls="bg-muted/40 text-foreground border-border" />
         <Pill n={n((c) => c.status === 'ok')} label={n((c) => c.status === 'ok') > 1 ? 'concordent' : 'concorde'} cls={CHECK.ok.cls} />
+        {n((c) => c.status === 'material' && told(c)) > 0 && <span className="text-xs text-emerald-700 inline-flex items-center gap-1"><CheckCircle2 className="w-3.5 h-3.5" />{n((c) => c.status === 'material' && told(c))} écart{n((c) => c.status === 'material' && told(c)) > 1 ? 's' : ''} significatif{n((c) => c.status === 'material' && told(c)) > 1 ? 's' : ''} expliqué{n((c) => c.status === 'material' && told(c)) > 1 ? 's' : ''}</span>}
         {show === 'all' && <button type="button" onClick={() => { setAllOpen((v) => !v); setOpened(new Set()); }} className="ml-auto text-xs text-primary hover:underline">{allOpen ? 'Replier les détails' : 'Déplier tous les détails'}</button>}
       </div>
+      {/* Ce que les recoupements du mois prouvent : combien croisent vraiment deux sources, combien ne sont qu'un calcul refait. */}
+      <p className="mt-2 text-xs text-muted-foreground flex flex-wrap items-baseline gap-x-2 gap-y-1">
+        <span>Ce qu'ils comparent :</span>
+        {NATURE_ORDER.filter((k) => n((c) => c.nature === k) > 0).map((k) => (
+          <span key={k} title={NATURE_LABELS[k].hint} className={`px-1.5 py-0.5 rounded border whitespace-nowrap ${NATURE_CLS[k]}`}><b className="num">{n((c) => c.nature === k)}</b> {NATURE_LABELS[k].label}</span>
+        ))}
+        <span>Seul « entre sources » confirme un chiffre par une autre pièce ; le détail de chaque ligne nomme ses pièces.</span>
+      </p>
       {!list.length && <p className="mt-3 text-sm text-emerald-700 flex items-center gap-1.5"><CheckCircle2 className="w-4 h-4" />Aucun écart : les {checks.length} recoupements concordent.</p>}
       {/* Écran très large : deux colonnes équilibrées en hauteur (un cycle long ne laisse pas de vide à côté de lui). */}
       <div className="mt-3 gap-4 min-[2100px]:columns-2">
@@ -541,12 +613,19 @@ function ChecksView({ checks, onOpenRow }: { checks: CrossCheck[]; onOpenRow: (i
                       <span className="hidden sm:block text-right num text-muted-foreground whitespace-nowrap">{cell(c, c.expected)}</span>
                       <span className="hidden sm:block text-right num whitespace-nowrap">{cell(c, c.actual)}</span>
                       <span className={`hidden sm:block text-right num whitespace-nowrap ${fold ? 'text-muted-foreground' : 'font-medium'}`}>{gapOf(c)}</span>
-                      <span className="text-right">{c.rowId && <button type="button" onClick={() => onOpenRow(c.rowId!)} className="text-xs text-primary hover:underline inline-flex items-center gap-1 whitespace-nowrap">Voir<ArrowRight className="w-3 h-3" /></button>}</span>
+                      <span className="text-right">{main(c) && <button type="button" onClick={() => onOpenRow(main(c)!)} title="Ouvrir le chiffre à côté de sa pièce" className="text-xs text-primary hover:underline inline-flex items-center gap-1 whitespace-nowrap">Voir<ArrowRight className="w-3 h-3" /></button>}</span>
                     </div>
                     {isOpen && (
                       <div className="mt-0.5 sm:pl-[136px] sm:pr-[64px] text-xs text-muted-foreground">
                         {c.detail}
                         {c.action && <div className="text-amber-800 mt-0.5">À faire : {c.action}</div>}
+                        <Origin c={c} onOpenRow={onOpenRow} hasFile={hasFile} onOpenFile={onOpenFile} />
+                        {(c.status === 'material' || c.status === 'minor') && (
+                          <div className="mt-1.5">
+                            <Explain id={c.id} part="checks" st={told(c) ? 'done' : c.status === 'material' ? 'todo' : 'none'} saved={saved(c.id)} notes={notes} setNotes={setNotes} busy={busy} onSave={onSave}
+                              placeholder="L'écart ne se corrige pas ? Dis pourquoi : décalage de date, pièce à venir, erreur de la pièce…" offer="Expliquer cet écart" />
+                          </div>
+                        )}
                       </div>
                     )}
                   </li>

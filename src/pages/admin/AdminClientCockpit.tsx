@@ -813,8 +813,11 @@ export default function AdminClientCockpit() {
     setAsksFocus(true);
     setSearchParams((prev) => { const p = new URLSearchParams(prev); p.set('tab', 'data'); p.set('step', 'pieces'); return p; }, { replace: true });
   };
-  const openRow = (rowId: string) => {
-    setFigFilter('all'); setSelRow({ id: rowId, ref: 0 });
+  const openRow = (rowId: string, file?: string) => {
+    // file : la pièce à montrer à côté du chiffre (un recoupement renvoie vers la pièce à l'origine de l'écart).
+    const row = file ? reviewRows.find((r) => r.id === rowId) : null;
+    const at = row ? rowRefs(row, pieces).findIndex((x) => x.file === file) : -1;
+    setFigFilter('all'); setSelRow({ id: rowId, ref: Math.max(at, 0) });
     setSearchParams((prev) => { const p = new URLSearchParams(prev); p.set('tab', 'data'); p.set('step', 'review'); return p; }, { replace: true });
   };
   const goCheck = () => {
@@ -1484,7 +1487,7 @@ export default function AdminClientCockpit() {
                   : sd?.data && qcView === 'deep'
                   ? <AuditDeep data={sd.data} period={period} prevMonths={prevMonths} activity={activitySlug} currency={client?.currency ?? 'EUR'}
                       forecast={forecastMonth} cashEvents={cashEvents} benchOverrides={(client as any)?.benchmarks ?? {}} review={auditReview}
-                      busy={!!busy} onSave={saveAudit} onOpenRow={openRow} />
+                      files={pieces} busy={!!busy} onSave={saveAudit} onOpenRow={openRow} />
                   : sd?.data
                   ? <QualityCheck data={sd.data} period={period} prevMonths={prevMonths} decisions={decisionsMeta} activity={activitySlug} files={pieces}
                       busy={!!busy} onOpenRow={openRow} onRevert={(rowId) => decideValue(rowId, null, '')} onGoCheck={goCheck} />
