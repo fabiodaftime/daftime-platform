@@ -1,10 +1,13 @@
-// Insère une nouvelle version "courante" dans une table versionnée
-// (contexts / standardized_data / dashboards), en basculant l'ancienne is_current=false
-// et en incrémentant le numéro de version, pour une clé logique donnée.
+// Insère une nouvelle version "courante" dans une table versionnée (contexts / standardized_data / dashboards).
+// Le geste se fait en base, en une seule transaction (fonction SQL version_insert) : l'ancienne version perd sa marque
+// courante, le numéro suivant est calculé et la nouvelle est insérée, une clé à la fois. Un échec n'enlève donc jamais
+// la version courante d'un mois, et deux enregistrements simultanés ne laissent jamais deux versions courantes
+// (index uniques partiels en base). Audit de production du 7 déc. 2026, C23.
 
 import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 
 type KeyCols = Record<string, string | null>;
+type Rpc = { rpc: (fn: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { message: string; code?: string } | null }> };
 
 function applyKey<T>(query: T, key: KeyCols): T {
   let q = query as unknown as {
@@ -15,6 +18,38 @@ function applyKey<T>(query: T, key: KeyCols): T {
     q = (v === null ? q.is(k, null) : q.eq(k, v)) as typeof q;
   }
   return q as unknown as T;
+}
+
+/** Code renvoyé par la base quand la version courante a changé entre la lecture et l'écriture. */
+export const STALE_VERSION_CODE = "PT409";
+
+/** Erreur « la version courante a changé » : l'écran (ou le moteur) a travaillé sur une version périmée. */
+export class StaleVersionError extends Error {
+  constructor(message: string, readonly currentId: string | null) { super(message); this.name = "StaleVersionError"; }
+}
+
+/** Appel brut de la fonction SQL : une version, en une transaction. */
+export async function versionInsert(
+  admin: Rpc,
+  table: string,
+  key: KeyCols,
+  row: Record<string, unknown>,
+  opts: { makeCurrent?: boolean; expectCurrent?: string | null } = {},
+): Promise<Record<string, unknown>> {
+  const check = opts.expectCurrent !== undefined;
+  const { data, error } = await admin.rpc("version_insert", {
+    _table: table, _key: key, _row: row, _make_current: opts.makeCurrent !== false,
+    _expected_current: check ? opts.expectCurrent : null, _check_current: check,
+  });
+  if (error) {
+    if (error.code === STALE_VERSION_CODE) {
+      const d = (error as { details?: string | null }).details;
+      throw new StaleVersionError(error.message, d && d !== "aucune" ? d : null);
+    }
+    throw new Error(`version_insert (${table}) : ${error.message}`);
+  }
+  if (!data || typeof data !== "object") throw new Error(`version_insert (${table}) : aucune ligne renvoyée`);
+  return data as Record<string, unknown>;
 }
 
 export async function insertVersion(
@@ -28,34 +63,25 @@ export async function insertVersion(
     demoteIfPoorer?: (candidate: Record<string, unknown>, current: Record<string, unknown>) => boolean;
   },
 ): Promise<Record<string, unknown> & { _demoted?: boolean }> {
-  // 0) éventuel garde-fou : on lit la version courante et on compare la richesse.
-  let demote = false;
-  if (opts?.demoteIfPoorer) {
+  if (!opts?.demoteIfPoorer) return { ...(await versionInsert(admin as unknown as Rpc, table, key, row)), _demoted: false };
+  // Garde-fou : la comparaison se fait avec la version courante lue juste avant ; si une autre version devient courante
+  // entre-temps, la base refuse et la comparaison est refaite avec la nouvelle (deux essais de plus au plus).
+  for (let attempt = 0; ; attempt++) {
     const { data: cur } = await applyKey(
-      admin.from(table).select("*").eq("is_current", true).limit(1),
+      admin.from(table).select("*").eq("is_current", true).order("version", { ascending: false }).limit(1),
       key,
     ).maybeSingle();
-    if (cur) demote = opts.demoteIfPoorer(row, cur as Record<string, unknown>);
+    const current = (cur as Record<string, unknown> | null) ?? null;
+    const demote = !!current && opts.demoteIfPoorer(row, current);
+    try {
+      const saved = await versionInsert(admin as unknown as Rpc, table, key, row,
+        demote ? { makeCurrent: false } : { expectCurrent: (current?.id as string | undefined) ?? null });
+      return { ...saved, _demoted: demote };
+    } catch (e) {
+      if (e instanceof StaleVersionError && attempt < 2) continue;
+      throw e;
+    }
   }
-
-  // 1) l'ancienne version courante ne l'est plus — SAUF si la nouvelle est démote (plus pauvre).
-  if (!demote) await applyKey(admin.from(table).update({ is_current: false }), key).eq("is_current", true);
-
-  // 2) prochaine version
-  const { data: last } = await applyKey(
-    admin.from(table).select("version").order("version", { ascending: false }).limit(1),
-    key,
-  ).maybeSingle();
-  const version = ((last as { version?: number } | null)?.version ?? 0) + 1;
-
-  // 3) insertion (courante seulement si non démote)
-  const { data, error } = await admin
-    .from(table)
-    .insert({ ...row, ...key, version, is_current: !demote })
-    .select()
-    .single();
-  if (error) throw error;
-  return { ...(data as Record<string, unknown>), _demoted: demote };
 }
 
 // Richesse d'une ligne standardized_data : « plus pauvre » = perd des breakdowns (même période/docs
