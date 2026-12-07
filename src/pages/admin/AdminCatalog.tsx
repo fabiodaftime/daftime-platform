@@ -20,9 +20,14 @@ export default function AdminCatalog() {
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [dirty, setDirty] = useState(false);
+
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    const { data } = await supabase.from('activity_types' as any).select('id, slug, name, config').eq('id', id).maybeSingle();
+    const { data, error: e } = await supabase.from('activity_types' as any).select('id, slug, name, config').eq('id', id).maybeSingle();
+    if (e || !data) { setLoadError(e ? `Lecture impossible : ${e.message}` : 'Activité introuvable.'); return; }
+    setLoadError(null);
     setAt(data);
     const cfg = (data as any)?.config;
     if (cfg && Array.isArray(cfg.lines)) setCat({ slug: cfg.slug ?? (data as any)?.slug, sections: cfg.sections ?? [], lines: cfg.lines, checks: cfg.checks ?? [], documents: cfg.documents ?? [] });
@@ -30,26 +35,48 @@ export default function AdminCatalog() {
   }, [id]);
   useEffect(() => { load(); }, [load]);
 
-  const upd = (patch: Partial<Cat>) => { setCat((c) => ({ ...c, ...patch })); setSaved(false); };
+  const upd = (patch: Partial<Cat>) => { setCat((c) => ({ ...c, ...patch })); setSaved(false); setDirty(true); };
   const setLine = (i: number, p: Partial<Line>) => upd({ lines: cat.lines.map((l, idx) => (idx === i ? { ...l, ...p } : l)) });
   const setCheck = (i: number, p: Partial<Check>) => upd({ checks: cat.checks.map((c, idx) => (idx === i ? { ...c, ...p } : c)) });
   const setSection = (i: number, p: Partial<{ key: string; label: string }>) => upd({ sections: cat.sections.map((s, idx) => (idx === i ? { ...s, ...p } : s)) });
 
+  // La config porte aussi des réglages que cet écran ne montre pas (consignes du rapport `dashboard`, ventilations
+  // attendues `expected_breakdowns`…), lus par le moteur. On relit la config en base au moment d'enregistrer et on
+  // n'y remplace que ce que l'écran édite : le reste est gardé tel quel.
   const save = async () => {
     setBusy(true); setError(null);
-    const config = { slug: cat.slug ?? at?.slug, sections: cat.sections, lines: cat.lines, checks: cat.checks, documents: cat.documents ?? [] };
+    const cur = await supabase.from('activity_types' as any).select('config').eq('id', id).maybeSingle();
+    if (cur.error || !cur.data) { setBusy(false); setError(`Enregistrement annulé : la configuration actuelle n'a pas pu être relue${cur.error ? ` (${cur.error.message})` : ''}.`); return; }
+    const base = ((cur.data as any).config && typeof (cur.data as any).config === 'object') ? (cur.data as any).config : {};
+    const config = { ...base, slug: cat.slug ?? at?.slug, sections: cat.sections, lines: cat.lines, checks: cat.checks, documents: cat.documents ?? [] };
     const { error } = await supabase.from('activity_types' as any).update({ config }).eq('id', id);
     setBusy(false);
     if (error) setError(error.message); else setSaved(true);
   };
+  useEffect(() => { if (saved) setDirty(false); }, [saved]);
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ''; };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [dirty]);
+  const back = () => {
+    if (dirty && !window.confirm('Des modifications du catalogue ne sont pas enregistrées. Quitter quand même ?')) return;
+    navigate('/admin/activities');
+  };
 
+  if (loadError) return (
+    <StaffShell title="Catalogue" maxWidth="max-w-5xl" onBack={() => navigate('/admin/activities')}>
+      <div className="border border-destructive text-destructive rounded-lg px-4 py-3 text-sm">{loadError}</div>
+    </StaffShell>
+  );
   if (!at) return <div className="p-8 text-muted-foreground">Chargement…</div>;
 
   return (
-    <StaffShell title={`Catalogue — ${at.name}`} maxWidth="max-w-5xl" onBack={() => navigate('/admin/activities')}
+    <StaffShell title={`Catalogue — ${at.name}`} maxWidth="max-w-5xl" onBack={back}
       actions={<><span className="text-xs text-primary-foreground/70 hidden sm:inline">{cat.lines.length} lignes</span>
         <Button variant="ghost" size="sm" onClick={save} disabled={busy} className="text-primary-foreground hover:bg-white/10"><Save className="w-4 h-4 mr-1" /> {busy ? '…' : 'Enregistrer'}</Button>
-        {saved && <span className="text-xs text-emerald-300">✓</span>}</>}>
+        {saved ? <span className="text-xs text-emerald-300">Enregistré</span> : dirty ? <span className="text-xs text-amber-200">Non enregistré</span> : null}</>}>
       <div className="space-y-6">
         {error && <div className="border border-destructive text-destructive rounded-lg px-4 py-2 text-sm">{error}</div>}
         <p className="text-sm text-muted-foreground">
