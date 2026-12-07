@@ -23,9 +23,9 @@ import { AuditDeep, type AuditPatch } from '@/components/generic/AuditDeep';
 import { applyAuditPatch, type AuditReview } from '../../../supabase/functions/_shared/audit';
 import { RowDecision, hasDecision, type DecisionMeta } from '@/components/generic/RowDecision';
 import { StandardizedTableEditor } from '@/components/generic/StandardizedTableEditor';
-import { DataStepBar, SectorChecklist } from '@/components/generic/DataGuide';
+import { DataStepBar, SectorChecklist, StepDot } from '@/components/generic/DataGuide';
 import { SourceDocPane, rowRefs } from '@/components/generic/SourceDocViewer';
-import { currentStep, defaultView, monthGuide, monthKinds, monthViews, needsCheck, sectorCoverage, viewOfStep, type DataViewKey, type GuideStep } from '../../../supabase/functions/_shared/dataGuide';
+import { currentStep, defaultView, monthGuide, monthKinds, monthThread, monthViews, needsCheck, qcVerdict, sectorCoverage, viewOfStep, type DataViewKey, type GuideStep, type ThreadStep } from '../../../supabase/functions/_shared/dataGuide';
 import { StandardizedReview } from '@/components/generic/StandardizedReview';
 import { DashboardChat } from '@/components/generic/DashboardChat';
 import { DashboardFrame } from '@/components/generic/DashboardFrame';
@@ -213,7 +213,7 @@ export default function AdminClientCockpit() {
 
   // Libellés lisibles des opérations (pour le bandeau d'état).
   const OP_LABELS: Record<string, string> = {
-    standardize: 'Standardisation des données', generate: 'Génération du dashboard', validate: 'Validation',
+    standardize: 'Lecture des pièces', generate: 'Génération du rapport', validate: 'Validation du mois',
     'save-sd': 'Enregistrement', 'save-corrections': 'Enregistrement des corrections', status: 'Changement de statut',
     files: 'Mise à jour des fichiers', classify: 'Classement des fichiers', decide: 'Enregistrement de ta décision', 'answer-missing': 'Mise à jour des données', counterparties: 'Qualification des contreparties', structured: 'Enregistrement des réponses',
     guidance: 'Enregistrement des consignes', ingest: 'Analyse de la transcription',
@@ -311,7 +311,7 @@ export default function AdminClientCockpit() {
     let job: { op: string; at: number };
     try { job = JSON.parse(raw); } catch { localStorage.removeItem(key); return; }
     if (Date.now() - job.at > 5 * 60 * 1000) { localStorage.removeItem(key); return; } // marqueur périmé
-    const label = job.op === 'generate' ? 'Génération du dashboard' : 'Standardisation des données';
+    const label = job.op === 'generate' ? 'Génération du rapport' : 'Lecture des pièces';
     setNotice({ kind: 'running', text: `${label} en cours en arrière-plan…` });
     if (job.op === 'generate') setGenActive(true);
     let stop = false;
@@ -448,7 +448,7 @@ export default function AdminClientCockpit() {
     const r = await classifyFiles(id!, period, files.filter((f: any) => !missingContent.has(f.id)), client?.activity_types?.slug, (step) => setNotice({ kind: 'running', text: step }));
     await loadFiles();
     if (!r.total) return 'Tous les fichiers sont déjà classés à la main ou par l\'IA.';
-    return `${r.total - r.unknown} fichier(s) classé(s) sur ${r.total}${r.byAi ? `, dont ${r.byAi} par l'IA` : ''}${r.unknown ? ` — ${r.unknown} à classer à la main` : ''}. Vérifie la nature de chacun, puis standardise.`;
+    return `${r.total - r.unknown} fichier(s) classé(s) sur ${r.total}${r.byAi ? `, dont ${r.byAi} par l'IA` : ''}${r.unknown ? ` — ${r.unknown} à classer à la main` : ''}. Vérifie la nature de chacun, puis lance la lecture.`;
   });
   const changeKind = (f: any, v: DocKind | 'ignore' | null) => run('files', async () => {
     if (v === 'ignore') { const r = await supabase.from('files' as any).update({ doc_role: 'ignore' }).eq('id', f.id); if (r.error) throw r.error; }
@@ -562,7 +562,7 @@ export default function AdminClientCockpit() {
   const standardize = (refresh = false) => run('standardize', async () => {
     markBg('standardize');
     try {
-      const res = await runStandardize(id!, period, { filesPeriod: stdFilesPeriod(), onProgress: onStdProgress('Standardisation — '), refresh });
+      const res = await runStandardize(id!, period, { filesPeriod: stdFilesPeriod(), onProgress: onStdProgress('Lecture — '), refresh });
       await loadStandardized();
       if (res?.warning) return res.warning;
     } finally { clearBg(); setStdProgress(null); }
@@ -577,7 +577,7 @@ export default function AdminClientCockpit() {
     } finally { setStdProgress(null); }
     setAvailablePeriods((prev) => [...new Set([...prev, ...list])].sort((a, b) => (a < b ? 1 : -1)));
     await loadStandardized();
-    return `${list.length} mois standardisés (${periodLabel(list[0])} → ${periodLabel(list[list.length - 1])}).`;
+    return `${list.length} mois lus (${periodLabel(list[0])} → ${periodLabel(list[list.length - 1])}).`;
   });
   // Réponses / corrections en langage naturel → règles + corrections mémorisées → re-standardisation.
   const applyAnswer = async (message: string, history?: any[]) => {
@@ -672,7 +672,7 @@ export default function AdminClientCockpit() {
   // Valider = porte de confiance : enregistre une version marquée "validée".
   // Insert D'ABORD (is_current), désactivation des autres ENSUITE → jamais de perte de données.
   const validate = () => run('validate', async () => {
-    if (!sd || !(editData?.sections?.length)) throw new Error("Aucune donnée standardisée à valider — clique d'abord sur « Standardiser ».");
+    if (!sd || !(editData?.sections?.length)) throw new Error("Aucun chiffre lu à valider : lance d'abord la lecture (Données › Lecture).");
     if (pendingEdits.length) throw new Error(`${pendingEdits.length} correction${pendingEdits.length > 1 ? 's' : ''} non enregistrée${pendingEdits.length > 1 ? 's' : ''} : clique d'abord sur « Enregistrer mes corrections » (les ratios seront recalculés).`);
     const v = sd?.data?.meta?.validation;
     if (v && v.ok === false) throw new Error(`Validation impossible, il reste des points bloquants : ${(v.blocking ?? []).join(' · ')}`);
@@ -708,7 +708,7 @@ export default function AdminClientCockpit() {
     }
     if (res?.status === 'processing') {
       // tâche de fond : on suit son état jusqu'au bout (marqueur conservé pour reprise au retour).
-      setNotice({ kind: 'running', text: 'Génération du dashboard en cours en arrière-plan (≈ 1 min) — tu peux quitter la page.' });
+      setNotice({ kind: 'running', text: 'Génération du rapport en cours en arrière-plan (≈ 1 min) : tu peux quitter la page.' });
       pollGenerate(since, res.generation_id);
       return KEEP_NOTICE; // sinon « terminé » s'affichait alors que la génération tournait encore
     }
@@ -722,8 +722,18 @@ export default function AdminClientCockpit() {
   // Le client voit une version publiée plus ancienne que celle affichée ici (brouillon ou revue en cours).
   const olderLive = clientSees && dash && clientSees.id !== dash.id ? clientSees : null;
   const changeStatus = (to: string) => {
-    // Publier = le client le voit tout de suite : on demande confirmation (c'était un simple changement de liste).
-    if (to === 'publie' && !window.confirm(`Publier ce rapport ? Le client le verra immédiatement dans son espace${olderLive ? `, à la place de la version ${olderLive.version}` : ''}.`)) return;
+    // Publier = le client le voit tout de suite : on demande confirmation (c'était un simple changement de liste). Rien
+    // ne bloque, mais la confirmation dit ce qui n'est pas prêt : mois non validé, rapport plus ancien que les chiffres,
+    // relecture du Contrôle qualité pas encore au vert.
+    if (to === 'publie') {
+      const warns = [
+        isTemplate && !validated ? `les chiffres ${/^[aeiouyhàâéèêîôû]/i.test(periodLabel(period)) ? "d'" : 'de '}${periodLabel(period)} ne sont pas validés (Données › Vérifier et valider)` : '',
+        threadStep('report')?.state === 'warn' ? 'ce rapport a été généré avant la dernière version des chiffres' : '',
+        threadStep('qc')?.state === 'warn' ? `le contrôle qualité dit : ${threadStep('qc')!.detail.replace(/\.$/, '').toLowerCase()}` : '',
+      ].filter(Boolean);
+      const ask = `${warns.length ? `Attention : ${warns.join(' ; ')}.\n\nPublier quand même ?` : 'Publier ce rapport ?'} Le client le verra immédiatement dans son espace${olderLive ? `, à la place de la version ${olderLive.version}` : ''}.`;
+      if (!window.confirm(ask)) return;
+    }
     // Dépublier = le client n'a plus de rapport pour ce mois.
     if (dash.status === 'publie' && to !== 'publie' && !window.confirm('Retirer ce rapport de l\'espace client ? Le client ne verra plus de rapport pour ce mois tant qu\'il n\'est pas republié.')) return;
     return changeStatusNow(to);
@@ -923,47 +933,51 @@ export default function AdminClientCockpit() {
     setSelRow({ id: first.id, ref: 0 });
   }, [dataView, selected, reviewRows, checkIds]);
   useEffect(() => { setSelRow(null); setFigFilter('check'); setAuditLocal(undefined); }, [period]);
-  const guideAction = (st: GuideStep) => {
-    setDataView(viewOfStep(st.key));
+  // L'action d'une étape de Données, quand elle est évidente (classer, lire, enregistrer les corrections) ; sinon la vue suffit.
+  const runGuideStep = (st: GuideStep) => {
     if (busy) return;
     if (st.key === 'classify' && st.state !== 'done' && hasKinds && files.length) return classify();
     if (st.key === 'read' && canRead && (!sd || st.cta === 'Relancer la lecture')) return standardize();
     if (st.key === 'review' && pendingEdits.length) return saveCorrections();
-    if (st.key === 'review' && st.state === 'done' && isTemplate) setTab('dashboard');
   };
   const validated = !!editData?.meta?.validated;
   const published = dash?.status === 'publie';
   // Synthèse pour la page d'accueil de la fiche.
   const charteSet = brandIsSet(client?.brand);
-  // Le fil du mois : les cinq étapes de production, dans l'ordre, avec l'onglet où chacune se fait. Affiché en haut
-  // de chaque onglet (on sait toujours où on en est) et détaillé sur l'accueil du dossier.
+  // Le fil du mois : un seul fil, les mêmes mots partout (bandeau du dossier, Accueil, barre de Données) : Pièces,
+  // Lecture, Vérifier et valider, Contrôle qualité (consultatif), Rapport, Publication. Une seule « étape suivante ».
   type Tab = typeof tab;
-  const steps: { label: string; done: boolean; tab: Tab; detail: string; cta: string; current?: boolean }[] = [
-    { label: 'Fichiers déposés', done: pieces.length > 0, tab: 'data', cta: 'Déposer les fichiers',
-      detail: lentFrom ? `${pieces.length} fichier${pieces.length > 1 ? 's' : ''} déposé${pieces.length > 1 ? 's' : ''} sur ${periodLabel(lentFrom)}`
-        : files.length ? `${files.length} fichier${files.length > 1 ? 's' : ''} pour ce mois` : 'Aucun fichier pour ce mois' },
-    { label: 'Standardisé', done: !!sd, tab: 'data', cta: 'Lancer la lecture par l\'IA',
-      detail: sd ? (missing.length ? `${missing.length} pièce${missing.length > 1 ? 's' : ''} manquante${missing.length > 1 ? 's' : ''} à traiter` : 'Chiffres lus, rien à compléter') : 'L\'IA lit les fichiers et reconstitue les chiffres' },
-    // La validation n'existe que pour les dossiers à modèle : ailleurs, l'étape est acquise dès que les chiffres sont là.
-    { label: 'Validé', done: validated || (!!sd && !isTemplate), tab: 'data', cta: 'Relire et valider les chiffres',
-      detail: validated ? 'Chiffres relus et validés' : sd && !isTemplate ? 'Chiffres enregistrés' : 'Relecture des chiffres, puis validation' },
-    { label: 'Dashboard généré', done: !!dash, tab: 'dashboard', cta: 'Générer le dashboard',
-      detail: dash ? `Version ${dash.version} · ${STATUS_LABELS[dash.status] ?? dash.status}` : 'Pas encore généré pour ce mois' },
-    { label: 'Publié', done: published, tab: 'dashboard', cta: 'Relire et publier le rapport',
-      detail: published ? 'Visible par le client dans son espace'
-        : olderLive ? `Le client voit encore la version ${olderLive.version} ; la nouvelle reste à publier`
-        : 'Le client ne voit rien tant que le rapport n\'est pas publié' },
-  ];
-  const nextStep = steps.find((s) => !s.done) ?? null;
-  if (nextStep) nextStep.current = true;
+  const thread = monthThread({
+    steps: guideSteps, qc: sd?.data ? qcVerdict(sd.data) : null, published, liveVersion: olderLive?.version ?? null,
+    // Rapport plus ancien que la version courante des chiffres (relus, corrigés ou validés depuis) : à régénérer.
+    report: dash ? { version: dash.version, stale: !!sd && String((sd as any).created_at ?? '') > String(dash.created_at ?? '') } : null,
+  });
+  function threadStep(k: ThreadStep['key']) { return thread.steps.find((x) => x.key === k); }
+  const nextStep = thread.next;
+  const DATA_KEYS: ThreadStep['key'][] = ['pieces', 'read', 'review'];
+  const tabOfStep = (k: ThreadStep['key']): Tab => (DATA_KEYS.includes(k) ? 'data' : k === 'qc' ? 'audit' : 'dashboard');
+  // Le rapport se génère dès que les chiffres le permettent (validés, ou dossier sans modèle) : la génération n'attend
+  // pas que les alertes des pièces soient levées.
+  const canGenerate = !!sd && (!isTemplate || validated);
+  // Aller à une étape (un seul changement d'adresse : deux à la suite, le second effacerait le premier) ; avec `act`,
+  // lancer en plus son action : classer, lire, enregistrer, générer le rapport en un clic.
+  const goStep = (st: ThreadStep, act = false) => {
+    const inData = DATA_KEYS.includes(st.key);
+    setSearchParams((prev) => { const p = new URLSearchParams(prev); p.set('tab', tabOfStep(st.key)); if (inData) p.set('step', st.key); return p; }, { replace: true });
+    if (!act || busy) return;
+    if (inData) { if (nowStep && viewOfStep(nowStep.key) === st.key) runGuideStep(nowStep); return; }
+    if (st.key === 'report' && st.state !== 'done' && canGenerate && !genActive) generate();
+  };
+  const reportStep = threadStep('report')!;
+  const reportCta = reportStep.state === 'done' ? 'Voir le rapport' : reportStep.cta;
   // Menu du dossier, rangé dans l'ordre du travail : d'abord la production du mois (données, audit, dashboard), puis
   // ce qui se règle une fois pour le dossier. Coche = étape terminée, point = étape où reprendre.
-  const dataDone = steps[2].done;
+  const dataDone = thread.dataDone;
   const shellNav: ShellNavItem[] = [
     { key: 'home', label: 'Accueil', icon: Home },
-    { key: 'data', label: 'Données', icon: Wand2, group: 'Production du mois', done: dataDone, badge: !dataDone && nextStep?.tab === 'data' },
-    { key: 'audit', label: 'Contrôle qualité', short: 'Contrôle', icon: ShieldCheck, group: 'Production du mois' },
-    { key: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, group: 'Production du mois', done: published, badge: !published && nextStep?.tab === 'dashboard' },
+    { key: 'data', label: 'Données', icon: Wand2, group: 'Production du mois', done: dataDone, badge: !!nextStep && tabOfStep(nextStep.key) === 'data' },
+    { key: 'audit', label: 'Contrôle qualité', short: 'Contrôle', icon: ShieldCheck, group: 'Production du mois', done: threadStep('qc')?.state === 'done' },
+    { key: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, group: 'Production du mois', done: published, badge: !!nextStep && tabOfStep(nextStep.key) === 'dashboard' },
     { key: 'context', label: 'Contexte', icon: BookOpen, group: 'Dossier' },
     { key: 'calls', label: 'Calls', icon: Mic, group: 'Dossier' },
     { key: 'flows', label: 'Flux', icon: Waypoints, group: 'Dossier' },
@@ -992,13 +1006,14 @@ export default function AdminClientCockpit() {
   const docRef = useRef<HTMLElement>(null);
   const docH = useFitHeight(docRef, { enabled: tab === 'data' && dataView === 'review' && !!sd && isTemplate, minWidth: 1280, stickyTop: STICK_TOP, min: 420 });
 
+  // Titre d'onglet : nom du dossier et vue ouverte (plusieurs dossiers ouverts en onglets restent lisibles). Avant tout
+  // retour anticipé : un hook appelé après « dossier introuvable » ferait planter la page (nombre de hooks différent).
+  usePageTitle(client?.name, tab === 'home' ? null : shellNav.find((n) => n.key === tab)?.label);
   if (!client && clientMissing) return (
     <StaffShell title="Dossier" maxWidth="max-w-3xl" onBack={() => navigate(lastStaffList('/?view=clients'))}>
       <div className="surface px-5 py-4 text-sm">{clientMissing}</div>
     </StaffShell>
   );
-  // Titre d'onglet : nom du dossier et vue ouverte (plusieurs dossiers ouverts en onglets restent lisibles).
-  usePageTitle(client?.name, tab === 'home' ? null : shellNav.find((n) => n.key === tab)?.label);
   if (!client) return <AppLoading nav />;
 
   // Données disponibles pour les graphiques obligatoires : celles du mois STANDARDISÉ (dispo avant toute
@@ -1098,29 +1113,33 @@ export default function AdminClientCockpit() {
           </div>
         )}
         {client.category === 'essai' && showPay && <PaymentPanel clientId={id!} clientName={client.name} userId={user?.id ?? null} canSend />}
-        {/* Fil du mois : où on en est, et l'étape où reprendre. Sur tous les onglets sauf Données, qui a sa barre d'étapes. */}
-        {tab !== 'data' && <div className="surface px-4 sm:px-5 py-3 flex items-center gap-x-5 gap-y-3 flex-wrap">
+        {/* Fil du mois : où on en est, et l'étape où reprendre. Sur tous les onglets sauf Données (sa barre reprend le même
+            fil) et l'Accueil (qui le détaille). */}
+        {tab !== 'data' && tab !== 'home' && <div className="surface px-4 sm:px-5 py-3 flex items-center gap-x-5 gap-y-3 flex-wrap">
           <div className="shrink-0" title="Tout est enregistré automatiquement. Tu peux fermer et revenir plus tard pour finaliser : pense à sélectionner le bon mois.">
             <div className="eyebrow">Mois en production</div>
             <div className="font-semibold capitalize leading-tight">{periodLabel(period)}</div>
           </div>
-          <ol className="flex items-center gap-x-1 gap-y-1.5 flex-wrap flex-1 min-w-0">
-            {steps.map((s, i) => (
-              <li key={s.label} className="flex items-center gap-1">
-                {i > 0 && <span className="hidden 2xl:block w-3 h-px bg-border" aria-hidden />}
-                <button onClick={() => setTab(s.tab)} title={s.detail} aria-current={s.current ? 'step' : undefined}
-                  className={`flex items-center gap-1.5 px-1.5 sm:pr-2.5 py-1 rounded-full text-[13px] transition-colors ${s.done ? 'text-[hsl(var(--good))] hover:bg-muted' : s.current ? 'bg-primary/10 text-primary font-medium' : 'text-muted-foreground hover:bg-muted'}`}>
-                  <span className={`w-5 h-5 rounded-full grid place-items-center text-[11px] num ${s.done ? 'bg-[hsl(var(--good)/0.14)]' : s.current ? 'bg-primary text-primary-foreground' : 'bg-muted'}`}>{s.done ? <Check className="w-3 h-3" /> : i + 1}</span>
-                  {/* Téléphone : seule l'étape en cours garde son libellé, les autres restent des pastilles. */}
-                  <span className={s.current ? '' : 'hidden sm:inline'}>{s.label}</span>
-                </button>
-              </li>
-            ))}
+          <ol className="flex items-center gap-x-1 gap-y-1.5 flex-wrap flex-1 min-w-0" aria-label="Étapes du mois">
+            {thread.steps.map((s, i) => {
+              const cur = nextStep?.key === s.key;
+              return (
+                <li key={s.key} className="flex items-center gap-1">
+                  {i > 0 && <span className="hidden 2xl:block w-3 h-px bg-border" aria-hidden />}
+                  <button onClick={() => goStep(s)} title={`${s.detail}${s.optional ? ' Étape consultative.' : ''}`} aria-current={cur ? 'step' : undefined}
+                    className={`flex items-center gap-1.5 px-1.5 sm:pr-2.5 py-1 rounded-full text-[13px] transition-colors ${cur ? 'bg-primary/10 text-primary font-medium' : s.state === 'done' ? 'text-[hsl(var(--good))] hover:bg-muted' : s.state === 'warn' || s.state === 'blocked' ? 'text-amber-800 hover:bg-muted' : 'text-muted-foreground hover:bg-muted'}`}>
+                    <StepDot state={s.state} n={i + 1} strong={cur} small />
+                    {/* Téléphone : seule l'étape en cours garde son libellé, les autres restent des pastilles. */}
+                    <span className={cur ? '' : 'hidden sm:inline'}>{s.title}</span>
+                  </button>
+                </li>
+              );
+            })}
           </ol>
           {nextStep
-            ? tab === nextStep.tab
+            ? nextStep.key === 'publish' && tab === 'dashboard'
               ? <span className="text-xs text-muted-foreground">À faire ici : <span className="text-foreground font-medium">{nextStep.cta}</span></span>
-              : <Button size="sm" onClick={() => setTab(nextStep.tab)}>{nextStep.cta}<ArrowRight className="w-3.5 h-3.5 ml-1.5" /></Button>
+              : <Button size="sm" onClick={() => goStep(nextStep, true)} disabled={nextStep.key === 'report' && (genActive || !!busy)}>{nextStep.cta}<ArrowRight className="w-3.5 h-3.5 ml-1.5" /></Button>
             : <span className="text-xs inline-flex items-center gap-1.5 text-[hsl(var(--good))] font-medium"><CheckCircle2 className="w-4 h-4" />Mois publié</span>}
         </div>}
 
@@ -1166,20 +1185,24 @@ export default function AdminClientCockpit() {
             )}
 
             <div className="grid gap-5 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] items-start">
-              <Section icon={<ListOrdered className="w-4 h-4" />} title="Les étapes du mois" hint="Dans l'ordre. Le bouton plein est l'étape où reprendre.">
+              <Section icon={<ListOrdered className="w-4 h-4" />} title={`Les étapes ${/^[aeiouyhàâéèêîôû]/i.test(periodLabel(period)) ? "d'" : 'de '}${periodLabel(period)}`}
+                hint="Le même fil que dans chaque onglet du mois. Le bouton plein est l'étape où reprendre ; le contrôle qualité est consultatif.">
                 <ol className="divide-y -my-2">
-                  {steps.map((s, i) => (
-                    <li key={s.label} className="flex items-center gap-x-3 gap-y-2 py-3 flex-wrap">
-                      <span className={`w-7 h-7 rounded-full grid place-items-center text-xs num shrink-0 ${s.done ? 'bg-[hsl(var(--good)/0.14)] text-[hsl(var(--good))]' : s.current ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground'}`}>{s.done ? <Check className="w-3.5 h-3.5" /> : i + 1}</span>
-                      <div className="flex-1 min-w-[180px]">
-                        <div className={`text-sm ${s.current ? 'font-semibold' : 'font-medium'}`}>{s.label}</div>
-                        <div className="text-xs text-muted-foreground">{s.detail}</div>
-                      </div>
-                      <Button size="sm" variant={s.current ? 'default' : 'ghost'} onClick={() => setTab(s.tab)}>
-                        {s.current ? <>{s.cta}<ArrowRight className="w-3.5 h-3.5 ml-1.5" /></> : 'Ouvrir'}
-                      </Button>
-                    </li>
-                  ))}
+                  {thread.steps.map((s, i) => {
+                    const cur = nextStep?.key === s.key;
+                    return (
+                      <li key={s.key} className="flex items-center gap-x-3 gap-y-2 py-3 flex-wrap">
+                        <StepDot state={s.state} n={i + 1} strong={cur} />
+                        <div className="flex-1 min-w-[180px]">
+                          <div className={`text-sm ${cur ? 'font-semibold' : 'font-medium'}`}>{s.title}{s.optional && <span className="ml-1.5 text-xs font-normal text-muted-foreground">consultatif</span>}</div>
+                          <div className={`text-xs ${s.state === 'warn' || s.state === 'blocked' ? 'text-amber-800' : 'text-muted-foreground'}`}>{s.detail}</div>
+                        </div>
+                        <Button size="sm" variant={cur ? 'default' : 'ghost'} onClick={() => goStep(s, cur)} disabled={cur && s.key === 'report' && (genActive || !!busy)}>
+                          {cur ? <>{s.cta}<ArrowRight className="w-3.5 h-3.5 ml-1.5" /></> : 'Ouvrir'}
+                        </Button>
+                      </li>
+                    );
+                  })}
                 </ol>
               </Section>
 
@@ -1210,7 +1233,9 @@ export default function AdminClientCockpit() {
           <>
             {noActivity}
             {/* Une barre : le mois, les 3 vues, l'action à faire maintenant. Une vue à la fois, sur toute la largeur. */}
-            <DataStepBar month={periodLabel(period)} views={dataViews} active={dataView} onPick={setDataView} now={nowStep} onAction={guideAction} />
+            <DataStepBar month={periodLabel(period)} views={dataViews} active={dataView} onPick={setDataView}
+              after={thread.steps.filter((x) => !DATA_KEYS.includes(x.key))} onOpen={(x) => goStep(x)}
+              next={nextStep} onNext={() => nextStep && goStep(nextStep, true)} />
 
             {dataView === 'pieces' && (
               <>
@@ -1513,7 +1538,7 @@ export default function AdminClientCockpit() {
                 </Button>
                 {isTemplate
                   ? validated
-                    ? <Button size="sm" onClick={() => setTab('dashboard')}>{dash ? 'Voir le rapport' : 'Générer le rapport'}<ArrowRight className="w-3.5 h-3.5 ml-1.5" /></Button>
+                    ? <Button size="sm" onClick={() => goStep(reportStep, true)} disabled={reportStep.state !== 'done' && (genActive || !!busy)}>{reportCta}<ArrowRight className="w-3.5 h-3.5 ml-1.5" /></Button>
                     : <Button size="sm" onClick={validate} disabled={!!busy || pendingEdits.length > 0 || sd?.data?.meta?.validation?.ok === false}
                         title={pendingEdits.length ? 'Enregistre d\'abord tes corrections' : sd?.data?.meta?.validation?.ok === false ? `Points bloquants : ${(sd.data.meta.validation.blocking ?? []).join(' · ')}` : undefined}>
                         {busy === 'validate' ? <><Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />…</> : 'Valider le mois'}
@@ -1582,7 +1607,7 @@ export default function AdminClientCockpit() {
                       </Button>
                     )}
                     {(!isTemplate || validated) && (
-                      <Button size="sm" className="w-full justify-start" onClick={() => setTab('dashboard')} disabled={!sd}><LayoutDashboard className="w-4 h-4 mr-2" />{dash ? 'Voir le rapport' : 'Générer le rapport'}</Button>
+                      <Button size="sm" className="w-full justify-start" onClick={() => goStep(reportStep, true)} disabled={!sd || (reportStep.state !== 'done' && (genActive || !!busy))}><LayoutDashboard className="w-4 h-4 mr-2" />{reportCta}</Button>
                     )}
                   </div>
                   <p className="text-[11px] text-muted-foreground mt-3">Un chiffre faux ou à trancher se règle dans Données › Vérifier, à côté de sa pièce. Une lecture à refaire : Données › Lecture, en langage naturel.</p>
@@ -1769,8 +1794,9 @@ export default function AdminClientCockpit() {
                   <span className="text-xs num">v{dash.version}</span>
                 </label>
               )}
-              <Button size="sm" variant={dash ? 'outline' : 'default'} onClick={generate} disabled={!!busy || genActive || !sd}>
-                {(busy === 'generate' || genActive) ? <><Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />Génération…</> : dash ? 'Régénérer (IA)' : 'Générer (IA)'}
+              <Button size="sm" variant={dash ? 'outline' : 'default'} onClick={generate} disabled={!!busy || genActive || !canGenerate}
+                title={sd && !canGenerate ? 'Valide d\'abord les chiffres du mois (Données › Vérifier et valider).' : undefined}>
+                {(busy === 'generate' || genActive) ? <><Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />Génération…</> : dash ? 'Régénérer le rapport' : 'Générer le rapport'}
               </Button>
               {dash && !published && !client?.requires_supervision && (
                 <Button size="sm" onClick={() => changeStatus('publie')} disabled={!!busy}>Publier</Button>
@@ -1782,10 +1808,10 @@ export default function AdminClientCockpit() {
                 <Button size="sm" variant="outline" onClick={withdrawLive} disabled={!!busy}>Retirer de l'espace client</Button>
               </div>
             )}
-            {genActive && <p className="text-sm text-primary flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />L'IA construit le dashboard et rédige l'analyse — ≈ 1 min. Vous pouvez quitter la page, il se chargera tout seul.</p>}
+            {genActive && <p className="text-sm text-primary flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />L'IA construit le rapport et rédige l'analyse (≈ 1 min). Tu peux quitter la page, il se chargera tout seul.</p>}
             {!sd && (
               <div className="text-sm text-muted-foreground flex items-center gap-3 flex-wrap">
-                <span>Standardise d'abord les données du mois pour générer un dashboard.</span>
+                <span>Lance d'abord la lecture des pièces du mois (Données › Lecture) pour générer le rapport.</span>
                 <Button size="sm" variant="outline" onClick={() => setTab('data')}>Ouvrir les données</Button>
               </div>
             )}
@@ -1845,7 +1871,7 @@ export default function AdminClientCockpit() {
               </>
             ) : (
               <>
-                <div className="surface p-8 text-center text-sm text-muted-foreground">Aucun dashboard généré pour {periodLabel(period)}.</div>
+                <div className="surface p-8 text-center text-sm text-muted-foreground">Aucun rapport généré pour {periodLabel(period)}.</div>
                 <div className="max-w-3xl">{reportSettings()}</div>
               </>
             )}

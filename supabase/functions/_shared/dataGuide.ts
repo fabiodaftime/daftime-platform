@@ -5,7 +5,11 @@
 import { isDocKind, KIND_LABELS, lineSources, type DocKind } from "./docKinds.ts";
 
 export type StepState = "done" | "todo" | "warn" | "blocked";
-export interface GuideStep { key: "gather" | "classify" | "read" | "review"; title: string; state: StepState; detail: string; cta: string }
+export interface GuideStep {
+  key: "gather" | "classify" | "read" | "review"; title: string; state: StepState; detail: string; cta: string;
+  /** L'étape reste celle à faire même si une étape suivante est faite (voir currentStep). */
+  hold?: boolean;
+}
 
 type FileLike = { id: string; original_name?: string | null; created_at?: string | null; updated_at?: string | null; doc_role?: string | null;
   detected?: { kind?: string | null; recognized?: boolean } | null };
@@ -83,7 +87,7 @@ export function monthGuide(i: GuideInput): GuideStep[] {
     detail: `Aucune pièce déposée · ${live.length > 1 ? "sources connectées" : "source connectée"} : ${live.join(", ")}.`, cta: "Déposer des pièces" };
   else if (!i.files.length) gather = { key: "gather", title: "Rassembler les pièces", state: "todo", detail: "Aucune pièce pour ce mois.", cta: "Déposer les pièces du mois" };
   else if (missEss.length || reqMissing.length) gather = { key: "gather", title: "Rassembler les pièces", state: "warn",
-    detail: [missEss.length ? `Manque : ${missEss.map((c) => c.label.toLowerCase()).join(", ")}` : "", reqMissing.length ? `${plural(reqMissing.length, "pièce demandée")} au client pas encore ${reqMissing.length > 1 ? "reçues" : "reçue"}` : ""].filter(Boolean).join(" · ") + ".",
+    detail: [missEss.length ? `Manque : ${missEss.map((c) => c.label.toLowerCase()).join(", ")}` : "", reqMissing.length ? `${plural(reqMissing.length, "pièce demandée", "pièces demandées")} au client pas encore ${reqMissing.length > 1 ? "reçues" : "reçue"}` : ""].filter(Boolean).join(" · ") + ".",
     cta: "Compléter les pièces" };
   else gather = { key: "gather", title: "Rassembler les pièces", state: "done",
     detail: `${plural(i.files.length, "pièce")}${partial.length ? ` · à défaut de mieux pour : ${partial.map((c) => c.label.toLowerCase()).join(", ")}` : cov ? " · tout ce que le secteur attend est là" : ""}.`, cta: "Voir les pièces" };
@@ -101,7 +105,7 @@ export function monthGuide(i: GuideInput): GuideStep[] {
   const read: GuideStep = !i.sd
     ? { key: "read", title: "Lecture par l'IA", state: "todo", detail: i.files.length ? "Les pièces sont là : lance la lecture." : live.length ? `Sources connectées (${live.join(", ")}) : lance la lecture.` : "Après le dépôt et le classement.", cta: "Lancer la lecture" }
     : fresh.length
-      ? { key: "read", title: "Lecture par l'IA", state: "warn", detail: `${plural(fresh.length, "pièce")} ${fresh.length > 1 ? "arrivées" : "arrivée"} depuis la lecture : relance-la.`, cta: "Relancer la lecture" }
+      ? { key: "read", title: "Lecture par l'IA", state: "warn", detail: `${plural(fresh.length, "pièce")} ${fresh.length > 1 ? "arrivées" : "arrivée"} depuis la lecture : relance-la.`, cta: "Relancer la lecture", hold: true }
       : i.missingCount
         ? { key: "read", title: "Lecture par l'IA", state: "warn", detail: `${plural(i.missingCount, "question")} de l'IA à traiter (pièces manquantes, soldes…).`, cta: "Répondre aux questions" }
         : { key: "read", title: "Lecture par l'IA", state: "done", detail: "Chiffres lus, aucune question en attente.", cta: "Voir la lecture" };
@@ -118,8 +122,14 @@ export function monthGuide(i: GuideInput): GuideStep[] {
   return [gather, classify, read, review];
 }
 
-/** L'étape à faire maintenant : la première qui n'est pas faite (sinon aucune). */
-export const currentStep = (steps: GuideStep[]): GuideStep | null => steps.find((s) => s.state !== "done") ?? null;
+/** L'étape à faire maintenant : la première qui n'est pas faite (sinon aucune). Une étape restée ouverte ne retient
+ * plus le fil quand une étape suivante est entamée (pièce manquante ou non classée alors que la lecture est faite,
+ * questions de l'IA laissées de côté alors que la relecture a commencé ou que le mois est validé) : rien ne bloque
+ * faute de pièce, l'alerte reste affichée sur l'étape. Sauf `hold` : des pièces arrivées depuis la lecture la font
+ * relancer, même mois validé. */
+export const currentStep = (steps: GuideStep[]): GuideStep | null =>
+  steps.find((s, k) => s.state !== "done"
+    && (s.hold || !steps.slice(k + 1).some((x) => x.state !== "todo" && x.key !== "classify"))) ?? null;
 
 // ── Page Données en 3 vues (refonte du 6 déc. 2026) ─────────────────────────────────────────────────────────────
 // Le collaborateur travaille une vue à la fois : Pièces (rassembler et classer), Lecture (questions de l'IA),
@@ -148,6 +158,74 @@ export function monthViews(steps: GuideStep[]): DataView[] {
 export function defaultView(steps: GuideStep[]): DataViewKey {
   const now = currentStep(steps);
   return now ? VIEW_OF[now.key] : "review";
+}
+
+/** Verdict de la relecture avant envoi (Contrôle qualité) : prêt quand la fiabilité atteint 90, sans chiffre à vérifier,
+ * contrôle en écart ni point bloquant. Le même verdict sert à l'écran du contrôle et au fil du mois. */
+// deno-lint-ignore no-explicit-any
+export function qcVerdict(data: any): { ready: boolean; issues: string[] } {
+  // deno-lint-ignore no-explicit-any
+  const rows = ((data?.sections ?? []) as any[]).flatMap((s) => (s?.rows ?? []) as { derived?: boolean; value?: unknown; confidence?: string | null }[]);
+  const score = typeof data?.reliability?.score === "number" ? data.reliability.score as number : null;
+  const toCheck = rows.filter(needsCheck).length;
+  const gaps = ((data?.controls ?? []) as { status?: string }[]).filter((c) => c.status === "ecart").length;
+  const blocking = ((data?.meta?.validation?.blocking ?? []) as string[]).length;
+  const issues = [
+    toCheck ? `${plural(toCheck, "chiffre")} à vérifier` : "",
+    gaps ? `${plural(gaps, "contrôle")} en écart` : "",
+    score != null && score < 90 ? `fiabilité ${score} sur 100` : "",
+    blocking ? plural(blocking, "point bloquant", "points bloquants") : "",
+  ].filter(Boolean);
+  return { ready: !issues.length, issues };
+}
+
+// ── Le fil du mois du dossier (7 déc. 2026) ─────────────────────────────────────────────────────────────────────
+// Un seul fil, avec les mêmes mots partout (bandeau du dossier, Accueil du dossier, barre de Données) :
+// Pièces → Lecture → Vérifier et valider → Contrôle qualité → Rapport → Publication. Les trois premières étapes sont
+// les vues de Données, avec leur état. Le Contrôle qualité est consultatif : il signale, il ne retient jamais le fil.
+export type ThreadKey = DataViewKey | "qc" | "report" | "publish";
+export interface ThreadStep { key: ThreadKey; title: string; state: StepState; detail: string; cta: string; optional?: boolean }
+export interface ThreadInput {
+  steps: GuideStep[];
+  /** Verdict de la relecture avant envoi ; null tant que rien n'est lu. */
+  qc: { ready: boolean; issues: string[] } | null;
+  /** Rapport du mois ; `stale` : généré avant la dernière version des chiffres. */
+  report: { version: number; stale: boolean } | null;
+  published: boolean;
+  /** Version encore publiée chez le client pendant qu'une nouvelle se prépare. */
+  liveVersion?: number | null;
+}
+export interface MonthThread { steps: ThreadStep[]; next: ThreadStep | null; dataDone: boolean }
+
+export function monthThread(i: ThreadInput): MonthThread {
+  const now = currentStep(i.steps);
+  const dataDone = !now;
+  const data: ThreadStep[] = monthViews(i.steps).map((v) => ({
+    key: v.key, title: v.title, state: v.state, detail: v.steps.find((s) => s.state !== "done")?.detail ?? v.detail,
+    cta: now && viewOfStep(now.key) === v.key ? now.cta : v.cta,
+  }));
+  const qc: ThreadStep = { key: "qc", title: "Contrôle qualité", optional: true, cta: "Ouvrir le contrôle qualité",
+    ...(!i.qc ? { state: "todo" as const, detail: "Après la lecture. Consultatif : il ne retient pas le fil." }
+      : i.qc.ready ? { state: "done" as const, detail: "Prêt à envoyer au client." }
+      : { state: "warn" as const, detail: `Pas encore prêt à envoyer${i.qc.issues.length ? ` : ${i.qc.issues.join(", ")}` : ""}.` }) };
+  const report: ThreadStep = !i.report
+    ? { key: "report", title: "Rapport", state: "todo", cta: "Générer le rapport",
+        detail: dataDone ? "Chiffres prêts : génère le rapport (≈ 1 min)." : "Après la validation des chiffres." }
+    : i.report.stale
+      ? { key: "report", title: "Rapport", state: "warn", cta: "Régénérer le rapport",
+          detail: `Version ${i.report.version} générée avant la dernière version des chiffres : ${dataDone ? "régénère-la" : "à régénérer après la validation"}.` }
+      : { key: "report", title: "Rapport", state: "done", cta: "Voir le rapport", detail: `Version ${i.report.version}.` };
+  const publish: ThreadStep = i.published
+    ? { key: "publish", title: "Publication", state: "done", cta: "Voir le rapport", detail: "Visible par le client dans son espace." }
+    : { key: "publish", title: "Publication", state: "todo", cta: "Relire et publier le rapport",
+        detail: !i.report ? "Après le rapport."
+          : i.liveVersion ? `Le client voit encore la version ${i.liveVersion} ; la nouvelle reste à publier.`
+          : "Le client ne voit rien tant que le rapport n'est pas publié." };
+  const steps = [...data, qc, report, publish];
+  const next = now ? steps.find((s) => s.key === viewOfStep(now.key)) ?? null
+    : report.state !== "done" ? report
+    : publish.state !== "done" ? publish : null;
+  return { steps, next, dataDone };
 }
 
 /** Un chiffre à vérifier à l'œil : sources en conflit ou arbitrées, valeur estimée, ou poste saisi resté vide. */
