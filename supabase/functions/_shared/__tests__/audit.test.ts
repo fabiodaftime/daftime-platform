@@ -130,7 +130,7 @@ describe("revue analytique et avis", () => {
     const a = runAudit(base);
     const pr = a.analytics.find((x) => x.id === "payroll_rate")!;
     expect(pr.flag).toBe(true);                     // +8 pts vs octobre
-    expect(pr.why.join(" ")).toMatch(/\+8 pts vs la moyenne/);
+    expect(pr.why.join(" ")).toMatch(/\+8 pts vs le mois précédent/);   // un seul mois d'historique : pas de « moyenne des 1 mois »
     const pc = a.analytics.find((x) => x.id === "prime_cost_rate")!;
     expect(pc.bench?.level).toBe("warn");          // 64 % : en limite du repère ≤ 60-65 %
   });
