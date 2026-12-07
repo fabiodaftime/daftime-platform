@@ -140,9 +140,14 @@ export async function runStandardize(
     await prepareExcelFiles(files);
   }
   const prepared = new Set<string>();
+  // refresh : fait relire les fichiers par l'IA au lieu de reprendre sa lecture précédente (même fichier → même lecture).
+  // La relecture peut prendre plusieurs passages : le serveur renvoie l'heure de son début (refresh_since), repassée
+  // aux passages suivants pour garder les lectures déjà refaites.
+  let refreshSince: string | null = null;
   for (let i = 0; i < 60; i++) {
-    // refresh : fait relire les fichiers par l'IA au lieu de reprendre sa lecture précédente (même fichier → même lecture).
-    const res = await invokeFn<any>('standardize-data', { client_id: clientId, period, files_period: filesPeriod, ...(opts.refresh ? { refresh: true } : {}) });
+    const res = await invokeFn<any>('standardize-data', { client_id: clientId, period, files_period: filesPeriod,
+      ...(opts.refresh ? { refresh: true, ...(refreshSince ? { refresh_since: refreshSince } : {}) } : {}) });
+    if (typeof res?.refresh_since === 'string') refreshSince = res.refresh_since;
     if (!res?.partial) return res ?? {};
     opts.onProgress?.({ done: res.done ?? 0, total: res.total ?? files.length, step: res.step ?? 'Lecture des fichiers' });
     const need = ((res.needs_preparation ?? []) as { id: string; name: string }[]).filter((x) => !prepared.has(x.id));
