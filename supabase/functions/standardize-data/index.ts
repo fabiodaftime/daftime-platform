@@ -15,6 +15,7 @@ import { corsHeaders, json } from "../_shared/cors.ts";
 import { forbidClient, requireStaff } from "../_shared/guard.ts";
 import { callAnthropic, callAnthropicTool, extractJson, MODELS, type AnthropicMessage } from "../_shared/anthropic.ts";
 import { insertVersion, poorerStandardized } from "../_shared/versioning.ts";
+import { setKeys, writeContext } from "../_shared/contextWrite.ts";
 import { MISSING_CONTENT, readClientFiles, readOneFile, filesToContentBlocks, type FileItem } from "../_shared/readFiles.ts";
 import { getCatalog, inputLines, type CatalogLine } from "../_shared/templates.ts";
 import { type FileExtract } from "../_shared/reconcile.ts";
@@ -42,7 +43,7 @@ import { itemCostsFromTable } from "../_shared/itemCosts.ts";
 import { FACTS_VERSION, pieceFacts } from "../_shared/pieceFacts.ts";
 import { salesAuxLines } from "../_shared/salesAudit.ts";
 import { chargesAuxLines } from "../_shared/chargesAudit.ts";
-import { CLASSIFY_SYSTEM, CLASSIFY_TOOL, classifyUserText, mergeRules, sanitizeClassified, splitByConfidence, toClassify,
+import { CLASSIFY_SYSTEM, CLASSIFY_TOOL, classifyUserText, mergeRules, normMatch, sanitizeClassified, splitByConfidence, toClassify,
   CP_CATEGORY_LABELS, type BankRule, type CpCategory, type Proposal } from "../_shared/counterparties.ts";
 
 // Changer cette version invalide tout le cache d'extraction (nouveaux parsers → re-lecture).
@@ -336,9 +337,7 @@ Deno.serve(async (req) => {
     if (body.mode === "ratios") {
       const { ratios, errors } = sanitizeRatios(body.ratios);
       if (errors.length) return json({ error: errors.join(" · ") }, 400);
-      const cur = { ...((ctx?.data as Record<string, unknown>) ?? {}) };
-      cur.custom_ratios = ratios;
-      await insertVersion(admin, "contexts", { client_id }, { data: cur, created_by: user.id });
+      await writeContext(admin, client_id, () => [{ path: ["custom_ratios"], value: ratios }], { createdBy: user.id });
       return json({ ok: true, ratios });
     }
 
@@ -530,9 +529,16 @@ Deno.serve(async (req) => {
             category: "other" as CpCategory, label: a.label, confidence: 0, amount: a.value, period, reason: "non qualifiable automatiquement" }));
           qualification = { auto: split.auto, proposals: [...split.proposals, ...unknown] };
           if (!body.dry_run) {
-            const nextCtx = { ...((ctx?.data as Record<string, unknown>) ?? {}),
-              bank_rules: mergeRules(ctxData.bank_rules ?? [], split.auto), bank_rule_proposals: [...proposals, ...qualification.proposals] };
-            await insertVersion(admin, "contexts", { client_id }, { data: nextCtx, created_by: user.id });
+            // Fiche relue au moment d'écrire (la qualification a pris du temps) : une règle validée ou une proposition
+            // écartée pendant ce temps est gardée ; seules les règles et propositions changent (contextWrite.ts).
+            const newProps = qualification.proposals;
+            await writeContext(admin, client_id, (fresh) => {
+              const rules = (fresh.bank_rules as BankRule[] | undefined) ?? [];
+              const props = (fresh.bank_rule_proposals as Proposal[] | undefined) ?? [];
+              const known = new Set([...rules.map((r) => normMatch(r.match)), ...props.map((p) => normMatch(p.match)),
+                ...((fresh.bank_rules_rejected as string[] | undefined) ?? []).map(normMatch)]);
+              return setKeys({ bank_rules: mergeRules(rules, split.auto), bank_rule_proposals: [...props, ...newProps.filter((p) => !known.has(normMatch(p.match)))] });
+            }, { createdBy: user.id });
             for (const u of split.universal) {
               const { data: cur } = await admin.from("std_counterparties").select("id, hits").eq("match", u.match).maybeSingle();
               if (cur) await admin.from("std_counterparties").update({ hits: ((cur as { hits: number }).hits ?? 0) + 1, updated_at: new Date().toISOString() }).eq("id", (cur as { id: string }).id);
