@@ -36,6 +36,8 @@ import { flatValues } from "../_shared/marginBridge.ts";
 import { DOC_KINDS, KIND_LABELS, KIND_READING_HINT, KIND_TREATMENT, feedsOf, guessKind, isDocKind, lineSources, type DocKind } from "../_shared/docKinds.ts";
 import { withKind, type DetectedSource } from "../_shared/detectSource.ts";
 import { sanitizeRatios, withCustomRatios } from "../_shared/customRatios.ts";
+import { carriesItemCosts, materialAuxLines, materialMeasures, splitMaterialAux } from "../_shared/materialsCross.ts";
+import { itemCostsFromTable } from "../_shared/itemCosts.ts";
 import { CLASSIFY_SYSTEM, CLASSIFY_TOOL, classifyUserText, mergeRules, sanitizeClassified, splitByConfidence, toClassify,
   CP_CATEGORY_LABELS, type BankRule, type CpCategory, type Proposal } from "../_shared/counterparties.ts";
 
@@ -636,8 +638,11 @@ Deno.serve(async (req) => {
       type ToolOut = { source_type?: string; doc_kind?: string; currency?: string; period_covered?: string; fields?: { id: string; value: number | null; provenance: string }[] };
       const llmExtracts: FileExtract[] = (readable.length && (sectorTable || missingIds.length))
         ? (await mapLimit(readable, 3, async (f) => {
-            const want = linesFor(f); const known = kindOf(f);
-            if (!want.length) return null;
+            const catalogWant = linesFor(f); const known = kindOf(f);
+            if (!catalogWant.length) return null;
+            // Restauration : en plus des postes, les repères qui servent à croiser les matières (coût théorique des
+            // articles vendus, valeurs de stock, achats repris dans l'inventaire). Ils ne deviennent jamais des postes.
+            const want = sectorTable ? [...catalogWant, ...materialAuxLines(known)] : catalogWant;
             const llmKey = await sha1(JSON.stringify({ v: 1, ids: want.map((l) => l.id), kind: known, ctx: ctxText, period }));
             const hit = cache.get(f.id)?.extract as LlmCache | null | undefined;
             if (body.refresh !== true && hit?.llm_key === llmKey && hit.llm) return hit.llm;
@@ -656,6 +661,15 @@ Deno.serve(async (req) => {
                   { values[x.id] = x.value; sources[x.id] = x.provenance.trim(); }
               }
               const kind = known && known !== "other" ? known : isDocKind(input.doc_kind) ? input.doc_kind : known;
+              // Détail des ventes en tableau : le coût théorique est additionné ligne à ligne ici, pas par l'IA.
+              // Seulement si la lecture a retenu la pièce pour ce mois (au moins un poste donné).
+              if (sectorTable && carriesItemCosts(kind) && doc.kind === "text" && Object.keys(values).length) {
+                const ic = itemCostsFromTable(doc.content);
+                if (ic) {
+                  values._theoretical_cost = ic.cost; sources._theoretical_cost = ic.how;
+                  if (ic.sales != null) values._theoretical_sales = ic.sales;
+                }
+              }
               const ex = { file: doc.name, type: (input.source_type ?? "other") as FileExtract["type"], currency: input.currency, values, sources, ...(kind ? { kind } : {}) } as FileExtract;
               await admin.from("std_file_extracts").update({ extract: { llm_key: llmKey, llm: ex } as LlmCache }).eq("file_id", f.id).eq("period", period).eq("fingerprint", fpOf(f));
               return ex;
@@ -667,7 +681,9 @@ Deno.serve(async (req) => {
       // Garde-fou de cohérence sur les valeurs lues par l'IA : une composante ne dépasse pas son total du mois
       // (ex. une capture Triple Whale non datée, cumul janv.→août, lue comme « pub Meta de juillet »).
       // Les pièces lues par l'IA et la comptabilité connectée passent ensemble dans l'arbitrage par nature de document.
-      const docExtracts: FileExtract[] = [...accountingDocs, ...llmExtracts];
+      // Les repères des matières (stock, coût théorique) sont retirés des pièces : ils ne servent qu'au contrôle croisé.
+      const { docs: llmDocs, aux: materialAux } = splitMaterialAux(llmExtracts);
+      const docExtracts: FileExtract[] = [...accountingDocs, ...llmDocs];
       for (const n of accountingNotes) merged.flags.push({ id: "_accounting_excluded", severity: "info", label: n });
       guardComponents(docExtracts, merged.values, merged.flags, currency);
       const out = finalize({ tpl: withCustomRatios(tpl, (ctx?.data as { custom_ratios?: unknown } | null)?.custom_ratios)!, activity, currency, period, entity: (client as { name?: string }).name ?? null,
@@ -689,8 +705,12 @@ Deno.serve(async (req) => {
       const costKeys = costKeysOf(tpl.lines);
       const costsFromAccounting = outRows.filter((r) => costKeys.includes(r.id) && typeof r.value === "number" && fromAccounting(r)).reduce((t, r) => t + (r.value as number), 0);
       const caSources = sectorTable ? (caRow?.candidates ?? []).map((c) => ({ label: c.file, value: c.value, retained: c.retained, accounting: c.kind === "accounting" })) : undefined;
+      // Matières : ce que chaque source en dit (caisse, inventaire, achats, comptabilité), la banque en repère.
+      const bankMaterials = merged.confidence.food_cost !== "manual" ? merged.values.food_cost : merged.replaced?.food_cost?.value;
+      const materials = sectorTable ? materialMeasures(docExtracts, materialAux, factor,
+        typeof bankMaterials === "number" ? { value: bankMaterials, file: "relevé bancaire" } : null) : null;
       const controls = runControls(cur, prevSd ? flatValues(prevSd.data) : null, sectorTable ? [...merged.kept, ...accountingConn] : merged.kept, currency,
-        { cogsMissing: merged.cogsMissing, activity, costKeys, revenueDocs: merged.revenueDocs, caSources, costsFromAccounting });
+        { cogsMissing: merged.cogsMissing, activity, costKeys, revenueDocs: merged.revenueDocs, caSources, costsFromAccounting, materials });
       // Transactions brutes des 90 derniers jours (registre) : projection de trésorerie, leviers, contrôle de la carte.
       const [y, mo] = period.slice(0, 7).split("-").map(Number);
       const asOf = new Date(Date.UTC(y, mo, 0)).toISOString().slice(0, 10);

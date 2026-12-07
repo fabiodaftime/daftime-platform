@@ -6,6 +6,7 @@
 import type { ParsedExtract } from "./parsers.ts";
 import { sectorOf } from "./sector.ts";
 import { isNotMonthlyCost, type PnlAccount } from "./accountingPnl.ts";
+import { materialsControl, type MaterialMeasures } from "./materialsCross.ts";
 
 export type ControlStatus = "ok" | "ecart" | "non_controlable";
 export interface Control { id: string; label: string; status: ControlStatus; detail: string; action?: string }
@@ -27,8 +28,9 @@ export function runControls(v: V, prev: V | null, kept: ParsedExtract[], currenc
 // CROISEMENT DES SOURCES : un même chiffre vu par plusieurs sources (caisse ou boutique, comptabilité, banque) est
 // posé côte à côte, écart compris. Une source ne dispense jamais de lire les autres : c'est l'écart qui renseigne.
 export type CaSource = { label: string; value: number; retained: boolean; accounting?: boolean };
-/** costsFromAccounting : part des charges retenues qui vient de la comptabilité elle-même (aucune autre source). */
-export type CrossOpts = { costKeys?: string[]; revenueDocs?: ParsedExtract[]; caSources?: CaSource[]; costsFromAccounting?: number };
+/** costsFromAccounting : part des charges retenues qui vient de la comptabilité elle-même (aucune autre source).
+ *  materials : ce que la caisse, l'inventaire, les achats, la comptabilité et la banque disent des matières (restauration). */
+export type CrossOpts = { costKeys?: string[]; revenueDocs?: ParsedExtract[]; caSources?: CaSource[]; costsFromAccounting?: number; materials?: MaterialMeasures | null };
 
 /** Sources du CA d'un secteur sans table : les pièces de facturation s'additionnent (retenues) et les rapports
  *  servent de contrôle ; sinon le rapport le plus prioritaire est retenu et les autres le recoupent. */
@@ -109,6 +111,11 @@ export function crossSourceControls(v: V, kept: ParsedExtract[], currency: strin
           : "La lecture compte plus de charges que la comptabilité : écritures pas encore saisies, achat d'immobilisation ou remboursement d'emprunt classé en charge, pièce en double." }) });
     }
   }
+
+  // 3) Matières (restauration) : coût théorique de la caisse, consommation de l'inventaire, achats, comptabilité et
+  //    paiements en banque côte à côte, avec la variation de stock. Dès que deux de ces mesures existent.
+  const mat = materialsControl(opts.materials, ca, num(v.food_cost), money);
+  if (mat) out.push(mat);
   return out;
 }
 
