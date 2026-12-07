@@ -1,5 +1,5 @@
 // FIABILITÉ DES CHIFFRES DANS LE RAPPORT — module PUR. Les montants du mois qui ne reposent pas sur une pièce
-// rapprochée (estimés, saisis à la main, sans pièce) et qui pèsent plus que le seuil de travail de l'audit sont
+// rapprochée (estimés, saisis à la main, sans pièce, lus par l'IA dans une seule pièce, en conflit) et qui pèsent plus que le seuil de travail de l'audit sont
 // signalés au lecteur : une marque sur le chiffre, une note en pied de page. Même règle que la réserve
 // automatique de l'audit ; une revue qui justifie le chiffre (« Chiffre justifié ») lève aussi la marque, tant que le
 // chiffre n'a pas changé depuis la revue (décisions du mois, decisions.ts).
@@ -8,7 +8,7 @@ import { isWeakFigure, materialityOf, proofOf, validPost, type AuditReview, type
 import { estimateRange, rangeSwingPct } from "./estimateRange.ts";
 import { CONTROL_ROW } from "./auditPlan.ts";
 
-export type WeakProof = Extract<Proof, "estime" | "declare" | "sans_piece">;
+export type WeakProof = Extract<Proof, "estime" | "declare" | "sans_piece" | "lu_ia" | "conflit">;
 /** Fourchette d'un montant estimé : bornes, et écart le plus grand avec le montant en % du chiffre d'affaires. */
 export interface FigureRange { low: number; high: number; swing: number | null }
 /** « ecart » : le montant repose sur une pièce, mais un test du mois relève un écart qui le rend incertain. */
@@ -17,12 +17,14 @@ export interface FragileFigure { id: string; label: string; value: number; unit:
 export interface Reliability { figures: FragileFigure[]; cash: string[] }
 
 /** Mot court affiché à côté du chiffre. */
-export const FRAGILE_TAGS: Record<FragileKind, string> = { estime: "estimé", declare: "déclaré", sans_piece: "à justifier", ecart: "à confirmer" };
+export const FRAGILE_TAGS: Record<FragileKind, string> = { estime: "estimé", declare: "déclaré", sans_piece: "à justifier", lu_ia: "lu par l'IA", conflit: "à trancher", ecart: "à confirmer" };
 
 const WHY: Record<WeakProof, string> = {
   estime: "estimé, aucune pièce du mois ne donne ce montant",
   declare: "déclaré, non rapproché d'une pièce",
   sans_piece: "repris sans pièce qui le justifie",
+  lu_ia: "lu par l'IA dans une seule pièce, pas encore confirmé",
+  conflit: "les pièces du mois donnent des montants différents, pas encore tranché",
 };
 // Raisons propres à un poste, quand la raison générale ne dit pas assez.
 const WHY_BY_ID: Record<string, Partial<Record<WeakProof, string>>> = {
@@ -54,7 +56,9 @@ export function reportReliability(sdData: unknown, currency: string, review?: Au
     .filter((r) => !r.derived && isWeakFigure(r, currency, m.performance) && validPost(review, r.id, r.value)?.status !== "ok")
     .map((r) => {
       const proof = proofOf(r) as WeakProof;
-      const rg = proof === "estime" ? estimateRange(r, d.flags) : null;
+      // Fourchette : la part estimée à ±25 % (estimation), ou les montants extrêmes lus dans les pièces (conflit).
+      // Une lecture de l'IA n'en a pas : son risque est une ligne mal lue, pas une marge (doctrine : pas de chiffre inventé).
+      const rg = proof === "estime" ? estimateRange(r, d.flags) : proof === "conflit" ? conflictRange(r) : null;
       const value = r.value as number;
       return { id: r.id, label: r.label ?? r.id, value, unit: r.unit ?? currency, proof, why: WHY_BY_ID[r.id]?.[proof] ?? WHY[proof],
         ...(rg ? { range: { low: rg.low, high: rg.high, swing: rangeSwingPct(value, rg, revenue) } } : {}) };
@@ -82,6 +86,14 @@ export function reportReliability(sdData: unknown, currency: string, review?: Au
   return figures.length || cash.length ? { figures, cash } : null;
 }
 
+/** Fourchette d'un chiffre en conflit : du plus petit au plus grand montant lu dans les pièces. */
+function conflictRange(r: Row): { low: number; high: number } | null {
+  const vs = (r.candidates ?? []).map((c) => c.value).filter((v) => typeof v === "number" && isFinite(v));
+  if (vs.length < 2) return null;
+  const low = Math.min(...vs), high = Math.max(...vs);
+  return high > low ? { low: Math.round(low), high: Math.round(high) } : null;
+}
+
 /** « Fourchette : 114 177 € à 123 112 €, soit jusqu'à 1,8 % du chiffre d'affaires ». Chaîne vide sans fourchette. */
 export function rangeText(f: FragileFigure, money: (n: number) => string = (n) => Math.round(n).toLocaleString("fr-FR")): string {
   if (!f.range) return "";
@@ -103,12 +115,12 @@ export function reliabilityBrief(rel: Reliability | null | undefined): string {
   return "FIABILITÉ DES CHIFFRES (le rapport marque déjà ces montants à côté du chiffre : tes textes doivent dire la même chose) :\n" +
     lines.join("\n") +
     "\nRÈGLES : quand un texte s'appuie sur l'un de ces montants, ou sur une marge ou un ratio calculé avec lui, dis-le en quelques mots dans la phrase " +
-    "(« estimé », « déclaré », « à justifier », « à confirmer ») et ne conclus pas fermement dessus : pas de ton \"good\", cause au conditionnel, et si c'est utile la pièce " +
+    "(« estimé », « déclaré », « à justifier », « lu par l'IA », « à trancher », « à confirmer ») et ne conclus pas fermement dessus : pas de ton \"good\", cause au conditionnel, et si c'est utile la pièce " +
     "qui lèverait le doute. Quand une fourchette est donnée, tu peux la citer (« entre X et Y ») plutôt que le montant seul. " +
     "Une mention courte suffit, ne recopie pas cette liste. Les autres chiffres se commentent normalement.";
 }
 
-const QUALIFIED = /estim|d[ée]clar|justifi|sans pi[èe]ce|non rapproch|[àa] confirmer|sous r[ée]serve|incertain|provisoire/i;
+const QUALIFIED = /estim|d[ée]clar|justifi|sans pi[èe]ce|non rapproch|[àa] confirmer|[àa] trancher|lu par l'IA|sous r[ée]serve|incertain|provisoire/i;
 const lowerFirst = (s: string) => (/^[A-ZÀ-Ý][a-zà-ÿ]/.test(s) ? s[0].toLowerCase() + s.slice(1) : s);
 
 /** Montants cités dans un texte, en valeur (« 116 752 € », « 116,8 k€ », « 1,2 M€ »). */
@@ -187,7 +199,8 @@ export function piecesToRequest(sdData: unknown, currency: string, review: Audit
     out.set(key, a);
   };
   for (const f of rel.figures) {
-    if (f.proof === "ecart") continue; // un écart entre deux pièces se règle avec l'équipe, pas par une pièce de plus
+    // Un écart ou un conflit entre deux pièces, une lecture de l'IA à confirmer : se règlent avec l'équipe, pas par une pièce de plus.
+    if (f.proof === "ecart" || f.proof === "conflit" || f.proof === "lu_ia") continue;
     const k = askOf(f.id);
     const lift = `${f.label} (${FRAGILE_TAGS[f.proof]})`;
     if (k) add(k, text[k], lift);

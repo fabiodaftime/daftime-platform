@@ -2,6 +2,11 @@
 // par poste selon une PRIORITÉ ajustable, détecte les corroborations et les conflits.
 // Les postes MONÉTAIRES sont convertis dans la devise de reporting AVANT toute comparaison.
 //
+// Recoupement (audit de production C33) : deux montants égaux ne se recoupent que s'ils viennent de pièces de NATURE
+// différente (un rapport de caisse et la comptabilité). Une caisse et son propre détail de ventes, ou deux relevés de la
+// même plateforme, décrivent la même source : leur accord confirme la lecture, pas le chiffre.
+// Chaque valeur dit aussi QUI l'a lue (`by`) : l'IA, le code (lecteur ligne à ligne) ou un connecteur.
+//
 // Secteurs dotés d'une table « poste → sources » (docKinds, restauration) : la NATURE du document
 // décide. La source qui fait foi est retenue (« arbitré ») et les autres servent de contrôle ; les
 // documents additifs de même nature (deux comptes bancaires, deux plateformes de livraison) sont
@@ -10,6 +15,9 @@
 import { convert } from "./fx.ts";
 import { KIND_LABELS, kindRank, lineSources, whyRetained, type DocKind } from "./docKinds.ts";
 import type { PieceFacts } from "./pieceFacts.ts";
+
+/** Qui a lu une valeur : l'IA (lecture d'une pièce), le code (lecteur ligne à ligne) ou un connecteur (API). */
+export type ReadBy = "ia" | "code" | "connecteur";
 
 export type SourceType =
   | "sales_export" | "ads_dashboard" | "pnl" | "bank_statement" | "payroll" | "invoice" | "other";
@@ -22,6 +30,7 @@ export interface FileExtract {
   currency?: string; // devise principale du fichier (ISO : EUR/AED/USD/GBP)
   kind?: DocKind | null; // nature du document (classement), si connue
   facts?: PieceFacts | null; // lignes lues dans un tableau (jours de vente, terminal, plateformes) : programme d'audit
+  by?: ReadBy;               // qui a lu les valeurs (défaut : le code)
 }
 
 // Priorité par défaut (validée) : export plateforme > compta (P&L) > relevé bancaire > reste.
@@ -61,6 +70,7 @@ export interface Candidate {
   loc?: string;           // où la valeur a été lue
   retained: boolean;      // entre dans la valeur retenue
   summed?: boolean;       // additionnée à d'autres documents de même nature
+  by?: ReadBy;            // qui l'a lue
 }
 
 export interface Reconciled {
@@ -72,6 +82,10 @@ export interface Reconciled {
   conflicts: { id: string; label: string; severity: "warn" | "info" }[];
   candidates: Record<string, Candidate[]>; // toutes les valeurs lues, par poste (retenues ou gardées en contrôle)
   why: Record<string, string>;             // pourquoi cette valeur est retenue
+  /** Qui a lu la valeur retenue : l'IA dès qu'une part vient d'une lecture par l'IA, un connecteur si tout en vient. */
+  origin: Record<string, ReadBy>;
+  /** Nombre d'autres pièces (toute nature) qui donnent le même montant : la lecture est confirmée par une autre pièce. */
+  agree: Record<string, number>;
 }
 
 export interface ReconcileOpts {
@@ -90,7 +104,7 @@ export function reconcile(extracts: FileExtract[], labelOf: (id: string) => stri
   const rep = (opts.reporting ?? "EUR").toUpperCase();
   const table = lineSources(opts.activity);
 
-  type Cand = { raw: number; value: number; cur: string; converted: boolean; type: SourceType; kind?: DocKind; file: string; loc?: string };
+  type Cand = { raw: number; value: number; cur: string; converted: boolean; type: SourceType; kind?: DocKind; file: string; loc?: string; by: ReadBy };
   const cands: Record<string, Cand[]> = {};
   for (const e of extracts) {
     const cur = (e.currency ?? rep).toUpperCase();
@@ -98,17 +112,19 @@ export function reconcile(extracts: FileExtract[], labelOf: (id: string) => stri
       if (typeof val === "number" && isFinite(val)) {
         const isMoney = monetary ? monetary.has(id) : true;
         const value = isMoney ? convert(val, cur, factor) : val;
-        (cands[id] ??= []).push({ raw: val, value, cur, converted: isMoney && cur !== rep, type: e.type, kind: e.kind ?? undefined, file: e.file, loc: e.sources?.[id] });
+        (cands[id] ??= []).push({ raw: val, value, cur, converted: isMoney && cur !== rep, type: e.type, kind: e.kind ?? undefined, file: e.file, loc: e.sources?.[id], by: e.by ?? "code" });
       }
     }
   }
 
-  const out: Reconciled = { values: {}, sources: {}, confidence: {}, conflicts: [], candidates: {}, why: {} };
+  const out: Reconciled = { values: {}, sources: {}, confidence: {}, conflicts: [], candidates: {}, why: {}, origin: {}, agree: {} };
   const tag = (c: Cand) => {
     const where = `${c.file}${c.loc ? ` (${c.loc})` : ""}`;
     return c.converted ? `${where} [${fmtNum(c.raw)} ${c.cur} → ${fmtNum(c.value)} ${rep}]` : where;
   };
   const nameOf = (g: { kind?: DocKind; type: SourceType }) => (g.kind && g.kind !== "other" ? KIND_LABELS[g.kind].toLowerCase() : g.type);
+  // Nature d'une pièce pour le recoupement : sa nature de document si elle est connue, sinon son type de source.
+  const natureKey = (g: { kind?: DocKind; type: SourceType }) => (g.kind && g.kind !== "other" ? g.kind : g.type);
 
   for (const [id, list] of Object.entries(cands)) {
     const sector = !!table?.[id];
@@ -132,12 +148,18 @@ export function reconcile(extracts: FileExtract[], labelOf: (id: string) => stri
     const tol = Math.max(Math.abs(top.value) * 0.02, 1); // 2% ou 1 unité (sur valeurs converties)
     const others = groups.slice(1);
     const divergent = others.filter((g) => Math.abs(g.value - top.value) > tol);
+    const agreeing = others.filter((g) => !divergent.includes(g));
+    // Recoupement : seulement par une pièce d'une AUTRE nature (la même source vue deux fois ne prouve rien de plus).
+    const independent = agreeing.filter((g) => natureKey(g) !== natureKey(top));
+    const by = top.members.map((m) => m.by);
+    out.origin[id] = by.includes("ia") ? "ia" : by.every((b) => b === "connecteur") ? "connecteur" : "code";
+    out.agree[id] = agreeing.length;
     const where = top.summed ? `${top.members.map(tag).join(" + ")} — additionnés (${top.members.length} documents « ${nameOf(top)} »)` : tag(top.members[0]);
 
     {
       out.candidates[id] = groups.flatMap((g) => [...g.members, ...g.dupes].map((c) => ({
         value: r2(c.value), file: c.file, type: c.type, ...(c.kind ? { kind: c.kind } : {}), ...(c.loc ? { loc: c.loc } : {}),
-        retained: g === top && g.members.includes(c), ...(g.summed && g.members.includes(c) ? { summed: true } : {}),
+        retained: g === top && g.members.includes(c), ...(g.summed && g.members.includes(c) ? { summed: true } : {}), by: c.by,
       })));
       const base = sector ? whyRetained(id, top.kind, opts.activity) : null;
       out.why[id] = [
@@ -158,9 +180,13 @@ export function reconcile(extracts: FileExtract[], labelOf: (id: string) => stri
         severity: arbitrated ? "info" : "warn",
         label: `${arbitrated ? "Écart arbitré" : "Conflit"} sur « ${labelOf(id)} » : ${fmtNum(top.value)} ${rep} [${nameOf(top)}] vs ${divergent.map((d) => `${fmtNum(d.value)} ${rep} [${nameOf(d)}]`).join(", ")} — valeur retenue : ${fmtNum(top.value)} ${rep}.`,
       });
-    } else if (others.length) {
+    } else if (independent.length) {
       out.confidence[id] = "corroborated";
-      out.sources[id] = `${where} (corroboré par ${others.length} autre(s) source(s))`;
+      out.sources[id] = `${where} (corroboré par ${independent.length} autre(s) source(s))`;
+    } else if (agreeing.length) {
+      out.confidence[id] = "single";
+      out.sources[id] = `${where} (même montant dans ${agreeing.flatMap((g) => g.members.map((m) => m.file)).join(", ")} : même source, pas un recoupement)`;
+      out.why[id] = `${out.why[id]} Le même montant se lit dans ${agreeing.length > 1 ? "d'autres pièces" : "une autre pièce"} de même nature (« ${nameOf(top)} ») : la lecture est confirmée, mais ce n'est pas un recoupement par une source indépendante.`;
     } else {
       out.confidence[id] = "single";
       out.sources[id] = where;

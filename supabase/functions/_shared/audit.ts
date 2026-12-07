@@ -29,21 +29,28 @@ export const ASSERTIONS: { key: AssertionKey; short: string; label: string; ques
 ];
 export interface Assertion { key: AssertionKey; status: Level; detail: string }
 
-/** Ce sur quoi repose un chiffre : deux pièces qui concordent, une seule pièce, une décision du conseiller appuyée sur
- *  des pièces, une estimation, une saisie sans pièce, ou rien de rattaché. Les trois derniers sont des preuves faibles. */
-export type Proof = "recoupe" | "piece" | "tranche" | "estime" | "declare" | "sans_piece";
+/** Ce sur quoi repose un chiffre : deux pièces de nature différente qui concordent, une seule pièce, une source qui
+ *  fait foi face à des pièces qui diffèrent, une décision du conseiller appuyée sur des pièces, une lecture de l'IA dans
+ *  une seule pièce, des pièces en conflit, une estimation, une saisie sans pièce, ou rien de rattaché. Les cinq
+ *  derniers sont des preuves faibles (audit de production C33 : un conflit ou une lecture de l'IA ne comptent plus
+ *  comme « une pièce »). */
+export type Proof = "recoupe" | "piece" | "arbitre" | "tranche" | "lu_ia" | "conflit" | "estime" | "declare" | "sans_piece";
 export const PROOF_LABELS: Record<Proof, string> = {
-  recoupe: "recoupé", piece: "une pièce", tranche: "tranché", estime: "estimé", declare: "saisi à la main", sans_piece: "sans pièce",
+  recoupe: "recoupé", piece: "une pièce", arbitre: "source qui fait foi", tranche: "tranché", lu_ia: "lu par l'IA", conflit: "en conflit",
+  estime: "estimé", declare: "saisi à la main", sans_piece: "sans pièce",
 };
 export const PROOF_HINTS: Record<Proof, string> = {
-  recoupe: "Au moins deux pièces donnent le même montant.",
-  piece: "Lu dans une seule pièce, sans autre source pour le recouper.",
-  tranche: "Les pièces différaient : le conseiller a choisi, pièces à l'appui.",
+  recoupe: "Au moins deux pièces de nature différente donnent le même montant.",
+  piece: "Lu dans une seule pièce (ou dans plusieurs pièces de même nature), sans source indépendante pour le recouper.",
+  arbitre: "Les pièces diffèrent : le moteur a retenu celle qui fait foi pour ce poste, sans décision humaine.",
+  tranche: "Arrêté par le conseiller, pièces à l'appui : choix entre des pièces qui différaient, ou lecture confirmée.",
+  lu_ia: "Lu par l'IA dans une seule pièce, sans autre pièce qui donne le même montant : à confirmer par le conseiller ou par une seconde source.",
+  conflit: "Les pièces se contredisent et aucune ne fait foi : à trancher.",
   estime: "Calculé par hypothèse : aucune pièce du mois ne donne ce montant.",
   declare: "Saisi par le conseiller, sans pièce du mois pour l'appuyer.",
   sans_piece: "Aucune pièce du mois n'est rattachée à ce chiffre.",
 };
-const WEAK_PROOF = new Set<Proof>(["estime", "declare", "sans_piece"]);
+const WEAK_PROOF = new Set<Proof>(["lu_ia", "conflit", "estime", "declare", "sans_piece"]);
 export const isWeakProof = (p: Proof) => WEAK_PROOF.has(p);
 
 export type Risk = "eleve" | "moyen" | "faible";
@@ -124,7 +131,13 @@ export const staleNote = (n: { note?: string; value?: number } | null | undefine
 
 export type Row = { id: string; label: string; value: number | string | null; unit?: string; derived?: boolean; confidence?: string; source?: string;
   candidates?: { value: number; file: string; kind?: string; loc?: string }[]; refs?: { file?: string; loc?: string }[];
-  trace?: { src?: string; value?: number }[] };
+  trace?: { src?: string; value?: number }[];
+  /** Qui a lu le chiffre retenu (standardizeCore) : « ia », « code », « connecteur » ou « saisie ». */
+  origin?: string;
+  /** Une autre pièce donne le même montant : la lecture de l'IA est confirmée. */
+  read_twice?: boolean;
+  /** Estimation confirmée par le conseiller : elle reste une estimation, avec sa fourchette. */
+  estimate_confirmed?: { by?: string; at?: string } };
 /** Les pièces d'un poste (fichier et emplacement) : refs, valeurs candidates, sinon la trace « fichier — emplacement ». */
 function sourcesOf(r: Row): { file: string; loc: string }[] {
   const out = [...(r.refs ?? []).map((x) => ({ file: x.file ?? "", loc: x.loc ?? "" })), ...(r.candidates ?? []).map((c) => ({ file: c.file, loc: c.loc ?? "" }))];
@@ -140,10 +153,14 @@ const isDecidedRow = (r: Row) => r.confidence === "manual" && /^correction du co
 export function proofOf(r: Row | undefined): Proof {
   if (!r || num(r.value) == null) return "sans_piece";
   if (r.confidence === "estimated") return "estime";
-  if (r.confidence === "corroborated") return "recoupe";
   const pieces = sourcesOf(r).length > 0;
   if (r.confidence === "manual") return pieces ? "tranche" : "declare";
-  // Une confiance donnée par le moteur (lu ligne à ligne, une pièce, arbitré…) veut dire qu'une pièce a été lue.
+  if (r.confidence === "conflict") return "conflit";
+  if (r.confidence === "corroborated") return "recoupe";
+  // Lu par l'IA dans une seule pièce, sans autre pièce qui donne le même montant : fragile tant que personne ne l'a confirmé.
+  if (r.origin === "ia" && !r.read_twice) return "lu_ia";
+  if (r.confidence === "arbitrated") return "arbitre";
+  // Une confiance donnée par le moteur (lu ligne à ligne, une pièce…) veut dire qu'une pièce a été lue.
   return pieces || r.confidence ? "piece" : "sans_piece";
 }
 /** Montant fragile : en devise, au-dessus du seuil de travail, et sans preuve solide (estimé, saisi à la main, sans pièce). */
@@ -247,10 +264,12 @@ function exactitude(r: Row | undefined, significant: boolean): Assertion {
     case "manual": return proofOf(r) === "tranche"
       ? { key: k, status: "ok", detail: "Valeur arrêtée par le conseiller, pièces à l'appui." }
       : { key: k, status: significant ? "warn" : "ok", detail: "Valeur saisie par le conseiller, sans pièce pour la recouper." };
-    case "arbitrated": return { key: k, status: "warn", detail: "Les pièces diffèrent : le moteur a choisi la plus fiable, sans décision humaine." };
+    case "arbitrated": return { key: k, status: "warn", detail: r.origin === "ia" && !r.read_twice
+      ? "Les pièces diffèrent : le moteur a retenu la plus fiable, lue par l'IA, sans décision humaine." : "Les pièces diffèrent : le moteur a choisi la plus fiable, sans décision humaine." };
     case "conflict": return { key: k, status: "ko", detail: "Les pièces se contredisent : à trancher dans Données." };
     case "estimated": return { key: k, status: "ko", detail: "Valeur estimée : rien à recouper." };
-    default: return significant
+    default: if (r.origin === "ia" && !r.read_twice) return { key: k, status: significant ? "warn" : "ok", detail: "Lu par l'IA dans une seule pièce : à confirmer en ouvrant la pièce." };
+      return significant
       ? { key: k, status: "warn", detail: "Une seule pièce : pas de recoupement automatique, à vérifier à la main." }
       : { key: k, status: "ok", detail: "Une seule pièce ; montant sous le seuil de travail." };
   }

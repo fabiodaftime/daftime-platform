@@ -39,7 +39,10 @@ const CHECK: Record<CheckStatus, { cls: string; label: string }> = {
 };
 // Une variation d'un mois à l'autre n'est pas un écart de recoupement : elle s'explique, elle ne se corrige pas.
 const checkLabel = (c: CrossCheck) => (c.kind === 'variation' && c.status === 'minor' ? 'à expliquer' : CHECK[c.status].label);
-const PROOF_ORDER: Proof[] = ['recoupe', 'piece', 'tranche', 'estime', 'declare', 'sans_piece'];
+const PROOF_ORDER: Proof[] = ['recoupe', 'piece', 'arbitre', 'tranche', 'lu_ia', 'conflit', 'estime', 'declare', 'sans_piece'];
+/** Libellé au pluriel : « 3 recoupés », « 2 lus par l'IA », « 2 en conflit ». */
+const proofPlural = (k: Proof, n: number) => (n < 2 ? PROOF_LABELS[k] : k === 'lu_ia' ? 'lus par l\'IA'
+  : ['sans_piece', 'declare', 'piece', 'arbitre', 'conflit'].includes(k) ? PROOF_LABELS[k] : `${PROOF_LABELS[k]}s`);
 const proofCls = (p: Proof) => (p === 'recoupe' ? 'bg-good/[0.07] text-good' : isWeakProof(p) ? 'bg-warn/[0.07] text-warn' : 'bg-muted text-muted-foreground');
 const RISK_CLS = { eleve: 'bg-bad/[0.07] text-bad', moyen: 'bg-warn/[0.07] text-warn', faible: 'bg-muted text-muted-foreground' } as const;
 type Part = 'posts' | 'ratios' | 'checks' | 'opinion';
@@ -171,7 +174,7 @@ export function AuditDeep({ data, period, prevMonths, activity, currency, foreca
           {proofCount.length > 0 && (
             <p className="mt-1.5 text-xs text-muted-foreground flex flex-wrap items-center gap-1" title="Ce sur quoi reposent les montants du mois">
               <span>Preuve des montants :</span>
-              {proofCount.map(({ k, n }) => <span key={k} title={PROOF_HINTS[k]} className={`px-1.5 py-0.5 rounded whitespace-nowrap ${proofCls(k)}`}>{n} {PROOF_LABELS[k]}{n > 1 && k !== 'sans_piece' && k !== 'declare' && k !== 'piece' ? 's' : ''}</span>)}
+              {proofCount.map(({ k, n }) => <span key={k} title={PROOF_HINTS[k]} className={`px-1.5 py-0.5 rounded whitespace-nowrap ${proofCls(k)}`}>{n} {proofPlural(k, n)}</span>)}
             </p>
           )}
         </div>

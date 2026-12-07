@@ -2,9 +2,10 @@
 // moteur a retenue et pourquoi ; « Retenir celle-ci », « Confirmer ce chiffre », ou revenir au choix automatique.
 // Une décision est enregistrée tout de suite : le poste sort des chiffres « à vérifier » et reste dans « Tous ». Si une
 // nouvelle pièce change ensuite la valeur que le moteur retient seul, le chiffre tranché revient « à revoir ».
-import { Check, ChevronDown, GitMerge, Info, Scale, Undo2, UserCheck } from 'lucide-react';
+import { Check, ChevronDown, GitMerge, Info, Scale, Sparkles, Undo2, UserCheck } from 'lucide-react';
 import { KIND_LABELS, divergenceHints, isDocKind, type DocKind } from '../../../supabase/functions/_shared/docKinds';
 import { isDecided } from '../../../supabase/functions/_shared/dataGuide';
+import { proofOf, type Row as AuditRow } from '../../../supabase/functions/_shared/audit';
 
 export interface Candidate { value: number; file: string; type?: string; kind?: string; loc?: string; retained: boolean; summed?: boolean }
 export interface DecisionRow {
@@ -12,7 +13,11 @@ export interface DecisionRow {
   confidence?: string; source?: string; candidates?: Candidate[]; why?: string; auto?: number;
   /** Décision « à revoir » : valeur du moteur au moment de la décision, et aujourd'hui (decisions.ts). */
   decision_stale?: { seen: number; now: number };
+  /** Qui a lu le chiffre ; lecture de l'IA confirmée par une autre pièce ; estimation confirmée (standardizeCore). */
+  origin?: string; read_twice?: boolean; estimate_confirmed?: { by?: string; at?: string };
 }
+/** Lu par l'IA dans une seule pièce, sans autre pièce qui donne le même montant : à confirmer (audit C33). */
+const aiToConfirm = (row: DecisionRow) => proofOf(row as unknown as AuditRow) === 'lu_ia';
 /** Qui a tranché, et quand (journal des décisions du mois). */
 export interface DecisionMeta { by?: string; at?: string; source?: string }
 export type Decide = (id: string, value: number | null, source: string) => void;
@@ -26,7 +31,7 @@ export const decisionReason = (source?: string) => String(source ?? '').replace(
 /** Le chiffre ouvert demande-t-il une décision (ou en a-t-il déjà une) ? */
 export function hasDecision(row: DecisionRow | null): boolean {
   if (!row || row.derived) return false;
-  return (row.candidates?.length ?? 0) >= 2 || ['arbitrated', 'conflict', 'estimated'].includes(row.confidence ?? '') || isDecided(row);
+  return (row.candidates?.length ?? 0) >= 2 || ['arbitrated', 'conflict', 'estimated'].includes(row.confidence ?? '') || isDecided(row) || aiToConfirm(row);
 }
 
 export function RowDecision({ row, activity, busy, onDecide, meta }: {
@@ -39,7 +44,8 @@ export function RowDecision({ row, activity, busy, onDecide, meta }: {
   const unit = row.unit ? ` ${row.unit}` : '';
   const conf = row.confidence ?? '';
   /** Un chiffre qui attend une décision : sources en conflit ou arbitrées, ou valeur estimée. */
-  const toDecide = conf === 'conflict' || conf === 'arbitrated' || conf === 'estimated';
+  const aiRead = !decided && aiToConfirm(row);
+  const toDecide = conf === 'conflict' || conf === 'arbitrated' || conf === 'estimated' || aiRead;
   const hints = cands.length >= 2 ? divergenceHints(row.id, cands.map((c) => (isDocKind(c.kind) ? c.kind : null)), activity) : [];
   const same = (a: number, b: number | null) => b != null && Math.abs(a - b) < 0.005;
 
@@ -48,6 +54,10 @@ export function RowDecision({ row, activity, busy, onDecide, meta }: {
     ? { cls: 'bg-warn/[0.07] text-warn border-warn/30', Icon: Info,
         text: <>Tranché{meta?.by ? <> par <b>{meta.by}</b></> : ''}{meta?.at ? <> le {dateFr(meta.at)}</> : ''} : <b className="num">{current != null ? nf(current) : '—'}{unit}</b>. Les pièces ont
           changé depuis : le moteur retenait <span className="num">{nf(stale.seen)}{unit}</span>, il retient maintenant <span className="num">{nf(stale.now)}{unit}</span>. <b>Revois ce chiffre.</b></> }
+    : row.estimate_confirmed
+    ? { cls: 'bg-info/[0.07] text-info border-info/30', Icon: UserCheck,
+        text: <>Estimation confirmée{meta?.by ? <> par <b>{meta.by}</b></> : ''}{meta?.at ? <> le {dateFr(meta.at)}</> : ''} : <b className="num">{current != null ? nf(current) : '—'}{unit}</b>.
+          Elle reste une estimation dans le rapport, avec sa fourchette. Si l'estimation change, elle redevient à vérifier.</> }
     : decided
     ? { cls: 'bg-info/[0.07] text-info border-info/30', Icon: UserCheck,
         text: <>Tranché{meta?.by ? <> par <b>{meta.by}</b></> : ''}{meta?.at ? <> le {dateFr(meta.at)}</> : ''} : <b className="num">{current != null ? nf(current) : '—'}{unit}</b>.
@@ -56,6 +66,8 @@ export function RowDecision({ row, activity, busy, onDecide, meta }: {
       ? { cls: 'bg-bad/[0.07] text-bad border-bad/30', Icon: GitMerge, text: <>Les pièces se contredisent et aucune ne fait foi : <b>choisis la valeur à retenir</b>.</> }
       : conf === 'arbitrated'
         ? { cls: 'bg-warn/[0.07] text-warn border-warn/30', Icon: Scale, text: <>Les pièces diffèrent ; le moteur a retenu <b className="num">{current != null ? nf(current) : '—'}{unit}</b>. Confirme-le, ou retiens l'autre valeur.</> }
+        : aiRead
+          ? { cls: 'bg-warn/[0.07] text-warn border-warn/30', Icon: Sparkles, text: <>Chiffre <b>lu par l'IA</b> dans une seule pièce, sans autre pièce qui donne le même montant. Vérifie-le sur la pièce, puis confirme-le ou corrige-le dans le tableau : d'ici là, le rapport le marque « lu par l'IA ».</> }
         : conf === 'estimated'
           ? { cls: 'bg-warn/[0.07] text-warn border-warn/30', Icon: Info, text: <>Chiffre <b>estimé</b>, aucune pièce du mois ne le donne. Confirme-le, ou corrige-le dans le tableau.</> }
           : { cls: 'bg-muted/40 text-foreground border-border', Icon: Info, text: <>Plusieurs pièces donnent ce chiffre ; elles concordent avec la valeur retenue.</> };
@@ -122,8 +134,9 @@ export function RowDecision({ row, activity, busy, onDecide, meta }: {
 
       {(decided || toDecide) && (
         <div className="flex flex-wrap items-center gap-2">
-          {!decided && current != null && (conf === 'arbitrated' || conf === 'estimated') && (
-            <button type="button" disabled={busy} onClick={() => onDecide(row.id, current, conf === 'estimated' ? 'estimation confirmée à la vérification' : 'choix du moteur confirmé à la vérification')}
+          {!decided && current != null && (conf === 'arbitrated' || conf === 'estimated' || aiRead) && (
+            <button type="button" disabled={busy} onClick={() => onDecide(row.id, current, conf === 'estimated' ? 'estimation confirmée à la vérification'
+              : aiRead ? 'lecture de l\'IA confirmée à la vérification' : 'choix du moteur confirmé à la vérification')}
               className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-primary text-primary-foreground hover:opacity-90 disabled:opacity-50">
               <Check className="w-3.5 h-3.5" />Confirmer ce chiffre
             </button>

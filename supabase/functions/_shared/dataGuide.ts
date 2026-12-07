@@ -230,16 +230,18 @@ export function monthThread(i: ThreadInput): MonthThread {
 
 /** Un chiffre à vérifier à l'œil : sources en conflit ou arbitrées, valeur estimée, poste saisi resté vide, ou chiffre
  *  tranché dont le moteur ne retient plus la même valeur qu'au moment de la décision (décision « à revoir »). */
-export function needsCheck(row: { derived?: boolean; value?: unknown; confidence?: string | null; decision_stale?: unknown }): boolean {
+export function needsCheck(row: { derived?: boolean; value?: unknown; confidence?: string | null; decision_stale?: unknown; estimate_confirmed?: unknown }): boolean {
   if (row.derived) return false;
   if (row.value == null || row.value === "") return true;
   if (row.decision_stale) return true;
+  if (row.estimate_confirmed) return false; // estimation confirmée : elle reste estimée, mais n'est plus à vérifier
   return row.confidence === "conflict" || row.confidence === "arbitrated" || row.confidence === "estimated";
 }
 
 /** Un poste tranché par le conseiller pour ce mois (valeur choisie entre les pièces, confirmée ou corrigée, enregistrée).
  * Il sort des chiffres « à vérifier » et reste visible dans « Tous ». */
-export function isDecided(row: { confidence?: string | null; source?: string | null }): boolean {
+export function isDecided(row: { confidence?: string | null; source?: string | null; estimate_confirmed?: unknown }): boolean {
+  if (row.estimate_confirmed) return true; // estimation confirmée (elle garde sa confiance « estimée » et sa fourchette)
   return row.confidence === "manual" && /^correction du conseiller/.test(String(row.source ?? ""));
 }
 
