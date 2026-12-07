@@ -12,10 +12,16 @@ export type DayFacts = { date: string; gross?: number; discounts?: number; comps
   food?: number; beverage?: number; covers?: number; dinein?: number; takeaway?: number; delivery?: Record<string, number>; tenders?: Record<string, number> };
 export type PspRow = { date: string; scheme: string; gross: number; fee: number; net: number; rate?: number; settle?: string };
 export type DeliveryRow = { date: string; platform: string; gross: number; fee: number; net: number; rate?: number; payout?: string; orders?: number };
-export type PieceFacts = { days?: DayFacts[]; psp?: { rows: PspRow[]; otherFees: number }; delivery?: DeliveryRow[] };
+/** Facture d'un grand livre d'achats ou de frais généraux. status : « paid » / « open » si le document le dit. */
+export type InvoiceRow = { date: string; supplier: string; ref?: string; cat?: string; amount: number; due?: string; status?: "paid" | "open"; paidOn?: string };
+/** Un tableau de factures (une feuille) : son titre, ses lignes et les totaux que le document affiche. */
+export type InvoiceLedger = { title: string; rows: InvoiceRow[]; totals: { label: string; amount: number }[] };
+export type StockItem = { cat?: string; item: string; unit?: string; qty: number; unitCost?: number; value?: number };
+export type StockCount = { items: StockItem[]; totals: { label: string; amount: number }[] };
+export type PieceFacts = { days?: DayFacts[]; psp?: { rows: PspRow[]; otherFees: number }; delivery?: DeliveryRow[]; ledgers?: InvoiceLedger[]; stock?: StockCount };
 
 /** Version des lecteurs : la changer fait relire les pièces concernées (elle entre dans la clé du cache de lecture). */
-export const FACTS_VERSION = 1;
+export const FACTS_VERSION = 2;
 
 const norm = (s: string | undefined) => String(s ?? "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\([^)]*\)/g, " ").replace(/[_\s]+/g, " ").trim();
 // Séparateur du tableau : virgule (exports anglais, tableurs convertis), point-virgule (exports français) ou tabulation.
@@ -145,6 +151,60 @@ function deliveryStatement(rows: string[][]): DeliveryRow[] | null {
   return out.length >= 2 ? out : null;
 }
 
+// ── Grand livre d'achats et de frais généraux ─────────────────────────────────────────────────────────────────────
+const SUPPLIER = /^(supplier|fournisseur|vendor|payee|beneficiaire|tiers|creditor|nom du fournisseur|supplier name)\b/;
+const AMOUNT = /^(amount|montant|total|net amount|invoice amount|montant ttc|montant ht|ttc|ht)\b/;
+const OPEN = /outstanding|unpaid|open|impaye|non paye|non regle|a payer|en attente|due\b|\bdu$|overdue|en retard/, PAID = /paid|paye|regle|solde|settled/;
+function invoiceLedger(rows: string[][]): InvoiceLedger | null {
+  const hd = header(rows, [/date/, SUPPLIER, AMOUNT]);
+  if (!hd) return null;
+  const { h, head } = hd;
+  const iDue = col(head, /due date|echeance|date d echeance|date limite/), iPaid = col(head, /^paid on|date (de |du )?(paiement|reglement)|payment date|paye le|regle le|reglee? le/);
+  const iDate = head.findIndex((x, i) => /date/.test(x) && i !== iDue && i !== iPaid);
+  const iSup = col(head, SUPPLIER), iAmt = col(head, AMOUNT), iRef = col(head, /invoice (no|number|#)|^(no|n|numero|num|ref|reference)\b|facture n|n facture|numero de facture|piece/, /date/);
+  const iCat = col(head, /^(category|categorie|famille|expense type|type de (charge|depense)|nature|type|account|compte)\b/), iStatus = col(head, /^(status|statut|etat)\b/);
+  if (iDate < 0 || iSup < 0 || iAmt < 0) return null;
+  const out: InvoiceRow[] = [], totals: { label: string; amount: number }[] = [];
+  for (const r of rows.slice(h + 1)) {
+    const date = isoOf(r[iDate]), amount = money(r[iAmt]), supplier = (r[iSup] ?? "").trim();
+    if (!date || !supplier) {
+      // Ligne de total affichée par le document : gardée pour vérifier que les lignes s'additionnent bien.
+      const label = r.map((c) => c.trim()).find((c) => /total/i.test(c));
+      if (label && amount != null) totals.push({ label, amount });
+      continue;
+    }
+    if (amount == null) continue;
+    const st = iStatus >= 0 ? norm(r[iStatus]) : "", paidOn = iPaid >= 0 ? isoOf(r[iPaid]) : null, due = iDue >= 0 ? isoOf(r[iDue]) : null;
+    const status = paidOn ? "paid" : OPEN.test(st) ? "open" : PAID.test(st) ? "paid" : iPaid >= 0 ? "open" : undefined;
+    const ref = iRef >= 0 ? (r[iRef] ?? "").trim() : "", cat = iCat >= 0 ? (r[iCat] ?? "").trim() : "";
+    out.push({ date, supplier, amount, ...(ref && !/^[-–—.]*$/.test(ref) ? { ref } : {}), ...(cat ? { cat } : {}), ...(due ? { due } : {}), ...(status ? { status } : {}), ...(paidOn ? { paidOn } : {}) });
+  }
+  const title = rows.slice(0, h).map((r) => r.find((c) => c.trim())?.trim() ?? "").filter(Boolean).join(" ").slice(0, 160);
+  return out.length >= 2 ? { title, rows: out, totals } : null;
+}
+
+// ── Fiche d'inventaire (comptage valorisé) ────────────────────────────────────────────────────────────────────────
+const ITEM = /^(item|article|designation|produit|product|libelle|description|ingredient|reference)\b/, QTY = /^(quantity|qty|quantite|qte|stock|counted|compte|count)\b/;
+const UNIT_COST = /unit cost|cout unitaire|prix unitaire|^pu\b|cost per|prix d achat|unit price|^cout$|^cost$/, VALUE = /^(value|valeur|total value|valeur totale|montant|total|stock value|valeur du stock|extended)\b/;
+function stockCount(rows: string[][]): StockCount | null {
+  const hd = header(rows, [ITEM, QTY, /cost|cout|prix|value|valeur|montant/]);
+  if (!hd) return null;
+  const { h, head } = hd;
+  const iItem = col(head, ITEM), iQty = col(head, QTY), iCost = col(head, UNIT_COST), iVal = col(head, VALUE, UNIT_COST);
+  const iCat = col(head, /^(category|categorie|famille|family|group|groupe|type)\b/), iUnit = col(head, /^(unit|unite|uom|u)$/);
+  if (iItem < 0 || iQty < 0 || (iCost < 0 && iVal < 0)) return null;
+  const items: StockItem[] = [], totals: { label: string; amount: number }[] = [];
+  for (const r of rows.slice(h + 1)) {
+    const item = (r[iItem] ?? "").trim(), qty = money(r[iQty]), unitCost = iCost >= 0 ? money(r[iCost]) : null, value = iVal >= 0 ? money(r[iVal]) : null;
+    const label = r.map((c) => c.trim()).find((c) => /total/i.test(c));
+    if (label && qty == null) { if (value != null) totals.push({ label, amount: value }); continue; }
+    if (!item || qty == null || (unitCost == null && value == null)) continue;
+    const cat = iCat >= 0 ? (r[iCat] ?? "").trim() : "", unit = iUnit >= 0 ? (r[iUnit] ?? "").trim() : "";
+    items.push({ item, qty, ...(cat ? { cat } : {}), ...(unit ? { unit } : {}), ...(unitCost != null ? { unitCost } : {}), ...(value != null ? { value } : {}) });
+  }
+  return items.length >= 3 ? { items, totals } : null;
+}
+
 /** Faits d'une pièce en texte (CSV, ou tableur converti), selon sa nature. Nature inconnue : chaque lecteur est essayé.
  *  null si rien n'est reconnu. */
 export function pieceFacts(kind: DocKind | null | undefined, text: string): PieceFacts | null {
@@ -158,6 +218,9 @@ export function pieceFacts(kind: DocKind | null | undefined, text: string): Piec
   if (any || kind === "pos" || kind === "pos_detail") { const d = best(dailySales, (x) => x.length); if (d) out.days = d; }
   if (any || kind === "psp") { const p = best(pspReport, (x) => x!.rows.length); if (p) out.psp = p; }
   if (any || kind === "delivery") { const d = best(deliveryStatement, (x) => x.length); if (d) out.delivery = d; }
+  // Grand livre : toutes les feuilles sont gardées (achats de matières, frais généraux…).
+  if (any || kind === "purchases") { const ls = blocks(text).map(invoiceLedger).filter((x): x is InvoiceLedger => !!x); if (ls.length) out.ledgers = ls; }
+  if (any || kind === "inventory") { const st = best(stockCount, (x) => x.items.length); if (st) out.stock = st; }
   return Object.keys(out).length ? out : null;
 }
 
@@ -171,5 +234,7 @@ export function convertFacts(f: PieceFacts, c: (x: number) => number): PieceFact
       food: cv(d.food), beverage: cv(d.beverage), dinein: cv(d.dinein), takeaway: cv(d.takeaway), delivery: rec(d.delivery), tenders: rec(d.tenders) })),
     psp: f.psp ? { rows: f.psp.rows.map((r) => ({ ...r, gross: r2(c(r.gross)), fee: r2(c(r.fee)), net: r2(c(r.net)) })), otherFees: r2(c(f.psp.otherFees)) } : undefined,
     delivery: f.delivery?.map((r) => ({ ...r, gross: r2(c(r.gross)), fee: r2(c(r.fee)), net: r2(c(r.net)) })),
+    ledgers: f.ledgers?.map((l) => ({ ...l, rows: l.rows.map((r) => ({ ...r, amount: r2(c(r.amount)) })), totals: l.totals.map((x) => ({ ...x, amount: r2(c(x.amount)) })) })),
+    stock: f.stock ? { items: f.stock.items.map((i) => clean({ ...i, unitCost: cv(i.unitCost), value: cv(i.value) })), totals: f.stock.totals.map((x) => ({ ...x, amount: r2(c(x.amount)) })) } : undefined,
   });
 }

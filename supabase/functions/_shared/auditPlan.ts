@@ -50,6 +50,24 @@ export function agrees(a: number, b: number, tol: number, t?: Thresholds | null)
   return gap <= Math.max(Math.abs(b) * tol, 1) || (!!t && gap <= t.trivial);
 }
 
+/** Ce qu'un mois laisse au suivant pour que les tests se suivent d'un mois sur l'autre : encaissements partis mais pas
+ *  encore arrivés en banque, espèces à déposer, dettes par fournisseur, stock de fin et coûts unitaires. */
+export type AuditCarry = {
+  period: string;
+  pspTransit?: number; deliveryTransit?: Record<string, number>; cashOnHand?: number;
+  payables?: Record<string, number>; stockClose?: number; unitCosts?: Record<string, number>;
+};
+/** Le report n'est repris que s'il vient bien du mois précédent. */
+export function carryFor(period: string, carry: AuditCarry | null | undefined): AuditCarry | null {
+  const [y, m] = period.slice(0, 7).split("-").map(Number), prev = m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, "0")}`;
+  return carry && carry.period.slice(0, 7) === prev ? carry : null;
+}
+// Outils d'écriture communs aux cycles.
+export const plain = (s: string) => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+export const sum2 = (xs: number[]) => Math.round(xs.reduce((a, b) => a + b, 0) * 100) / 100;
+export const pctText = (x: number, d = 1) => `${(x * 100).toLocaleString("fr-FR", { maximumFractionDigits: d })} %`;
+export const dayText = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString("fr-FR", { day: "numeric", month: "short", timeZone: "UTC" });
+
 /** Test qui n'a pas pu tourner faute de pièce : nommé, jamais compté comme un écart. */
 export type NotCovered = { cycle: AuditCycle; test: string; missing: string };
 

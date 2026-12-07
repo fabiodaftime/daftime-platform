@@ -40,6 +40,7 @@ import { carriesItemCosts, materialAuxLines, materialMeasures, splitMaterialAux 
 import { itemCostsFromTable } from "../_shared/itemCosts.ts";
 import { convertFacts, FACTS_VERSION, pieceFacts } from "../_shared/pieceFacts.ts";
 import { salesAudit, salesAuxLines, splitSalesAux, type AuditCarry } from "../_shared/salesAudit.ts";
+import { purchasesAudit } from "../_shared/purchasesAudit.ts";
 import type { BankMove } from "../_shared/parsers.ts";
 import { convert } from "../_shared/fx.ts";
 import { auditCoverage, tagControls, thresholdsOf, type NotCovered } from "../_shared/auditPlan.ts";
@@ -777,11 +778,13 @@ Deno.serve(async (req) => {
           const fileMoves = merged.kept.flatMap((e) => (e.aux?.moves as BankMove[] | undefined) ?? []);
           const moves: BankMove[] = fileMoves.length ? fileMoves
             : txsUsed.filter((t) => t.tx_date.slice(0, 7) === ymA).map((t): BankMove => [t.tx_date, t.amount, `${t.label ?? ""} ${t.counterparty ?? ""}`.trim(), t.account ?? ""]);
-          const sales = salesAudit({ v: cur, prev: prevSd ? flatValues(prevSd.data) : null, period,
-            pieces: llmExtracts.filter((e) => e.facts).map((e) => ({ file: e.file, facts: convertFacts(e.facts!, (x) => convert(x, e.currency, factor)) })),
-            tenders, moves, hasBank: moves.length > 0, establishment: costParams?.restaurant as { service_charge_pct?: number } | undefined,
-            carry: (prevSd?.data as { audit_carry?: AuditCarry } | null)?.audit_carry ?? null, money, t: thresholdsOf(cur.ca) });
-          controls.push(...sales.controls); notCovered.push(...sales.notCovered); auditCarry = sales.carry;
+          const pieces = llmExtracts.filter((e) => e.facts).map((e) => ({ file: e.file, facts: convertFacts(e.facts!, (x) => convert(x, e.currency, factor)) }));
+          const prevV = prevSd ? flatValues(prevSd.data) : null, carry = (prevSd?.data as { audit_carry?: AuditCarry } | null)?.audit_carry ?? null;
+          const common = { v: cur, prev: prevV, period, pieces, moves, hasBank: moves.length > 0, carry, money, t: thresholdsOf(cur.ca) };
+          const sales = salesAudit({ ...common, tenders, establishment: costParams?.restaurant as { service_charge_pct?: number } | undefined });
+          const purchases = purchasesAudit({ ...common, materials });
+          for (const part of [sales, purchases]) { controls.push(...part.controls); notCovered.push(...part.notCovered); }
+          auditCarry = { ...sales.carry, ...purchases.carry };
         } catch (e) { console.warn("programme d'audit :", e instanceof Error ? e.message : String(e)); }
       }
       const reliability = reliabilityIndex(cur, controls, merged.kept, activity);
