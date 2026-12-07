@@ -44,7 +44,7 @@ Deno.serve(async (req) => {
   const { admin } = guard;
   const client_id: string = body.client_id;
   try {
-    const { data: conn } = await admin.from("src_connections").select("id, external_account_id, last_synced_at")
+    const { data: conn } = await admin.from("src_connections").select("id, external_account_id, last_synced_at, meta")
       .eq("client_id", client_id).eq("provider", "foodics").eq("status", "active").order("updated_at", { ascending: false }).limit(1).maybeSingle();
     if (!conn) return json({ error: "Aucune caisse Foodics connectée pour ce dossier." }, 404);
     connId = conn.id;
@@ -59,6 +59,15 @@ Deno.serve(async (req) => {
     let currency = reporting;
     try { const s = await foodics(`${hosts.api}/v5/settings`, token as string); currency = String((s.data as { business_currency?: string } | undefined)?.business_currency ?? s.business_currency ?? reporting).toUpperCase(); }
     catch (e) { console.warn("foodics settings :", e instanceof Error ? e.message : String(e)); }
+
+    // Branches du compte (affichées sur la connexion) : le rapport de ventes Foodics les additionne toutes, faute de
+    // filtre par branche ; un groupe de plusieurs branches est dit tel quel à l'équipe (constat C9).
+    let branches: { id: string; name: string }[] | null = null;
+    try {
+      const b = await foodics(`${hosts.api}/v5/branches`, token as string);
+      branches = (Array.isArray(b.data) ? b.data as Record<string, unknown>[] : [])
+        .map((x) => ({ id: String(x.id ?? ""), name: String(x.name ?? x.reference ?? "").trim() || "branche" })).filter((x) => x.id);
+    } catch (e) { console.warn("foodics branches :", e instanceof Error ? e.message : String(e)); }
 
     const win = foodicsWindow(new Date(), conn.last_synced_at, body.from, timeZone);
     const rows: ReportRow[] = [];
@@ -83,9 +92,10 @@ Deno.serve(async (req) => {
     // Remplacement « tout ou rien » des mois lus : une valeur revenue à zéro (livraison, couverts…) ou un mois sans
     // activité perd ses anciens chiffres.
     await replaceFacts(admin, { client_id, source: FOODICS_SOURCE, from: win.from, rows: facts });
-    await admin.from("src_connections").update({ last_synced_at: new Date().toISOString(), last_error: null }).eq("id", conn.id);
+    const meta = (conn.meta as Record<string, unknown> | null) ?? {};
+    await admin.from("src_connections").update({ last_synced_at: new Date().toISOString(), last_error: null, ...(branches ? { meta: { ...meta, branches } } : {}) }).eq("id", conn.id);
     const months = [...new Set(facts.map((f) => f.period))].sort();
-    return json({ ok: true, months, facts: facts.length, rows: rows.length, currency, factors: fx.factors, time_zone: timeZone, from: win.from, to: win.to });
+    return json({ ok: true, months, facts: facts.length, rows: rows.length, branches, currency, factors: fx.factors, time_zone: timeZone, from: win.from, to: win.to });
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     console.error("foodics-sync:", msg);

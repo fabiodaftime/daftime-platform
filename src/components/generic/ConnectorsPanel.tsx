@@ -56,6 +56,48 @@ const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString('fr-FR'
 // CA net + taxes (+ arrondi, + pourboires). Équipe seulement.
 type MonthCheck = { lus: number; ecarts: number; sans_lignes: number; exemples: string[] };
 const monthName = (p: string) => new Date(`${p.slice(0, 7)}-15T00:00:00Z`).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+// Sites d'une caisse qui en gère plusieurs sous un même compte (constat C9). Loyverse : l'équipe choisit les magasins
+// du dossier (tous par défaut) ; la lecture repart du début pour ranger chaque reçu sous son magasin. Foodics : le
+// rapport de ventes additionne toutes les branches (pas de filtre par branche) : on le dit tel quel.
+type Site = { id: string; name: string };
+function PosSites({ provider, meta, clientMode, busy, onSave }: { provider: string; meta: Record<string, unknown> | null | undefined; clientMode: boolean; busy: boolean; onSave: (sites: string[] | null) => void }) {
+  const list = (provider === 'loyverse' ? meta?.stores : meta?.branches) as Site[] | undefined;
+  const sites = Array.isArray(list) ? list.filter((x) => x && x.id) : [];
+  const chosen = Array.isArray(meta?.sites) ? (meta!.sites as string[]).filter((id) => sites.some((x) => x.id === id)) : [];
+  const [draft, setDraft] = useState<string[] | null>(null);
+  if (!sites.length) return null;
+  const names = (ids: string[]) => sites.filter((x) => ids.includes(x.id)).map((x) => x.name).join(', ');
+  if (provider === 'foodics') return sites.length === 1
+    ? <span className="text-xs text-muted-foreground">Branche lue : {sites[0].name}</span>
+    : <div className={`rounded-md border p-2 text-xs ${clientMode ? 'bg-muted/40' : 'border-warn/30 bg-warn/[0.07]'}`}>
+        <p className={clientMode ? '' : 'font-medium text-warn'}>{sites.length} branches additionnées : {sites.map((x) => x.name).join(', ')}</p>
+        {!clientMode && <p className="text-muted-foreground">Le rapport de ventes Foodics ne se lit pas branche par branche : le dossier reflète le groupe entier. Pour suivre une branche seule, il faut un compte Foodics à part.</p>}
+      </div>;
+  const all = chosen.length === 0 || chosen.length === sites.length;
+  const label = all ? `tous (${sites.length}) : ${sites.map((x) => x.name).join(', ')}` : `${chosen.length} sur ${sites.length} : ${names(chosen)}`;
+  if (clientMode || sites.length === 1) return <span className="text-xs text-muted-foreground">{sites.length === 1 ? `Magasin lu : ${sites[0].name}` : `Magasins lus : ${label}`}</span>;
+  const cur = draft ?? (all ? sites.map((x) => x.id) : chosen);
+  return (
+    <details className="text-xs" open={draft !== null}>
+      <summary className="cursor-pointer text-muted-foreground">Magasins lus : {label}</summary>
+      <div className="mt-1 space-y-1 rounded-md border bg-muted/40 p-2">
+        {sites.map((x) => (
+          <label key={x.id} className="flex items-center gap-2">
+            <input type="checkbox" checked={cur.includes(x.id)} onChange={(e) => setDraft(e.target.checked ? [...cur, x.id] : cur.filter((id) => id !== x.id))} />
+            {x.name}
+          </label>
+        ))}
+        <div className="flex items-center gap-2 pt-1">
+          <Button size="sm" className="h-7" disabled={busy || draft === null || !cur.length}
+            onClick={() => { const pick = cur.length === sites.length ? null : cur; setDraft(null); onSave(pick); }}>Enregistrer et relire</Button>
+          {draft !== null && <button type="button" className="text-xs text-muted-foreground underline" onClick={() => setDraft(null)}>Annuler</button>}
+        </div>
+        <p className="text-muted-foreground">Seuls les reçus des magasins cochés comptent dans les chiffres du dossier. Les 13 mois sont relus puis recalculés avec ce choix.</p>
+      </div>
+    </details>
+  );
+}
+
 function TicketChecks({ provider, checks }: { provider: string; checks: Record<string, MonthCheck> | undefined }) {
   const months = Object.entries(checks ?? {}).filter(([, c]) => c && c.lus > 0).sort(([a], [b]) => a.localeCompare(b));
   if (!months.length) return null;
@@ -222,6 +264,17 @@ export function ConnectorsPanel({ clientId, clientMode = false }: { clientId: st
     finally { setBusy(null); await load(); }
   };
 
+  // Loyverse : magasins retenus pour le dossier (null = tous), puis relecture complète sous ce choix.
+  const saveSites = async (p: Provider, sites: string[] | null) => {
+    setBusy(`sites:${p.key}`); setMsg(null);
+    try {
+      const r = await invokeFn<{ ok?: boolean; error?: string }>(`${p.key}-connect`, { action: 'sites', client_id: clientId, sites });
+      if (!r?.ok) throw new Error(r?.error ?? 'Choix refusé.');
+    } catch (e) { setMsg({ kind: 'err', text: e instanceof Error ? e.message : String(e) }); setBusy(null); return; }
+    setBusy(null);
+    await sync(p);
+  };
+
   const showGrant = async () => {
     try { setGrantInfo(await invokeFn<{ configured: boolean; production_token: string | null }>('eats365-connect', { action: 'info', client_id: clientId })); }
     catch (e) { setMsg({ kind: 'err', text: e instanceof Error ? e.message : String(e) }); }
@@ -291,6 +344,7 @@ export function ConnectorsPanel({ clientId, clientMode = false }: { clientId: st
               <span className="text-xs text-muted-foreground">{hint}</span>
               {c && <span className="text-xs text-muted-foreground">{clientMode ? 'reliée' : 'depuis'} le {when(c.created_at)} · {clientMode ? 'dernière lecture' : 'dernière synchro'} {when(c.last_synced_at)}</span>}
               {c?.last_error && <span className="text-xs text-destructive break-words">{clientMode ? 'Un souci de lecture : ton conseiller est prévenu.' : c.last_error}</span>}
+              {c && (p.key === 'loyverse' || p.key === 'foodics') && <PosSites provider={p.key} meta={c.meta as Record<string, unknown> | null} clientMode={clientMode} busy={!!busy} onSave={(sites) => void saveSites(p, sites)} />}
               {c && !clientMode && (p.key === 'eats365' || p.key === 'loyverse') && <TicketChecks provider={p.key} checks={(c.meta as { read_checks?: Record<string, MonthCheck> } | null)?.read_checks} />}
               {clientMode && p.grant && grantInfo && !c && (
                 <div className="rounded-md border bg-muted/40 p-2 text-xs space-y-1">

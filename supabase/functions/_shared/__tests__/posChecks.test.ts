@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mergeMonthChecks, monthChecks } from "../posFacts";
+import { chosenSites, mergeMonthChecks, monthChecks } from "../posFacts";
 import { saleToRow } from "../eats365";
 import { receiptToRow } from "../loyverse";
 
@@ -44,5 +44,23 @@ describe("contrôle des tickets mois par mois (C10)", () => {
     expect(saleToRow({ ...sale, total_price: 110 }, ctx)!.read_check).toBe("ok");
     const receipt = { receipt_number: "1-1001", receipt_date: "2026-10-05T06:00:00Z", receipt_type: "SALE", total_money: 50, total_tax: 0, tip: 0, line_items: [] };
     expect(receiptToRow(receipt, { client_id: "c", account: "L" })!.read_check).toBe("sans_lignes");
+  });
+});
+
+describe("sites d'une caisse (C9)", () => {
+  const stores = [{ id: "st1", name: "Marina" }, { id: "st2", name: "JBR" }, { id: "st3", name: "Mall" }];
+  it("tous par défaut ; seuls les magasins encore connus comptent ; tout coché = tous", () => {
+    expect(chosenSites(undefined, stores)).toBeNull();
+    expect(chosenSites(null, stores)).toBeNull();
+    expect(chosenSites([], stores)).toBeNull();
+    expect(chosenSites(["st2", "st1", "st2"], stores)).toEqual(["st1", "st2"]);
+    expect(chosenSites(["st1", "st2", "st3"], stores)).toBeNull();
+    expect(chosenSites(["disparu"], stores)).toBeNull();
+    expect(chosenSites(["st3", "disparu"], stores)).toEqual(["st3"]);
+  });
+  it("chaque reçu Loyverse porte son magasin", () => {
+    const receipt = { receipt_number: "1-1002", receipt_date: "2026-10-05T06:00:00Z", receipt_type: "SALE", store_id: "st2", total_money: 50, total_tax: 0, tip: 0, line_items: [] };
+    expect(receiptToRow(receipt, { client_id: "c", account: "L" })!.site).toBe("st2");
+    expect(receiptToRow({ ...receipt, store_id: undefined }, { client_id: "c", account: "L" })!.site).toBeNull();
   });
 });

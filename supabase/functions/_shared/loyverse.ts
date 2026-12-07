@@ -78,6 +78,7 @@ export function receiptToRow(r: Receipt, ctx: { client_id: string; account: stri
     order_type: orderType(r.dining_option), status,
     net_sales: receiptNet(r), discount: r2(num(r.total_discount)), service_charge: 0, tax: r2(num(r.total_tax)),
     tips: r2(num(r.tip)), total: r2(num(r.total_money) - num(r.tip)), party_size: null, read_check: checkReceipt(r),
+    site: str(r.store_id) || null,
   };
 }
 
