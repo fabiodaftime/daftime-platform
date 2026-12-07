@@ -268,6 +268,9 @@ const RESTO_RULES: [string, RegExp][] = [
 ];
 const NOT_A_MONTHLY_COST = /depreciat|amorti|provision|impairment|d[ée]pr[ée]ciation|exchange (gain|loss)|[ée]cart de change/i;
 
+/** Amortissements, provisions, écarts de change : ni décaissés ni pilotables, jamais comparés aux charges du mois. */
+export const isNotMonthlyCost = (accountName: string): boolean => NOT_A_MONTHLY_COST.test(accountName);
+
 export type AccountingLines = { values: Record<string, number>; sources: Record<string, string>; excluded: PnlAccount[] };
 
 /** Comptes du mois → postes d'un restaurant, avec pour chaque poste les comptes qui le composent (provenance). */

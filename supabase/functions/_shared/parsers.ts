@@ -20,6 +20,9 @@ export interface ParseCtx {
   // Carte des flux publiée : comptes HORS trésorerie (ex. compte perso qui paie des dépenses du shop) — leurs dépenses
   // restent dans le résultat, mais ni leur solde ni leurs flux ne comptent dans la trésorerie du shop.
   treasuryPerimeter?: TreasuryPerimeter;
+  // Banque lue par un connecteur (Xero, Zoho Books, Lean, Finverse…) avec le lecteur des exports Pennylane :
+  // nom de la source réelle, pour que la provenance ne dise pas « Pennylane » à tort.
+  bankLabel?: string;
 }
 // Rôle COMPTABLE du document — déterminé par le type de source, jamais deviné :
 //  revenue  = ce qui est FACTURÉ (= le CA). Une seule source fait foi (ex. Quaderno).
@@ -850,7 +853,8 @@ function pennylaneBank(_name: string, rows: string[][], ctx: ParseCtx): ParsedEx
   }
   for (const k of Object.keys(v)) v[k] = r2(v[k]);
   const sources: Record<string, string> = {};
-  const baseSrc = `relevé bancaire (Pennylane), débits de ${ym} classés par contrepartie · base décaissements`;
+  const via = ctx.bankLabel || "Pennylane";
+  const baseSrc = `relevé bancaire (${via}), débits de ${ym} classés par contrepartie · base décaissements`;
   for (const k of Object.keys(v)) sources[k] = k === "ads_total" ? `${baseSrc} : ${Object.entries(byPlat).map(([p, x]) => `${p} ${fmtE(x)}`).join(" + ")}` : baseSrc;
 
   // Trésorerie : pas de solde dans l'export → reconstitution depuis un SOLDE DE RÉFÉRENCE par compte,
@@ -879,11 +883,11 @@ function pennylaneBank(_name: string, rows: string[][], ctx: ParseCtx): ParsedEx
     if (!missing.length) {
       v.cash_end = r2(ends.reduce((s, x) => s + (x.e ?? 0), 0));
       v.cash_start = r2(ends.reduce((s, x) => s + (x.s ?? 0), 0));
-      sources.cash_end = `solde de référence par compte (onboarding) ± mouvements Pennylane jusqu'au ${end} · ${accounts.length} compte(s)`;
+      sources.cash_end = `solde de référence par compte (onboarding) ± mouvements ${via} jusqu'au ${end} · ${accounts.length} compte(s)`;
       sources.cash_start = `idem au ${prevEnd}`;
     } else {
       const net = accounts.reduce((s, acc) => s + flowsByAcc[acc].filter((f) => f.d.slice(0, 7) === ym).reduce((a, f) => a + f.a, 0), 0);
-      cashNotes.push(`Flux net de trésorerie ${ym} : ${net >= 0 ? "+" : ""}${fmtE(net)} ${ctx.reporting} (${accounts.length} compte(s)). Solde de fin de mois non calculable : l'export Pennylane n'a pas de colonne de solde — renseigne un solde de référence pour : ${missing.join(", ")}.`);
+      cashNotes.push(`Flux net de trésorerie ${ym} : ${net >= 0 ? "+" : ""}${fmtE(net)} ${ctx.reporting} (${accounts.length} compte(s)). Solde de fin de mois non calculable : ${ctx.bankLabel ? `${via} ne donne pas le solde de ces comptes` : "l'export Pennylane n'a pas de colonne de solde"} — renseigne un solde de référence pour : ${missing.join(", ")}.`);
     }
   }
   const unkTop = Object.entries(unk).sort((a, b) => b[1] - a[1]);

@@ -4,7 +4,7 @@
 import { describe, expect, it } from "vitest";
 import { ACCOUNTING_PNL_PRIORITY, monthRanges, pnlFacts, pnlSkeleton, qboPnl, qboPnlCurrency, restaurantLinesFromAccounts, sameEveryMonth, xeroPnl, zohoPnl, type PnlMonth } from "../accountingPnl.ts";
 import { connectorFactsToExtract } from "../shopifyql.ts";
-import { crossSourceControls, runControls } from "../controls.ts";
+import { costKeysOf, crossSourceControls, runControls } from "../controls.ts";
 import { finalize, mergeParsed, type Merged } from "../standardizeCore.ts";
 import type { FileExtract } from "../reconcile.ts";
 import type { ParsedExtract } from "../parsers.ts";
@@ -330,6 +330,51 @@ describe("contrôles : sources croisées", () => {
     const mixed = byId(crossSourceControls(v, [acc], "EUR", { costKeys: keys, costsFromAccounting: 25_000 })).acc_costs;
     expect(mixed.status).toBe("ok");
     expect(mixed.detail).toMatch(/dont 25\s000\s€ repris de la comptabilité/);
+  });
+});
+
+describe("charges croisées dans tous les secteurs : lecture, comptabilité, banque", () => {
+  const ex = (aux: Record<string, unknown>, extra: Partial<ParsedExtract> = {}): ParsedExtract => ({ parser: "x", role: "bank", source_type: "other", currency: "EUR", values: {}, sources: {}, aux, ...extra });
+  const line = (id: string, section: string, formula?: string, label = id) => ({ id, label, section, ...(formula ? { formula } : {}) });
+  const ECOM = [line("ca", "pnl"), line("cogs", "pnl"), line("marge_brute", "pnl", "ca - cogs"), line("shipping_cost", "pnl"), line("payment_fees", "pnl"), line("platform_fees", "pnl"),
+    line("ads_total", "pnl"), line("payroll", "pnl"), line("other_opex", "pnl"), line("total_opex", "pnl", "x"), line("da", "pnl"), line("financial_result", "pnl"), line("taxes", "pnl"),
+    line("stock_variation", "pnl"), line("orders", "orders"), line("cash_end", "cash")];
+  const keys = costKeysOf(ECOM);
+  const cost = (c: ReturnType<typeof crossSourceControls>) => c.find((x) => x.id === "acc_costs");
+
+  it("e-commerce : les postes de charges sont les lignes saisies du compte de résultat, hors produits et hors exploitation", () => {
+    expect(keys).toEqual(["cogs", "shipping_cost", "payment_fees", "platform_fees", "ads_total", "payroll", "other_opex"]);
+  });
+  it("restauration : la section des coûts, sans les lignes « dont »", () => {
+    expect(costKeysOf(CATALOG.lines)).toEqual(CATALOG.lines.filter((l) => l.section === "couts" && !l.formula && !/^dont\b/i.test(l.label)).map((l) => l.id));
+    expect(costKeysOf([line("food_cost", "couts"), line("kitchen", "couts", undefined, "dont cuisine"), line("da", "pnl"), line("taxes", "pnl")])).toEqual(["food_cost"]);
+  });
+  it("débits pas encore classés : l'écart est signalé, la banque dit d'où il vient", () => {
+    const books = ex({ accounting: true, accCogs: 0, accOpex: 12_604 });
+    const bank = ex({ totalDebits: 11_388, unqualifiedTotal: 11_359 });
+    const c = cost(crossSourceControls({ platform_fees: 29 }, [bank, books], "EUR", { costKeys: keys }))!;
+    expect(c.status).toBe("ecart");
+    expect(c.detail).toMatch(/Charges retenues 29\s€ vs 12\s604\s€ dans la comptabilité \(−99,8 %\).*décaissements en banque 11\s388\s€, toutes natures confondues \(dont 11\s359\s€ à qualifier\)/);
+    expect(c.action).toMatch(/^11\s359\s€ de débits bancaires ne sont pas encore classés : classe-les \(Contreparties\), ils couvrent l'essentiel de l'écart \(12\s575\s€\)/);
+  });
+  it("aucune charge lue : non contrôlable, et la banque est quand même montrée", () => {
+    const c = cost(crossSourceControls({}, [ex({ totalDebits: 9_000, unqualifiedTotal: 9_000 }), ex({ accounting: true, accOpex: 10_000 })], "EUR", { costKeys: keys }))!;
+    expect(c.status).toBe("non_controlable");
+    expect(c.detail).toMatch(/aucune charge lue dans le mois · décaissements en banque 9\s000\s€/);
+    expect(c.action).toMatch(/9\s000\s€ de débits bancaires ne sont pas encore classés/);
+  });
+  it("débits classés : les charges lues recoupent la comptabilité, amortissements mis de côté", () => {
+    const books = ex({ accounting: true, accCogs: 40_000, accOpex: 32_000, accounts: [
+      { section: "cogs", name: "Purchases", amount: 40_000 }, { section: "opex", name: "Advertising", amount: 20_000 },
+      { section: "opex", name: "Wages", amount: 10_000 }, { section: "opex", name: "Depreciation", amount: 2_000 }] });
+    const bank = ex({ totalDebits: 95_000 });
+    const c = cost(crossSourceControls({ cogs: 41_000, ads_total: 19_500, payroll: 10_000, da: 2_000, taxes: 5_000 }, [bank, books], "EUR", { costKeys: keys }))!;
+    expect(c.status).toBe("ok");
+    expect(c.detail).toMatch(/Charges retenues 70\s500\s€ vs 70\s000\s€ dans la comptabilité hors amortissements et provisions \(2\s000\s€\) \(\+0,7 %\)/);
+    expect(c.detail).toMatch(/décaissements en banque 95\s000\s€, toutes natures confondues\.$/);
+  });
+  it("sans comptabilité connectée : aucun contrôle ajouté", () => {
+    expect(cost(crossSourceControls({ cogs: 41_000 }, [ex({ totalDebits: 95_000 })], "EUR", { costKeys: keys }))).toBeUndefined();
   });
 });
 

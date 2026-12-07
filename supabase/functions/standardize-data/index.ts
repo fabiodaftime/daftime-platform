@@ -17,7 +17,7 @@ import { forbidClient, requireStaff } from "../_shared/guard.ts";
 import { callAnthropic, callAnthropicTool, extractJson, MODELS, type AnthropicMessage } from "../_shared/anthropic.ts";
 import { insertVersion, poorerStandardized } from "../_shared/versioning.ts";
 import { MISSING_CONTENT, readClientFiles, readOneFile, filesToContentBlocks, type FileItem } from "../_shared/readFiles.ts";
-import { getCatalog, inputLines, type Catalog, type CatalogLine } from "../_shared/templates.ts";
+import { getCatalog, inputLines, type CatalogLine } from "../_shared/templates.ts";
 import { type Candidate, type FileExtract } from "../_shared/reconcile.ts";
 import { ACCOUNTING_PNL_LABELS, restaurantLinesFromAccounts, type PnlAccount } from "../_shared/accountingPnl.ts";
 import { ratesToReporting } from "../_shared/fx.ts";
@@ -29,7 +29,7 @@ import { leverScenario, paymentLevers, type PaymentLevers } from "../_shared/pay
 import { sectorOf } from "../_shared/sector.ts";
 import { applyAdsSpend, applyCostParams, channelMargin, cohortMetrics, completeLogistics, estimatePaymentFees, finalize, guardComponents, mergeParsed, netShippingBilled, returnsByProduct, stockByProduct, type AdsSpend, type CostParams } from "../_shared/standardizeCore.ts";
 import { diffSummary, referenceDiff } from "../_shared/referenceDiff.ts";
-import { reliabilityIndex, runControls, type Control } from "../_shared/controls.ts";
+import { costKeysOf, reliabilityIndex, runControls, type Control } from "../_shared/controls.ts";
 import { sanitizeFlowMap, type FlowMap } from "../_shared/flowMap.ts";
 import { isOutOfTreasury, leverDefsFromMap, mapDiscrepancies, rulesFromMap, treasuryPerimeter } from "../_shared/flowRules.ts";
 import { flatValues } from "../_shared/marginBridge.ts";
@@ -191,7 +191,6 @@ async function registerFacts(admin: Admin, client_id: string, period: string, pa
 }
 // Postes de charges saisis du catalogue (section « coûts », hors sous-lignes « dont … » déjà comprises dans un autre
 // poste) : leur somme se compare aux charges du compte de résultat de la comptabilité.
-const costKeysOf = (cat: Catalog): string[] => cat.lines.filter((l) => l.section === "couts" && !l.formula && !/^dont\b/i.test(l.label)).map((l) => l.id);
 type CacheRow = { file_id: string; fingerprint: string; status: "parsed" | "llm" | "skipped"; extract: ParsedExtract | null; reason: string | null };
 // Lecture par l'IA mise en cache sur la ligne « llm » du fichier : mêmes fichier, nature, postes demandés et
 // contexte → même lecture. Une décision prise dans l'Audit ne fait donc pas relire (ni bouger) les autres chiffres.
@@ -478,9 +477,10 @@ Deno.serve(async (req) => {
         }
         apiTx = preferDirectBank(apiTx);
         if (apiTx.length) {
-          const p = parseFile("API Pennylane.csv", bankTxsToPennylaneCsv(apiTx), pctx);
+          // Le lecteur est celui des exports Pennylane ; la provenance affichée est celle de la source réellement lue.
+          const via = [...new Set(apiTx.map((t) => API_BANK_LABELS[t.source] ?? t.source))].join(", ");
+          const p = parseFile("API Pennylane.csv", bankTxsToPennylaneCsv(apiTx), { ...pctx, bankLabel: via });
           if (p) {
-            const via = [...new Set(apiTx.map((t) => API_BANK_LABELS[t.source] ?? t.source))].join(", ");
             p.file = `API ${via} (connecteur)`; p.aux = { ...(p.aux ?? {}), connector: true };
             for (let i = parsed.length - 1; i >= 0; i--) if (parsed[i].parser === "pennylane_bank") parsed.splice(i, 1);
             connectorExtracts.push(p);
@@ -686,7 +686,7 @@ Deno.serve(async (req) => {
       // Charges dont la valeur retenue vient de la comptabilité elle-même : elles ne peuvent pas servir à la contrôler.
       const fromAccounting = (r: (typeof outRows)[number]) => { const ret = (r.candidates ?? []).filter((c) => c.retained);
         return ret.length ? ret.every((c) => c.kind === "accounting") : accountingDocs.some((d) => String(r.source ?? "").startsWith(d.file)); };
-      const costKeys = costKeysOf(tpl);
+      const costKeys = costKeysOf(tpl.lines);
       const costsFromAccounting = outRows.filter((r) => costKeys.includes(r.id) && typeof r.value === "number" && fromAccounting(r)).reduce((t, r) => t + (r.value as number), 0);
       const caSources = sectorTable ? (caRow?.candidates ?? []).map((c) => ({ label: c.file, value: c.value, retained: c.retained, accounting: c.kind === "accounting" })) : undefined;
       const controls = runControls(cur, prevSd ? flatValues(prevSd.data) : null, sectorTable ? [...merged.kept, ...accountingConn] : merged.kept, currency,

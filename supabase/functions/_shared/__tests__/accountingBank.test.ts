@@ -175,6 +175,21 @@ describe("registre et moteur", () => {
     expect(p).toBeTruthy();
     expect(p!.parser).toBe("pennylane_bank");
   });
+  it("la provenance nomme la source réellement lue, pas « Pennylane »", () => {
+    const csv = bankTxsToPennylaneCsv([
+      { tx_date: "2026-08-03", amount: -120, label: "GOOGLE ADS", account: "HSBC", currency: "EUR" },
+      { tx_date: "2026-08-04", amount: 900, label: "Client", account: "HSBC", currency: "EUR" },
+    ]);
+    const anchors = [{ account: "HSBC", date: "2026-08-31", balance: 5_000 }];
+    const xero = parseFile("API Pennylane.csv", csv, { ...F.ctx("2026-08-01"), bankAnchors: anchors, bankLabel: "Xero" })!;
+    expect(xero.sources.ads_total).toMatch(/^relevé bancaire \(Xero\), débits de 2026-08/);
+    expect(xero.sources.cash_end).toMatch(/± mouvements Xero jusqu'au 2026-08-31/);
+    // export Pennylane déposé ou API Pennylane : libellé inchangé
+    const penny = parseFile("API Pennylane.csv", csv, { ...F.ctx("2026-08-01"), bankAnchors: anchors })!;
+    expect(penny.sources.ads_total).toMatch(/^relevé bancaire \(Pennylane\)/);
+    expect(penny.sources.cash_end).toMatch(/± mouvements Pennylane/);
+    expect(penny.values).toEqual(xero.values);
+  });
 });
 
 describe("connexion illisible chez Nango", () => {
