@@ -4,7 +4,7 @@
 //     src/lib/geminiScript.ts) envoie chaque document « Notes par Gemini » avec ses deux onglets, notes et transcription ;
 //   - Plaud, via Zapier (déclencheur « transcription prête » → Webhooks by Zapier), ou tout outil capable d'un POST.
 // La fonction est publique côté réseau (verify_jwt = false) mais protégée par le jeton PERSONNEL du membre de
-// l'équipe qui a fait le call (en-tête `x-call-token` ou paramètre `?token=`), comparé à son SHA-256
+// l'équipe qui a fait le call (en-tête `x-call-token` ou `Authorization: Bearer` ; `?token=` toléré), comparé à son SHA-256
 // (staff_intake_tokens). Le jeton dit qui a fait le call.
 //
 // Corps (JSON ou formulaire), champs reconnus sous plusieurs noms :
@@ -42,8 +42,14 @@ Deno.serve(async (req) => {
     });
 
     // ───────────────────────────────────────────────────────────── jeton ──
-    const token = req.headers.get("x-call-token") ?? new URL(req.url).searchParams.get("token") ?? "";
+    // Jeton dans l'en-tête `x-call-token` (script Gemini) ou `Authorization: Bearer …`. L'ancien `?token=` dans
+    // l'adresse reste accepté tant qu'un scénario (Zapier / Make) s'en sert, mais il finit dans les journaux
+    // d'accès : chaque usage est signalé (sans le jeton) pour savoir quand on pourra le retirer.
+    const bearer = (req.headers.get("authorization") ?? "").match(/^Bearer\s+([A-Za-z0-9_-]{32,128})$/i)?.[1] ?? null;
+    const fromUrl = new URL(req.url).searchParams.get("token");
+    const token = req.headers.get("x-call-token") ?? bearer ?? fromUrl ?? "";
     if (!/^[A-Za-z0-9_-]{32,128}$/.test(token)) return json({ error: "Non autorisé." }, 401);
+    if (fromUrl && token === fromUrl) console.warn("call-intake : jeton reçu dans l'adresse (ancien format) — passer à l'en-tête x-call-token");
     const { data: owner } = await admin.from("staff_intake_tokens").select("user_id").eq("token_sha256", await sha256(token)).maybeSingle();
     if (!owner) return json({ error: "Non autorisé." }, 401);
     const recorded_by = String(owner.user_id);

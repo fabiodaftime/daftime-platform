@@ -3,20 +3,19 @@
 // Role Phase 0 : a la creation d'une connexion (type "auth", success), enregistrer/mettre a jour
 // la ligne public.src_connections (client_id <- end_user.id, nango_connection_id <- connectionId).
 // Les webhooks de sync ("sync") sont acquittes ; l'ingestion des enregistrements se fait via
-// ingest-records (mapping par source, Phase 1).
+// les fonctions de synchro de chaque source (ingest-records est désactivée depuis le 7 déc. 2026).
 //
-// Secrets : NANGO_SECRET_KEY (sert a verifier la signature HMAC des webhooks Nango).
-// ⚠️ Le format exact de signature/payload Nango doit etre confirme sur la doc Nango courante au
-//    moment du branchement. Pour un premier run de debug, NANGO_WEBHOOK_INSECURE=true desactive
-//    la verification (a ne jamais laisser en prod).
+// Secrets : NANGO_WEBHOOK_SECRET (cle de signature des webhooks Nango ; repli : NANGO_SECRET_KEY).
+// La signature est TOUJOURS verifiee, en entier et a temps constant (audit du 7 dec. 2026, C48) : il n'existe
+// plus de mode qui la desactive. Sans cle de signature posee, tout webhook est refuse (401).
 
 import { corsHeaders, json } from "../_shared/cors.ts";
 import { serviceClient } from "../_shared/supabaseClients.ts";
+import { nangoSignatureValid } from "../_shared/webhookSignature.ts";
 
 // Signing key DEDIEE des webhooks Nango (Environment Settings > Webhooks > Signing key).
 // Fallback sur NANGO_SECRET_KEY pour les anciens environnements qui signaient avec la cle API.
 const NANGO_WEBHOOK_SECRET = Deno.env.get("NANGO_WEBHOOK_SECRET") ?? Deno.env.get("NANGO_SECRET_KEY") ?? "";
-const INSECURE = Deno.env.get("NANGO_WEBHOOK_INSECURE") === "true";
 
 // Integration ID Nango -> notre libelle provider. Convention identite (voir nango-connect-session) :
 // l'Integration ID saisi dans Nango vaut deja notre libelle, donc on le reutilise tel quel
@@ -32,19 +31,6 @@ const PROVIDER_FROM_INTEGRATION: Record<string, string> = {
   "zoho-books": "zoho-books", // Zoho Books (OAuth, centre de données choisi à la connexion, .ae compris) — Mashreq, Wio
 };
 
-async function verifySignature(raw: string, header: string | null): Promise<boolean> {
-  if (INSECURE) return true;
-  if (!header || !NANGO_WEBHOOK_SECRET) return false;
-  const key = await crypto.subtle.importKey(
-    "raw", new TextEncoder().encode(NANGO_WEBHOOK_SECRET),
-    { name: "HMAC", hash: "SHA-256" }, false, ["sign"],
-  );
-  const sig = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(raw));
-  const hex = Array.from(new Uint8Array(sig)).map((b) => b.toString(16).padStart(2, "0")).join("");
-  // Comparaison tolerante (le header peut etre prefixe selon la version Nango).
-  return header === hex || header.endsWith(hex);
-}
-
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
@@ -52,9 +38,12 @@ Deno.serve(async (req) => {
   const raw = await req.text();
   // Nango envoie DEUX en-têtes : X-Nango-Hmac-Sha256 (HMAC-SHA256 du corps brut avec la signing key —
   // celui qu'on vérifie) et X-Nango-Signature (ancien format, simple SHA-256 : ne correspond jamais à un HMAC).
-  const sigHeader = req.headers.get("X-Nango-Hmac-Sha256") ?? req.headers.get("X-Nango-Signature");
-  const ok = await verifySignature(raw, sigHeader);
-  if (!ok) return json({ error: "Signature invalide" }, 401);
+  const sigHeader = req.headers.get("X-Nango-Hmac-Sha256");
+  if (!(await nangoSignatureValid(raw, sigHeader, NANGO_WEBHOOK_SECRET))) {
+    // Diagnostic sans secret : de quoi distinguer une clé absente, un en-tête absent ou une signature fausse.
+    console.warn(`nango-webhook : signature refusée (clé posée : ${NANGO_WEBHOOK_SECRET ? "oui" : "non"}, en-tête : ${sigHeader ? `${sigHeader.length} caractères` : "absent"})`);
+    return json({ error: "Signature invalide" }, 401);
+  }
 
   let evt: Record<string, unknown>;
   try { evt = JSON.parse(raw); } catch { return json({ error: "JSON invalide" }, 400); }
