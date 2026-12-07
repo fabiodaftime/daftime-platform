@@ -63,13 +63,15 @@ export async function replayCase(base: CaseBase, texts: CaseTexts): Promise<{ mo
   const months: MonthReplay[] = [];
   for (const period of Object.keys(base.months).sort()) {
     const prev = months.find((m) => m.period === previousPeriod(period)) ?? null;
-    months.push(await replayMonth(base, texts[period] ?? {}, period, prev ? prev.data : null));
+    // Mois précédents rejoués, du plus récent au plus ancien (recoupements des chiffres : coût horaire, loyer…).
+    const before = months.filter((m) => m.period < period).sort((a, b) => (a.period < b.period ? 1 : -1)).slice(0, 3).map((m) => m.data);
+    months.push(await replayMonth(base, texts[period] ?? {}, period, prev ? prev.data : null, prev ? before : []));
   }
   const reports = months.map((m) => replayReport(base, months, m));
   return { months, reports };
 }
 
-async function replayMonth(base: CaseBase, texts: Record<string, string>, period: string, prev: unknown | null): Promise<MonthReplay> {
+async function replayMonth(base: CaseBase, texts: Record<string, string>, period: string, prev: unknown | null, prevMonths: unknown[] = []): Promise<MonthReplay> {
   const { currency, activity } = base;
   const ctx = base.context ?? {};
   const costParams = (Object.keys(base.cost_params ?? {}).length ? base.cost_params : null) as CostParams | null;
@@ -147,8 +149,9 @@ async function replayMonth(base: CaseBase, texts: Record<string, string>, period
     sectorTable: !!sectorTable, files: files.map((f) => ({ id: f.name, original_name: f.name })), prev });
   const audited = auditMonth({ sectorTable: !!sectorTable, activity, currency, period, factor, merged, llmExtracts, finalized,
     controls: finalized.controls, prev, registryTxs: [],
-    establishment: (costParams as { restaurant?: { service_charge_pct?: number; rent?: number } } | null)?.restaurant });
-  const data = { ...finalized.out.data, controls: audited.controlsOut, reliability: audited.reliability,
+    establishment: (costParams as { restaurant?: { service_charge_pct?: number; rent?: number } } | null)?.restaurant,
+    prevMonths, cashEvents: cleanEvents(base.cash_events) });
+  const data = { ...finalized.out.data, meta: { ...(finalized.out.data.meta as Record<string, unknown>), row_checks: true }, controls: audited.controlsOut, reliability: audited.reliability,
     ...(audited.coverage ? { audit_coverage: audited.coverage } : {}), ...(audited.auditCarry ? { audit_carry: audited.auditCarry } : {}) };
   return { period, merged, llmExtracts, parsedFiles: parsed.map((p) => String(p.file)), finalized, audited, data };
 }

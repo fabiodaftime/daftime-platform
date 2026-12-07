@@ -160,27 +160,9 @@ export function defaultView(steps: GuideStep[]): DataViewKey {
   return now ? VIEW_OF[now.key] : "review";
 }
 
-/** Verdict de la relecture avant envoi (Contrôle qualité) : prêt quand la fiabilité atteint 90, sans chiffre à vérifier,
- * contrôle en écart ni point bloquant. Le même verdict sert à l'écran du contrôle et au fil du mois. */
-// deno-lint-ignore no-explicit-any
-export function qcVerdict(data: any): { ready: boolean; issues: string[] } {
-  // deno-lint-ignore no-explicit-any
-  const rows = ((data?.sections ?? []) as any[]).flatMap((s) => (s?.rows ?? []) as { derived?: boolean; value?: unknown; confidence?: string | null }[]);
-  const score = typeof data?.reliability?.score === "number" ? data.reliability.score as number : null;
-  const toCheck = rows.filter(needsCheck).length;
-  const gaps = ((data?.controls ?? []) as { status?: string }[]).filter((c) => c.status === "ecart").length;
-  const blocking = ((data?.meta?.validation?.blocking ?? []) as string[]).length;
-  // Un cycle d'audit qui n'a pas tourné (erreur du moteur, C30) : le mois n'est pas contrôlé en entier.
-  const failed = ((data?.audit_coverage?.failed ?? []) as unknown[]).length;
-  const issues = [
-    failed ? plural(failed, "cycle d'audit non tourné", "cycles d'audit non tournés") : "",
-    toCheck ? `${plural(toCheck, "chiffre")} à vérifier` : "",
-    gaps ? `${plural(gaps, "contrôle")} en écart` : "",
-    score != null && score < 90 ? `fiabilité ${score} sur 100` : "",
-    blocking ? plural(blocking, "point bloquant", "points bloquants") : "",
-  ].filter(Boolean);
-  return { ready: !issues.length, issues };
-}
+// Verdict de la relecture avant envoi (Contrôle qualité) et chiffres à vérifier : le verdict unique du mois (verdict.ts),
+// le même pour l'écran du contrôle, le fil du mois, la conclusion et l'audit approfondi.
+export { needsCheck, qcVerdict } from "./verdict.ts";
 
 // ── Le fil du mois du dossier (7 déc. 2026) ─────────────────────────────────────────────────────────────────────
 // Un seul fil, avec les mêmes mots partout (bandeau du dossier, Accueil du dossier, barre de Données) :
@@ -229,16 +211,6 @@ export function monthThread(i: ThreadInput): MonthThread {
     : report.state !== "done" ? report
     : publish.state !== "done" ? publish : null;
   return { steps, next, dataDone };
-}
-
-/** Un chiffre à vérifier à l'œil : sources en conflit ou arbitrées, valeur estimée, poste saisi resté vide, ou chiffre
- *  tranché dont le moteur ne retient plus la même valeur qu'au moment de la décision (décision « à revoir »). */
-export function needsCheck(row: { derived?: boolean; value?: unknown; confidence?: string | null; decision_stale?: unknown; estimate_confirmed?: unknown }): boolean {
-  if (row.derived) return false;
-  if (row.value == null || row.value === "") return true;
-  if (row.decision_stale) return true;
-  if (row.estimate_confirmed) return false; // estimation confirmée : elle reste estimée, mais n'est plus à vérifier
-  return row.confidence === "conflict" || row.confidence === "arbitrated" || row.confidence === "estimated";
 }
 
 /** Un poste tranché par le conseiller pour ce mois (valeur choisie entre les pièces, confirmée ou corrigée, enregistrée).

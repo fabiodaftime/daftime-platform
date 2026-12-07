@@ -22,6 +22,9 @@ import { LeadPipelineContainer } from '@/components/commercial/LeadPipelineConta
 import { AdsPanel } from '@/components/ads/AdsPanel';
 import { CallsInbox } from '@/components/calls/CallsInbox';
 import { reliabilityTone } from '@/components/generic/ControlsPanel';
+import { liveScore } from '../../supabase/functions/_shared/verdict';
+import { materialityPct } from '../../supabase/functions/_shared/materiality';
+import { reviewFrom, type MonthDecision } from '../../supabase/functions/_shared/decisions';
 import { DOC_CHECKLIST } from '@/lib/docChecklist';
 import { NewClientDialog } from '@/components/admin/NewClientDialog';
 
@@ -125,15 +128,17 @@ export default function AdminHome() {
     let cancelled = false;
     (async () => {
       setLoading(true);
-      const [{ data: cl }, { data: co }, { data: dash }, { data: ps }, { data: sd }, { data: ad }, { data: act }, { data: fl }] = await Promise.all([
-        supabase.from('clients' as any).select('id, name, currency, location, advisor_id, legacy_company_id, category, cadence, cadence_months, activity_types:activity_type_id(name)').order('name'),
+      const [{ data: cl }, { data: co }, { data: dash }, { data: ps }, { data: sd }, { data: ad }, { data: act }, { data: fl }, { data: md }] = await Promise.all([
+        supabase.from('clients' as any).select('id, name, currency, location, advisor_id, legacy_company_id, category, cadence, cadence_months, materiality:cost_params->materiality, activity_types:activity_type_id(name)').order('name'),
         supabase.from('companies').select('id, layout_type'),
         supabase.from('dashboards' as any).select('client_id, status').eq('is_current', true).eq('period', period),
         supabase.from('production_status' as any).select('client_id, status').eq('period', period),
-        supabase.from('standardized_data' as any).select('client_id, missing_items, reliability:data->reliability, validated:data->meta->validated').eq('is_current', true).eq('period', period),
+        supabase.from('standardized_data' as any).select('client_id, missing_items, reliability:data->reliability, controls:data->controls, row_checks:data->meta->row_checks, validated:data->meta->validated').eq('is_current', true).eq('period', period),
         supabase.from('advisors' as any).select('id, name'),
         supabase.from('activity_log' as any).select('id, action, created_at, metadata, client_id, clients:client_id(name)').order('created_at', { ascending: false }).limit(8),
         supabase.from('files' as any).select('client_id').eq('period', period),
+        // Notes de l'équipe sur les écarts du mois : elles comptent dans le score (verdict unique, C28).
+        supabase.from('month_decisions_current' as any).select('client_id, period, scope, target, kind, value, note, status, seq, created_at').eq('period', `${period.slice(0, 7)}-01`).eq('scope', 'check'),
       ]);
       if (cancelled) return;
       setClients((cl as any[]) ?? []);
@@ -145,7 +150,20 @@ export default function AdminHome() {
       const smap: Record<string, string> = {}; for (const d of ((dash as any[]) ?? [])) smap[d.client_id] = d.status; setStatusByClient(smap);
       const psmap: Record<string, string> = {}; for (const p of ((ps as any[]) ?? [])) psmap[p.client_id] = p.status; setProdStatusByClient(psmap);
       const mmap: Record<string, number> = {}; for (const s of ((sd as any[]) ?? [])) mmap[s.client_id] = Array.isArray(s.missing_items) ? s.missing_items.length : 0; setMissingByClient(mmap);
-      const rmap: Record<string, number> = {}; for (const s of ((sd as any[]) ?? [])) if (typeof s.reliability?.score === 'number') rmap[s.client_id] = s.reliability.score; setReliabilityByClient(rmap);
+      // Score du mois : le verdict unique, avec le seuil du dossier et les notes d'aujourd'hui (comme le Contrôle qualité).
+      type ScoreClient = { id: string; currency?: string | null; materiality?: unknown };
+      type ScoreMonth = { client_id: string; controls?: unknown; reliability?: unknown; row_checks?: unknown };
+      const clientOf = new Map(((cl as unknown as ScoreClient[] | null) ?? []).map((c) => [c.id, c]));
+      const rmap: Record<string, number> = {};
+      for (const s of ((sd as unknown as ScoreMonth[] | null) ?? [])) {
+        const c = clientOf.get(s.client_id);
+        const review = reviewFrom(((md as unknown as MonthDecision[] | null) ?? []).filter((d) => d.client_id === s.client_id), period);
+        const score = Array.isArray(s.controls)
+          ? liveScore({ controls: s.controls, reliability: s.reliability ?? null, meta: { row_checks: s.row_checks === true } }, { review, pct: materialityPct({ materiality: c?.materiality }), currency: c?.currency ?? 'EUR' })
+          : null;
+        if (typeof score === 'number') rmap[s.client_id] = score;
+      }
+      setReliabilityByClient(rmap);
       const amap: Record<string, string> = {}; for (const a of ((ad as any[]) ?? [])) amap[a.id] = a.name; setAdvisorById(amap);
       setActivity((act as any[]) ?? []);
       setLoading(false);

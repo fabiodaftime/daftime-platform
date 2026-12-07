@@ -83,7 +83,7 @@ export function reviewFrom(decisions: MonthDecision[], period: string): AuditRev
       (out.posts ??= {})[d.target] = { status: d.status, ...(d.note ? { note: d.note } : {}), ...judged, ...stamp };
     else if (d.scope === "analytic" && d.note) (out.analytics ??= {})[d.target] = { note: d.note, ...judged, ...stamp };
     else if (d.scope === "check" && d.note) (out.checks ??= {})[d.target] = { note: d.note, ...judged, ...stamp };
-    else if (d.scope === "materiality" && value != null && value > 0) out.materiality = value;
+    // Seuil « du mois » (scope materiality) : remplacé le 8 déc. 2026 par le seuil unique du dossier (materiality.ts).
     else if (d.scope === "conclusion" && d.status) out.conclusion = { opinion: d.status as Opinion, ...(d.note ? { note: d.note } : {}), ...stamp };
   }
   return Object.keys(out).length ? out : null;

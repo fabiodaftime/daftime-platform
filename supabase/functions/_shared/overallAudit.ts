@@ -10,9 +10,11 @@ import type { Control } from "./controls.ts";
 import type { PieceFacts } from "./pieceFacts.ts";
 import type { BankMove } from "./parsers.ts";
 import type { BankFlows } from "./cashAudit.ts";
-import { ENGINE_VARIATIONS } from "./audit.ts";
+import type { AuditReview } from "./audit.ts";
 import { labelWords, supplierKey } from "./purchasesAudit.ts";
-import { carryFor, CYCLE_LABELS, cumulGaps, detailText, pctText, sum2, type AuditCarry, type AuditConclusion, type FailedCycle, type NotCovered, type Thresholds } from "./auditPlan.ts";
+import { carryFor, detailText, pctText, sum2, type AuditCarry, type AuditConclusion, type FailedCycle, type NotCovered, type Thresholds } from "./auditPlan.ts";
+import { DEFAULT_MATERIALITY_PCT, type Materiality } from "./materiality.ts";
+import { conclusionOf, gradeControls } from "./verdict.ts";
 
 type V = Record<string, number | undefined>;
 export type OverallAuditInput = {
@@ -135,63 +137,11 @@ export function overallAudit(inp: OverallAuditInput): { controls: Control[]; not
 }
 
 // --- État des écarts et conclusion du mois ---------------------------------------------------------------------------
+// La conclusion se calcule avec le verdict unique (verdict.ts) : mêmes notes, même seuil, mêmes notes de l'équipe.
 
-// Charges du mois et tests qui lisent leurs pièces (un ratio face au CA n'est pas un test de la charge).
-const CHARGE_TESTS: Record<string, { label: string; tests: string[] }> = {
-  food_cost: { label: "matières", tests: ["materials_cross", "purch_ledger", "stock_count"] },
-  payroll: { label: "personnel", tests: ["pay_register", "pay_bank", "pay_total"] },
-  rent: { label: "loyer", tests: ["rent_notice"] },
-  energy: { label: "énergie", tests: ["energy_bills"] },
-  marketing: { label: "marketing", tests: ["overheads"] },
-  other_opex: { label: "autres charges", tests: ["overheads"] },
-  payment_fees: { label: "frais de paiement", tests: ["sales_cards"] },
-  delivery_fees: { label: "commissions de livraison", tests: ["sales_delivery"] },
-};
-
-/** Conclusion du mois : les écarts des cycles additionnés face au seuil, les variations à expliquer, ce qui n'a pas pu
- *  être testé et la part des charges appuyée par un test. Un texte pour l'équipe, qui ne bloque rien. */
-export function auditConclusion(controls: Control[], notCovered: NotCovered[], v: V, t: Thresholds | null | undefined, money: (x: number) => string, failed: FailedCycle[] = []): AuditConclusion {
-  const trivial = Math.max(t?.trivial ?? 0, 1);
-  const hard = controls.filter((c) => c.status === "ecart" && !ENGINE_VARIATIONS.has(c.id));
-  const negligible = hard.filter((c) => num(c.gap) && Math.abs(c.gap) <= trivial);
-  const counted = hard.filter((c) => num(c.gap) && Math.abs(c.gap) > trivial).sort((a, b) => Math.abs(b.gap!) - Math.abs(a.gap!));
-  const open = hard.filter((c) => !num(c.gap));
-  // Cumul : une erreur vue par deux tests n'entre qu'une fois (cumulGaps).
-  const { total, twice } = cumulGaps(counted.map((c) => ({ id: c.id, cycle: c.cycle, gap: c.gap!, gap_parts: c.gap_parts })));
-  const once = twice ? " (un même montant relevé par plusieurs tests n'est compté qu'une fois)" : "";
-  const variations = controls.filter((c) => c.status === "ecart" && ENGINE_VARIATIONS.has(c.id)).map((c) => c.label);
-  const done = controls.filter((c) => c.status !== "non_controlable").length;
-
-  // Part des charges appuyée par un test réalisé.
-  const state = (ids: string[]) => { const cs = controls.filter((c) => ids.includes(c.id)); return cs.some((c) => c.status === "ecart") ? "ecart" : cs.some((c) => c.status === "ok") ? "ok" : "none"; };
-  const rows = Object.entries(CHARGE_TESTS).filter(([id]) => num(v[id]) && v[id]! > 0).map(([id, c]) => ({ label: c.label, amount: v[id]!, state: state(c.tests) }));
-  const sumOf = (s: string) => sum2(rows.filter((r) => r.state === s).map((r) => r.amount));
-  const charges = rows.length ? { total: sum2(rows.map((r) => r.amount)), tested: sumOf("ok"), ecart: sumOf("ecart"), untested: sumOf("none"), untested_labels: rows.filter((r) => r.state === "none").map((r) => r.label) } : null;
-
-  const over = !!t && (total > t.overall);
-  const level: AuditConclusion["level"] = !counted.length && !open.length ? "sans_ecart" : over ? "ecarts_significatifs" : open.length || !t ? "a_trancher" : "ecarts_mineurs";
-  const down = [...new Set(failed.map((f) => f.cycle))];
-  const title = { sans_ecart: down.length ? "Aucun écart relevé sur les cycles qui ont tourné" : "Aucun écart relevé", ecarts_mineurs: "Écarts sous le seuil", ecarts_significatifs: "Écarts au-dessus du seuil", a_trancher: "Écarts à trancher" }[level];
-  const heavy = cut(counted.map((c) => `${c.label} (${money(Math.abs(c.gap!))})`));
-  const s: string[] = [];
-  if (level === "sans_ecart") s.push(`${plural(done, "test réalisé", "tests réalisés")}, aucun écart${negligible.length ? ` au-dessus de ${money(trivial)} (${plural(negligible.length, "écart négligeable", "écarts négligeables")})` : ""}.`);
-  else {
-    if (counted.length && t) s.push(over
-      ? `${plural(counted.length, "écart chiffré", "écarts chiffrés")} pour ${money(total)}${counted.length > 1 ? " au total" : ""}${once}, au-dessus du seuil de signification du mois (${money(t.overall)}, 1 % du CA) : à corriger ou à expliquer avant de publier le rapport. ${counted.length > 1 ? "Les plus lourds : " : ""}${heavy}.`
-      : `${plural(counted.length, "écart chiffré", "écarts chiffrés")} pour ${money(total)}${counted.length > 1 ? " au total" : ""}${once}, sous le seuil de signification du mois (${money(t.overall)}, 1 % du CA) : ${heavy}. Le mois peut être publié, ${counted.length > 1 ? "ces écarts restent" : "cet écart reste"} à suivre.`);
-    else if (counted.length) s.push(`${plural(counted.length, "écart chiffré", "écarts chiffrés")} pour ${money(total)}${once}, sans seuil pour ${counted.length > 1 ? "les" : "le"} mesurer (CA non lu) : ${heavy}.`);
-    if (open.length) s.push(`${plural(open.length, "écart", "écarts")} sans montant à trancher : ${cut(open.map((c) => c.label))}.`);
-  }
-  if (variations.length) s.push(`${plural(variations.length, "variation", "variations")} à expliquer : ${cut(variations)}.`);
-  if (notCovered.length) s.push(`${plural(notCovered.length, "test non réalisé", "tests non réalisés")} faute de pièce, sans effet sur cette conclusion.`);
-  // Un cycle qui n'a pas tourné (erreur du moteur) : la conclusion ne le couvre pas, et le dit (C30).
-  if (down.length) s.push(`${down.length > 1 ? "Les cycles" : "Le cycle"} ${down.map((c) => `« ${CYCLE_LABELS[c]} »`).join(", ")} n'${down.length > 1 ? "ont" : "a"} pas tourné (erreur du moteur) : cette conclusion ne ${down.length > 1 ? "les" : "le"} couvre pas. Relance la lecture du mois.`);
-  if (charges && charges.total > 0) {
-    const share = (charges.tested + charges.ecart) / charges.total;
-    s.push(`${pctText(share, 0)} des charges du mois sont appuyées par un test réalisé${charges.untested_labels.length ? ` ; sans test : ${cut(charges.untested_labels, 4)}` : ""}.`);
-    if (share < 0.5) s.push("La conclusion ne porte que sur ce qui a pu être testé.");
-  }
-  return { level, title, text: s.join(" "), threshold: t?.overall ?? null, total,
-    gaps: [...counted, ...open].map((c) => ({ id: c.id, label: c.label, ...(c.cycle ? { cycle: c.cycle } : {}), gap: num(c.gap) ? c.gap : null })),
-    variations, tests: { done, not_covered: notCovered.length }, ...(down.length ? { failed: down } : {}), ...(charges ? { charges } : {}) };
+/** Conclusion du mois depuis des seuils de cycle (tests) : voir conclusionOf (verdict.ts). */
+export function auditConclusion(controls: Control[], notCovered: NotCovered[], v: V, t: Thresholds | null | undefined, money: (x: number) => string,
+  failed: FailedCycle[] = [], review?: AuditReview | null): AuditConclusion {
+  const m: Materiality | null = t ? { overall: t.overall, performance: t.overall * 0.75, trivial: t.trivial, basis: "", custom: false, pct: DEFAULT_MATERIALITY_PCT, on: "ca" } : null;
+  return conclusionOf(gradeControls(controls, m, review), notCovered, v, m, money, failed);
 }

@@ -42,16 +42,22 @@ describe("contrôles croisés", () => {
 });
 
 describe("indice de fiabilité", () => {
-  it("complétude × contrôles × débits classés", () => {
+  it("contrôles qui ont tourné × débits classés ; la complétude est dite à part (choix n° 5 du 8 déc. 2026)", () => {
     const cs = runControls(v, prev, kept, "EUR", { cogsMissing: 50 });
     const r = reliabilityIndex(v, cs, kept);
     expect(r.completeness).toBe(1);
     expect(r.classified).toBe(0.95);
     expect(r.score).toBeGreaterThan(70);
     expect(r.score).toBeLessThan(95);
+    // Une pièce absente ne baisse pas le score : seule la complétude bouge.
+    const noCash = reliabilityIndex({ ...v, cash_end: undefined }, cs, kept);
+    expect(noCash.completeness).toBeLessThan(1);
+    expect(noCash.score).toBe(r.score);
+    // Aucun contrôle n'a pu tourner : pas de score, et la complétude dit ce qui manque.
     const poor = reliabilityIndex({ ca: 1 }, runControls({ ca: 1 }, null, [], "EUR"), []);
     expect(poor.missing).toContain("trésorerie");
-    expect(poor.score).toBeLessThan(20);
+    expect(poor.score).toBeNull();
+    expect(poor.tested).toBe(0);
   });
 });
 

@@ -23,7 +23,12 @@ import { cashAudit } from "./cashAudit.ts";
 import { convertFacts } from "./pieceFacts.ts";
 import { convert } from "./fx.ts";
 import { auditCoverage, CYCLE_LABELS, CYCLE_ORDER, tagControls, thresholdsOf, type AuditConclusion, type AuditCoverage, type AuditCycle, type FailedCycle, type NotCovered } from "./auditPlan.ts";
-import { auditConclusion, overallAudit } from "./overallAudit.ts";
+import { overallAudit } from "./overallAudit.ts";
+import { materiality, materialityBase } from "./materiality.ts";
+import { rowChecks } from "./rowChecks.ts";
+import { conclusionOf, gradeControls } from "./verdict.ts";
+import type { AuditReview } from "./audit.ts";
+import type { CashEvent } from "./cashEvents.ts";
 import type { Duplicate } from "./duplicates.ts";
 import type { Catalog } from "./templates.ts";
 
@@ -174,6 +179,14 @@ export interface AuditMonthInput {
   /** Transactions du registre (banques connectées) : mouvements du mois quand aucun relevé n'est déposé. */
   registryTxs: RegistryTx[];
   establishment?: { service_charge_pct?: number; rent?: number } | null;
+  /** Seuil du dossier en % du CA (clients.cost_params.materiality.pct) : 1 % sans réglage. */
+  pct?: number;
+  /** Notes et décisions du mois au moment de la lecture (month_decisions) : elles comptent dans le score rangé. */
+  review?: AuditReview | null;
+  /** Mois précédents (données standardisées, du plus récent au plus ancien, 3 au plus) et échéances du dossier : pour
+   *  les recoupements des chiffres (coût horaire, loyer, trésorerie d'ouverture). Sans eux : le seul mois précédent. */
+  prevMonths?: unknown[];
+  cashEvents?: CashEvent[];
 }
 export interface AuditedMonth {
   controls: Control[]; controlsOut: Control[]; notCovered: NotCovered[]; auditCarry: AuditCarry | null;
@@ -210,6 +223,10 @@ export function auditMonth(inp: AuditMonthInput): AuditedMonth {
   // tests non couverts et la conclusion, qui dit quel cycle manque.
   const notCovered: NotCovered[] = [];
   const failed: FailedCycle[] = [];
+  // Seuil unique du dossier (C29) : le pourcentage réglé par l'équipe, pris sur le CA net du mois (à défaut, les charges).
+  const rowsNow = outRows.map((r) => ({ id: r.id, value: r.value, unit: (r as { unit?: string }).unit, derived: (r as { derived?: boolean }).derived }));
+  const base = materialityBase(rowsNow, currency);
+  const m = materiality(base, inp.pct);
   let auditCarry: AuditCarry | null = null;
   let conclude: ((cs: Control[]) => AuditConclusion) | null = null;
   if (sectorTable) {
@@ -223,7 +240,7 @@ export function auditMonth(inp: AuditMonthInput): AuditedMonth {
         : inp.registryTxs.filter((t) => t.tx_date.slice(0, 7) === ymA).map((t): BankMove => [t.tx_date, t.amount, `${t.label ?? ""} ${t.counterparty ?? ""}`.trim(), t.account ?? ""]);
       const pieces = llmExtracts.filter((e) => e.facts).map((e) => ({ file: e.file, facts: convertFacts(e.facts!, (x) => convert(x, e.currency, factor)) }));
       const prevV = inp.prev ? flatValues(inp.prev as never) : null, carry = (inp.prev as { audit_carry?: AuditCarry } | null)?.audit_carry ?? null;
-      return { v: cur, prev: prevV, period, pieces, moves, hasBank: moves.length > 0, carry, money, t: thresholdsOf(cur.ca) };
+      return { v: cur, prev: prevV, period, pieces, moves, hasBank: moves.length > 0, carry, money, t: thresholdsOf(cur.ca, inp.pct) };
     });
     if (!common) { const error = failed[0].error; failed.length = 0; for (const cycle of CYCLE_ORDER) failed.push({ cycle, error }); }
     else {
@@ -240,10 +257,18 @@ export function auditMonth(inp: AuditMonthInput): AuditedMonth {
       // trésorerie, les flux hors exploitation sont inconnus (le passage le dit).
       const overall = guarded("ensemble", failed, () => overallAudit({ ...common, flows: cash?.flows ?? null, now: auditCarry! }));
       for (const part of [sales, purchases, personnel, charges, cash, overall]) if (part) { controls.push(...part.controls); notCovered.push(...part.notCovered); }
-      conclude = (cs) => auditConclusion(cs, notCovered, cur, common.t, money, failed);
+      conclude = (cs) => conclusionOf(gradeControls(cs, m, inp.review), notCovered, cur, m, money, failed);
     }
   }
-  const reliability = reliabilityIndex(cur, controls, merged.kept, activity);
+  // Recoupements des chiffres du mois (pont du CA, loyer, trésorerie d'ouverture, ratios) : rangés avec les autres
+  // contrôles, pour que le Contrôle qualité, la conclusion et l'audit approfondi lisent la même liste (C28).
+  const prevRows = (inp.prevMonths ?? (inp.prev ? [inp.prev] : [])).map((d) => ((d as { sections?: { rows?: { id: string; value: unknown }[] }[] } | null)?.sections ?? []).flatMap((x) => x.rows ?? []));
+  try {
+    controls.push(...rowChecks({ rows: rowsNow, period, prev: prevRows, currency, cashEvents: inp.cashEvents, t: m ? { overall: m.overall, trivial: m.trivial } : null, engine: controls }));
+  } catch (e) { console.warn("recoupements des chiffres du mois :", e instanceof Error ? e.message : String(e)); }
+  // Score rangé avec le mois : le verdict unique, avec le seuil du dossier et les notes du moment (C28, C29). Une pièce
+  // absente ne le baisse plus ; la complétude reste dite à part.
+  const reliability: Reliability = { ...reliabilityIndex(cur, controls, merged.kept, activity, { m, review: inp.review }), base, pct: m?.pct ?? inp.pct ?? 1 };
   const controlsOut = sectorTable ? tagControls(controls) : controls;
   let conclusion: AuditConclusion | null = null;
   if (conclude) {
