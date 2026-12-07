@@ -116,7 +116,7 @@ describe("cycle achats : jeu avec erreurs volontaires", () => {
   it("une facture en double", () => {
     const c = ctl(run(world((w) => { w.inv.push({ ...w.inv[1] }); w.total = 106000; }), { materials: { purchases: { value: 122000, file: "08" } } }), "purch_ledger");
     expect(c.detail).toContain("Facture en double : Harbour Prime Meats Ltd HPM-2 (16000 HKD)");
-    expect(c.gap).toBe(16000 + 16000);
+    expect(c.gap).toBe(16000);   // la facture en double et le total qui ne suit plus : une seule erreur
   });
   it("une facture de matières datée du mois précédent", () => {
     const c = ctl(run(world((w) => { w.inv[3].date = "2026-02-26"; })), "purch_ledger");

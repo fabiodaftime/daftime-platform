@@ -1,7 +1,7 @@
 // @vitest-environment node
 // Programme d'audit par cycle : rangement des contrôles, tests non couverts, écarts mesurés au seuil du mois.
 import { describe, expect, it } from "vitest";
-import { agrees, auditCoverage, tagControls, thresholdsOf } from "../auditPlan.ts";
+import { agrees, auditCoverage, cumulGaps, detailText, distinctGaps, gapFields, tagControls, thresholdsOf } from "../auditPlan.ts";
 import { runAudit, suggestOpinion, type Row } from "../audit.ts";
 import { runControls, type Control } from "../controls.ts";
 
@@ -77,5 +77,35 @@ describe("audit approfondi : écarts chiffrés des contrôles du moteur", () => 
     const two = suggestOpinion(audit([ctl("t2", -5_000), ctl("t5", 6_000)]), null);
     expect(two.opinion).toBe("defavorable");
     expect(two.reasons[0].replace(/[\u202f\u00a0]/g, " ")).toContain("Écarts cumulés de 11 000 sur 2 recoupements");
+  });
+});
+
+describe("écarts : une erreur, un montant", () => {
+  it("les montants égaux au signe près ne sont gardés qu'une fois", () => {
+    expect(distinctGaps([-12000, -12000.4, 12000, 300, 0])).toEqual([-12000, 300]);
+  });
+  it("le montant d'un test : somme des montants distincts, détail gardé quand il y en a plusieurs", () => {
+    expect(gapFields(["x"], [-12000, -12000])).toEqual({ gap: -12000 });
+    expect(gapFields(["x"], [5000, -12000])).toEqual({ gap: -7000, gap_parts: [-12000, 5000] });
+    expect(gapFields(["x"], [-20000, -20000], false)).toEqual({ gap: -40000, gap_parts: [-20000, -20000] });
+    expect(gapFields([], [5000])).toEqual({}); expect(gapFields(["x"], 0)).toEqual({}); expect(gapFields(["x"], undefined)).toEqual({}); expect(gapFields(["x"], 9999.99999999997)).toEqual({ gap: 10000 });
+  });
+  it("le texte d'un test ne double pas le point après une abréviation", () => {
+    expect(detailText(["2 comptes", "tout suit"], ["Écart le 5 nov.", "Autre écart"], ["Note"])).toBe("2 comptes · tout suit. Écart le 5 nov. Autre écart. Note.");
+    expect(detailText(["Rien à dire"])).toBe("Rien à dire.");
+  });
+  it("le cumul ne compte qu'une fois un montant vu par deux tests du même cycle", () => {
+    expect(cumulGaps([{ id: "a", cycle: "ventes", gap: 500 }, { id: "b", cycle: "ventes", gap: -500 }, { id: "c", cycle: "achats", gap: 500 }, { id: "d", gap: 500 }])).toEqual({ total: 1500, twice: 1 });
+  });
+});
+
+describe("audit approfondi : cumul des écarts sans doublon", () => {
+  it("la même erreur vue par deux contrôles du même cycle ne fait pas basculer l'avis", () => {
+    const audit = (controls: Control[]) => runAudit({ rows: ROWS, period: "2026-11-01", prev: [], activity: "restaurant", currency: "HKD", controls });
+    const ctl2 = (id: string, gap: number, cycle: string): Control => ({ id, label: id, status: "ecart", detail: "", gap, cycle: cycle as Control["cycle"] });
+    const same = suggestOpinion(audit([ctl2("bank_roll", -6_000, "tresorerie"), ctl2("cash", 6_000, "tresorerie")]), null);
+    expect(same.opinion).not.toBe("defavorable");
+    const two = suggestOpinion(audit([ctl2("bank_roll", -6_000, "tresorerie"), ctl2("stock_count", 6_000, "achats")]), null);
+    expect(two.opinion).toBe("defavorable");
   });
 });

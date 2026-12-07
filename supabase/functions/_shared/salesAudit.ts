@@ -10,7 +10,7 @@
 import type { Control } from "./controls.ts";
 import type { BankMove } from "./parsers.ts";
 import type { DayFacts, DeliveryRow, PieceFacts, PspRow } from "./pieceFacts.ts";
-import { agrees, type AuditCarry, type NotCovered, type Thresholds } from "./auditPlan.ts";
+import { agrees, detailText, gapFields, type AuditCarry, type NotCovered, type Thresholds } from "./auditPlan.ts";
 import type { CatalogLine } from "./templates.ts";
 import type { DocKind } from "./docKinds.ts";
 import type { FileExtract } from "./reconcile.ts";
@@ -84,11 +84,11 @@ export function salesAudit(inp: SalesAuditInput): { controls: Control[]; notCove
   const carry: AuditCarry = { period: inp.period };
   const prevCarry = inp.carry && inp.carry.period < inp.period && inp.carry.period.slice(0, 7) === prevMonth(ym) ? inp.carry : null;
   const miss = (test: string, missing: string) => notCovered.push({ cycle: "ventes", test, missing });
-  const emit = (id: string, label: string, assertions: readonly string[], parts: string[], issues: string[], actions: string[], gap?: number, notes: string[] = []) =>
+  const emit = (id: string, label: string, assertions: readonly string[], parts: string[], issues: string[], actions: string[], gap?: number | number[], notes: string[] = []) =>
     controls.push({ id, label, cycle: "ventes", assertions: [...assertions] as Control["assertions"], status: issues.length ? "ecart" : "ok",
-      detail: `${parts.join(" · ")}.${issues.length ? ` ${issues.join(". ")}.` : ""}${notes.length ? ` ${notes.join(". ")}.` : ""}`,
+      detail: detailText(parts, issues, notes),
       ...(issues.length ? { action: [...new Set(actions)].join(" ") } : notes.length && actions.length ? { action: [...new Set(actions)].join(" ") } : {}),
-      ...(issues.length && gap ? { gap: Math.round(gap * 100) / 100 } : {}) });
+      ...gapFields(issues, gap) });
 
   // Pièces : le détail par jour le plus complet ; terminaux et plateformes cumulés.
   const days: DayFacts[] = inp.pieces.map((p) => (p.facts.days ?? []).filter((d) => inMonth(d.date))).sort((a, b) => b.length - a.length)[0] ?? [];
@@ -104,22 +104,23 @@ export function salesAudit(inp: SalesAuditInput): { controls: Control[]; notCove
   if (!days.length) miss("Ventes jour par jour : somme des jours, recalcul de chaque jour, jours manquants", "un détail des ventes par jour en tableau (export de la caisse)");
   else {
     const parts: string[] = [`${days.length} jours de vente`], issues: string[] = [], actions: string[] = [], notes: string[] = [];
-    let gap: number | undefined;
+    // Un jour faux décroche dans chaque recalcul (net, familles, canaux) : le même montant ne compte qu'une fois.
+    const gap: number[] = [], off = (xs: number[]) => { const x = sum(xs); gap.push(x); return ` (écart de ${money(Math.abs(x))})`; };
     if (ca != null && days.every((d) => dayTotal(d) != null)) {
       const s = sum(days.map((d) => dayTotal(d)!));
       // Le CA retenu compte le service charge ou non selon la caisse : la somme des jours est comparée aux deux lectures.
       const sNet = days.every((d) => d.net != null) ? sum(days.map((d) => d.net!)) : null;
       if (agrees(s, ca, 0.005, t) || (sNet != null && agrees(sNet, ca, 0.005, t))) parts.push(`leur somme donne le CA retenu (${money(ca)})`);
-      else { gap = s - ca; issues.push(`La somme des jours (${money(s)}) ne donne pas le CA retenu (${money(ca)}) : ${signed(gap)}`);
+      else { gap.push(s - ca); issues.push(`La somme des jours (${money(s)}) ne donne pas le CA retenu (${money(ca)}) : ${signed(s - ca)}`);
         actions.push("Une journée manque ou figure deux fois dans le détail, ou le rapport du mois ne couvre pas la même période : compare les deux pièces dans Données, vue Vérifier."); }
     }
     const foot = days.filter((d) => d.gross != null && d.net != null && (d.discounts != null || d.comps != null));
     const badFoot = foot.filter((d) => Math.abs(d.gross! - (d.discounts ?? 0) - (d.comps ?? 0) - d.net!) > 1);
-    if (foot.length) { if (badFoot.length) { issues.push(`Brut − remises − offerts ne donne pas le net le ${list(badFoot.map((d) => d.date))}`); actions.push("Une ligne de la caisse (remise, offert, annulation, pourboire) n'est pas dans l'export : demande le rapport de ces jours."); } else parts.push("brut − remises − offerts = net chaque jour"); }
+    if (foot.length) { if (badFoot.length) { issues.push(`Brut − remises − offerts ne donne pas le net le ${list(badFoot.map((d) => d.date))}${off(badFoot.map((d) => d.gross! - (d.discounts ?? 0) - (d.comps ?? 0) - d.net!))}`); actions.push("Une ligne de la caisse (remise, offert, annulation, pourboire) n'est pas dans l'export : demande le rapport de ces jours."); } else parts.push("brut − remises − offerts = net chaque jour"); }
     const fam = days.filter((d) => d.food != null && d.beverage != null && d.net != null), badFam = fam.filter((d) => Math.abs(d.food! + d.beverage! - d.net!) > 1);
-    if (fam.length) { if (badFam.length) { issues.push(`Nourriture + boissons ne donne pas le net le ${list(badFam.map((d) => d.date))}`); actions.push("Une famille d'articles (tabac, boutique, divers) n'est classée ni en nourriture ni en boissons."); } else parts.push("nourriture + boissons = net"); }
+    if (fam.length) { if (badFam.length) { issues.push(`Nourriture + boissons ne donne pas le net le ${list(badFam.map((d) => d.date))}${off(badFam.map((d) => d.food! + d.beverage! - d.net!))}`); actions.push("Une famille d'articles (tabac, boutique, divers) n'est classée ni en nourriture ni en boissons."); } else parts.push("nourriture + boissons = net"); }
     const ch = days.filter((d) => d.dinein != null && d.net != null), badCh = ch.filter((d) => Math.abs(d.dinein! + (d.takeaway ?? 0) + dayDelivery(d) - d.net!) > 1);
-    if (ch.length) { if (badCh.length) { issues.push(`Sur place + à emporter + livraison ne donne pas le net le ${list(badCh.map((d) => d.date))}`); actions.push("Un canal de vente manque dans l'export de la caisse."); } else parts.push("sur place + à emporter + livraison = net"); }
+    if (ch.length) { if (badCh.length) { issues.push(`Sur place + à emporter + livraison ne donne pas le net le ${list(badCh.map((d) => d.date))}${off(badCh.map((d) => d.dinein! + (d.takeaway ?? 0) + dayDelivery(d) - d.net!))}`); actions.push("Un canal de vente manque dans l'export de la caisse."); } else parts.push("sur place + à emporter + livraison = net"); }
     // Service charge : taux réel du mois (sur les ventes en salle), face au taux de l'établissement.
     const sc = days.filter((d) => d.service != null && (d.dinein ?? d.net) != null);
     if (sc.length) {

@@ -126,7 +126,8 @@ describe("cycle ventes : jeu avec erreurs volontaires", () => {
     const r = run(world((w) => { w.days[5].comps += 900; }));
     const c = ctl(r, "sales_daily");
     expect(c.status).toBe("ecart");
-    expect(c.detail).toContain("Brut − remises − offerts ne donne pas le net le 7 mars");
+    expect(c.detail).toContain("Brut − remises − offerts ne donne pas le net le 7 mars (écart de 900 HKD)");
+    expect(Math.abs(c.gap!)).toBe(900);
   });
   it("une famille d'articles non classée", () => {
     const r = run(world((w) => { w.days[2].bev -= 400; }));
@@ -273,5 +274,14 @@ describe("repères des modes de paiement", () => {
     expect(docs[0].sources).toEqual({ ca: "p. 1" });
     expect(tenders).toEqual({ cards: 700, cash: 200, other: undefined, file: "z.pdf" });
     expect(splitSalesAux([ex("a.pdf", "purchases", { food_cost: 1 })], {}).tenders).toBeNull();
+  });
+});
+
+describe("cycle ventes : une erreur vue sous plusieurs angles", () => {
+  it("un net faux un jour : les trois recalculs décrochent, le montant n'est compté qu'une fois", () => {
+    const r = run(world((w) => { w.days[5].net += 8000; }));
+    const c = ctl(r, "sales_daily");
+    expect(c.status).toBe("ecart"); expect(c.detail).toContain("Brut − remises − offerts ne donne pas le net le 7 mars (écart de 8000 HKD)"); expect(c.detail).toContain("Nourriture + boissons ne donne pas le net le 7 mars (écart de 8000 HKD)");
+    expect(Math.abs(c.gap!)).toBe(8000); expect(c.gap_parts).toBeUndefined(); expect(c.detail).not.toContain("..");
   });
 });

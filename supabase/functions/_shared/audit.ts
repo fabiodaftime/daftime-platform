@@ -11,6 +11,7 @@
 //     face à l'échéance notée au dossier, coût horaire, capacité de la salle…).
 //  5. Conclusion : un avis proposé d'après ce qui précède ; l'équipe le confirme ou le change.
 import { assess, effectiveBench, type BenchOverride } from "./benchmarks.ts";
+import { cumulGaps } from "./auditPlan.ts";
 import { estimateRange, rangeSwingPct, type EstimateRange } from "./estimateRange.ts";
 import { spreadShares, type CashEvent } from "./cashEvents.ts";
 import { KIND_LABELS, isDocKind, lineSources, type DocKind } from "./docKinds.ts";
@@ -75,7 +76,9 @@ export interface AnalyticLine {
 export type CheckStatus = "ok" | "minor" | "material" | "na";
 /** kind : `amount` deux montants qui doivent être égaux, `ratio` un taux plausible, `engine` un contrôle du moteur,
  *  `variation` un poste qui bouge d'un mois à l'autre (à expliquer, pas un écart de recoupement). */
-export interface CrossCheck { id: string; kind: "amount" | "ratio" | "engine" | "variation"; label: string; expected: number | null; actual: number | null; gap: number | null; unit?: string; status: CheckStatus; detail: string; action?: string; rowId?: string }
+export interface CrossCheck { id: string; kind: "amount" | "ratio" | "engine" | "variation"; label: string; expected: number | null; actual: number | null; gap: number | null; unit?: string; status: CheckStatus; detail: string; action?: string; rowId?: string;
+  /** cycle d'audit du recoupement, parts : montants qui composent l'écart. Servent à ne cumuler qu'une fois une erreur vue par deux tests. */
+  cycle?: string; parts?: number[] }
 export type Opinion = "sans_reserve" | "avec_reserves" | "defavorable" | "impossible";
 export const OPINION_LABELS: Record<Opinion, string> = {
   sans_reserve: "Sans réserve", avec_reserves: "Avec réserves", defavorable: "Défavorable", impossible: "Impossibilité de conclure",
@@ -292,7 +295,7 @@ export interface AuditInput {
   forecast?: Record<string, number> | null;
   cashEvents?: CashEvent[];
   benchOverrides?: Record<string, BenchOverride>;
-  controls?: { id: string; label: string; status: string; detail: string; action?: string; gap?: number }[];
+  controls?: { id: string; label: string; status: string; detail: string; action?: string; gap?: number; gap_parts?: number[]; cycle?: string }[];
   documents?: { file: string; kind?: string | null }[];
   /** Signalements du moteur (lignes vendues sans coût, pour la fourchette du coût des marchandises). */
   flags?: { id?: string; label?: string }[] | null;
@@ -372,7 +375,7 @@ export function runAudit(inp: AuditInput): AuditFile {
   const money = (id: string, label: string, expected: number | null, actual: number | null, detail: (gap: number) => string, rowId?: string) => {
     if (expected == null || actual == null) return;
     const gap = actual - expected, a = Math.abs(gap);
-    checks.push({ id, kind: "amount", label, expected, actual, gap, unit: currency, rowId,
+    checks.push({ id, kind: "amount", label, expected, actual, gap, unit: currency, rowId, ...(rowId && ROW_CYCLE[rowId] ? { cycle: ROW_CYCLE[rowId] } : {}),
       status: a <= Math.max(m.trivial, 1) ? "ok" : a <= m.performance ? "minor" : "material", detail: detail(gap) });
   };
   const fmtM = (x: number) => `${nf(x)} ${currency}`;
@@ -475,7 +478,7 @@ export function runAudit(inp: AuditInput): AuditFile {
     const byGap: CheckStatus | null = g == null ? null : Math.abs(g) <= Math.max(m.trivial, 1) ? "ok" : Math.abs(g) <= m.performance ? "minor" : "material";
     checks.push({ id: `ctl_${c.id}`, kind: soft ? "variation" : g != null ? "amount" : "engine", label: c.label, expected: null, actual: null, gap: g, ...(g != null ? { unit: currency } : {}),
       status: c.status === "ok" ? "ok" : c.status === "ecart" ? (byGap ?? (soft ? "minor" : "material")) : "na", detail: c.detail,
-      ...(c.status !== "ok" && c.action ? { action: c.action } : {}) });
+      ...(c.status !== "ok" && c.action ? { action: c.action } : {}), ...(c.cycle ? { cycle: c.cycle } : {}), ...(g != null && c.gap_parts?.length ? { parts: c.gap_parts } : {}) });
   }
   const order: Record<CheckStatus, number> = { material: 0, minor: 1, na: 3, ok: 2 };
   checks.sort((a, b) => order[a.status] - order[b.status]);
@@ -501,6 +504,10 @@ export function openPoints(file: AuditFile, review: AuditReview | null | undefin
   return { posts, reserved, analytics, checks, missing, weak };
 }
 
+// Cycle d'audit des recoupements au montant de l'audit approfondi, par poste.
+const ROW_CYCLE: Record<string, string> = { ca: "ventes", gross_sales: "ventes", food_sales: "ventes", beverage_sales: "ventes", delivery_sales: "ventes",
+  food_cost: "achats", payroll: "personnel", rent: "charges", energy: "charges", other_opex: "charges", marketing: "charges", cash_start: "tresorerie", cash_end: "tresorerie" };
+
 /** Avis proposé : impossibilité si le CA manque, défavorable si un écart dépasse le seuil global, réserves s'il reste
  *  des points ouverts ou réservés, sinon sans réserve. */
 export function suggestOpinion(file: AuditFile, review: AuditReview | null | undefined): { opinion: Opinion; reasons: string[] } {
@@ -512,9 +519,10 @@ export function suggestOpinion(file: AuditFile, review: AuditReview | null | und
   if (big.length) return { opinion: "defavorable", reasons: big.map((c) => `${c.label} : ${c.detail}`) };
   // État des écarts : plusieurs écarts qui tiennent chacun sous le seuil peuvent le dépasser ensemble.
   const counted = file.checks.filter((c) => c.kind === "amount" && c.gap != null && (c.status === "material" || c.status === "minor"));
-  const cumul = counted.reduce((t, c) => t + Math.abs(c.gap as number), 0);
+  // Une erreur vue par deux recoupements du même cycle n'entre qu'une fois dans le cumul.
+  const { total: cumul, twice } = cumulGaps(counted.map((c) => ({ id: c.id.replace(/^ctl_/, ""), cycle: c.cycle, gap: c.gap as number, gap_parts: c.parts })));
   if (counted.length > 1 && cumul > file.materiality.overall)
-    return { opinion: "defavorable", reasons: [`Écarts cumulés de ${nf(cumul)} sur ${counted.length} recoupements, au-dessus du seuil de signification (${nf(file.materiality.overall)}) : ${counted.map((c) => c.label).join(", ")}.`] };
+    return { opinion: "defavorable", reasons: [`Écarts cumulés de ${nf(cumul)} sur ${counted.length} recoupements${twice ? " (un même montant relevé deux fois n'est compté qu'une fois)" : ""}, au-dessus du seuil de signification (${nf(file.materiality.overall)}) : ${counted.map((c) => c.label).join(", ")}.`] };
   if (o.weak.length) reasons.push(`Preuve insuffisante sur ${o.weak.map((p) => `${p.label} (${PROOF_LABELS[p.proof]})`).join(", ")}.`);
   if (o.missing.length) reasons.push(`${o.missing.length} poste${o.missing.length > 1 ? "s" : ""} sans pièce : ${o.missing.map((p) => p.label).join(", ")}.`);
   if (o.checks.length) reasons.push(`${o.checks.length} recoupement${o.checks.length > 1 ? "s" : ""} en écart significatif.`);

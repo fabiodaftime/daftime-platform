@@ -10,7 +10,7 @@ import type { Control } from "./controls.ts";
 import type { BankMove } from "./parsers.ts";
 import type { InvoiceLedger, InvoiceRow, PieceFacts } from "./pieceFacts.ts";
 import type { MaterialMeasures } from "./materialsCross.ts";
-import { agrees, carryFor, dayText, pctText, plain, sum2, type AuditCarry, type NotCovered, type Thresholds } from "./auditPlan.ts";
+import { agrees, carryFor, dayText, detailText, gapFields, pctText, plain, sum2, type AuditCarry, type NotCovered, type Thresholds } from "./auditPlan.ts";
 
 type V = Record<string, number | undefined>;
 export type PurchasesAuditInput = {
@@ -53,10 +53,10 @@ export function purchasesAudit(inp: PurchasesAuditInput): { controls: Control[];
   const controls: Control[] = [], notCovered: NotCovered[] = [], carry: Partial<AuditCarry> = {};
   const prevCarry = carryFor(inp.period, inp.carry);
   const miss = (test: string, missing: string) => notCovered.push({ cycle: "achats", test, missing });
-  const emit = (id: string, label: string, assertions: Control["assertions"], parts: string[], issues: string[], actions: string[], gap = 0, notes: string[] = []) =>
+  const emit = (id: string, label: string, assertions: Control["assertions"], parts: string[], issues: string[], actions: string[], gap: number | number[] = 0, notes: string[] = []) =>
     controls.push({ id, label, cycle: "achats", assertions, status: issues.length ? "ecart" : "ok",
-      detail: `${parts.join(" · ")}.${issues.length ? ` ${issues.join(". ")}.` : ""}${notes.length ? ` ${notes.join(". ")}.` : ""}`,
-      ...(actions.length ? { action: [...new Set(actions)].join(" ") } : {}), ...(issues.length && Math.abs(gap) >= 0.01 ? { gap: Math.round(gap * 100) / 100 } : {}) });
+      detail: detailText(parts, issues, notes),
+      ...(actions.length ? { action: [...new Set(actions)].join(" ") } : {}), ...gapFields(issues, gap) });
 
   // Factures : chaque ligne rangée en matières ou en frais généraux, d'après sa famille, sinon d'après le titre de sa feuille.
   const ledgers = inp.pieces.flatMap((p) => p.facts.ledgers ?? []);
@@ -71,29 +71,29 @@ export function purchasesAudit(inp: PurchasesAuditInput): { controls: Control[];
   else {
     const total = sum2(rows.map((r) => r.amount));
     const parts = [`${rows.length} factures, ${money(total)}${mat.length && mat.length < rows.length ? ` dont ${money(matTotal)} de matières` : ""}`], issues: string[] = [], actions: string[] = [], notes: string[] = [];
-    let gap = 0, footed = 0;
+    const gap: number[] = []; let footed = 0;
     for (const l of ledgers) {
       const grand = l.totals.filter((x) => /total/i.test(x.label)).sort((a, b) => Math.abs(b.amount) - Math.abs(a.amount))[0];
       if (!grand) continue;
       const s = sum2(l.rows.map((r) => r.amount));
-      if (Math.abs(s - grand.amount) > Math.max(1, Math.abs(grand.amount) * 0.001)) { gap += s - grand.amount; issues.push(`« ${grand.label} » affiche ${money(grand.amount)} pour ${money(s)} de lignes (${signed(s - grand.amount)})`);
+      if (Math.abs(s - grand.amount) > Math.max(1, Math.abs(grand.amount) * 0.001)) { gap.push(s - grand.amount); issues.push(`« ${grand.label} » affiche ${money(grand.amount)} pour ${money(s)} de lignes (${signed(s - grand.amount)})`);
         actions.push("Une facture est comptée dans le total sans figurer dans les lignes, ou l'inverse : demande le grand livre complet."); } else footed++;
     }
     if (footed) parts.push(footed > 1 ? "les lignes redonnent les totaux affichés" : "les lignes redonnent le total affiché");
     const read = inp.materials?.purchases?.value;
     if (typeof read === "number" && mat.length) {
       if (agrees(read, matTotal, 0.005, t)) parts.push("le total des achats de matières lu concorde avec la somme des factures");
-      else { gap += read - matTotal; issues.push(`Achats de matières lus ${money(read)}, somme des factures de matières ${money(matTotal)} (${signed(read - matTotal)})`);
+      else { gap.push(read - matTotal); issues.push(`Achats de matières lus ${money(read)}, somme des factures de matières ${money(matTotal)} (${signed(read - matTotal)})`);
         actions.push("Vérifie la famille des factures (matières ou frais généraux) et le total repris dans Données, vue Vérifier."); }
     }
     // Doublons : même fournisseur et même numéro ; sans numéro, même fournisseur, même jour, même montant.
     const seen = new Map<string, Row>(), dups: Row[] = [];
     for (const r of rows) { const k = r.ref ? `${r.key}|${plain(r.ref)}` : `${r.key}|${r.date}|${r.amount}`; if (seen.has(k) && (r.ref || r.amount !== 0)) dups.push(r); else seen.set(k, r); }
-    if (dups.length) { gap += sum2(dups.map((r) => r.amount)); issues.push(`Facture${dups.length > 1 ? "s" : ""} en double : ${cut(dups.map((r) => `${r.supplier}${r.ref ? ` ${r.ref}` : ` du ${dayText(r.date)}`} (${money(r.amount)})`))}`);
+    if (dups.length) { gap.push(sum2(dups.map((r) => r.amount))); issues.push(`Facture${dups.length > 1 ? "s" : ""} en double : ${cut(dups.map((r) => `${r.supplier}${r.ref ? ` ${r.ref}` : ` du ${dayText(r.date)}`} (${money(r.amount)})`))}`);
       actions.push("Retire la facture comptée deux fois, ou fais confirmer qu'il s'agit bien de deux livraisons."); }
     // Période : une facture de matières datée d'un autre mois n'est pas une réception du mois.
     const off = mat.filter((r) => !inMonth(r.date));
-    if (off.length) { gap += sum2(off.map((r) => r.amount)); issues.push(`${off.length} facture${off.length > 1 ? "s" : ""} de matières datée${off.length > 1 ? "s" : ""} d'un autre mois, ${money(sum2(off.map((r) => r.amount)))} : ${cut(off.map((r) => `${r.supplier} du ${dayText(r.date)}`))}`);
+    if (off.length) { gap.push(sum2(off.map((r) => r.amount))); issues.push(`${off.length} facture${off.length > 1 ? "s" : ""} de matières datée${off.length > 1 ? "s" : ""} d'un autre mois, ${money(sum2(off.map((r) => r.amount)))} : ${cut(off.map((r) => `${r.supplier} du ${dayText(r.date)}`))}`);
       actions.push("Rattache ces factures au mois de la livraison : sinon les achats du mois, et le coût matières, sont faux."); }
     const credits = rows.filter((r) => r.amount < 0);
     if (credits.length) notes.push(`${credits.length} avoir${credits.length > 1 ? "s" : ""} déduit${credits.length > 1 ? "s" : ""} (${money(Math.abs(sum2(credits.map((r) => r.amount))))})`);
@@ -174,24 +174,25 @@ export function purchasesAudit(inp: PurchasesAuditInput): { controls: Control[];
     const val = (i: (typeof stock.items)[number]) => i.value ?? (i.unitCost != null ? i.qty * i.unitCost : 0);
     const total = sum2(stock.items.map(val));
     const parts = [`${stock.items.length} articles comptés, ${money(total)}`], issues: string[] = [], actions: string[] = [];
-    let gap = 0;
+    // La valeur d'un article, le total de la fiche et le stock retenu décrochent ensemble : une erreur, un montant.
+    const gap: number[] = [];
     const full = stock.items.filter((i) => i.unitCost != null && i.value != null);
     const bad = full.filter((i) => Math.abs(i.qty * i.unitCost! - i.value!) > Math.max(1, Math.abs(i.value!) * 0.005));
     if (full.length) {
-      if (bad.length) { gap += sum2(bad.map((i) => i.value! - i.qty * i.unitCost!)); issues.push(`Quantité × coût unitaire ne donne pas la valeur pour ${cut(bad.map((i) => `${i.item} (${money(i.value!)} au lieu de ${money(i.qty * i.unitCost!)})`))}`);
+      if (bad.length) { gap.push(sum2(bad.map((i) => i.value! - i.qty * i.unitCost!))); issues.push(`Quantité × coût unitaire ne donne pas la valeur pour ${cut(bad.map((i) => `${i.item} (${money(i.value!)} au lieu de ${money(i.qty * i.unitCost!)})`))}`);
         actions.push("Corrige la fiche d'inventaire : une valeur saisie à la main ne suit plus la quantité ou le coût."); } else parts.push("quantité × coût unitaire = valeur pour chaque article");
     }
     const grand = stock.totals.sort((a, b) => b.amount - a.amount)[0];
-    if (grand) { if (Math.abs(total - grand.amount) > Math.max(1, grand.amount * 0.001)) { gap += total - grand.amount; issues.push(`« ${grand.label} » affiche ${money(grand.amount)} pour ${money(total)} d'articles (${signed(total - grand.amount)})`);
+    if (grand) { if (Math.abs(total - grand.amount) > Math.max(1, grand.amount * 0.001)) { gap.push(total - grand.amount); issues.push(`« ${grand.label} » affiche ${money(grand.amount)} pour ${money(total)} d'articles (${signed(total - grand.amount)})`);
       actions.push("Un article manque dans le détail du comptage, ou le total a été saisi à la main."); } else parts.push("les articles redonnent le total affiché"); }
-    if (typeof closeRead === "number" && !agrees(closeRead, total, 0.005, t)) { gap += closeRead - total; issues.push(`Stock de fin retenu ${money(closeRead)}, comptage ${money(total)} (${signed(closeRead - total)})`);
+    if (typeof closeRead === "number" && !agrees(closeRead, total, 0.005, t)) { gap.push(closeRead - total); issues.push(`Stock de fin retenu ${money(closeRead)}, comptage ${money(total)} (${signed(closeRead - total)})`);
       actions.push("La fiche de mouvement de stock ne reprend pas le comptage : la consommation du mois est à recalculer."); }
     const odd = stock.items.filter((i) => i.qty < 0 || (i.qty > 0 && (i.unitCost === 0 || (i.unitCost == null && !i.value))));
     if (odd.length) { issues.push(`Articles à quantité négative ou sans coût : ${cut(odd.map((i) => i.item))}`); actions.push("Fais recompter ces articles ou renseigner leur coût."); }
     if (typeof openRead === "number") {
       if (prevCarry?.stockClose == null) miss("Stock de début = stock de fin du mois précédent", "l'inventaire du mois précédent");
       else if (agrees(openRead, prevCarry.stockClose, 0.005, t)) parts.push(`le stock de début (${money(openRead)}) est bien celui de la fin du mois précédent`);
-      else { gap += openRead - prevCarry.stockClose; issues.push(`Stock de début ${money(openRead)}, stock de fin du mois précédent ${money(prevCarry.stockClose)} (${signed(openRead - prevCarry.stockClose)})`);
+      else { gap.push(openRead - prevCarry.stockClose); issues.push(`Stock de début ${money(openRead)}, stock de fin du mois précédent ${money(prevCarry.stockClose)} (${signed(openRead - prevCarry.stockClose)})`);
         actions.push("Un inventaire a été corrigé après coup, ou les deux comptages n'ont pas le même périmètre : la consommation du mois en dépend directement."); }
     }
     // Coûts unitaires : un article dont le coût saute fait bouger la valeur du stock sans que rien n'ait été acheté.

@@ -12,7 +12,7 @@ import type { BankMove } from "./parsers.ts";
 import type { BankFlows } from "./cashAudit.ts";
 import { ENGINE_VARIATIONS } from "./audit.ts";
 import { labelWords, supplierKey } from "./purchasesAudit.ts";
-import { carryFor, pctText, sum2, type AuditCarry, type AuditConclusion, type NotCovered, type Thresholds } from "./auditPlan.ts";
+import { carryFor, cumulGaps, detailText, pctText, sum2, type AuditCarry, type AuditConclusion, type NotCovered, type Thresholds } from "./auditPlan.ts";
 
 type V = Record<string, number | undefined>;
 export type OverallAuditInput = {
@@ -129,7 +129,7 @@ export function overallAudit(inp: OverallAuditInput): { controls: Control[]; not
   if (unknown.length && !notes.length && Math.abs(rest) > Math.max(t?.trivial ?? 0, 1)) notes.push(`Il manque ce mois ${cut(unknown, 4)}`);
   // Pas de montant d'écart porté par ce contrôle : le reste est la conséquence d'autres écarts, il ne s'y ajoute pas.
   controls.push({ id: "cash_bridge", label: "Du résultat à la trésorerie", cycle: "ensemble", assertions: ["exhaustivite", "periode"], status: issues.length ? "ecart" : "ok",
-    detail: `${parts.join(" · ")}.${issues.length ? ` ${issues.join(". ")}.` : ""}${notes.length ? ` ${notes.join(". ")}.` : ""}`,
+    detail: detailText(parts, issues, notes),
     ...(actions.length ? { action: actions.join(" ") } : {}) });
   return { controls, notCovered };
 }
@@ -156,7 +156,9 @@ export function auditConclusion(controls: Control[], notCovered: NotCovered[], v
   const negligible = hard.filter((c) => num(c.gap) && Math.abs(c.gap) <= trivial);
   const counted = hard.filter((c) => num(c.gap) && Math.abs(c.gap) > trivial).sort((a, b) => Math.abs(b.gap!) - Math.abs(a.gap!));
   const open = hard.filter((c) => !num(c.gap));
-  const total = sum2(counted.map((c) => Math.abs(c.gap!)));
+  // Cumul : une erreur vue par deux tests n'entre qu'une fois (cumulGaps).
+  const { total, twice } = cumulGaps(counted.map((c) => ({ id: c.id, cycle: c.cycle, gap: c.gap!, gap_parts: c.gap_parts })));
+  const once = twice ? " (un même montant relevé par plusieurs tests n'est compté qu'une fois)" : "";
   const variations = controls.filter((c) => c.status === "ecart" && ENGINE_VARIATIONS.has(c.id)).map((c) => c.label);
   const done = controls.filter((c) => c.status !== "non_controlable").length;
 
@@ -174,9 +176,9 @@ export function auditConclusion(controls: Control[], notCovered: NotCovered[], v
   if (level === "sans_ecart") s.push(`${plural(done, "test réalisé", "tests réalisés")}, aucun écart${negligible.length ? ` au-dessus de ${money(trivial)} (${plural(negligible.length, "écart négligeable", "écarts négligeables")})` : ""}.`);
   else {
     if (counted.length && t) s.push(over
-      ? `${plural(counted.length, "écart chiffré", "écarts chiffrés")} pour ${money(total)}${counted.length > 1 ? " au total" : ""}, au-dessus du seuil de signification du mois (${money(t.overall)}, 1 % du CA) : à corriger ou à expliquer avant de publier le rapport. ${counted.length > 1 ? "Les plus lourds : " : ""}${heavy}.`
-      : `${plural(counted.length, "écart chiffré", "écarts chiffrés")} pour ${money(total)}${counted.length > 1 ? " au total" : ""}, sous le seuil de signification du mois (${money(t.overall)}, 1 % du CA) : ${heavy}. Le mois peut être publié, ${counted.length > 1 ? "ces écarts restent" : "cet écart reste"} à suivre.`);
-    else if (counted.length) s.push(`${plural(counted.length, "écart chiffré", "écarts chiffrés")} pour ${money(total)}, sans seuil pour ${counted.length > 1 ? "les" : "le"} mesurer (CA non lu) : ${heavy}.`);
+      ? `${plural(counted.length, "écart chiffré", "écarts chiffrés")} pour ${money(total)}${counted.length > 1 ? " au total" : ""}${once}, au-dessus du seuil de signification du mois (${money(t.overall)}, 1 % du CA) : à corriger ou à expliquer avant de publier le rapport. ${counted.length > 1 ? "Les plus lourds : " : ""}${heavy}.`
+      : `${plural(counted.length, "écart chiffré", "écarts chiffrés")} pour ${money(total)}${counted.length > 1 ? " au total" : ""}${once}, sous le seuil de signification du mois (${money(t.overall)}, 1 % du CA) : ${heavy}. Le mois peut être publié, ${counted.length > 1 ? "ces écarts restent" : "cet écart reste"} à suivre.`);
+    else if (counted.length) s.push(`${plural(counted.length, "écart chiffré", "écarts chiffrés")} pour ${money(total)}${once}, sans seuil pour ${counted.length > 1 ? "les" : "le"} mesurer (CA non lu) : ${heavy}.`);
     if (open.length) s.push(`${plural(open.length, "écart", "écarts")} sans montant à trancher : ${cut(open.map((c) => c.label))}.`);
   }
   if (variations.length) s.push(`${plural(variations.length, "variation", "variations")} à expliquer : ${cut(variations)}.`);

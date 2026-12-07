@@ -14,6 +14,7 @@ import type { CatalogLine } from "./templates.ts";
 import type { DocKind } from "./docKinds.ts";
 import type { FileExtract } from "./reconcile.ts";
 import { convert } from "./fx.ts";
+import { detailText } from "./auditPlan.ts";
 
 const aux = (id: string, label: string, hint: string): CatalogLine => ({ id, label, section: "aux", hint });
 const THEORETICAL = aux("_theoretical_cost", "Coût THÉORIQUE des articles vendus dans le mois (quantités vendues × coût de revient de l'article)",
@@ -190,7 +191,7 @@ export function materialsControl(m: MaterialMeasures | null | undefined, ca: num
     }
   }
   if (!m.theoretical) parts.push("coût théorique non lu (aucun détail des ventes ne donne le coût par article)");
-  const detail = `${parts.join(" · ")}.${issues.length ? ` ${issues.join(". ")}.` : ""}`;
+  const detail = detailText(parts, issues);
   return { id: "materials_cross", label: "Matières : caisse, inventaire, achats", status: issues.length ? "ecart" : "ok", detail,
     ...(issues.length ? { action: actions.join(" ") } : {}) };
 }
