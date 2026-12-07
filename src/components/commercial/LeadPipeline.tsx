@@ -16,6 +16,7 @@ import {
   CLOSED, STAGES, SOURCE_LABEL, adLabel, hasUpcomingBooking, isOverdue, needsAttention, originLabel, relativeDay, sortLeads, stageLabel,
   type Lead, type LeadEvent, type LeadPatch, type LeadStage, type NewLead,
 } from '@/lib/leads';
+import { rowAction } from '@/lib/a11y';
 
 type Filter = 'ouverts' | 'tous' | LeadStage;
 type View = 'tableau' | 'liste';
@@ -332,7 +333,7 @@ export function LeadPipeline({
                   {listed.map((l) => {
                     const ad = adLabel(l);
                     return (
-                      <tr key={l.id} onClick={() => open(l.id)} className={`cursor-pointer border-b transition-colors last:border-0 hover:bg-muted/40 ${openId === l.id ? 'bg-muted/60' : ''}`}>
+                      <tr key={l.id} {...rowAction(() => open(l.id))} className={`cursor-pointer border-b transition-colors last:border-0 hover:bg-muted/40 ${openId === l.id ? 'bg-muted/60' : ''}`}>
                         <td className="max-w-[22rem] px-4 py-3">
                           <div className="truncate font-medium">{leadTitle(l)}</div>
                           <div className="truncate text-xs text-muted-foreground">{[l.company && l.name ? l.name : null, l.kind, l.city].filter(Boolean).join(' · ') || l.email}</div>

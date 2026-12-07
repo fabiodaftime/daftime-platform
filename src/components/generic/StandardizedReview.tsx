@@ -5,6 +5,7 @@ import { AlertTriangle, Info, ShieldCheck, CircleHelp, GitMerge, FileText, Funct
 import { SourceRefChips, rowRefs } from './SourceDocViewer';
 import type { FileLite, SourceRef } from '../../../supabase/functions/_shared/provenance';
 import { formulaInWords, isDecided, needsCheck } from '../../../supabase/functions/_shared/dataGuide';
+import { rowAction } from '@/lib/a11y';
 
 export interface Row {
   id: string; label: string; value: number | string | null; unit?: string;
@@ -128,7 +129,7 @@ export function StandardizedReview({
                 const sel = selectedId === row.id;
                 const check = needsCheck(row);
                 return (
-                  <tr key={`${row.id}-${ri}`} onClick={onSelect ? () => onSelect(row) : undefined}
+                  <tr key={`${row.id}-${ri}`} {...rowAction(onSelect ? () => onSelect(row) : undefined)}
                     className={`border-b last:border-0 align-top ${onSelect ? 'cursor-pointer hover:bg-muted/40' : ''} ${sel ? 'bg-primary/[0.07] shadow-[inset_3px_0_0_hsl(var(--primary))]' : ''} ${row.type === 'total' ? 'font-semibold' : ''}`}>
                     <td className="px-3 py-1.5" title={row.id}>
                       <span className="inline-flex items-center gap-1.5">

@@ -10,6 +10,7 @@ import { Copy, Inbox, KeyRound, Loader2, Mic } from 'lucide-react';
 import { geminiScript } from '@/lib/geminiScript';
 import { CALL_COLUMNS, KIND_LABELS, KIND_SHORT, MATCH_LABELS, STATUS_INFO, fmtDateTime, fmtDuration, isPending, staffNames, type CallKind, type CallRow } from '@/lib/calls';
 import { askConfirm } from '@/components/common/ConfirmDialog';
+import { rowAction } from '@/lib/a11y';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- tables de la phase 57, absentes des types générés
 const sb = supabase as any;
@@ -97,7 +98,7 @@ export function CallsInbox() {
                     {recent.map((c) => {
                       const st = STATUS_INFO[c.status];
                       return (
-                        <tr key={c.id} className="hover:bg-muted/40 cursor-pointer" onClick={() => c.client_id && navigate(`/admin/clients/${c.client_id}?tab=calls`)}>
+                        <tr key={c.id} className="hover:bg-muted/40 cursor-pointer" {...rowAction(c.client_id ? () => navigate(`/admin/clients/${c.client_id}?tab=calls`) : undefined)}>
                           <td className="py-2 pr-3 whitespace-nowrap text-muted-foreground">{fmtDateTime(c.started_at ?? c.created_at)}</td>
                           <td className="py-2 pr-3 font-medium">{c.clients?.name ?? '—'}</td>
                           <td className="py-2 pr-3 max-w-[320px] truncate" title={c.title ?? ''}>{c.title || '—'}</td>

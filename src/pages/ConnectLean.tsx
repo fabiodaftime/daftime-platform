@@ -10,6 +10,7 @@ import { LEAN_RETURN_KEY as RETURN_KEY, loadLeanSdk } from '@/lib/leanConnect';
 import { useAuth } from '@/hooks/useAuth';
 import { Button } from '@/components/ui/button';
 import { Loader2 } from 'lucide-react';
+import { ConnectFrame } from '@/components/layout/ConnectFrame';
 
 type Banks = { bank: string; status: string }[];
 type SyncRes = { months?: string[]; banks?: { bank: string; pending?: boolean }[] };
@@ -58,26 +59,23 @@ export default function ConnectLean({ failed = false }: { failed?: boolean }) {
   }, []);
 
   return (
-    <main className="min-h-screen bg-background flex items-center justify-center p-4">
-      <div className="max-w-md w-full border rounded-xl p-6 space-y-3 bg-card">
-        <h1 className="text-lg font-semibold">Daftime × ta banque</h1>
+    <ConnectFrame provider="ta banque">
         {!done && !err && <p className="text-sm flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />Retour de ta banque, lecture de tes comptes…</p>}
         {done && (
           <div className="space-y-2">
-            <p className="text-sm font-medium text-emerald-700">C’est relié : {done.banks}.</p>
+            <p className="text-sm font-medium text-good">C’est relié : {done.banks}.</p>
             <p className="text-sm text-muted-foreground">
               {done.months ? `${done.months} mois de mouvements récupérés.` : ''}{done.pending ? ' Ta banque transmet encore des données : elles arrivent toutes seules dans quelques minutes.' : ''} Ton conseiller s’en sert pour tes prochains rapports.
             </p>
             <Button asChild size="sm"><Link to={done.back}>Revenir au dossier</Link></Button>
           </div>
         )}
-        {err && <p className="text-sm text-destructive">{err}</p>}
+        {err && <p role="alert" className="text-sm text-bad">{err}</p>}
         {err && <Button asChild size="sm" variant="outline"><Link to={back}>Revenir au dossier</Link></Button>}
         <p className="text-xs text-muted-foreground pt-2 border-t">
           Lecture seule de tes comptes, soldes et mouvements, par Lean dans le cadre open finance de la Banque centrale des Émirats (Al Tareq) : Daftime ne voit jamais tes identifiants bancaires et ne peut faire aucun paiement. Tu peux retirer l’accord à tout moment depuis l’appli de ta banque.{' '}
           <a href="/confidentialite" className="underline">Politique de confidentialité</a>
         </p>
-      </div>
-    </main>
+    </ConnectFrame>
   );
 }

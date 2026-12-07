@@ -12,6 +12,7 @@ import { AuthProvider } from "@/hooks/useAuth";
 import { ProtectedRoute } from "@/components/ProtectedRoute";
 import { AppLoading } from "@/components/layout/AppLoading";
 import { RouteTitle } from "@/components/layout/RouteTitle";
+import { RouteErrorBoundary } from "@/components/generic/ErrorBoundary";
 import { ConfirmHost } from "@/components/common/ConfirmDialog";
 
 // Pages principales du front v2 : chargées en tâche de fond dès que le navigateur est libre, pour que le passage
@@ -97,6 +98,7 @@ const App = () => {
       <BrowserRouter future={{ v7_startTransition: true }}>
         <RouteTitle />
         <AuthProvider>
+          <RouteErrorBoundary>
           <Suspense fallback={<PageLoader />}>
           <Routes>
             <Route path="/ecommerce" element={<LandingEcommerce />} />
@@ -224,6 +226,7 @@ const App = () => {
             <Route path="*" element={<NotFound />} />
           </Routes>
           </Suspense>
+          </RouteErrorBoundary>
         </AuthProvider>
       </BrowserRouter>
     </TooltipProvider>

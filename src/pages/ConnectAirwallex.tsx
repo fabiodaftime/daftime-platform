@@ -8,6 +8,7 @@ import { AIRWALLEX_RETURN_KEY as RETURN_KEY } from '@/lib/airwallexConnect';
 import { useAuth } from '@/hooks/useAuth';
 import { Button } from '@/components/ui/button';
 import { Loader2 } from 'lucide-react';
+import { ConnectFrame } from '@/components/layout/ConnectFrame';
 
 type SyncRes = { ok?: boolean; months?: string[]; accounts?: string[]; error?: string };
 
@@ -43,24 +44,21 @@ export default function ConnectAirwallex() {
   }, []);
 
   return (
-    <main className="min-h-screen bg-background flex items-center justify-center p-4">
-      <div className="max-w-md w-full border rounded-xl p-6 space-y-3 bg-card">
-        <h1 className="text-lg font-semibold">Daftime × Airwallex</h1>
+    <ConnectFrame provider="Airwallex">
         {!done && !err && <p className="text-sm flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />Connexion de ton compte et lecture de tes mouvements…</p>}
         {done && (
           <div className="space-y-2">
-            <p className="text-sm font-medium text-emerald-700">C’est connecté{done.accounts.length ? ` : ${done.accounts.join(', ')}` : ''}.</p>
+            <p className="text-sm font-medium text-good">C’est connecté{done.accounts.length ? ` : ${done.accounts.join(', ')}` : ''}.</p>
             <p className="text-sm text-muted-foreground">{done.months ? `${done.months} mois de mouvements récupérés.` : 'Les mouvements seront lus dans quelques minutes.'} Ton conseiller s’en sert pour tes prochains rapports.</p>
             <Button asChild size="sm"><Link to={done.back}>Revenir au dossier</Link></Button>
           </div>
         )}
-        {err && <p className="text-sm text-destructive">{err}</p>}
+        {err && <p role="alert" className="text-sm text-bad">{err}</p>}
         {err && <Button asChild size="sm" variant="outline"><Link to={sessionStorage.getItem(RETURN_KEY) ?? '/'}>Revenir au dossier</Link></Button>}
         <p className="text-xs text-muted-foreground pt-2 border-t">
           Lecture seule des mouvements et des soldes : Daftime ne peut ni payer, ni virer, ni rien modifier sur ton compte. Tu peux retirer l’accès à tout moment dans Airwallex (Settings → Connections).{' '}
           <a href="/confidentialite" className="underline">Politique de confidentialité</a>
         </p>
-      </div>
-    </main>
+    </ConnectFrame>
   );
 }
