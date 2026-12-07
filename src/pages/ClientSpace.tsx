@@ -32,8 +32,11 @@ import { ADVISOR } from '@/lib/config';
 const BUCKET = 'client-files';
 // Pièces demandées au dossier (phase 59), lisibles par le client depuis la phase 66, avec leur état.
 type DocReq = { id: string; grp: string | null; label: string; note: string | null; required: boolean; status: DocStatus; redo_reason: string | null };
-// Un fichier déjà envoyé : colonnes choisies une à une (la note interne de l'équipe, doc_note, n'est pas lue ici).
-type SentFile = { id: string; original_name: string | null; storage_path: string | null; created_at: string | null; doc_role: string | null };
+// Un fichier déjà envoyé, lu par client_files (phase 68) : ni la note ni le classement de l'équipe, seulement « pas retenu ».
+type SentFile = { id: string; original_name: string | null; storage_path: string | null; created_at: string | null; ignored: boolean };
+// Lectures du client par fonctions (phase 68) : elles ne rendent que la part destinée au client (sans consignes,
+// notes ni traces internes). La lecture directe des tables est refermée aux comptes hors équipe.
+const rpc = (fn: string, args: Record<string, unknown>) => supabase.rpc(fn as never, args as never);
 type UploadResult = { name: string; stored?: string; ok: boolean };
 const STAFF_ROLES = ['admin', 'manager', 'collaborateur', 'super_admin'];
 
@@ -311,9 +314,7 @@ export default function ClientSpace() {
   };
 
   const loadClient = useCallback(async () => {
-    const { data, error: clientErr } = await supabase.from('clients' as any)
-      .select('id, name, currency, logo_url, activity_types:activity_type_id(slug, config), advisor:advisor_id(name, email, whatsapp, photo_url, booking_url)')
-      .eq('id', id).maybeSingle();
+    const { data, error: clientErr } = await rpc('client_space_dossier', { _client_id: id });
     // Les anciens tableaux de bord sur mesure ont été retirés du site (7 déc. 2026) : un dossier rattaché à une ancienne
     // société s'ouvre comme les autres, au lieu de renvoyer vers une page qui n'existe plus.
     // Sans ce repli, un dossier introuvable (ou une erreur réseau) laissait l'écran de chargement tourner sans fin.
@@ -323,8 +324,7 @@ export default function ClientSpace() {
 
   const loadAvailable = useCallback(async () => {
     // Tout mois qui a un rapport publié, même si une version plus récente est en préparation côté équipe.
-    const { data } = await supabase.from('dashboards' as any).select('period')
-      .eq('client_id', id).eq('status', 'publie').order('period', { ascending: false });
+    const { data } = await rpc('client_reports', { _client_id: id }).select('period');
     const periods = [...new Set(((data as any[]) ?? []).map((d) => d.period as string))];
     setAvailablePeriods(periods); setPeriodsLoaded(true);
     if (periods.length) {
@@ -345,15 +345,13 @@ export default function ClientSpace() {
     // seule la réponse de la DERNIÈRE requête est retenue (sinon une réponse lente écrase la bonne par null).
     const req = ++dashReq.current;
     // La version publiée la plus récente du mois : un brouillon plus récent ne la masque pas.
-    const { data } = await supabase.from('dashboards' as any).select('*')
-      .eq('client_id', id).eq('period', period).eq('status', 'publie').order('version', { ascending: false }).limit(1).maybeSingle();
+    const { data } = await rpc('client_reports', { _client_id: id, _period: period, _with_html: true }).limit(1);
     if (req !== dashReq.current) return;
-    setDash(data); setDashLoaded(true);
+    setDash(((data as unknown as any[] | null) ?? [])[0] ?? null); setDashLoaded(true);
   }, [id, period]);
 
   const loadFiles = useCallback(async () => {
-    const { data } = await supabase.from('files' as any).select('id, original_name, storage_path, created_at, doc_role')
-      .eq('client_id', id).eq('period', docPeriod).order('created_at', { ascending: false });
+    const { data } = await rpc('client_files', { _client_id: id, _period: docPeriod });
     setFiles(((data as unknown as SentFile[] | null) ?? []));
   }, [id, docPeriod]);
 
@@ -369,8 +367,7 @@ export default function ClientSpace() {
   }, [id]);
 
   const loadTrend = useCallback(async () => {
-    const { data } = await supabase.from('dashboards' as any).select('period, version, data_json')
-      .eq('client_id', id).eq('status', 'publie');
+    const { data } = await rpc('client_reports', { _client_id: id }).select('period, version, data_json');
     setSeries(latestPerPeriod((data as any[]) ?? []).reverse().map((d) => ({ period: d.period, values: Object.fromEntries(TREND_IDS.map((k) => [k, metricById(d.data_json, k)])) })));
   }, [id]);
 
@@ -833,11 +830,11 @@ export default function ClientSpace() {
                   <ul className="mt-4 divide-y rounded-lg border">
                     {files.map((f) => (
                       <li key={f.id} className="text-sm flex items-center gap-2.5 px-3 py-2.5">
-                        {f.doc_role === 'ignore'
+                        {f.ignored
                           ? <MinusCircle className="w-4 h-4 shrink-0 text-muted-foreground" aria-label="Reçu, pas retenu" />
                           : <CheckCircle2 className="w-4 h-4 shrink-0 text-[hsl(var(--good))]" aria-label="Reçu" />}
                         <span className="truncate flex-1 min-w-0">{f.original_name}</span>
-                        {f.doc_role === 'ignore' && <span className="text-xs text-muted-foreground shrink-0">pas retenu pour le rapport</span>}
+                        {f.ignored && <span className="text-xs text-muted-foreground shrink-0">pas retenu pour le rapport</span>}
                         {f.created_at && <span className="text-xs text-muted-foreground font-mono shrink-0">{new Date(f.created_at).toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' })}</span>}
                       </li>
                     ))}

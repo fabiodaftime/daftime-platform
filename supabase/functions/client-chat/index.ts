@@ -6,7 +6,7 @@
 // Body: { client_id: uuid, question: string, history?: {role, content}[] }
 
 import { corsHeaders, json } from "../_shared/cors.ts";
-import { userClient } from "../_shared/supabaseClients.ts";
+import { requireDossierAccess } from "../_shared/guard.ts";
 import { callAnthropic, MODELS, type AnthropicMessage } from "../_shared/anthropic.ts";
 import { latestPerPeriod } from "../_shared/publishedReport.ts";
 
@@ -70,25 +70,23 @@ function figuresToText(periods: { period: string; data: any; html: string }[], c
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
   try {
-    const authHeader = req.headers.get("Authorization") ?? "";
-    if (!authHeader) return json({ error: "Not authenticated" }, 401);
-
-    const supa = userClient(authHeader);
-    const { data: userData, error: authErr } = await supa.auth.getUser();
-    if (authErr || !userData?.user) return json({ error: "Not authenticated" }, 401);
-
     const body = await req.json().catch(() => ({}));
     const client_id: string | undefined = body.client_id;
     const question: string | undefined = (body.question ?? "").toString().trim();
     const history: AnthropicMessage[] = Array.isArray(body.history) ? body.history.slice(-6) : [];
-    if (!client_id || !question) return json({ error: "client_id et question requis" }, 400);
 
-    // RLS appliqué : l'appelant ne lit que SES données. Devise du client.
-    const { data: client } = await supa.from("clients").select("id, name, currency").eq("id", client_id).maybeSingle();
+    // Accès vérifié pour l'appelant (has_client_access), puis lecture avec les droits du serveur : depuis la phase 68,
+    // un compte client ne lit plus directement les lignes du dossier et des rapports (elles portent des notes internes).
+    // Seuls les rapports PUBLIÉS servent de contexte.
+    const guard = await requireDossierAccess(req, client_id);
+    if (!guard.ok) return json({ error: guard.error }, guard.status);
+    if (!client_id || !question) return json({ error: "client_id et question requis" }, 400);
+    const admin = guard.admin;
+    const { data: client } = await admin.from("clients").select("id, name, currency").eq("id", client_id).maybeSingle();
     if (!client) return json({ error: "Accès refusé" }, 403);
 
     // Les 6 derniers mois publiés, chacun dans sa version publiée la plus récente (un brouillon plus récent ne compte pas).
-    const { data: pubs } = await supa
+    const { data: pubs } = await admin
       .from("dashboards")
       .select("id, period, version")
       .eq("client_id", client_id)
@@ -97,7 +95,7 @@ Deno.serve(async (req) => {
       .limit(500);
     const keep = latestPerPeriod((pubs ?? []) as { id: string; period: string; version: number }[]).slice(0, 6).map((d) => d.id);
     const { data: dashes } = keep.length
-      ? await supa.from("dashboards").select("period, data_json, html").in("id", keep).order("period", { ascending: false })
+      ? await admin.from("dashboards").select("period, data_json, html").in("id", keep).eq("client_id", client_id).eq("status", "publie").order("period", { ascending: false })
       : { data: [] };
 
     const periods = (dashes ?? []).map((d: any) => ({ period: d.period, data: d.data_json, html: d.html ?? "" }));
