@@ -2,7 +2,6 @@
 // - Les Excel sont convertis ICI (navigateur, CPU illimité) en CSV normalisé, déposé à côté du fichier :
 //   l'edge runtime n'a que ~2 s de CPU et un gros Excel en consomme à lui seul ~1 s.
 // - Le serveur traite les fichiers PAR LOTS : on relance tant qu'il répond { partial: true }.
-import * as XLSX from 'xlsx';
 import { supabase } from '@/integrations/supabase/client';
 import { invokeFn } from '@/lib/genericApi';
 import { derivedCsvPath, isExcelName, workbookToText } from '../../supabase/functions/_shared/xlsxText';
@@ -22,7 +21,7 @@ export async function prepareExcelFiles(files: FileRow[]): Promise<number> {
     if (existing?.some((o) => o.name === base)) continue;
     const { data: blob, error } = await supabase.storage.from(BUCKET).download(f.storage_path!);
     if (error || !blob) throw new Error(`Téléchargement impossible : ${f.original_name}`);
-    const text = workbookToText(XLSX, new Uint8Array(await blob.arrayBuffer()));
+    const text = workbookToText(await import('xlsx'), new Uint8Array(await blob.arrayBuffer()));
     const up = await supabase.storage.from(BUCKET).upload(dp, new Blob([text], { type: 'text/csv' }), { upsert: true, contentType: 'text/csv' });
     if (up.error) throw up.error;
     n++;
@@ -37,7 +36,7 @@ const TEXTUAL = /\.(csv|tsv|txt|json)$/i;
 export async function analyzeFile(blob: Blob, row: { id: string; original_name: string | null; storage_path: string | null; detected?: DetectedSource | null }, activity?: string): Promise<DetectedSource> {
   const name = row.original_name ?? '';
   let text = '';
-  if (isExcelName(name)) text = workbookToText(XLSX, new Uint8Array(await blob.arrayBuffer()));
+  if (isExcelName(name)) text = workbookToText(await import('xlsx'), new Uint8Array(await blob.arrayBuffer()));
   else if (TEXTUAL.test(name) && blob.size < 30_000_000) text = await blob.text();
   // Une nature déjà décidée à la main ou par l'IA n'est jamais écrasée par une nouvelle détection.
   const det = keepKind(detectSource(name, text, activity || undefined), row.detected);

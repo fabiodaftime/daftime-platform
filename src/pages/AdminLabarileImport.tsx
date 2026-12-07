@@ -11,6 +11,9 @@ import { toast } from 'sonner';
 import { supabase } from '@/integrations/supabase/client';
 import { parseLabarileFile, toMonthlyCostsTs, type ParseResult, type ParsedMonth } from '@/components/dashboard/labarile/parseLabarileFile';
 import { CATEGORY_LABELS, type LabarileCategory } from '@/components/dashboard/labarile/LabarileMapping';
+import { loadLegacyFonts } from '@/lib/legacyFonts';
+
+loadLegacyFonts(); // polices propres à cet ancien rapport
 
 const MONTH_LABELS = ['JAN','FÉV','MAR','AVR','MAI','JUN','JUL','AOÛ','SEP','OCT','NOV','DÉC'];
 

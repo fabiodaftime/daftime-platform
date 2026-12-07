@@ -14,6 +14,9 @@ import { BocuseRatiosSection } from '@/components/dashboard/bocuse/BocuseRatiosS
 import { BocuseAnalysisSection } from '@/components/dashboard/bocuse/BocuseAnalysisSection';
 import { BocuseExpenseTable } from '@/components/dashboard/bocuse/BocuseExpenseTable';
 import { BocuseMonthlySummary } from '@/components/dashboard/bocuse/BocuseMonthlySummary';
+import { loadLegacyFonts } from '@/lib/legacyFonts';
+
+loadLegacyFonts(); // polices propres à cet ancien rapport
 
 interface Company {
   id: string;

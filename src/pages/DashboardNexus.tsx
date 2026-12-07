@@ -10,6 +10,9 @@ import { NexusSpyTab } from '@/components/dashboard/nexus/NexusSpyTab';
 import { NexusCommentTab } from '@/components/dashboard/nexus/NexusCommentTab';
 import { NexusHoldingTab } from '@/components/dashboard/nexus/NexusHoldingTab';
 import './DashboardPCGroup.css';
+import { loadLegacyFonts } from '@/lib/legacyFonts';
+
+loadLegacyFonts(); // polices propres à cet ancien rapport
 
 const tabs = [
   { id: 'overview', icon: '📊', label: 'Vue Groupe' },

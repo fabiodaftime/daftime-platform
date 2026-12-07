@@ -22,6 +22,9 @@ import { EmptyConfigState } from '@/components/dashboard/pcgroup/config/EmptyCon
 import { buildHeaderSubtitle } from '@/components/dashboard/pcgroup/pcGroupHeaderLabels';
 import { useEntityInputs } from '@/lib/entityInputs/hooks';
 import './DashboardPCGroup.css';
+import { loadLegacyFonts } from '@/lib/legacyFonts';
+
+loadLegacyFonts(); // polices propres à cet ancien rapport
 
 const tabs = [
   { id: 'overview', icon: '📊', label: 'Vue Groupe' },
