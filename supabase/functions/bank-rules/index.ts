@@ -1,13 +1,14 @@
 // ⑦ bank-rules — revue des CONTREPARTIES bancaires d'un dossier (panneau « Contreparties »).
 // Valide / corrige / écarte les propositions de l'IA et gère les règles (contrepartie → catégorie),
-// valables pour tous les mois. Nouvelle version du contexte à chaque modification (historique conservé).
+// valables pour tous les mois. Nouvelle version du contexte à chaque modification (historique conservé), calculée sur
+// la fiche relue juste avant d'écrire : seules les trois clés des règles changent (contextWrite.ts).
 // « share » : pousse une règle dans le dictionnaire GLOBAL (acteur dont la nature est la même partout).
 //
 // Body: { client_id, ops: [{ op: "accept"|"set"|"reject"|"delete"|"share", match, category?, label? }] }
 
 import { corsHeaders, json } from "../_shared/cors.ts";
 import { forbidClient, requireStaff } from "../_shared/guard.ts";
-import { insertVersion } from "../_shared/versioning.ts";
+import { setKeys, writeContext } from "../_shared/contextWrite.ts";
 import { applyRuleOps, CP_CATEGORIES, normMatch, type RuleOp, type RuleState } from "../_shared/counterparties.ts";
 
 Deno.serve(async (req) => {
@@ -23,15 +24,9 @@ Deno.serve(async (req) => {
     if (!client_id || !ops.length) return json({ error: "client_id et ops requis" }, 400);
     const forbidden = await forbidClient(guard, client_id); if (forbidden) return forbidden;
 
-    const { data: ctx } = await admin.from("contexts").select("data").eq("client_id", client_id).eq("is_current", true).maybeSingle();
-    const data = { ...((ctx?.data as Record<string, unknown>) ?? {}) } as Record<string, unknown> & RuleState;
-
     const local = ops.filter((o): o is RuleOp => o.op !== "share");
     const shared = ops.filter((o) => o.op === "share" && normMatch(o.match ?? "").length >= 3 && (CP_CATEGORIES as readonly string[]).includes(String(o.category)));
-    if (local.length) {
-      const next = applyRuleOps(data, local);
-      await insertVersion(admin, "contexts", { client_id }, { data: { ...data, ...next }, created_by: user.id });
-    }
+    if (local.length) await writeContext(admin, client_id, (fresh) => setKeys(applyRuleOps(fresh as RuleState, local)), { createdBy: user.id });
     for (const s of shared) {
       const match = normMatch(s.match);
       await admin.from("std_counterparties").upsert({ match, category: s.category, label: s.label ?? null, source: "staff", confidence: 1, updated_at: new Date().toISOString() }, { onConflict: "match" });

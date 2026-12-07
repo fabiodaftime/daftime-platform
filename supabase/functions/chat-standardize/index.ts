@@ -15,7 +15,7 @@
 import { corsHeaders, json } from "../_shared/cors.ts";
 import { forbidClient, requireStaff } from "../_shared/guard.ts";
 import { callAnthropicTool, MODELS, type AnthropicMessage } from "../_shared/anthropic.ts";
-import { insertVersion } from "../_shared/versioning.ts";
+import { writeContext, type ContextOp } from "../_shared/contextWrite.ts";
 import { engineValue, recordDecisions, rowOf } from "../_shared/decisions.ts";
 import { mergeBankAnchors, mergeCostParam } from "../_shared/connectorWrites.ts";
 import { readClientFiles, filesToContentBlocks } from "../_shared/readFiles.ts";
@@ -134,11 +134,9 @@ Deno.serve(async (req) => {
     }>({ model: MODELS.quality, system: SYSTEM, messages: [...history, { role: "user", content } as AnthropicMessage], tool: TOOL, max_tokens: 2000, signal: AbortSignal.timeout(120_000) });
     if (!input) return json({ error: "Réponse du modèle inexploitable — reformule ta réponse." }, 502);
 
-    // 1) Règles bancaires et dépenses publicitaires → nouvelle version du CONTEXTE (tous les mois en profitent) ;
-    //    corrections de chiffres → journal des décisions du mois (month_decisions).
-    const ctxData = { ...((ctx?.data as Record<string, unknown>) ?? {}) } as Record<string, unknown> & {
-      bank_rules?: { match: string; category: string; label?: string; source?: string; amount?: number }[];
-    };
+    // 1) Règles bancaires et dépenses publicitaires → nouvelle version du CONTEXTE (tous les mois en profitent), calculée
+    //    sur la fiche relue au moment d'écrire, clé par clé (contextWrite.ts) : une règle validée ou une lecture faite
+    //    pendant la réponse de l'IA n'est plus effacée. Corrections de chiffres → journal des décisions du mois.
     const rules = (input.bank_rules ?? []).filter((r) => r.match?.trim() && (CATEGORIES as readonly string[]).includes(r.category))
       .map((r) => ({ match: r.match.trim().toLowerCase(), category: r.category, ...(r.label ? { label: r.label } : {}) }));
     const anchors = (input.bank_anchors ?? []).filter((a) => a.account?.trim() && /^\d{4}-\d{2}-\d{2}$/.test(a.date) && isFinite(a.balance));
@@ -154,25 +152,32 @@ Deno.serve(async (req) => {
     const pspRates = (input.psp_rates ?? []).filter((r) => r.psp?.trim() && typeof r.pct === "number" && r.pct >= 0 && r.pct < 20 && (r.fixed == null || (r.fixed >= 0 && r.fixed < 5)));
     const adsSpend = (input.ads_spend ?? []).filter((a) => /^\d{4}-\d{2}-01$/.test(a.period) && a.platform?.trim() && typeof a.amount === "number" && isFinite(a.amount) && a.amount >= 0);
     if (body.dry_run) return json({ ok: true, dry_run: true, summary: input.summary ?? "", rules, anchors, psp_rates: pspRates, ads_spend: adsSpend, overrides, usage });
-    if (adsSpend.length) {
-      const cur = { ...((ctxData as { ads_spend?: Record<string, { platforms: Record<string, number>; source: string; cv?: Record<string, number> }> }).ads_spend ?? {}) };
-      for (const a of adsSpend) {
-        const e = cur[a.period] ?? { platforms: {}, source: a.source?.trim() || "dépense des plateformes" };
-        const cv = typeof a.attributed_revenue === "number" && a.attributed_revenue > 0 ? { ...(e.cv ?? {}), [a.platform.trim()]: a.attributed_revenue } : e.cv;
-        cur[a.period] = { platforms: { ...e.platforms, [a.platform.trim()]: a.amount }, source: a.source?.trim() || e.source, ...(cv ? { cv } : {}) };
-      }
-      (ctxData as { ads_spend?: unknown }).ads_spend = cur;
-    }
     if (rules.length || adsSpend.length) {
-      // Décision du conseiller → règle « staff » (prime sur une règle IA) ; la proposition IA couverte disparaît.
-      // Clé = libellé + montant éventuel : une règle « au montant » n'est pas écrasée par la règle générale.
-      const byMatch = new Map((ctxData.bank_rules ?? []).map((r) => [`${r.match.toLowerCase()}|${r.amount ?? ""}`, r]));
-      for (const r of rules) byMatch.set(`${r.match}|`, { ...r, source: "staff" });
-      ctxData.bank_rules = [...byMatch.values()];
-      const props = (ctxData as { bank_rule_proposals?: { match: string }[] }).bank_rule_proposals;
-      if (props?.length) (ctxData as { bank_rule_proposals?: { match: string }[] }).bank_rule_proposals =
-        props.filter((p) => !rules.some((r) => p.match.includes(r.match) || r.match.includes(p.match)));
-      await insertVersion(admin, "contexts", { client_id }, { data: ctxData, created_by: user.id });
+      type Rule = { match: string; category: string; label?: string; source?: string; amount?: number };
+      type Ads = { platforms: Record<string, number>; source: string; cv?: Record<string, number> };
+      await writeContext(admin, client_id, (fresh) => {
+        const ops: ContextOp[] = [];
+        if (adsSpend.length) {
+          // Dépense publicitaire : un mois à la fois, ajoutée à ce que la fiche contient déjà pour ce mois.
+          const cur = { ...((fresh.ads_spend as Record<string, Ads> | undefined) ?? {}) };
+          for (const a of adsSpend) {
+            const e = cur[a.period] ?? { platforms: {}, source: a.source?.trim() || "dépense des plateformes" };
+            const cv = typeof a.attributed_revenue === "number" && a.attributed_revenue > 0 ? { ...(e.cv ?? {}), [a.platform.trim()]: a.attributed_revenue } : e.cv;
+            cur[a.period] = { platforms: { ...e.platforms, [a.platform.trim()]: a.amount }, source: a.source?.trim() || e.source, ...(cv ? { cv } : {}) };
+          }
+          for (const p of new Set(adsSpend.map((a) => a.period))) ops.push({ path: ["ads_spend", p], value: cur[p] });
+        }
+        if (rules.length) {
+          // Décision du conseiller → règle « staff » (prime sur une règle IA) ; la proposition IA couverte disparaît.
+          // Clé = libellé + montant éventuel : une règle « au montant » n'est pas écrasée par la règle générale.
+          const byMatch = new Map(((fresh.bank_rules as Rule[] | undefined) ?? []).map((r) => [`${r.match.toLowerCase()}|${r.amount ?? ""}`, r]));
+          for (const r of rules) byMatch.set(`${r.match}|`, { ...r, source: "staff" });
+          ops.push({ path: ["bank_rules"], value: [...byMatch.values()] });
+          const props = fresh.bank_rule_proposals as { match: string }[] | undefined;
+          if (props?.length) ops.push({ path: ["bank_rule_proposals"], value: props.filter((p) => !rules.some((r) => p.match.includes(r.match) || r.match.includes(p.match))) });
+        }
+        return ops;
+      }, { createdBy: user.id });
     }
     if (overrides.length) {
       // Une décision par chiffre, signée, avec la valeur que le moteur retenait seul pour ce mois à cet instant : si une

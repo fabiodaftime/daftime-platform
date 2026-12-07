@@ -11,7 +11,7 @@
 import { corsHeaders, json } from "../_shared/cors.ts";
 import { forbidClient, requireStaff } from "../_shared/guard.ts";
 import { callAnthropic, callAnthropicSearch, extractJson, MODELS } from "../_shared/anthropic.ts";
-import { insertVersion } from "../_shared/versioning.ts";
+import { writeContext, type ContextOp } from "../_shared/contextWrite.ts";
 import { DOC_CAP, ESTABLISHMENT, sourceEntry, updateContextFromText } from "../_shared/contextDoc.ts";
 import { fetchSite, normalizeUrl } from "../_shared/web.ts";
 
@@ -64,8 +64,9 @@ Deno.serve(async (req) => {
     if (!client) return json({ error: "client introuvable" }, 404);
     const { data: curRow } = await admin.from("contexts").select("data").eq("client_id", client_id).eq("is_current", true).maybeSingle();
     const cur = ((curRow?.data as Ctx | null) ?? {}) as Ctx;
-    const history = (Array.isArray(cur.context_sources) ? cur.context_sources : []) as Ctx[];
-    let next: Ctx; let usage: unknown; let summary = "";
+    // Ce qui change dans la fiche : une clé (site ou web) et la liste des sources, écrites sur la fiche relue au moment
+    // d'écrire (contextWrite.ts) ; le reste n'est pas recopié et ne peut donc pas être effacé par cette lecture.
+    let ops: ContextOp[]; let usage: unknown; let summary = "";
 
     if (body.url) {
       // ── SITE WEB du client ──
@@ -77,8 +78,8 @@ Deno.serve(async (req) => {
         messages: [{ role: "user", content: `Entreprise : ${(client as { name?: string }).name ?? ""}\n\n${pages.map((p) => `=== PAGE ${p.url} ===\n${p.text}`).join("\n\n").slice(0, 60_000)}` }] });
       usage = res.usage;
       const site = extractJson<Ctx>(res.text);
-      next = { ...cur, site: { ...site, url, pages: pages.map((p) => p.url), fetched_at: new Date().toISOString() },
-        context_sources: [...history.filter((s) => s.type !== "site"), sourceEntry("site", url, { pages: pages.length })] };
+      ops = [{ path: ["site"], value: { ...site, url, pages: pages.map((p) => p.url), fetched_at: new Date().toISOString() } },
+        { path: ["context_sources"], append: sourceEntry("site", url, { pages: pages.length }), drop: { type: "site" } }];
       summary = `Site lu (${pages.length} page${pages.length > 1 ? "s" : ""}).`;
     } else if (body.search === true) {
       // ── RECHERCHE WEB sur le nom du client ──
@@ -95,8 +96,8 @@ Deno.serve(async (req) => {
         user: `Entreprise à rechercher : « ${name} »\n${hints}` });
       usage = res.usage;
       const web = extractJson<Ctx>(res.text);
-      next = { ...cur, web: { ...web, query: name, searched_at: new Date().toISOString(), pages: res.sources.slice(0, 20) },
-        context_sources: [...history.filter((s) => s.type !== "web"), sourceEntry("web", `Recherche « ${name} »`, { pages: res.sources.length })] };
+      ops = [{ path: ["web"], value: { ...web, query: name, searched_at: new Date().toISOString(), pages: res.sources.slice(0, 20) } },
+        { path: ["context_sources"], append: sourceEntry("web", `Recherche « ${name} »`, { pages: res.sources.length }), drop: { type: "web" } }];
       const n = Array.isArray(web.findings) ? web.findings.length : 0;
       summary = n ? `${n} information${n > 1 ? "s" : ""} trouvée${n > 1 ? "s" : ""} sur le web.` : "Rien de sûr trouvé sur le web pour ce nom.";
     } else {
@@ -120,7 +121,7 @@ Deno.serve(async (req) => {
         summary: r.truncated ? `Contexte mis à jour. Attention : le texte dépasse ${DOC_CAP.toLocaleString("fr-FR")} caractères, la fin n'a pas été lue.` : "Contexte mis à jour." });
     }
 
-    const saved = await insertVersion(admin, "contexts", { client_id }, { source_file_id: file_id ?? null, data: next, created_by: user.id });
+    const saved = await writeContext(admin, client_id, () => ops, { createdBy: user.id, sourceFileId: file_id ?? null });
     return json({ ok: true, context: saved, usage, summary });
   } catch (e) {
     console.error("extract-context:", e);

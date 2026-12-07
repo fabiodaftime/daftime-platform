@@ -3,7 +3,7 @@
 
 import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { callAnthropic, extractJson, MODELS } from "./anthropic.ts";
-import { insertVersion } from "./versioning.ts";
+import { writeContext } from "./contextWrite.ts";
 
 export const ESTABLISHMENT = `"establishment": { // UNIQUEMENT ce qui est dit explicitement, sinon omets la clé
     "seats": nombre de places assises, "open_days_per_week": jours d'ouverture par semaine,
@@ -43,20 +43,22 @@ export const sourceEntry = (type: string, label: string, extra: Ctx = {}) => ({ 
 /** Un texte très long est lu en entier jusqu'à cette taille ; au-delà, l'appelant prévient le conseiller. */
 export const DOC_CAP = 300_000;
 
-/** Met à jour la fiche de contexte d'un client à partir d'un texte, et l'enregistre comme nouvelle version. Le reste du
- *  contexte (site, recherche web, règles bancaires, corrections…) est conservé tel quel. */
+/** Met à jour la fiche de contexte d'un client à partir d'un texte, et l'enregistre comme nouvelle version. Seuls le
+ *  résumé, les champs et la liste des sources changent, sur la fiche relue au moment d'écrire : le reste (site,
+ *  recherche web, règles bancaires…) est conservé, même s'il a changé pendant la lecture du texte (contextWrite.ts). */
 export async function updateContextFromText(admin: SupabaseClient, o: {
   client_id: string; text: string; label: string; userId?: string | null; fileId?: string | null;
   source?: { type: string; extra?: Ctx };
 }): Promise<{ context: Record<string, unknown>; usage: unknown; truncated: boolean }> {
   const { data: curRow } = await admin.from("contexts").select("data").eq("client_id", o.client_id).eq("is_current", true).maybeSingle();
   const cur = ((curRow?.data as Ctx | null) ?? {}) as Ctx;
-  const history = (Array.isArray(cur.context_sources) ? cur.context_sources : []) as Ctx[];
   const res = await callAnthropic({ model: MODELS.fast, system: DOC_SYSTEM(readable(cur)), max_tokens: 6000,
     messages: [{ role: "user", content: o.text.slice(0, DOC_CAP) }] });
   const doc = extractJson<Ctx>(res.text);
-  const next = { ...cur, summary: doc.summary ?? cur.summary, fields: doc.fields ?? cur.fields,
-    context_sources: [...history, sourceEntry(o.source?.type ?? "document", o.label, { chars: o.text.length, ...(o.source?.extra ?? {}) })].slice(-20) };
-  const context = await insertVersion(admin, "contexts", { client_id: o.client_id }, { source_file_id: o.fileId ?? null, data: next, created_by: o.userId ?? null });
+  const context = (await writeContext(admin, o.client_id, () => [
+    ...(doc.summary != null ? [{ path: ["summary"], value: doc.summary }] : []),
+    ...(doc.fields != null ? [{ path: ["fields"], value: doc.fields }] : []),
+    { path: ["context_sources"], append: sourceEntry(o.source?.type ?? "document", o.label, { chars: o.text.length, ...(o.source?.extra ?? {}) }), keep: 20 },
+  ], { createdBy: o.userId ?? null, sourceFileId: o.fileId ?? null })) ?? {};
   return { context, usage: res.usage, truncated: o.text.length > DOC_CAP };
 }

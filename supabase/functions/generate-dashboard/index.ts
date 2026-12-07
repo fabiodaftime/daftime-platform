@@ -10,6 +10,7 @@ import { feedbackGuidance, type FeedbackRow } from "../_shared/calls.ts";
 import { forbidClient, requireStaff } from "../_shared/guard.ts";
 import { callAnthropic, extractJson, MODELS } from "../_shared/anthropic.ts";
 import { insertVersion } from "../_shared/versioning.ts";
+import { writeContext } from "../_shared/contextWrite.ts";
 import { busyMessage, engineTrace, generationFailure, standardizedMismatch, tokensOf, type AiCall } from "../_shared/generation.ts";
 import { renderDashboardWithFx, type DashPlan, type Metric, type Widget } from "../_shared/dashboardRender.ts";
 import { qualifyReading, reliabilityBrief, reportReliability } from "../_shared/reliability.ts";
@@ -738,15 +739,12 @@ ARGENT AVANCÉ CE MOIS (fait) ET LEVIERS DE DÉCALAGE (hypothèse : +30 j de dé
         standardized_data_id: sd.id, html, data_json: clientData, status: "draft_ia", created_by: user.id,
       });
       // Adaptation au dossier (dont les demandes NON servies) : note ÉQUIPE dans le contexte du dossier —
-      // jamais dans data_json, que l'espace client peut lire.
+      // jamais dans data_json, que l'espace client peut lire. Seule la note de ce mois est écrite, sur la fiche relue
+      // au moment d'écrire (contextWrite.ts) : une nouvelle version, le reste de la fiche intact.
       if (tailoring.source !== "aucune") {
         try {
-          const { data: cr } = await admin.from("contexts").select("id, data").eq("client_id", client_id).eq("is_current", true).maybeSingle();
-          if (cr) {
-            const cd = (cr.data ?? {}) as Record<string, unknown>;
-            const dt = { ...((cd.dashboard_tailoring as Record<string, unknown>) ?? {}), [period!]: { ...tailoring, at: new Date().toISOString() } };
-            await admin.from("contexts").update({ data: { ...cd, dashboard_tailoring: dt } }).eq("id", cr.id);
-          }
+          await writeContext(admin, client_id, (fresh) => (Object.keys(fresh).length
+            ? [{ path: ["dashboard_tailoring", period!], value: { ...tailoring, at: new Date().toISOString() } }] : null), { createdBy: user.id });
         } catch (e) { console.warn("note d'adaptation non enregistrée", e instanceof Error ? e.message : String(e)); }
       }
       await admin.from("dashboard_status_history").insert({
