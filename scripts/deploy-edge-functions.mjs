@@ -29,11 +29,11 @@ const FN_DIR = path.join(ROOT, "supabase", "functions");
 
 // slug → verify_jwt (relevé en prod). Absent = jamais déployé par ce script.
 const PLATFORM = {
-  "generate-dashboard": true, "standardize-data": true, "chat-standardize": true, "chat-iterate": true,
-  "extract-context": true, "extract-brand": true, "client-chat": true, "template-recompute": true,
-  "distill-feedback": true, "restyle-dashboard": true, "dashboard-chat": true, "map-sku-costs": true, "bank-rules": true, "shopify-sync": true,
+  "generate-dashboard": true, "standardize-data": true, "chat-standardize": true,
+  "extract-context": true, "extract-brand": true, "client-chat": true,
+  "restyle-dashboard": true, "dashboard-chat": true, "map-sku-costs": true, "bank-rules": true, "shopify-sync": true,
   "pennylane-sync": true, "client-access": true, "shopify-install": false, "shopify-compliance": false, // appels Shopify / marchand sans compte Daftime : signature Shopify vérifiée dans le code
-  "nango-connect-session": true, "nango-webhook": false, "ingest-records": false, "flow-map": true,
+  "nango-connect-session": true, "nango-webhook": false, "flow-map": true,
   "client-invite-accept": false, // lien d'invitation client ouvert SANS session : jeton Daftime vérifié dans le code
   "lead-intake": false, // rendez-vous cal.com transmis par Make au suivi commercial : jeton d'intégration vérifié dans le code
   "meta-ads-sync": true, // suivi des publicités Meta (équipe connectée, super admin pour le jeton) : phase 56
@@ -54,6 +54,9 @@ const PLATFORM = {
   "foodics-connect": true, "foodics-sync": true, // caisse Foodics branchée en direct (hors Nango), jeton dans Supabase Vault : phase 62
   "stripe-advisory-webhook": false, // paiements Stripe du compte Daftime Advisory : signature Stripe-Signature vérifiée dans le code (phase 60)
 };
+// Retirées du dépôt le 7 déc. 2026 (chantier « ménage », audit de production C54) : chat-iterate, distill-feedback,
+// template-recompute, ingest-records. Plus aucun écran ni scénario ne les appelait. Leur déploiement est resté en
+// place en prod (on ne supprime jamais une fonction déployée sans l'accord de Fabio) : ce script ne les touche plus.
 const FORBIDDEN = new Set(["sync-gsheet-to-inputs"]);
 
 const args = process.argv.slice(2);

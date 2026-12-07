@@ -33,7 +33,7 @@ Commandes utiles :
 
 `verify_jwt` (« la fonction exige-t-elle une session connectée ? ») :
 - La source est la liste blanche de `scripts/deploy-edge-functions.mjs`, avec la raison de chaque réglage.
-- `supabase/config.toml` en porte la copie exacte, vérifiée par `--check`. Un déploiement à la main avec la CLI Supabase (`supabase functions deploy <nom>`) garde donc les 13 adresses publiques ouvertes.
+- `supabase/config.toml` en porte la copie exacte, vérifiée par `--check`. Un déploiement à la main avec la CLI Supabase (`supabase functions deploy <nom>`) garde donc les 12 adresses publiques ouvertes.
 - **Toujours nommer la fonction.** Le backend est partagé avec la prod Lovable, et `sync-gsheet-to-inputs` lui appartient.
 - Une nouvelle fonction doit être ajoutée à la liste blanche **et** à `config.toml`, sinon `--check` échoue.
 
