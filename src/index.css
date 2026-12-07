@@ -44,19 +44,6 @@
 
     --radius: 0.6rem;
 
-    /* Financial Dashboard specific - Daftime dark theme */
-    --dashboard-bg: 220 55% 10%;
-    --dashboard-card: 220 50% 14%;
-    --dashboard-card-hover: 220 45% 18%;
-    --dashboard-border: 220 40% 22%;
-    --dashboard-text: 35 30% 92%;
-    --dashboard-text-muted: 220 15% 55%;
-    
-    /* KPI Colors */
-    --kpi-positive: 142 70% 45%;
-    --kpi-negative: 0 72% 51%;
-    --kpi-neutral: 220 10% 55%;
-    
     /* Chart Colors */
     --chart-blue: 210 80% 55%;
     --chart-gold: 40 55% 55%;
@@ -74,51 +61,6 @@
     --sidebar-border: 220 40% 22%;
     --sidebar-ring: 40 55% 55%;
 
-    /* Bocuse Theme Colors */
-    --bocuse-blue: 232 100% 22%;
-    --bocuse-dark: 232 100% 15%;
-    --bocuse-darker: 232 100% 10%;
-    --bocuse-light: 232 80% 29%;
-    --bocuse-medium: 232 90% 21%;
-    --bocuse-card: 232 85% 24%;
-    --bocuse-red: 0 100% 49%;
-    --bocuse-gray: 225 24% 72%;
-
-    /* Labarile Theme Colors */
-    --labarile-primary: 180 40% 75%;
-    --labarile-primary-dark: 180 42% 54%;
-    --labarile-primary-light: 180 45% 85%;
-    --labarile-ice1: 180 50% 93%;
-    --labarile-ice2: 180 55% 86%;
-    --labarile-text: 0 0% 7%;
-    --labarile-text-secondary: 0 0% 20%;
-    --labarile-muted: 0 0% 40%;
-    --labarile-light-gray: 0 0% 96%;
-    --labarile-border: 0 0% 88%;
-    --labarile-success: 160 50% 52%;
-    --labarile-warning: 15 75% 64%;
-    --labarile-white: 0 0% 100%;
-
-    /* Richissime Theme Colors */
-    --richissime-gold: 40 50% 58%;
-    --richissime-gold-dark: 40 41% 48%;
-    --richissime-gold-light: 40 50% 65%;
-    --richissime-gold-pale: 40 45% 91%;
-    --richissime-navy: 220 47% 20%;
-    --richissime-navy-dark: 220 55% 12%;
-    --richissime-navy-light: 220 40% 28%;
-    --richissime-cream: 40 30% 97%;
-    --richissime-text: 215 25% 27%;
-    --richissime-muted: 215 15% 47%;
-    --richissime-border: 35 20% 89%;
-    --richissime-success: 160 55% 36%;
-    --richissime-success-light: 152 76% 91%;
-    --richissime-warning: 16 62% 50%;
-    --richissime-warning-light: 28 93% 87%;
-    --richissime-danger: 0 72% 51%;
-    --richissime-danger-light: 0 93% 94%;
-    --richissime-info: 217 91% 60%;
-    --richissime-info-light: 214 95% 93%;
   }
 
   .dark {
@@ -170,25 +112,6 @@
     @apply bg-background text-foreground;
     font-family: 'Poppins', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   }
-}
-
-/* Custom scrollbar for dashboard */
-.dashboard-scrollbar::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-
-.dashboard-scrollbar::-webkit-scrollbar-track {
-  background: hsl(var(--dashboard-bg));
-}
-
-.dashboard-scrollbar::-webkit-scrollbar-thumb {
-  background: hsl(var(--dashboard-border));
-  border-radius: 3px;
-}
-
-.dashboard-scrollbar::-webkit-scrollbar-thumb:hover {
-  background: hsl(var(--dashboard-text-muted));
 }
 
 /* ============================================================================================

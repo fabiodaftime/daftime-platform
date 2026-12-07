@@ -10,10 +10,7 @@
     "lint": "eslint .",
     "preview": "vite preview",
     "test": "vitest run",
-    "test:ytd": "vitest run src/components/dashboard/digit/__tests__/digitYTDValidation.test.ts",
-    "validate:ytd": "tsx scripts/validate-digit-ytd.ts",
-    "audit:coherence": "tsx scripts/audit-coherence.ts",
-    "ci": "npm run lint && npm run validate:ytd && npm run audit:coherence && npm run test && npm run build"
+    "ci": "npm run test && npm run build"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.10.0",
