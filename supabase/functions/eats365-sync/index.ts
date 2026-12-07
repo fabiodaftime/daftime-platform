@@ -12,6 +12,7 @@ import { corsHeaders, json } from "../_shared/cors.ts";
 import { requireDossierAccess } from "../_shared/guard.ts";
 import { pendingMonths } from "../_shared/posFacts.ts";
 import { recalcPosMonths } from "../_shared/posMonths.ts";
+import { clientTimeZone, monthStartLocal, type ZoneClient } from "../_shared/clientZone.ts";
 import { businessDate, checkSale, dayStartMinutes, EATS365_SOURCE, SALES_PAGE, saleToRow, type PosSaleRow, type Sale } from "../_shared/eats365.ts";
 import { Eats365Error, eats365Configured, eats365Post, eats365Restaurant } from "../_shared/eats365Api.ts";
 
@@ -35,10 +36,12 @@ Deno.serve(async (req) => {
     const code: string = conn.external_account_id;
 
     const info = await eats365Restaurant(code);
-    const timeZone = info.timezone ?? "Asia/Hong_Kong";
+    // Fuseau : celui fixé au dossier, sinon celui du restaurant dans Eats365, sinon celui du pays du dossier.
+    const { data: client } = await admin.from("clients").select("currency, location, timezone").eq("id", client_id).maybeSingle();
+    const timeZone = clientTimeZone(client as ZoneClient, info.timezone);
     const dayStart = dayStartMinutes(info.periods);
     const now = new Date();
-    const oldest = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 13, 1)).toISOString().slice(0, 10);
+    const oldest = monthStartLocal(now, timeZone, 13);
 
     // Lecture par lots depuis le dernier numéro de version lu.
     const cursor = (conn.sync_cursor as { after?: number; pending?: string[] } | null) ?? {};
@@ -73,10 +76,10 @@ Deno.serve(async (req) => {
 
     // Mois touchés et mois en attente → recalcul depuis les ventes rangées (une vente modifiée a remplacé l'ancienne).
     const months = pendingMonths(cursor.pending, touched, oldest);
-    const { facts, currency, factor } = await recalcPosMonths(admin, { client_id, source: EATS365_SOURCE, doc: `eats365:${code}`, months, currency: info.currency ?? null });
+    const { facts, currency, factors } = await recalcPosMonths(admin, { client_id, source: EATS365_SOURCE, doc: `eats365:${code}`, months, currency: info.currency ?? null });
     // Recalcul réussi : plus rien en attente, l'erreur éventuelle d'une synchro précédente peut s'effacer.
     await admin.from("src_connections").update({ sync_cursor: { after, pending: [] }, last_synced_at: new Date().toISOString(), last_error: null }).eq("id", conn.id);
-    return json({ ok: true, more, read, months, facts, currency, factor, checks, day_start: dayStart, time_zone: timeZone, today: businessDate(Date.now(), timeZone, dayStart) });
+    return json({ ok: true, more, read, months, facts, currency, factors, checks, day_start: dayStart, time_zone: timeZone, today: businessDate(Date.now(), timeZone, dayStart) });
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     console.error("eats365-sync:", msg);

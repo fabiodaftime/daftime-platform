@@ -8,7 +8,8 @@
 
 import { corsHeaders, json } from "../_shared/cors.ts";
 import { requireDossierAccess } from "../_shared/guard.ts";
-import { ratesToReporting } from "../_shared/fx.ts";
+import { monthFactors } from "../_shared/fx.ts";
+import { clientTimeZone } from "../_shared/clientZone.ts";
 import { replaceFacts } from "../_shared/connectorWrites.ts";
 import { aggregateByMonth, FOODICS_SOURCE, foodicsFacts, foodicsHosts, foodicsWindow, type FoodicsEnv, type ReportRow } from "../_shared/foodics.ts";
 
@@ -56,14 +57,15 @@ Deno.serve(async (req) => {
     if (te || !token) return json({ error: "Jeton Foodics introuvable : reconnecte la caisse." }, 409);
 
     const hosts = foodicsHosts(ENV);
-    const { data: client } = await admin.from("clients").select("currency").eq("id", client_id).maybeSingle();
+    const { data: client } = await admin.from("clients").select("currency, location, timezone").eq("id", client_id).maybeSingle();
     const reporting: string = (client as { currency?: string } | null)?.currency ?? "EUR";
+    const timeZone = clientTimeZone(client as { currency?: string; location?: string; timezone?: string } | null);
     // Devise de l'établissement (réglages Foodics) ; à défaut, celle du dossier.
     let currency = reporting;
     try { const s = await foodics(`${hosts.api}/v5/settings`, token as string); currency = String((s.data as { business_currency?: string } | undefined)?.business_currency ?? s.business_currency ?? reporting).toUpperCase(); }
     catch (e) { console.warn("foodics settings :", e instanceof Error ? e.message : String(e)); }
 
-    const win = foodicsWindow(new Date(), conn.last_synced_at, body.from);
+    const win = foodicsWindow(new Date(), conn.last_synced_at, body.from, timeZone);
     const rows: ReportRow[] = [];
     for (let page = 1; page <= MAX_PAGES; page++) {
       const res = await foodics(`${hosts.reports}/v2/sales-by-order-type`, token as string, {
@@ -76,21 +78,16 @@ Deno.serve(async (req) => {
     }
     const byMonth = aggregateByMonth(rows);
 
-    let factor = 1;
-    if (currency !== reporting) {
-      const months = Object.keys(byMonth).sort();
-      const fx = await ratesToReporting(months[months.length - 1] ?? win.to, reporting);
-      const f = fx.factor[currency];
-      if (!f) throw new Error(`Pas de taux de change ${currency} → ${reporting} : chiffres non enregistrés.`);
-      factor = f;
-    }
-    const facts = foodicsFacts(byMonth, { client_id, business: conn.external_account_id ?? "foodics", factor });
+    // Taux de CHAQUE mois (jamais celui du dernier mois pour toute la période) ; sans taux fiable, rien n'est écrit.
+    const fx = await monthFactors(Object.keys(byMonth), currency, reporting);
+    if (fx.problem) throw new Error(fx.problem);
+    const facts = foodicsFacts(byMonth, { client_id, business: conn.external_account_id ?? "foodics", factor: fx.factorOf });
     // Remplacement « tout ou rien » des mois lus : une valeur revenue à zéro (livraison, couverts…) ou un mois sans
     // activité perd ses anciens chiffres.
     await replaceFacts(admin, { client_id, source: FOODICS_SOURCE, from: win.from, rows: facts });
     await admin.from("src_connections").update({ last_synced_at: new Date().toISOString(), last_error: null }).eq("id", conn.id);
     const months = [...new Set(facts.map((f) => f.period))].sort();
-    return json({ ok: true, months, facts: facts.length, rows: rows.length, currency, factor, from: win.from, to: win.to });
+    return json({ ok: true, months, facts: facts.length, rows: rows.length, currency, factors: fx.factors, time_zone: timeZone, from: win.from, to: win.to });
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     console.error("foodics-sync:", msg);

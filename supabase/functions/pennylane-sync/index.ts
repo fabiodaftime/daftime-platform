@@ -10,6 +10,7 @@ import { corsHeaders, json } from "../_shared/cors.ts";
 import { forbidClient, requireStaff } from "../_shared/guard.ts";
 import { counterparty } from "../_shared/parsers.ts";
 import { mergeBankAnchors, replaceBankTransactions, type BankRow } from "../_shared/connectorWrites.ts";
+import { clientTimeZone, monthStartLocal, type ZoneClient } from "../_shared/clientZone.ts";
 
 const NANGO_API_URL = Deno.env.get("NANGO_API_URL") ?? "https://api.nango.dev";
 const NANGO_SECRET_KEY = Deno.env.get("NANGO_SECRET_KEY") ?? "";
@@ -31,8 +32,10 @@ Deno.serve(async (req) => {
     const client_id: string | undefined = body.client_id;
     if (!client_id) return json({ error: "client_id requis" }, 400);
     const forbidden = await forbidClient(guard, client_id); if (forbidden) return forbidden;
+    // Fenêtre en mois LOCAUX du dossier (13 mois d'historique + le mois en cours).
     const now = new Date();
-    const from: string = body.from ?? new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 13, 1)).toISOString().slice(0, 10);
+    const { data: zc } = await admin.from("clients").select("currency, location, timezone").eq("id", client_id).maybeSingle();
+    const from: string = typeof body.from === "string" && /^\d{4}-\d{2}/.test(body.from) ? `${body.from.slice(0, 7)}-01` : monthStartLocal(now, clientTimeZone(zc as ZoneClient), 13);
 
     const { data: conn } = await admin.from("src_connections").select("id, nango_connection_id")
       .eq("client_id", client_id).eq("provider", "pennylane").eq("status", "active").maybeSingle();

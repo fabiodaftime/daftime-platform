@@ -33,12 +33,13 @@ export function parseSalesTable(t: TableData): Record<string, Record<string, num
 
 // Faits du registre : même concepts que les exports (ca = ventes nettes, refunds = retours en positif).
 // Source « shopify_api », prioritaire sur l'export (110 > 100) ; file_id nul (fait de connecteur).
-export function salesToFacts(byMonth: Record<string, Record<string, number>>, ctx: { client_id: string; shop: string; factor?: number }): Fact[] {
-  const f = ctx.factor ?? 1;
+// factor : un nombre, ou le taux de CHAQUE mois (fonction période → facteur), devise de la boutique → reporting.
+export function salesToFacts(byMonth: Record<string, Record<string, number>>, ctx: { client_id: string; shop: string; factor?: number | ((period: string) => number) }): Fact[] {
+  const fOf = (period: string) => (typeof ctx.factor === "function" ? ctx.factor(period) : ctx.factor ?? 1);
   const doc = `shopify:${ctx.shop}`;
   const out: Fact[] = [];
   const push = (period: string, concept: string, amount: number, role: string) => out.push({
-    client_id: ctx.client_id, period, concept, amount: Math.round(amount * f * 100) / 100, source: "shopify_api", source_doc: doc,
+    client_id: ctx.client_id, period, concept, amount: Math.round(amount * fOf(period) * 100) / 100, source: "shopify_api", source_doc: doc,
     role, exclusive: true, priority: 110, file_id: null, basis: "engagement", dedup_key: `${ctx.client_id}|shopify_api|${doc}|${concept}|${period}` });
   for (const [period, v] of Object.entries(byMonth)) {
     if (v.net_sales != null) push(period, "ca", v.net_sales, "revenue");
