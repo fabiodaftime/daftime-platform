@@ -23,6 +23,7 @@ import { AdsPanel } from '@/components/ads/AdsPanel';
 import { CallsInbox } from '@/components/calls/CallsInbox';
 import { reliabilityTone } from '@/components/generic/ControlsPanel';
 import { DOC_CHECKLIST } from '@/lib/docChecklist';
+import { NewClientDialog } from '@/components/admin/NewClientDialog';
 
 interface Client {
   id: string; name: string; currency: string; location: string;
@@ -112,6 +113,7 @@ export default function AdminHome() {
   // Le « Retour » d'un dossier ramène ici, avec la vue, les filtres et le mois (voir AdminClientCockpit).
   useEffect(() => { sessionStorage.setItem('staff:lastList', `/${searchParams.toString() ? `?${searchParams.toString()}` : ''}`); }, [searchParams]);
   const [q, setQ] = useState('');
+  const [newClientOpen, setNewClientOpen] = useState(false); // création d'un dossier : fenêtre sur le Portefeuille
   const [loading, setLoading] = useState(true);
   // Avancement du mois par dossier IA : pièces déposées, lecture faite, mois validé (pour l'étape suivante).
   const [filesByClient, setFilesByClient] = useState<Record<string, number>>({});
@@ -451,7 +453,7 @@ export default function AdminHome() {
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   {searchBox}
-                  {seesAllClients && <Button className="h-10 rounded-xl" onClick={() => navigate('/admin/clients')}><Plus className="w-4 h-4 mr-1.5" /> Nouveau client</Button>}
+                  {seesAllClients && <Button className="h-10 rounded-xl" onClick={() => setNewClientOpen(true)}><Plus className="w-4 h-4 mr-1.5" /> Nouveau client</Button>}
                 </div>
               </div>
 
@@ -531,7 +533,7 @@ export default function AdminHome() {
                                 <td className="px-4 py-2.5 hidden xl:table-cell text-muted-foreground whitespace-nowrap">{(c.advisor_id && advisorById[c.advisor_id]) || '—'}</td>
                                 <td className="px-4 py-2.5 whitespace-nowrap">{dueThisMonth(c) ? pill(statusFor(c)) : <span className="text-xs text-muted-foreground">{isProd(c) ? 'Pas ce mois' : '—'}</span>}</td>
                                 <td className="px-4 py-2.5 text-right whitespace-nowrap">
-                                  <button onClick={() => navigate(`/admin/clients/${c.id}/settings`)} title="Réglages" aria-label={`Réglages de ${c.name}`} className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted align-middle"><Settings className="w-3.5 h-3.5" /></button>
+                                  <button onClick={() => navigate(`/admin/clients/${c.id}?tab=settings`)} title="Réglages" aria-label={`Réglages de ${c.name}`} className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted align-middle"><Settings className="w-3.5 h-3.5" /></button>
                                   <button onClick={() => openClient(c)} className="ml-1 text-xs text-primary inline-flex items-center gap-0.5 hover:underline align-middle">Ouvrir <ChevronRight className="w-3 h-3" /></button>
                                 </td>
                               </tr>
@@ -568,7 +570,7 @@ export default function AdminHome() {
                               className={`text-xs h-8 rounded-lg border border-transparent px-2 font-medium outline-none ${CLIENT_CATEGORIES.find((x) => x.key === category)?.tone ?? ''}`}>
                               {CLIENT_CATEGORIES.map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}
                             </select>
-                            <button onClick={() => navigate(`/admin/clients/${c.id}/settings`)} title="Réglages" aria-label={`Réglages de ${c.name}`} className="ml-auto p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted"><Settings className="w-3.5 h-3.5" /></button>
+                            <button onClick={() => navigate(`/admin/clients/${c.id}?tab=settings`)} title="Réglages" aria-label={`Réglages de ${c.name}`} className="ml-auto p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted"><Settings className="w-3.5 h-3.5" /></button>
                           </div>
                         </div>
                       );
@@ -610,6 +612,7 @@ export default function AdminHome() {
             </>
           )}
         </PageFade>
+      <NewClientDialog open={newClientOpen} onOpenChange={setNewClientOpen} />
     </AppShell>
   );
 }

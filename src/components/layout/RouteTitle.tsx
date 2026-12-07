@@ -9,17 +9,18 @@ const LANDING_TITLE = typeof document !== 'undefined' ? document.title : BASE;
 
 const RULES: [RegExp, string | null][] = [
   [/^\/ecommerce/, null],
-  [/^\/admin\/clients\/[^/]+\/settings/, 'Réglages du dossier'],
-  [/^\/admin\/clients\/[^/]+/, 'Cockpit client'],
-  [/^\/admin\/clients/, 'Clients'],
+  [/^\/admin\/clients\/[^/]+/, 'Dossier'],
+  [/^\/admin\/clients/, 'Portefeuille'],
   [/^\/admin\/users/, 'Utilisateurs'],
   [/^\/admin\/advisors/, 'Conseillers'],
   [/^\/admin\/activities/, 'Activités'],
   [/^\/admin\//, 'Administration'],
   [/^\/client\//, 'Mon espace'],
-  [/^\/dashboard/, 'Tableau de bord'],
+  [/^\/dashboard/, 'Rapport'],
   [/^\/profile/, 'Mon profil'],
   [/^\/bienvenue/, 'Bienvenue'],
+  [/^\/auth\/reset-password/, 'Mot de passe oublié'],
+  [/^\/auth\/update-password/, 'Nouveau mot de passe'],
   [/^\/auth/, 'Connexion'],
   [/^\/mentions-legales/, 'Mentions légales'],
   [/^\/confidentialite/, 'Confidentialité'],
@@ -27,12 +28,27 @@ const RULES: [RegExp, string | null][] = [
   [/^\/$/, 'Accueil'],
 ];
 
+// Vues de l'accueil de l'équipe (« /?view=… ») : chacune son titre d'onglet.
+const VIEW_TITLES: Record<string, string> = {
+  production: 'Production', clients: 'Portefeuille', calls: 'Calls clients', commercial: 'Suivi des leads',
+  publicites: 'Publicités', checklists: 'Checklists documents',
+};
+
 export function RouteTitle() {
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
+  const view = pathname === '/' ? new URLSearchParams(search).get('view') : null;
   useEffect(() => {
     const rule = RULES.find(([re]) => re.test(pathname));
     if (rule && rule[1] === null) { document.title = LANDING_TITLE; return; }
-    document.title = rule ? `${rule[1]} · ${BASE}` : BASE;
-  }, [pathname]);
+    const label = (view && VIEW_TITLES[view]) || (rule ? rule[1] : null);
+    document.title = label ? `${label} · ${BASE}` : BASE;
+  }, [pathname, view]);
   return null;
+}
+
+/** Titre d'onglet propre à une page (nom du dossier, vue ouverte) : posé après celui de RouteTitle, qui ne change
+ *  qu'au changement d'adresse ou de vue de l'accueil. Les morceaux vides sont ignorés. */
+export function usePageTitle(...parts: (string | null | undefined | false)[]) {
+  const title = parts.filter(Boolean).join(' · ');
+  useEffect(() => { if (title) document.title = `${title} · ${BASE}`; }, [title]);
 }
