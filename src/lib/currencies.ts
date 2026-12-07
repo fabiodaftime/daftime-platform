@@ -8,9 +8,9 @@ export interface CurrencyOption { code: string; label: string }
 export const CURRENCIES: CurrencyOption[] = [
   { code: 'EUR', label: 'Euro (€)' },
   { code: 'AED', label: 'Dirham des Émirats (AED)' },
-  { code: 'HKD', label: 'Dollar de Hong Kong (HK$)' },
-  { code: 'USD', label: 'Dollar américain ($)' },
-  { code: 'GBP', label: 'Livre sterling (£)' },
+  { code: 'HKD', label: 'Dollar de Hong Kong (HKD)' },
+  { code: 'USD', label: 'Dollar américain (USD)' },
+  { code: 'GBP', label: 'Livre sterling (GBP)' },
   { code: 'CHF', label: 'Franc suisse (CHF)' },
 ];
 

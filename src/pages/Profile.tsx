@@ -66,8 +66,8 @@ export default function Profile() {
       });
     } else {
       toast({
-        title: 'Succès',
-        description: 'Votre mot de passe a été modifié avec succès',
+        title: 'Mot de passe modifié',
+        description: 'Ton mot de passe est modifié.',
       });
       setCurrentPassword('');
       setNewPassword('');
@@ -83,10 +83,10 @@ export default function Profile() {
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <User className="h-5 w-5" />
-              Mon Profil
+              Mon profil
             </CardTitle>
             <CardDescription>
-              Gérez vos informations personnelles
+              Ton adresse de connexion
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -98,7 +98,7 @@ export default function Profile() {
                 className="bg-muted"
               />
               <p className="text-xs text-muted-foreground">
-                L'email ne peut pas être modifié
+                L'email ne se modifie pas ici : demande à ton conseiller.
               </p>
             </div>
           </CardContent>
@@ -111,7 +111,7 @@ export default function Profile() {
               Changer le mot de passe
             </CardTitle>
             <CardDescription>
-              Modifiez votre mot de passe de connexion
+              Choisis un nouveau mot de passe (6 caractères au moins)
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -128,7 +128,7 @@ export default function Profile() {
                 />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="confirm-password">Confirmer le nouveau mot de passe</Label>
+                <Label htmlFor="confirm-password">Confirme le nouveau mot de passe</Label>
                 <Input
                   id="confirm-password"
                   type="password"

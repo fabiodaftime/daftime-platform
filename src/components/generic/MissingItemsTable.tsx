@@ -35,7 +35,7 @@ export function MissingItemsTable({
                 <textarea
                   className="w-full border rounded p-1.5 text-sm"
                   rows={2}
-                  placeholder="Votre réponse…"
+                  placeholder="Ta réponse…"
                   value={answers[q] ?? ''}
                   onChange={(e) => setAnswers({ ...answers, [q]: e.target.value })}
                 />

@@ -49,7 +49,7 @@ export function BookingModal({ open, onClose, advisor }: { open: boolean; onClos
           rel="noopener noreferrer"
           className="shrink-0 text-center text-xs py-2 border-t bg-muted/40 text-muted-foreground hover:text-primary"
         >
-          Le calendrier ne s'affiche pas ? <span className="text-primary font-medium">Ouvrir dans votre navigateur →</span>
+          Le calendrier ne s'affiche pas ? <span className="text-primary font-medium">Ouvrir dans ton navigateur →</span>
         </a>
       </div>
     </div>

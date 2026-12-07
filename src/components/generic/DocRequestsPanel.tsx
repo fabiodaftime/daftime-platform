@@ -353,7 +353,7 @@ export function DocRequestsPanel({ clientId, clientName, activitySlug, userId, o
                     )}
                     {email && (
                       <Button size="sm" variant={phone ? 'outline' : 'default'} asChild onClick={() => noteManualReminder(clientId, 'email', userId).then(reload)}>
-                        <a href={gmail({ to: email, subject: `Vos documents pour ${clientName}`, body: text })} target="_blank" rel="noopener noreferrer"><Mail className="w-3.5 h-3.5 mr-1.5" /> E-mail</a>
+                        <a href={gmail({ to: email, subject: `Tes documents pour ${clientName}`, body: text })} target="_blank" rel="noopener noreferrer"><Mail className="w-3.5 h-3.5 mr-1.5" /> E-mail</a>
                       </Button>
                     )}
                     <Button size="sm" variant="outline" onClick={() => { copy('msg', text); noteManualReminder(clientId, 'copie', userId).then(reload); }}>

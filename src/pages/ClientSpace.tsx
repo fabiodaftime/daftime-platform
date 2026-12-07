@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useLocation, useParams, useNavigate } from 'react-router-dom';
 import { supabase } from '@/integrations/supabase/client';
+import { moneyFormatter, currencyLabel, formatCompact, deltaOf, deltaToneClass } from '@/lib/format';
 import { useAuth } from '@/hooks/useAuth';
 import { AppShell, type ShellNavItem } from '@/components/layout/AppShell';
 import { BookingButton } from '@/components/booking/BookingButton';
@@ -62,17 +63,12 @@ function metricById(dataJson: any, id: string): number | null {
 }
 const TREND_IDS = ['ca', 'cm3', 'cm3_rate', 'ebitda', 'resultat_net'] as const;
 
-const moneyFmt = (currency = 'EUR') => (v: number) => {
-  try { return new Intl.NumberFormat('fr-FR', { style: 'currency', currency, maximumFractionDigits: 0 }).format(v); }
-  catch { return `${Math.round(v).toLocaleString('fr-FR')} ${currency}`; }
-};
-/** Symbole de la devise du client (« € », « AED »…) : le ratio pub ne doit pas afficher € à un client en dirhams. */
-const curSymbol = (currency = 'EUR') => {
-  try { return new Intl.NumberFormat('fr-FR', { style: 'currency', currency }).formatToParts(0).find((x) => x.type === 'currency')?.value ?? currency; }
-  catch { return currency; }
-};
+// Montants et variations : module commun (src/lib/format.ts) → « 1 452 000 HKD », jamais « $US » ni « HK$ ».
+const moneyFmt = (currency = 'EUR') => moneyFormatter(currency);
+/** Unité de la devise du client (« € », « AED »…) : le ratio pub ne doit pas afficher € à un client en dirhams. */
+const curSymbol = (currency = 'EUR') => currencyLabel(currency);
 /** Montant abrégé sous les barres : « 174 k », « 1,5 M ». */
-const compactNum = (v: number) => { try { return new Intl.NumberFormat('fr-FR', { notation: 'compact', maximumFractionDigits: 1 }).format(v); } catch { return String(Math.round(v)); } };
+const compactNum = (v: number) => formatCompact(v);
 const num1 = (v: number) => v.toLocaleString('fr-FR', { maximumFractionDigits: 1 });
 const ddmm = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
 const shortMonth = (p: string) => { try { return new Date(p).toLocaleDateString('fr-FR', { month: 'short' }); } catch { return p; } };
@@ -106,7 +102,8 @@ function Shortcut({ eyebrow, title, text, onClick, disabled }: { eyebrow: string
 }
 
 function Delta({ d }: { d: number }) {
-  return <span className={`inline-flex items-center gap-0.5 text-[11px] font-medium ${d >= 0 ? 'text-[hsl(var(--good))]' : 'text-[hsl(var(--bad))]'}`}>{d >= 0 ? '▲' : '▼'} {num1(Math.abs(d))} %</span>;
+  const x = deltaOf(d);
+  return <span className={`inline-flex items-center gap-0.5 text-[11px] font-medium ${deltaToneClass[x.tone]}`}>{x.text}</span>;
 }
 
 function KpiCard({ k }: { k: Kpi }) {
@@ -600,7 +597,7 @@ export default function ClientSpace() {
                           <CountUp value={hero.raw} format={hero.fmt} duration={1.4} className="num block text-[40px] sm:text-6xl font-semibold tracking-tight mt-1 leading-none" />
                           <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-white/70">
                             <span>{hero.key === 'cm3' ? 'avant tes charges fixes' : ''}{hero.sub ? `${hero.key === 'cm3' ? ' · ' : ''}${hero.sub}` : ''}</span>
-                            {hero.delta != null && <span className={`font-medium ${hero.delta >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>{hero.delta >= 0 ? '▲' : '▼'} {num1(Math.abs(hero.delta))} % vs mois précédent</span>}
+                            {hero.delta != null && (() => { const x = deltaOf(hero.delta); return <span className={`font-medium ${x.tone === 'good' ? 'text-emerald-300' : x.tone === 'bad' ? 'text-rose-300' : 'text-white/70'}`}>{x.text} vs mois précédent</span>; })()}
                           </div>
                           {hero.key === 'cm3' && ebitdaNow != null && (
                             <div className="mt-4 inline-flex flex-wrap items-baseline gap-x-2 gap-y-1 rounded-lg bg-white/[0.07] ring-1 ring-white/10 px-3 py-2 text-sm">

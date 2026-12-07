@@ -59,7 +59,7 @@ export function DashboardChat({
       <div className="flex-1 overflow-y-auto p-3 space-y-2">
         {turns.length === 0 && (
           <p className="text-sm text-muted-foreground">
-            Posez une question ou demandez un ajustement : « quelle est la marge nette ? », « pourquoi l'EBITDA baisse ? », « ajoute un graphe des ventes par pays », « mets le CA en avant », « renomme la page 2 », « passe en style sombre »…
+            Pose une question ou demande un ajustement : « quelle est la marge nette ? », « pourquoi l'EBITDA baisse ? », « ajoute un graphe des ventes par pays », « mets le CA en avant », « renomme la page 2 », « passe en style sombre »…
           </p>
         )}
         {turns.length === 0 && suggestions.length > 0 && (
@@ -83,7 +83,7 @@ export function DashboardChat({
       <div className="flex gap-2 border-t p-2">
         <input
           className="flex-1 bg-transparent outline-none px-2 text-sm"
-          placeholder="Votre instruction…"
+          placeholder="Ta question ou ton instruction…"
           value={input}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter') send(); }}
