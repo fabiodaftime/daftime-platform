@@ -9,6 +9,7 @@
 
 import { convert } from "./fx.ts";
 import { KIND_LABELS, kindRank, lineSources, whyRetained, type DocKind } from "./docKinds.ts";
+import type { PieceFacts } from "./pieceFacts.ts";
 
 export type SourceType =
   | "sales_export" | "ads_dashboard" | "pnl" | "bank_statement" | "payroll" | "invoice" | "other";
@@ -20,6 +21,7 @@ export interface FileExtract {
   sources?: Record<string, string>;
   currency?: string; // devise principale du fichier (ISO : EUR/AED/USD/GBP)
   kind?: DocKind | null; // nature du document (classement), si connue
+  facts?: PieceFacts | null; // lignes lues dans un tableau (jours de vente, terminal, plateformes) : programme d'audit
 }
 
 // Priorité par défaut (validée) : export plateforme > compta (P&L) > relevé bancaire > reste.

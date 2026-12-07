@@ -38,7 +38,11 @@ import { withKind, type DetectedSource } from "../_shared/detectSource.ts";
 import { sanitizeRatios, withCustomRatios } from "../_shared/customRatios.ts";
 import { carriesItemCosts, materialAuxLines, materialMeasures, splitMaterialAux } from "../_shared/materialsCross.ts";
 import { itemCostsFromTable } from "../_shared/itemCosts.ts";
-import { auditCoverage, tagControls, type NotCovered } from "../_shared/auditPlan.ts";
+import { convertFacts, FACTS_VERSION, pieceFacts } from "../_shared/pieceFacts.ts";
+import { salesAudit, salesAuxLines, splitSalesAux, type AuditCarry } from "../_shared/salesAudit.ts";
+import type { BankMove } from "../_shared/parsers.ts";
+import { convert } from "../_shared/fx.ts";
+import { auditCoverage, tagControls, thresholdsOf, type NotCovered } from "../_shared/auditPlan.ts";
 import { CLASSIFY_SYSTEM, CLASSIFY_TOOL, classifyUserText, mergeRules, sanitizeClassified, splitByConfidence, toClassify,
   CP_CATEGORY_LABELS, type BankRule, type CpCategory, type Proposal } from "../_shared/counterparties.ts";
 
@@ -392,7 +396,7 @@ Deno.serve(async (req) => {
       // bancaires (une nouvelle règle « paypal → pub » ne relit pas les 34 fichiers).
       const baseHash = await sha1(JSON.stringify({ ENGINE_VERSION, currency, factor }));
       // bankParser : version du lecteur de relevés (nouvelles données extraites → relecture des seuls relevés).
-      const bankHash = await sha1(JSON.stringify({ baseHash, categoryRules, bankAnchors: bankAnchors ?? null, perimeter: perimeter ?? null, bankParser: "psp-1" }));
+      const bankHash = await sha1(JSON.stringify({ baseHash, categoryRules, bankAnchors: bankAnchors ?? null, perimeter: perimeter ?? null, bankParser: "moves-1" }));
       const fpOf = (f: FileRow, bank = false) => `${f.updated_at ?? ""}|${bank ? bankHash : baseHash}`;
       const isBank = (e: ParsedExtract | null | undefined) => e?.role === "bank";
 
@@ -643,8 +647,8 @@ Deno.serve(async (req) => {
             if (!catalogWant.length) return null;
             // Restauration : en plus des postes, les repères qui servent à croiser les matières (coût théorique des
             // articles vendus, valeurs de stock, achats repris dans l'inventaire). Ils ne deviennent jamais des postes.
-            const want = sectorTable ? [...catalogWant, ...materialAuxLines(known)] : catalogWant;
-            const llmKey = await sha1(JSON.stringify({ v: 1, ids: want.map((l) => l.id), kind: known, ctx: ctxText, period }));
+            const want = sectorTable ? [...catalogWant, ...materialAuxLines(known), ...salesAuxLines(known)] : catalogWant;
+            const llmKey = await sha1(JSON.stringify({ v: 1, ids: want.map((l) => l.id), kind: known, ctx: ctxText, period, ...(sectorTable ? { facts: FACTS_VERSION } : {}) }));
             const hit = cache.get(f.id)?.extract as LlmCache | null | undefined;
             if (body.refresh !== true && hit?.llm_key === llmKey && hit.llm) return hit.llm;
             const r = await readOneFile(admin, f, { allowEdgeXlsx: false });
@@ -671,7 +675,9 @@ Deno.serve(async (req) => {
                   if (ic.sales != null) values._theoretical_sales = ic.sales;
                 }
               }
-              const ex = { file: doc.name, type: (input.source_type ?? "other") as FileExtract["type"], currency: input.currency, values, sources, ...(kind ? { kind } : {}) } as FileExtract;
+              // Pièce en tableau : ses lignes (jours de vente, terminal, plateformes) sont gardées pour le programme d'audit.
+              const facts = sectorTable && doc.kind === "text" ? pieceFacts(kind, doc.content) : null;
+              const ex = { file: doc.name, type: (input.source_type ?? "other") as FileExtract["type"], currency: input.currency, values, sources, ...(kind ? { kind } : {}), ...(facts ? { facts } : {}) } as FileExtract;
               await admin.from("std_file_extracts").update({ extract: { llm_key: llmKey, llm: ex } as LlmCache }).eq("file_id", f.id).eq("period", period).eq("fingerprint", fpOf(f));
               return ex;
             } catch { return null; }
@@ -683,7 +689,8 @@ Deno.serve(async (req) => {
       // (ex. une capture Triple Whale non datée, cumul janv.→août, lue comme « pub Meta de juillet »).
       // Les pièces lues par l'IA et la comptabilité connectée passent ensemble dans l'arbitrage par nature de document.
       // Les repères des matières (stock, coût théorique) sont retirés des pièces : ils ne servent qu'au contrôle croisé.
-      const { docs: llmDocs, aux: materialAux } = splitMaterialAux(llmExtracts);
+      const { docs: matDocs, aux: materialAux } = splitMaterialAux(llmExtracts);
+      const { docs: llmDocs, tenders } = splitSalesAux(matDocs, factor);
       const docExtracts: FileExtract[] = [...accountingDocs, ...llmDocs];
       for (const n of accountingNotes) merged.flags.push({ id: "_accounting_excluded", severity: "info", label: n });
       guardComponents(docExtracts, merged.values, merged.flags, currency);
@@ -753,10 +760,26 @@ Deno.serve(async (req) => {
           : { id: "carte_flux", label: "Carte des flux ↔ classement du relevé", status: "ok", detail: `Les dépenses du mois sont classées comme le décrit la carte des flux (${flowMap.outflows.length} postes de sortie).` };
         controls.push(ctl);
       }
-      const reliability = reliabilityIndex(cur, controls, merged.kept, activity);
-      // Programme d'audit (restauration) : chaque contrôle rangé dans son cycle, et les tests qui n'ont pas pu tourner
-      // faute de pièce listés à part, sans peser sur la fiabilité.
+      // PROGRAMME D'AUDIT (restauration), cycle par cycle : chaque test ne tourne que si ses pièces sont là ; ceux qui
+      // n'ont pas pu tourner sont listés à part avec la pièce qui manque, sans peser sur la fiabilité.
       const notCovered: NotCovered[] = [];
+      let auditCarry: AuditCarry | null = null;
+      if (sectorTable) {
+        try {
+          const ymA = period.slice(0, 7);
+          const money = (x: number) => { try { return new Intl.NumberFormat("fr-FR", { style: "currency", currency, maximumFractionDigits: 0 }).format(x); } catch { return `${Math.round(x).toLocaleString("fr-FR")} ${currency}`; } };
+          // Mouvements bancaires du mois : ceux des relevés déposés, sinon ceux des banques connectées (registre).
+          const fileMoves = merged.kept.flatMap((e) => (e.aux?.moves as BankMove[] | undefined) ?? []);
+          const moves: BankMove[] = fileMoves.length ? fileMoves
+            : txsUsed.filter((t) => t.tx_date.slice(0, 7) === ymA).map((t): BankMove => [t.tx_date, t.amount, `${t.label ?? ""} ${t.counterparty ?? ""}`.trim(), t.account ?? ""]);
+          const sales = salesAudit({ v: cur, prev: prevSd ? flatValues(prevSd.data) : null, period,
+            pieces: llmExtracts.filter((e) => e.facts).map((e) => ({ file: e.file, facts: convertFacts(e.facts!, (x) => convert(x, e.currency, factor)) })),
+            tenders, moves, hasBank: moves.length > 0, establishment: costParams?.restaurant as { service_charge_pct?: number } | undefined,
+            carry: (prevSd?.data as { audit_carry?: AuditCarry } | null)?.audit_carry ?? null, money, t: thresholdsOf(cur.ca) });
+          controls.push(...sales.controls); notCovered.push(...sales.notCovered); auditCarry = sales.carry;
+        } catch (e) { console.warn("programme d'audit :", e instanceof Error ? e.message : String(e)); }
+      }
+      const reliability = reliabilityIndex(cur, controls, merged.kept, activity);
       const controlsOut = sectorTable ? tagControls(controls) : controls;
       const coverage = sectorTable ? auditCoverage(controlsOut, notCovered) : null;
       // 7) TRÉSORERIE À 13 SEMAINES (registre : flux au jour) — seulement si la trésorerie de fin de mois est connue.
@@ -813,7 +836,7 @@ Deno.serve(async (req) => {
           if (lv) { if (cashForecast) lv.scenario = leverScenario(cashForecast as CashForecast, lv.total); paymentLv = lv; }
         } catch (e) { console.warn("trésorerie 13 semaines :", e instanceof Error ? e.message : String(e)); }
       }
-      dataToSave = { ...out.data, controls: controlsOut, reliability, ...(coverage ? { audit_coverage: coverage } : {}), ...(cashForecast ? { cash_forecast: cashForecast } : {}), ...(paymentLv ? { payment_levers: paymentLv } : {}), meta: { ...(out.data.meta as Record<string, unknown>), engine: ENGINE_VERSION, files_period: filesPeriod, registry_check: registryCheck,
+      dataToSave = { ...out.data, controls: controlsOut, reliability, ...(coverage ? { audit_coverage: coverage } : {}), ...(auditCarry ? { audit_carry: auditCarry } : {}), ...(cashForecast ? { cash_forecast: cashForecast } : {}), ...(paymentLv ? { payment_levers: paymentLv } : {}), meta: { ...(out.data.meta as Record<string, unknown>), engine: ENGINE_VERSION, files_period: filesPeriod, registry_check: registryCheck,
         ...(merged.cogsMissingProducts?.length ? { cogs_missing_products: merged.cogsMissingProducts.slice(0, 60) } : {}),
         ...(bankAccounts.length ? { bank_accounts: bankAccounts } : {}) } };
       missing = out.missing;
