@@ -371,11 +371,13 @@ Deno.serve(async (req) => {
 
     if (tpl) {
       const costParams = ((client as { cost_params?: CostParams }).cost_params ?? null) as CostParams | null;
-      const ctxData = (ctx?.data ?? {}) as { fx_rates?: Record<string, number>; bank_rules?: BankRule[]; playbook?: { bank_rules?: { match: string; category: string }[] };
+      const ctxData = (ctx?.data ?? {}) as { bank_rules?: BankRule[]; playbook?: { bank_rules?: { match: string; category: string }[] };
         value_overrides?: Record<string, Record<string, { value: number; source: string }>>;
         bank_rule_proposals?: Proposal[]; bank_rules_rejected?: string[]; objectives?: Record<string, number>;
         ads_spend?: Record<string, AdsSpend> };
-      const { factor, source: fxSource } = await ratesToReporting(period, currency, ctxData.fx_rates);
+      // Taux de change : BCE (ou repli) seulement. L'ancienne clé `fx_rates` de la fiche de contexte, lue ici sans
+      // que rien ne l'écrive (absente des 85 fiches le 7 déc. 2026), a été retirée (audit de production C54).
+      const { factor, source: fxSource } = await ratesToReporting(period, currency);
       // CARTE DES FLUX publiée (relue par le conseiller) : périmètre de trésorerie, règles, leviers, contrôle.
       const { data: fmRow } = await admin.from("client_flow_maps").select("data").eq("client_id", client_id).eq("status", "published").maybeSingle();
       const flowMap: FlowMap | null = fmRow?.data ? sanitizeFlowMap(fmRow.data) : null;

@@ -38,7 +38,7 @@ export type CaseBase = {
   cost_params: CostParams | Record<string, never>;
   context: { value_overrides?: Record<string, Record<string, { value: number; source: string }>>; custom_ratios?: unknown;
     objectives?: Record<string, number>; bank_rules?: { match: string; category: string; amount?: number; source?: string }[];
-    bank_rule_proposals?: { match: string; category: string; confidence: number }[]; fx_rates?: Record<string, number>;
+    bank_rule_proposals?: { match: string; category: string; confidence: number }[];
     dashboard_tailoring?: Record<string, { kpis?: string[]; extras?: string[] }> };
   global_counterparties: { match: string; category: string }[];
   flow_map: unknown | null;
@@ -83,7 +83,7 @@ async function replayMonth(base: CaseBase, texts: Record<string, string>, period
   };
 
   // Taux de change : sans réseau, la table de repli du moteur (pièces toutes dans la devise du dossier ici).
-  const { factor, source: fxSource } = await ratesToReporting(period, currency, ctx.fx_rates);
+  const { factor, source: fxSource } = await ratesToReporting(period, currency);
   const flowMap = base.flow_map ? sanitizeFlowMap(base.flow_map) : null;
   const perimeter = treasuryPerimeter(flowMap);
   const asRule = (r: { match: string; category: string; amount?: number }) => ({ match: r.match, category: r.category, ...(typeof r.amount === "number" ? { amount: r.amount } : {}) });
