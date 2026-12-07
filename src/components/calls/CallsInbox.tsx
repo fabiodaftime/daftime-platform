@@ -19,12 +19,16 @@ export function CallsInbox() {
   const [clients, setClients] = useState<{ id: string; name: string }[]>([]);
   const [names, setNames] = useState<Record<string, string>>({});
   const [loaded, setLoaded] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     const [c, cl] = await Promise.all([
       sb.from('client_calls').select(`${CALL_COLUMNS}, clients:client_id(name), leads:lead_id(name, company)`).neq('status', 'ignore').order('created_at', { ascending: false }).limit(150),
       sb.from('clients').select('id, name').order('name'),
     ]);
+    // Une lecture refusée ne doit pas s'afficher comme « Rien à classer » : on garde la dernière liste et on le dit.
+    setLoadError(c.error ? `Calls non chargés : ${c.error.message}` : null);
+    if (c.error) { setLoaded(true); return; }
     const rows = (c.data ?? []) as CallRow[];
     setCalls(rows); setClients(((cl.data ?? []) as unknown) as { id: string; name: string }[]); setLoaded(true);
     setNames(await staffNames(rows.map((r) => r.recorded_by)));
@@ -44,6 +48,7 @@ export function CallsInbox() {
 
   return (
     <div className="space-y-5">
+      {loadError && <div className="border border-destructive text-destructive rounded-lg px-4 py-2 text-sm">{loadError}</div>}
       <div>
         <span className="eyebrow">Pilotage</span>
         <h1 className="text-2xl font-semibold tracking-tight mt-1">Calls clients</h1>

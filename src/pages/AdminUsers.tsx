@@ -287,12 +287,15 @@ export default function AdminUsers() {
     if (!confirm(question)) return;
     setSubmitting(true);
     try {
-      const { error: delError } = await supabase.from('user_roles').delete().eq('user_id', u.id).in('role', TEAM_ROLES);
-      if (delError) throw delError;
+      // Le nouveau rôle d'abord, l'ancien ensuite : si l'ajout échoue, la personne garde son accès actuel
+      // (avant, l'ancien rôle était retiré en premier et un échec la laissait sans aucun accès).
       if (next) {
         const { error: insError } = await supabase.from('user_roles').insert({ user_id: u.id, role: next });
         if (insError) throw insError;
       }
+      const others = TEAM_ROLES.filter((r) => r !== next);
+      const { error: delError } = await supabase.from('user_roles').delete().eq('user_id', u.id).in('role', others);
+      if (delError) throw new Error(`Nouveau rôle donné, mais l'ancien n'a pas pu être retiré (${delError.message}).`);
       toast({ title: next ? 'Rôle d\'équipe donné' : 'Rôle d\'équipe retiré', description: next ? `${who} : ${TEAM_ROLE_LABEL[next]}` : who });
       fetchUsers();
     } catch (error: any) {
@@ -304,6 +307,7 @@ export default function AdminUsers() {
   };
 
   const handleRemoveAccess = async (roleId: string) => {
+    if (!confirm('Retirer cet accès ? La personne ne verra plus ce dashboard.')) return;
     try {
       const { error } = await supabase
         .from('user_roles')

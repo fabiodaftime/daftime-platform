@@ -14,6 +14,7 @@ import { DocRequestsPanel } from '@/components/generic/DocRequestsPanel';
 import { piecesToRequest } from '../../../supabase/functions/_shared/reliability';
 import { PaymentPanel } from '@/components/generic/PaymentPanel';
 import { AppShell, type ShellNavItem } from '@/components/layout/AppShell';
+import { StaffShell } from '@/components/layout/StaffShell';
 import { PageFade } from '@/components/motion';
 import { BrandPanel } from '@/components/generic/BrandPanel';
 import { BenchmarksPanel } from '@/components/generic/BenchmarksPanel';
@@ -149,9 +150,10 @@ const FIT_SIDE = { minWidth: 1280, stickyTop: STICK_TOP }; // rapport à côté 
 export default function AdminClientCockpit() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const { user, isSuperAdmin } = useAuth();
+  const { user, isSuperAdmin, seesAllClients } = useAuth();
 
   const [client, setClient] = useState<any>(null);
+  const [clientMissing, setClientMissing] = useState<string | null>(null);
   const [period, setPeriod] = useState(currentPeriod());
   const [availablePeriods, setAvailablePeriods] = useState<string[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
@@ -226,7 +228,7 @@ export default function AdminClientCockpit() {
     try {
       const out = await fn();
       if (out === KEEP_NOTICE) return;
-      setNotice({ kind: 'success', text: typeof out === 'string' && out ? out : `${label} terminé.` });
+      setNotice({ kind: 'success', text: typeof out === 'string' && out ? out : `${label} : terminé.` });
       window.setTimeout(() => setNotice((n) => (n?.kind === 'success' ? null : n)), typeof out === 'string' && out ? 10000 : 4000);
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
@@ -236,7 +238,9 @@ export default function AdminClientCockpit() {
   };
 
   const loadClient = useCallback(async () => {
-    const { data } = await supabase.from('clients' as any).select('*, activity_types:activity_type_id(slug, name)').eq('id', id).maybeSingle();
+    const { data, error: cErr } = await supabase.from('clients' as any).select('*, activity_types:activity_type_id(slug, name)').eq('id', id).maybeSingle();
+    // Dossier introuvable ou hors de son périmètre : on le dit, au lieu d'un chargement sans fin.
+    if (!data) setClientMissing(cErr ? `Lecture impossible : ${cErr.message}` : 'Dossier introuvable, ou réservé à un autre conseiller.');
     setClient(data);
   }, [id]);
 
@@ -389,14 +393,15 @@ export default function AdminClientCockpit() {
       if (up.error) throw up.error;
       // Même nom = même objet de stockage : on MET À JOUR la ligne existante au lieu d'en créer une 2e
       // (sinon supprimer l'ancienne effaçait l'objet partagé et laissait la nouvelle sans contenu).
-      const { data: existing } = await supabase.from('files' as any).select('id').eq('client_id', id).eq('storage_path', path);
-      if ((existing as any[])?.length) {
-        await supabase.from('files' as any).update({ original_name: f.name, status: 'uploaded', updated_at: new Date().toISOString() }).eq('client_id', id).eq('storage_path', path);
-      } else {
-        await supabase.from('files' as any).insert({
+      const { data: existing, error: exErr } = await supabase.from('files' as any).select('id').eq('client_id', id).eq('storage_path', path);
+      if (exErr) throw exErr;
+      // Sans fiche, la pièce est dans le stockage mais invisible pour la lecture : un refus doit se voir.
+      const rec = (existing as any[])?.length
+        ? await supabase.from('files' as any).update({ original_name: f.name, status: 'uploaded', updated_at: new Date().toISOString() }).eq('client_id', id).eq('storage_path', path)
+        : await supabase.from('files' as any).insert({
           client_id: id, period, original_name: f.name, storage_path: path, status: 'uploaded', uploaded_by: user?.id ?? null,
         });
-      }
+      if (rec.error) throw new Error(`${f.name} : pièce envoyée mais non enregistrée au dossier (${rec.error.message}).`);
       // Reconnaissance immédiate (source, période couverte) — un échec n'empêche jamais le dépôt.
       const { data: row } = await supabase.from('files' as any).select('id, original_name, storage_path, detected').eq('client_id', id).eq('storage_path', path).order('updated_at', { ascending: false }).limit(1).maybeSingle();
       if (row) { try { await analyzeFile(f, row as any, client?.activity_types?.slug); } catch (e) { console.warn('reconnaissance', f.name, e); } }
@@ -417,25 +422,36 @@ export default function AdminClientCockpit() {
     return `${r.total - r.unknown} fichier(s) classé(s) sur ${r.total}${r.byAi ? `, dont ${r.byAi} par l'IA` : ''}${r.unknown ? ` — ${r.unknown} à classer à la main` : ''}. Vérifie la nature de chacun, puis standardise.`;
   });
   const changeKind = (f: any, v: DocKind | 'ignore' | null) => run('files', async () => {
-    if (v === 'ignore') await supabase.from('files' as any).update({ doc_role: 'ignore' }).eq('id', f.id);
+    if (v === 'ignore') { const r = await supabase.from('files' as any).update({ doc_role: 'ignore' }).eq('id', f.id); if (r.error) throw r.error; }
     else {
-      if (f.doc_role === 'ignore') await supabase.from('files' as any).update({ doc_role: null }).eq('id', f.id);
+      if (f.doc_role === 'ignore') { const r = await supabase.from('files' as any).update({ doc_role: null }).eq('id', f.id); if (r.error) throw r.error; }
       await setFileKind(f, v);
     }
     await loadFiles();
   });
 
-  const deleteFile = (f: any) => run('files', async () => {
-    // L'objet n'est effacé que si AUCUNE autre ligne ne le référence (anciens doublons).
-    const { data: others } = await supabase.from('files' as any).select('id').eq('client_id', id).eq('storage_path', f.storage_path ?? '').neq('id', f.id);
-    if (f.storage_path && !((others as any[])?.length)) await supabase.storage.from(BUCKET).remove([f.storage_path]);
-    await supabase.from('files' as any).delete().eq('id', f.id);
-    await loadFiles();
-  });
+  const deleteFile = (f: any) => {
+    if (!window.confirm(`Supprimer « ${f.original_name ?? 'cette pièce'} » du dossier ? La pièce sera effacée et ne comptera plus dans la lecture du mois.`)) return;
+    return run('files', async () => {
+      // La fiche d'abord : si elle est refusée, la pièce reste entière (avant, l'objet était effacé quand même).
+      // L'objet n'est effacé que si AUCUNE autre ligne ne le référence (anciens doublons).
+      const { data: others, error: oErr } = await supabase.from('files' as any).select('id').eq('client_id', id).eq('storage_path', f.storage_path ?? '').neq('id', f.id);
+      if (oErr) throw oErr;
+      const del = await supabase.from('files' as any).delete().eq('id', f.id).select('id');
+      if (del.error) throw del.error;
+      if (!(del.data as any[])?.length) throw new Error('Suppression refusée : cette pièce ne peut pas être supprimée avec ton accès.');
+      if (f.storage_path && !((others as any[])?.length)) {
+        const rm = await supabase.storage.from(BUCKET).remove([f.storage_path]);
+        if (rm.error) console.warn('stockage', f.storage_path, rm.error);
+      }
+      await loadFiles();
+    });
+  };
 
   // Triage manuel : rôle comptable imposé + commentaire de contexte par fichier.
   const setFileMeta = (f: any, patch: { doc_role?: string | null; doc_note?: string | null }) => run('files', async () => {
-    await supabase.from('files' as any).update(patch).eq('id', f.id);
+    const r = await supabase.from('files' as any).update(patch).eq('id', f.id);
+    if (r.error) throw r.error;
     await loadFiles();
   });
 
@@ -579,8 +595,9 @@ export default function AdminClientCockpit() {
       data: editData, missing_items: sd?.missing_items ?? [], source: 'manual', version, is_current: true, created_by: user?.id ?? null,
     }).select('id').single();
     if (insErr) throw insErr;
-    await supabase.from('standardized_data' as any).update({ is_current: false })
+    const old = await supabase.from('standardized_data' as any).update({ is_current: false })
       .eq('client_id', id).eq('period', period).eq('is_current', true).neq('id', (inserted as any).id);
+    if (old.error) throw new Error(`Mois validé, mais l'ancienne version reste marquée courante (${old.error.message}). Recharge la page avant de continuer.`);
     await loadStandardized();
   });
 
@@ -713,16 +730,22 @@ export default function AdminClientCockpit() {
   // Dossier essai (phase 58) : le prospect signe → le dossier passe en production, et son lead en « gagné ».
   const markSigned = () => run('essai', async () => {
     if (!confirm(`${client.name} a signé ? Le dossier passe en production (suivi mensuel) et le prospect en « gagné ».`)) return;
-    const { data: ld } = await supabase.from('leads' as any).select('id, stage').eq('client_id', id);
+    const { data: ld, error: lErr } = await supabase.from('leads' as any).select('id, stage').eq('client_id', id);
+    if (lErr) throw lErr;
+    const leadFails: string[] = [];
     for (const l of (ld as any[]) ?? []) {
       if (l.stage === 'gagne') continue;
-      await supabase.from('leads' as any).update({ stage: 'gagne', last_event_at: new Date().toISOString() }).eq('id', l.id);
-      await supabase.from('lead_events' as any).insert({ lead_id: l.id, kind: 'etape', detail: 'Étape : → Gagné (depuis le dossier)', author_id: user?.id ?? null });
+      const up = await supabase.from('leads' as any).update({ stage: 'gagne', last_event_at: new Date().toISOString() }).eq('id', l.id);
+      if (up.error) { leadFails.push(up.error.message); continue; }
+      const ev = await supabase.from('lead_events' as any).insert({ lead_id: l.id, kind: 'etape', detail: 'Étape : → Gagné (depuis le dossier)', author_id: user?.id ?? null });
+      if (ev.error) console.warn('lead_events', ev.error);
     }
     const { error: e } = await supabase.from('clients' as any).update({ category: 'production' }).eq('id', id);
     if (e) throw e;
     await loadClient();
-    return 'Dossier passé en production.';
+    return leadFails.length
+      ? `Dossier passé en production, mais le prospect n'a pas été passé en « gagné » dans le suivi des leads (${leadFails[0]}) : fais-le à la main.`
+      : 'Dossier passé en production.';
   });
 
   const removeClient = async () => {
@@ -737,7 +760,10 @@ export default function AdminClientCockpit() {
   const isEcom = String(client?.activity_types?.slug ?? '').startsWith('ecommerce');
   // Secteur doté d'une table « poste → sources » : les fichiers se classent par NATURE (rapport de caisse, inventaire…).
   const hasKinds = !!lineSources(client?.activity_types?.slug as string);
-  const statuses = DASHBOARD_STATUSES.filter((s) => s !== 'supervision' || client?.requires_supervision);
+  // Dossier sous supervision : seul un manager ou un super admin publie (le bouton « Publier » est déjà caché,
+  // la liste de statut ne doit pas le rouvrir). Le statut publié reste affiché s'il est déjà en place.
+  const statuses = DASHBOARD_STATUSES.filter((s) => (s !== 'supervision' || client?.requires_supervision)
+    && (s !== 'publie' || !client?.requires_supervision || seesAllClients || dash?.status === 'publie'));
   const missing: string[] = sd?.missing_items ?? [];
   const isTemplate = !!editData?.meta?.template;
   // Corrections saisies mais pas encore enregistrées (postes saisis dont la valeur diffère de la version en base).
@@ -943,6 +969,11 @@ export default function AdminClientCockpit() {
   const docRef = useRef<HTMLElement>(null);
   const docH = useFitHeight(docRef, { enabled: tab === 'data' && dataView === 'review' && !!sd && isTemplate, minWidth: 1280, stickyTop: STICK_TOP, min: 420 });
 
+  if (!client && clientMissing) return (
+    <StaffShell title="Dossier" maxWidth="max-w-3xl" onBack={() => navigate('/?view=clients')}>
+      <div className="surface px-5 py-4 text-sm">{clientMissing}</div>
+    </StaffShell>
+  );
   if (!client) return <AppLoading nav />;
 
   // Données disponibles pour les graphiques obligatoires : celles du mois STANDARDISÉ (dispo avant toute

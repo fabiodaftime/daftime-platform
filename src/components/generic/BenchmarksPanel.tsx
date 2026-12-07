@@ -64,6 +64,7 @@ export function BenchmarksPanel({ clientId, activity, metrics, benchmarks, dashb
   const [edited, setEdited] = useState<Record<string, Ov>>(() => ({ ...benchmarks }));
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   const rows = useMemo(() => {
     const present = new Set(metrics.map((m) => m.id));
@@ -89,7 +90,9 @@ export function BenchmarksPanel({ clientId, activity, metrics, benchmarks, dashb
       if (Object.keys(x).length) clean[id] = x;
     }
     try {
-      await supabase.from('clients' as any).update({ benchmarks: clean }).eq('id', clientId);
+      const { error: e } = await supabase.from('clients' as any).update({ benchmarks: clean }).eq('id', clientId);
+      if (e) { setSaveError(`Repères non enregistrés : ${e.message}`); return; }
+      setSaveError(null);
       if (dashboardId) { try { await invokeFn('restyle-dashboard', { dashboard_id: dashboardId, message: '' }); } catch { /* re-render best-effort */ } }
       setDone(true);
       onApplied?.();
@@ -152,6 +155,7 @@ export function BenchmarksPanel({ clientId, activity, metrics, benchmarks, dashb
           {busy ? <><Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />Application…</> : 'Enregistrer & appliquer'}
         </Button>
         {done && <span className="text-xs text-green-600">Repères appliqués — le dashboard a été ré-affiché.</span>}
+        {saveError && <span className="text-xs text-destructive">{saveError}</span>}
       </div>
     </div>
   );

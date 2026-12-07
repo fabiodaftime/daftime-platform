@@ -56,7 +56,7 @@ export function LeadPipeline({
   canDelete?: boolean;
   onOpen: (id: string) => void;
   onUpdate: (id: string, patch: LeadPatch) => Promise<void> | void;
-  onNote: (id: string, text: string) => Promise<void> | void;
+  onNote: (id: string, text: string) => Promise<boolean | void> | boolean | void;
   onCreate: (lead: NewLead) => Promise<string | null> | string | null; // renvoie un message d'erreur, ou null
   onDelete: (id: string) => Promise<void> | void;
   /** Absent quand l'utilisateur n'a pas accès aux fichiers des prospects (un collaborateur). */
@@ -476,8 +476,8 @@ export function LeadPipeline({
                         <p className="eyebrow">Historique</p>
                         <div className="mt-2 flex gap-2">
                           <input className={field} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Appel passé, message envoyé…"
-                            onKeyDown={(e) => { if (e.key === 'Enter' && note.trim()) { onNote(l.id, note.trim()); setNote(''); } }} />
-                          <Button variant="outline" size="sm" className="h-10" disabled={!note.trim()} onClick={() => { onNote(l.id, note.trim()); setNote(''); }}>Ajouter</Button>
+                            onKeyDown={async (e) => { if (e.key === 'Enter' && note.trim()) { if ((await onNote(l.id, note.trim())) !== false) setNote(''); } }} />
+                          <Button variant="outline" size="sm" className="h-10" disabled={!note.trim()} onClick={async () => { if ((await onNote(l.id, note.trim())) !== false) setNote(''); }}>Ajouter</Button>
                         </div>
                         {events === undefined ? (
                           <p className="mt-3 text-sm text-muted-foreground">Chargement…</p>

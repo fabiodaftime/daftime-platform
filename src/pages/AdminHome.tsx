@@ -6,6 +6,7 @@
 // implantation ne montrait que les dossiers « production » : un dossier de test rangé à Hong Kong affichait
 // « Hong Kong » sur sa carte mais n'apparaissait pas dans Hong Kong.
 import { useEffect, useMemo, useState } from 'react';
+import { toast } from 'sonner';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
@@ -117,15 +118,20 @@ export default function AdminHome() {
     if (c.legacy_company_id) navigate(legacyDashboardRoute(layoutByCompany[c.legacy_company_id], c.legacy_company_id));
     else navigate(`/admin/clients/${c.id}`);
   };
-  const changeLocation = async (clientId: string, location: string) => {
-    setClients((cs) => cs.map((c) => (c.id === clientId ? { ...c, location } : c)));
-    await supabase.from('clients' as any).update({ location }).eq('id', clientId);
+  // Reclassement affiché tout de suite, puis annulé (avec un message) si la base le refuse : un refus ne passe
+  // plus inaperçu. `select` permet de détecter aussi une mise à jour filtrée par les droits (0 ligne touchée).
+  const patchClient = async (clientId: string, patch: Record<string, string>, what: string) => {
+    const before = clients.find((c) => c.id === clientId);
+    setClients((cs) => cs.map((c) => (c.id === clientId ? { ...c, ...patch } : c)));
+    const { data, error } = await supabase.from('clients' as any).update(patch).eq('id', clientId).select('id');
+    if (error || !(data as any[])?.length) {
+      if (before) setClients((cs) => cs.map((c) => (c.id === clientId ? before : c)));
+      toast.error(`${what} non enregistrée${error ? ` : ${error.message}` : ' : ce dossier ne peut pas être modifié avec ton accès.'}`);
+    }
   };
+  const changeLocation = (clientId: string, location: string) => patchClient(clientId, { location }, 'Implantation');
   // Classement rapide d'un client « à catégoriser » (sort de l'inbox une fois classé).
-  const changeCategory = async (clientId: string, category: string) => {
-    setClients((cs) => cs.map((c) => (c.id === clientId ? { ...c, category } : c)));
-    await supabase.from('clients' as any).update({ category }).eq('id', clientId);
-  };
+  const changeCategory = (clientId: string, category: string) => patchClient(clientId, { category }, 'Catégorie');
 
   const monthNum = Number(currentPeriod().slice(5, 7));
   const isProd = (c: Client) => categoryOf(c) === 'production';
@@ -158,12 +164,17 @@ export default function AdminHome() {
     .slice(0, 6);
 
   const setLegacyStatus = async (clientId: string, status: string) => {
+    const before = prodStatusByClient[clientId];
     setProdStatusByClient((m) => ({ ...m, [clientId]: status }));
     const { data: { user } } = await supabase.auth.getUser();
-    await supabase.from('production_status' as any).upsert(
+    const { error } = await supabase.from('production_status' as any).upsert(
       { client_id: clientId, period: currentPeriod(), status, updated_by: user?.id ?? null, updated_at: new Date().toISOString() },
       { onConflict: 'client_id,period' },
     );
+    if (error) {
+      setProdStatusByClient((m) => ({ ...m, [clientId]: before }));
+      toast.error(`Statut non enregistré : ${error.message}`);
+    }
   };
 
   const prodCounts = useMemo(() => {
