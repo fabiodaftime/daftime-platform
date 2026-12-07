@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { aggregatePosSales, businessDate, checkSale, dayStartMinutes, restaurantName, saleNet, saleToRow, toMs } from "../eats365";
-import { posFacts } from "../posFacts";
+import { pendingMonths, posFacts } from "../posFacts";
 
 const HK = "Asia/Hong_Kong"; // UTC+8
 const ctx = { client_id: "c1", account: "R1", timeZone: HK, dayStart: 6 * 60 };
@@ -79,5 +79,14 @@ describe("Eats365 : nom du restaurant", () => {
     expect(restaurantName({ en: "Le Colvert", zh_HK: "綠頭鴨" }, "R1")).toBe("Le Colvert");
     expect(restaurantName({ zh_HK: "綠頭鴨" }, "R1")).toBe("綠頭鴨");
     expect(restaurantName(null, "R1")).toBe("R1");
+  });
+});
+
+describe("Caisses lues ticket par ticket : mois en attente de recalcul", () => {
+  it("mois touchés + mois restés en attente, sans doublon, triés, dans la fenêtre gardée", () => {
+    expect(pendingMonths(["2026-10-01", "2026-11-01"], new Set(["2026-11-01", "2026-12-01"]), "2025-11-01")).toEqual(["2026-10-01", "2026-11-01", "2026-12-01"]);
+    expect(pendingMonths(undefined, ["2026-12-01"], "2025-11-01")).toEqual(["2026-12-01"]);
+    expect(pendingMonths(["2024-01-01", "n'importe quoi", 3], [], "2025-11-01")).toEqual([]); // hors fenêtre ou illisible : abandonné
+    expect(pendingMonths(null, [], "2025-11-01")).toEqual([]);
   });
 });

@@ -92,3 +92,13 @@ export function aggregatePosSales(rows: Pick<PosSaleRow, "business_date" | "stat
   for (const [p, m] of Object.entries(out)) { m.open_days = days[p]?.size ?? 0; roundMonth(m); }
   return out;
 }
+
+// Mois à recalculer d'une caisse lue ticket par ticket : ceux touchés par la lecture en cours ET ceux restés en attente
+// (src_connections.sync_cursor.pending) parce qu'un recalcul précédent a échoué. Le curseur de lecture avance dès que
+// les ventes sont rangées ; ces mois restent donc « en attente » jusqu'à un recalcul réussi. Hors de la fenêtre gardée
+// (`oldest`), un mois est abandonné.
+export function pendingMonths(prev: unknown, touched: Iterable<string>, oldest: string): string[] {
+  const floor = `${oldest.slice(0, 7)}-01`;
+  const kept = Array.isArray(prev) ? prev.filter((p): p is string => typeof p === "string" && /^\d{4}-\d{2}-01$/.test(p)) : [];
+  return [...new Set([...kept, ...touched])].filter((p) => p >= floor).sort();
+}

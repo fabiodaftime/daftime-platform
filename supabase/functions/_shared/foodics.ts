@@ -68,12 +68,18 @@ export function aggregateByMonth(rows: ReportRow[]): Record<string, MonthSales> 
 export const foodicsFacts = (byMonth: Record<string, MonthSales>, ctx: { client_id: string; business: string; factor?: number }): Fact[] =>
   posFacts(byMonth, { client_id: ctx.client_id, source: FOODICS_SOURCE, doc: `foodics:${ctx.business}`, factor: ctx.factor });
 
-// Fenêtre de lecture : première synchro = mois en cours + 13 mois ; ensuite les 3 derniers mois (corrections
-// tardives en caisse) pour ménager la limite de 90 appels par heure.
-export function foodicsWindow(now: Date, firstSync: boolean, from?: string | null): { from: string; to: string } {
+// Fenêtre de lecture : première synchro = mois en cours + 13 mois ; ensuite tout ce qui s'est passé depuis le début du
+// mois de la dernière synchro RÉUSSIE, et au moins les 3 derniers mois (corrections tardives en caisse), jamais plus
+// de 13 mois. Un dossier resté longtemps sans synchro rattrape ainsi les mois du milieu.
+export function foodicsWindow(now: Date, lastSynced: string | null | undefined, from?: string | null): { from: string; to: string } {
   const to = now.toISOString().slice(0, 10);
   if (from && /^\d{4}-\d{2}-\d{2}$/.test(from)) return { from, to };
-  const back = firstSync ? 13 : 2;
-  const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - back, 1)).toISOString().slice(0, 10);
-  return { from: start, to };
+  const monthStart = (y: number, m: number) => new Date(Date.UTC(y, m, 1)).toISOString().slice(0, 10);
+  const oldest = monthStart(now.getUTCFullYear(), now.getUTCMonth() - 13);
+  const last = lastSynced ? new Date(lastSynced) : null;
+  if (!last || isNaN(last.getTime())) return { from: oldest, to };
+  const recent = monthStart(now.getUTCFullYear(), now.getUTCMonth() - 2);
+  const sinceLast = monthStart(last.getUTCFullYear(), last.getUTCMonth());
+  const start = sinceLast < recent ? sinceLast : recent;
+  return { from: start < oldest ? oldest : start, to };
 }

@@ -25,7 +25,11 @@ const NANGO_SECRET_KEY = Deno.env.get("NANGO_SECRET_KEY") ?? "";
 const SOURCE: Record<string, string> = { xero: "xero_api", quickbooks: "quickbooks_api", "zoho-books": "zoho_books_api" };
 const LABEL: Record<string, string> = { xero: "Xero", quickbooks: "QuickBooks", "zoho-books": "Zoho Books" };
 
-type Got = { txs: AccTx[]; balances: AccBalance[]; accounts: string[]; warnings: string[] };
+// noBank : l'organisation n'a aucun compte bancaire. La banque n'est pas lue (et rien n'est effacé), mais le compte de
+// résultat l'est quand même : rien ne bloque faute d'une pièce.
+type Got = { txs: AccTx[]; balances: AccBalance[]; accounts: string[]; warnings: string[]; noBank?: boolean };
+const noBank = (label: string): Got => ({ txs: [], balances: [], accounts: [], noBank: true,
+  warnings: [`${label} : banque non lue, aucun compte bancaire dans la comptabilité (le compte de résultat est lu quand même)`] });
 type Get = (path: string, headers?: Record<string, string>) => Promise<any>;
 
 // Appel par le proxy Nango. Nango ne transmet au fournisseur que les en-têtes préfixés « Nango-Proxy- ».
@@ -62,7 +66,7 @@ async function xero(get: Get, cfg: Record<string, any>, from: string, to: string
   const H = { "Xero-Tenant-Id": tenant, Accept: "application/json" };
   const accRes = await get(`/api.xro/2.0/Accounts?where=${encodeURIComponent('Type=="BANK"')}`, H);
   const accounts = new Map<string, any>((accRes.Accounts ?? []).filter((a: any) => a.Status !== "ARCHIVED").map((a: any) => [String(a.AccountID), a]));
-  if (!accounts.size) throw new Error("Xero : aucun compte bancaire dans cette organisation.");
+  if (!accounts.size) return noBank("Xero");
   const [y, m, d] = ymd(from);
   const since = encodeURIComponent(`Date>=DateTime(${y}, ${String(m).padStart(2, "0")}, ${String(d).padStart(2, "0")})`);
   const paged = async (path: string, key: string) => {
@@ -97,7 +101,7 @@ async function quickbooks(get: Get, cfg: Record<string, any>, from: string, to: 
   const q = encodeURIComponent("select * from Account where AccountType = 'Bank'");
   const res = await get(`${base}/query?query=${q}&minorversion=75`, { Accept: "application/json" });
   const accs = ((res.QueryResponse?.Account ?? []) as any[]).filter((a) => a.Active !== false);
-  if (!accs.length) throw new Error("QuickBooks : aucun compte bancaire dans cette société.");
+  if (!accs.length) return noBank("QuickBooks");
   const txs: AccTx[] = [];
   for (const a of accs) {
     const rep = await get(`${base}/reports/GeneralLedger?account=${a.Id}&start_date=${from}&end_date=${to}&accounting_method=Cash`
@@ -114,7 +118,7 @@ async function zohoBooks(get: Get, cfg: Record<string, any>, from: string, to: s
   const oid = encodeURIComponent(String(cfg.org));
   const accs = (((await get(`/books/v3/bankaccounts?organization_id=${oid}&filter_by=Status.Active`)).bankaccounts ?? []) as any[])
     .filter((a) => String(a.account_type ?? "bank") === "bank");
-  if (!accs.length) throw new Error("Zoho Books : aucun compte bancaire actif dans cette organisation.");
+  if (!accs.length) return noBank("Zoho Books");
   const txs: AccTx[] = []; const balances: AccBalance[] = [];
   for (const a of accs) {
     const list: any[] = [];
@@ -273,10 +277,13 @@ Deno.serve(async (req) => {
 
     // Remplacement de la période : ce qui a été corrigé ou supprimé dans la compta disparaît aussi ici.
     // Changement d'organisation : tout l'historique de l'ancienne disparaît, pas seulement la période relue.
-    let del = admin.from("src_bank_transactions").delete().eq("client_id", client_id).eq("source", source);
-    if (!switched) del = del.gte("tx_date", from);
-    const { error: delErr } = await del;
-    if (delErr) throw delErr;
+    // Aucun compte bancaire : la banque n'est pas touchée (sauf changement d'organisation).
+    if (!got.noBank || switched) {
+      let del = admin.from("src_bank_transactions").delete().eq("client_id", client_id).eq("source", source);
+      if (!switched) del = del.gte("tx_date", from);
+      const { error: delErr } = await del;
+      if (delErr) throw delErr;
+    }
     for (let i = 0; i < rows.length; i += 500) {
       const { error } = await admin.from("src_bank_transactions").upsert(rows.slice(i, i + 500), { onConflict: "dedup_key" });
       if (error) throw error;

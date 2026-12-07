@@ -3,13 +3,15 @@
 // passe précédente (un reçu annulé ou remboursé plus tard revient et remplace l'ancien). Reprise au milieu d'une
 // passe par le curseur de page (src_connections.sync_cursor). Chaque appel lit ~100 s au plus et répond
 // { more: true } s'il reste des reçus : l'écran relance. Équipe ou client du dossier.
+// Les mois touchés restent « en attente » dans le curseur (sync_cursor.pending) jusqu'à ce que leur recalcul réussisse :
+// une erreur de recalcul (taux de change, base) reste affichée et le mois est repris à la synchro suivante.
 //
 // Body : { client_id }
 
 import { corsHeaders, json } from "../_shared/cors.ts";
 import { requireDossierAccess } from "../_shared/guard.ts";
-import { ratesToReporting } from "../_shared/fx.ts";
-import { aggregatePosSales, businessDate, posFacts, type PosSaleRow } from "../_shared/posFacts.ts";
+import { businessDate, pendingMonths, type PosSaleRow } from "../_shared/posFacts.ts";
+import { recalcPosMonths } from "../_shared/posMonths.ts";
 import { checkReceipt, LOYVERSE_DAY_START, LOYVERSE_SOURCE, nextCursor, receiptsQuery, receiptToRow, timeZoneFor, type LoyverseCursor, type Receipt } from "../_shared/loyverse.ts";
 import { LoyverseError, loyverseGet, loyverseMerchant } from "../_shared/loyverseApi.ts";
 
@@ -41,6 +43,7 @@ Deno.serve(async (req) => {
     const oldest = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 13, 1)).toISOString().slice(0, 10);
 
     let cur: LoyverseCursor = (conn.sync_cursor as LoyverseCursor | null) ?? {};
+    const pendingBefore = cur.pending;
     let more = true, read = 0;
     const touched = new Set<string>();
     const checks = { ok: 0, ecart: 0, sans_lignes: 0 };
@@ -68,43 +71,18 @@ Deno.serve(async (req) => {
       }
       read += receipts.length;
       const next = typeof res.cursor === "string" && res.cursor && receipts.length ? res.cursor : null;
-      cur = nextCursor(cur, Date.now(), next);
+      // Reçus rangés : la lecture peut reprendre plus loin, mais leurs mois restent à recalculer.
+      cur = { ...nextCursor(cur, Date.now(), next), pending: pendingMonths(pendingBefore, touched, oldest) };
       more = !!next;
-      await admin.from("src_connections").update({ sync_cursor: cur }).eq("id", conn.id);
+      const { error: ce } = await admin.from("src_connections").update({ sync_cursor: cur }).eq("id", conn.id);
+      if (ce) throw ce;
     }
 
-    // Mois touchés → recalcul depuis les reçus rangés (un reçu modifié a remplacé l'ancien).
-    const months = [...touched].sort();
-    let facts = 0, currency = m.currency, factor = 1;
-    if (months.length) {
-      const { data: client } = await admin.from("clients").select("currency").eq("id", client_id).maybeSingle();
-      const reporting: string = (client as { currency?: string } | null)?.currency ?? "EUR";
-      currency = currency ?? reporting;
-      if (currency !== reporting) {
-        const fx = await ratesToReporting(months[months.length - 1], reporting);
-        const f = fx.factor[currency];
-        if (!f) throw new Error(`Pas de taux de change ${currency} → ${reporting} : chiffres non enregistrés.`);
-        factor = f;
-      }
-      const end = new Date(`${months[months.length - 1]}T00:00:00Z`); end.setUTCMonth(end.getUTCMonth() + 1);
-      const stored: Parameters<typeof aggregatePosSales>[0] = [];
-      for (let off = 0; ; off += 1000) {
-        const { data: pg, error } = await admin.from("src_pos_sales").select("business_date, status, order_type, net_sales, discount, service_charge, tax, total, party_size")
-          .eq("client_id", client_id).eq("source", LOYVERSE_SOURCE).gte("business_date", months[0]).lt("business_date", end.toISOString().slice(0, 10))
-          .order("sale_id").range(off, off + 999);
-        if (error) throw error;
-        stored.push(...(pg ?? []));
-        if (!pg || pg.length < 1000) break;
-      }
-      const byMonth = Object.fromEntries(Object.entries(aggregatePosSales(stored)).filter(([p]) => touched.has(p)));
-      const rows = posFacts(byMonth, { client_id, source: LOYVERSE_SOURCE, doc: `loyverse:${account}`, factor });
-      // Un mois touché qui n'a plus aucune vente (tout annulé) perd ses anciens chiffres.
-      const empty = months.filter((p) => !rows.some((f) => f.period === p));
-      if (empty.length) await admin.from("std_facts").delete().eq("client_id", client_id).eq("source", LOYVERSE_SOURCE).in("period", empty);
-      if (rows.length) { const { error } = await admin.from("std_facts").upsert(rows, { onConflict: "dedup_key" }); if (error) throw error; }
-      facts = rows.length;
-    }
-    await admin.from("src_connections").update({ last_synced_at: new Date().toISOString(), last_error: null }).eq("id", conn.id);
+    // Mois touchés et mois en attente → recalcul depuis les reçus rangés (un reçu modifié a remplacé l'ancien).
+    const months = pendingMonths(pendingBefore, touched, oldest);
+    const { facts, currency, factor } = await recalcPosMonths(admin, { client_id, source: LOYVERSE_SOURCE, doc: `loyverse:${account}`, months, currency: m.currency ?? null });
+    // Recalcul réussi : plus rien en attente, l'erreur éventuelle d'une synchro précédente peut s'effacer.
+    await admin.from("src_connections").update({ sync_cursor: { ...cur, pending: [] }, last_synced_at: new Date().toISOString(), last_error: null }).eq("id", conn.id);
     return json({ ok: true, more, read, months, facts, currency, factor, checks, time_zone: timeZone, today: businessDate(Date.now(), timeZone, LOYVERSE_DAY_START), org: m.name });
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
