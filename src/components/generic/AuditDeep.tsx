@@ -514,8 +514,8 @@ function Origin({ c, onOpenRow, hasFile, onOpenFile }: { c: CrossCheck; onOpenRo
   if (!c.nature) return null;
   const nat = NATURE_LABELS[c.nature], sources = c.sources ?? [], rows = c.rows ?? [];
   const link = 'text-primary hover:underline inline-flex items-center gap-0.5';
-  // « Des sources indépendantes disent la même chose » ne s'écrit que si deux pièces au moins ont été retrouvées.
-  const pieces = sources.filter((s) => s.kind !== 'historique' && s.kind !== 'dossier').length;
+  // « Des sources indépendantes disent la même chose » ne s'écrit que si deux sources au moins ont été retrouvées
+  // (une saisie à la main ou une échéance notée au dossier compte comme une source).
   const proven = c.status === 'ok' && !(c.nature === 'croise' && sources.length < 2);
   return (
     <div className="mt-1 rounded border bg-background/70 px-2 py-1.5 space-y-1">
@@ -531,7 +531,7 @@ function Origin({ c, onOpenRow, hasFile, onOpenFile }: { c: CrossCheck; onOpenRo
           : s.rowId
           ? <button key={i} type="button" onClick={() => onOpenRow(s.rowId!, s.file)} title={s.kind === 'dossier' ? 'Ouvrir le chiffre saisi' : 'Ouvrir la pièce à côté du chiffre'} className={`${link} text-left break-all`}>{sourceLabel(s)}<ArrowRight className="w-3 h-3 shrink-0" /></button>
           : <span key={i} className="break-all">{sourceLabel(s)}</span>).reduce<React.ReactNode[]>((acc, x, i) => (i ? [...acc, <span key={`s${i}`} className="text-muted-foreground/50">·</span>, x] : [x]), [])}
-        {c.nature === 'croise' && pieces === 1 && <span>(seule pièce retrouvée ce mois pour ce contrôle)</span>}
+        {c.nature === 'croise' && sources.length === 1 && <span>(seule source retrouvée ce mois pour ce contrôle)</span>}
       </div>
       {rows.length > 0 && (
         <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
