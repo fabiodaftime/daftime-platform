@@ -54,3 +54,16 @@ describe("indice de fiabilité", () => {
     expect(poor.score).toBeLessThan(20);
   });
 });
+
+describe("débits bancaires qualifiés : tous les comptes comptent", () => {
+  const cur = ex({ netFlow: -1_000, inflow: 118_000, totalDebits: 100_000, unqualifiedTotal: 20_000 }), sav = ex({ netFlow: 30_000, inflow: 30_000, totalDebits: 0 });
+  const second = ex({ netFlow: -5_000, inflow: 0, totalDebits: 100_000 });
+  it("un compte d'épargne sans sortie lu en premier ne fait pas disparaître le contrôle", () => {
+    const a = byId(runControls(v, prev, [sav, cur], "EUR")), b = byId(runControls(v, prev, [cur, sav], "EUR"));
+    expect(a.debits).toBeDefined(); expect(a.debits).toEqual(b.debits); expect(a.debits.status).toBe("ecart");   // 80 % classés
+  });
+  it("les débits de deux comptes s'additionnent", () => {
+    const c2 = byId(runControls(v, prev, [cur, second], "EUR"));
+    expect(c2.debits.status).toBe("ok"); expect(c2.debits.detail).toMatch(/^90 % des débits classés/);
+  });
+});
