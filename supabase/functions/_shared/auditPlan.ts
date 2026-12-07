@@ -51,11 +51,13 @@ export function agrees(a: number, b: number, tol: number, t?: Thresholds | null)
 }
 
 /** Ce qu'un mois laisse au suivant pour que les tests se suivent d'un mois sur l'autre : encaissements partis mais pas
- *  encore arrivés en banque, espèces à déposer, dettes par fournisseur, stock de fin et coûts unitaires. */
+ *  encore arrivés en banque, espèces à déposer, dettes par fournisseur, stock de fin et coûts unitaires, paie et cotisations à payer. */
 export type AuditCarry = {
   period: string;
   pspTransit?: number; deliveryTransit?: Record<string, number>; cashOnHand?: number;
   payables?: Record<string, number>; stockClose?: number; unitCosts?: Record<string, number>;
+  /** Paie : net restant à payer, cotisations restant à verser, salariés présents au registre et leur brut total. */
+  netPayDue?: number; contribDue?: number; staffIds?: string[]; staffGross?: number;
 };
 /** Le report n'est repris que s'il vient bien du mois précédent. */
 export function carryFor(period: string, carry: AuditCarry | null | undefined): AuditCarry | null {

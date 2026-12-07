@@ -41,6 +41,7 @@ import { itemCostsFromTable } from "../_shared/itemCosts.ts";
 import { convertFacts, FACTS_VERSION, pieceFacts } from "../_shared/pieceFacts.ts";
 import { salesAudit, salesAuxLines, splitSalesAux, type AuditCarry } from "../_shared/salesAudit.ts";
 import { purchasesAudit } from "../_shared/purchasesAudit.ts";
+import { personnelAudit } from "../_shared/personnelAudit.ts";
 import type { BankMove } from "../_shared/parsers.ts";
 import { convert } from "../_shared/fx.ts";
 import { auditCoverage, tagControls, thresholdsOf, type NotCovered } from "../_shared/auditPlan.ts";
@@ -783,8 +784,9 @@ Deno.serve(async (req) => {
           const common = { v: cur, prev: prevV, period, pieces, moves, hasBank: moves.length > 0, carry, money, t: thresholdsOf(cur.ca) };
           const sales = salesAudit({ ...common, tenders, establishment: costParams?.restaurant as { service_charge_pct?: number } | undefined });
           const purchases = purchasesAudit({ ...common, materials });
-          for (const part of [sales, purchases]) { controls.push(...part.controls); notCovered.push(...part.notCovered); }
-          auditCarry = { ...sales.carry, ...purchases.carry };
+          const personnel = personnelAudit(common);
+          for (const part of [sales, purchases, personnel]) { controls.push(...part.controls); notCovered.push(...part.notCovered); }
+          auditCarry = { ...sales.carry, ...purchases.carry, ...personnel.carry };
         } catch (e) { console.warn("programme d'audit :", e instanceof Error ? e.message : String(e)); }
       }
       const reliability = reliabilityIndex(cur, controls, merged.kept, activity);

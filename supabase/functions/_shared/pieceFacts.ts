@@ -18,10 +18,21 @@ export type InvoiceRow = { date: string; supplier: string; ref?: string; cat?: s
 export type InvoiceLedger = { title: string; rows: InvoiceRow[]; totals: { label: string; amount: number }[] };
 export type StockItem = { cat?: string; item: string; unit?: string; qty: number; unitCost?: number; value?: number };
 export type StockCount = { items: StockItem[]; totals: { label: string; amount: number }[] };
-export type PieceFacts = { days?: DayFacts[]; psp?: { rows: PspRow[]; otherFees: number }; delivery?: DeliveryRow[]; ledgers?: InvoiceLedger[]; stock?: StockCount };
+/** Ligne d'un registre de paie. ee / er : cotisations retenues au salarié / payées par l'employeur. */
+export type StaffRow = { id?: string; name?: string; role?: string; basic?: number; overtime?: number; gross?: number; ee?: number; net?: number; er?: number; hours?: number };
+export type PayrollFacts = {
+  staff: StaffRow[]; totals?: StaffRow;
+  /** Taux de cotisation affichés dans les en-têtes (« Employee MPF (5%) »), quand le document les donne. */
+  rates?: { ee?: number; er?: number };
+  /** Extras et temps partiels payés à part (une ligne par paiement). */
+  casual?: { date: string; hours?: number; rate?: number; amount: number }[];
+  /** Récapitulatif du coût du personnel (libellé, montant). */
+  summary?: { label: string; amount: number }[];
+};
+export type PieceFacts = { days?: DayFacts[]; psp?: { rows: PspRow[]; otherFees: number }; delivery?: DeliveryRow[]; ledgers?: InvoiceLedger[]; stock?: StockCount; payroll?: PayrollFacts };
 
 /** Version des lecteurs : la changer fait relire les pièces concernées (elle entre dans la clé du cache de lecture). */
-export const FACTS_VERSION = 2;
+export const FACTS_VERSION = 3;
 
 const norm = (s: string | undefined) => String(s ?? "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\([^)]*\)/g, " ").replace(/[_\s]+/g, " ").trim();
 // Séparateur du tableau : virgule (exports anglais, tableurs convertis), point-virgule (exports français) ou tabulation.
@@ -205,6 +216,63 @@ function stockCount(rows: string[][]): StockCount | null {
   return items.length >= 3 ? { items, totals } : null;
 }
 
+// ── Registre de paie ──────────────────────────────────────────────────────────────────────────────────────────────
+const W_ID = /^(staff id|employee id|emp id|id|matricule|code|n)$/, W_NAME = /^(name|nom|staff name|employee name|full name|nom et prenom|nom prenom|employee|employe|salarie|collaborateur|staff)$/;
+const W_GROSS = /^(gross pay|gross salary|gross|salaire brut|brut|total brut|remuneration brute)$/, W_NET = /^(net pay|net salary|net|net a payer|salaire net|net paye|net verse)$/;
+const W_CONTRIB = /mpf|cotis|contribution|pension|social|cpf|retraite|charges|deduction|retenue|gosi|cnss/;
+function payRegister(rows: string[][]): Pick<PayrollFacts, "staff" | "totals" | "rates"> | null {
+  const hd = header(rows, [/^(staff|employee|employe|salarie|name|nom|matricule|position|poste|collaborateur)/, /gross|brut|net pay|net a payer|salaire net|net salary/]);
+  if (!hd) return null;
+  const { h, head } = hd;
+  const iId = col(head, W_ID), iName = col(head, W_NAME), iRole = col(head, /^(position|poste|role|fonction|job title|title|emploi|qualification)\b/);
+  const iBasic = col(head, /^(basic|base|salaire de base|basic salary|fixe|salaire fixe)\b/), iOt = col(head, /overtime|heures sup|^hs\b|^ot\b/);
+  const iGross = col(head, W_GROSS), iNet = col(head, W_NET), iHours = col(head, /^(hours|heures)\b|hours worked|heures travaillees/, /overtime|sup/);
+  const iEe = head.findIndex((x) => W_CONTRIB.test(x) && /\bemployee\b|salarial|salarie|\bee\b|deduction|retenue/.test(x) && !/employer|patronal/.test(x));
+  const iEr = head.findIndex((x) => W_CONTRIB.test(x) && /\bemployer\b|patronal|\ber\b/.test(x));
+  if ((iId < 0 && iName < 0 && iRole < 0) || (iGross < 0 && iNet < 0)) return null;
+  const read = (r: string[]): StaffRow => {
+    const o: StaffRow = {};
+    const put = (k: "basic" | "overtime" | "gross" | "ee" | "net" | "er" | "hours", i: number) => { if (i >= 0) { const x = money(r[i]); if (x != null) o[k] = k === "ee" ? Math.abs(x) : x; } };
+    put("basic", iBasic); put("overtime", iOt); put("gross", iGross); put("ee", iEe); put("net", iNet); put("er", iEr); put("hours", iHours);
+    return o;
+  };
+  const staff: StaffRow[] = []; let totals: StaffRow | undefined;
+  for (const r of rows.slice(h + 1)) {
+    const first = norm(r.find((c) => c.trim()));
+    if (TOTAL_ROW.test(first)) { const tt = read(r); if (Object.keys(tt).length) totals = tt; continue; }
+    const id = iId >= 0 ? (r[iId] ?? "").trim() : "", name = iName >= 0 ? (r[iName] ?? "").trim() : "", role = iRole >= 0 ? (r[iRole] ?? "").trim() : "";
+    const o = read(r);
+    if ((!id && !name && !role) || (o.gross == null && o.net == null)) continue;
+    staff.push({ ...(id ? { id } : {}), ...(name ? { name } : {}), ...(role ? { role } : {}), ...o });
+  }
+  if (!staff.length) return null;
+  const rateOf = (i: number) => { const m = i >= 0 ? String(rows[h][i]).match(/(\d+(?:[.,]\d+)?)\s*%/) : null; return m ? Math.round(Number(m[1].replace(",", ".")) * 1e4) / 1e6 : undefined; };
+  const ee = rateOf(iEe), er = rateOf(iEr);
+  return { staff, ...(totals ? { totals } : {}), ...(ee != null || er != null ? { rates: { ...(ee != null ? { ee } : {}), ...(er != null ? { er } : {}) } } : {}) };
+}
+function casualPay(rows: string[][]): PayrollFacts["casual"] | null {
+  const hd = header(rows, [/date/, /hours|heures/, /amount|montant|total/]);
+  if (!hd) return null;
+  const { h, head } = hd, iDate = col(head, /date/), iHours = col(head, /hours|heures/), iRate = col(head, RATE), iAmt = col(head, /amount|montant|total/);
+  const out: NonNullable<PayrollFacts["casual"]> = [];
+  for (const r of rows.slice(h + 1)) {
+    const date = isoOf(r[iDate]), amount = money(r[iAmt]); if (!date || amount == null) continue;
+    const hours = money(r[iHours]), rate = iRate >= 0 ? money(r[iRate]) : null;
+    out.push({ date, amount, ...(hours != null ? { hours } : {}), ...(rate != null ? { rate } : {}) });
+  }
+  return out.length ? out : null;
+}
+/** Récapitulatif « libellé, montant » d'un coût de personnel : gardé seulement s'il porte un total. */
+function costSummary(rows: string[][]): PayrollFacts["summary"] | null {
+  const out: NonNullable<PayrollFacts["summary"]> = [];
+  for (const r of rows) {
+    const cells = r.map((c) => c.trim()).filter(Boolean); if (cells.length !== 2) continue;
+    const amount = money(cells[1]); if (amount == null || money(cells[0]) != null) continue;
+    out.push({ label: cells[0].slice(0, 90), amount });
+  }
+  return out.length >= 2 && out.some((x) => /total|masse salariale/i.test(x.label)) ? out.slice(0, 20) : null;
+}
+
 /** Faits d'une pièce en texte (CSV, ou tableur converti), selon sa nature. Nature inconnue : chaque lecteur est essayé.
  *  null si rien n'est reconnu. */
 export function pieceFacts(kind: DocKind | null | undefined, text: string): PieceFacts | null {
@@ -221,6 +289,14 @@ export function pieceFacts(kind: DocKind | null | undefined, text: string): Piec
   // Grand livre : toutes les feuilles sont gardées (achats de matières, frais généraux…).
   if (any || kind === "purchases") { const ls = blocks(text).map(invoiceLedger).filter((x): x is InvoiceLedger => !!x); if (ls.length) out.ledgers = ls; }
   if (any || kind === "inventory") { const st = best(stockCount, (x) => x.items.length); if (st) out.stock = st; }
+  // Paie : le registre, puis (seulement s'il est là, ou si le document est classé « paie ») les extras et le récapitulatif.
+  if (any || kind === "payroll") {
+    const reg = best(payRegister, (x) => x.staff.length);
+    if (reg || kind === "payroll") {
+      const casual = best(casualPay, (x) => x!.length), summary = best(costSummary, (x) => x!.length);
+      if (reg || casual || summary) out.payroll = { staff: reg?.staff ?? [], ...(reg?.totals ? { totals: reg.totals } : {}), ...(reg?.rates ? { rates: reg.rates } : {}), ...(casual ? { casual } : {}), ...(summary ? { summary } : {}) };
+    }
+  }
   return Object.keys(out).length ? out : null;
 }
 
@@ -235,6 +311,9 @@ export function convertFacts(f: PieceFacts, c: (x: number) => number): PieceFact
     psp: f.psp ? { rows: f.psp.rows.map((r) => ({ ...r, gross: r2(c(r.gross)), fee: r2(c(r.fee)), net: r2(c(r.net)) })), otherFees: r2(c(f.psp.otherFees)) } : undefined,
     delivery: f.delivery?.map((r) => ({ ...r, gross: r2(c(r.gross)), fee: r2(c(r.fee)), net: r2(c(r.net)) })),
     ledgers: f.ledgers?.map((l) => ({ ...l, rows: l.rows.map((r) => ({ ...r, amount: r2(c(r.amount)) })), totals: l.totals.map((x) => ({ ...x, amount: r2(c(x.amount)) })) })),
+    payroll: f.payroll ? clean({ ...f.payroll, staff: f.payroll.staff.map((r) => clean({ ...r, basic: cv(r.basic), overtime: cv(r.overtime), gross: cv(r.gross), ee: cv(r.ee), net: cv(r.net), er: cv(r.er) })),
+      totals: f.payroll.totals ? clean({ ...f.payroll.totals, basic: cv(f.payroll.totals.basic), overtime: cv(f.payroll.totals.overtime), gross: cv(f.payroll.totals.gross), ee: cv(f.payroll.totals.ee), net: cv(f.payroll.totals.net), er: cv(f.payroll.totals.er) }) : undefined,
+      casual: f.payroll.casual?.map((x) => clean({ ...x, amount: r2(c(x.amount)), rate: cv(x.rate) })), summary: f.payroll.summary?.map((x) => ({ ...x, amount: r2(c(x.amount)) })) }) : undefined,
     stock: f.stock ? { items: f.stock.items.map((i) => clean({ ...i, unitCost: cv(i.unitCost), value: cv(i.value) })), totals: f.stock.totals.map((x) => ({ ...x, amount: r2(c(x.amount)) })) } : undefined,
   });
 }
