@@ -298,12 +298,18 @@ describe("origine des recoupements : ce qui est comparé, depuis quelles pièces
     const b = runAudit({ ...base, documents: noBank, controls, pieces: [{ file: BANK, kind: "bank" }, { file: SAV, kind: "bank" }, { file: POS, kind: null }] });
     expect(c("ctl_cash_in", b).sources).toEqual([{ file: POS, kind: "pos", rowId: "ca" }, { file: BANK, kind: "bank" }, { file: SAV, kind: "bank" }]);
     expect(c("ctl_cash", b).sources).toEqual([{ file: BANK, kind: "bank", rowId: "cash_end" }, { file: SAV, kind: "bank" }]);
+    expect(c("ctl_cash", b).nature).toBe("interne");   // trésorerie lue sur le relevé lui-même
     expect(b.posts).toEqual(without.posts);
     expect(b.checks.map((x) => [x.id, x.status])).toEqual(without.checks.map((x) => [x.id, x.status]));
   });
   it("dossier ancien : le relevé repéré par son rôle s'ajoute aux pièces qui portent les chiffres", () => {
     const e = runAudit({ ...eshop, pieces: [{ file: "PENNYLANE_transaction_banking.xlsx", kind: "bank" }] });
-    expect(c("ctl_cash", e).sources).toEqual([{ file: "PENNYLANE_transaction_banking.xlsx", kind: "bank" }]);
+    // La trésorerie est saisie à la main et comparée au relevé : deux sources, pas un calcul refait dans une pièce.
+    expect(c("ctl_cash", e).nature).toBe("croise");
+    expect(c("ctl_cash", e).sources).toEqual([{ file: "PENNYLANE_transaction_banking.xlsx", kind: "bank" },
+      { file: "Chiffre saisi à la main", kind: "dossier", rowId: "cash_start" }]);
+    // Sans relevé au dossier, rien à croiser : le contrôle garde sa nature.
+    expect(c("ctl_cash", runAudit(eshop)).nature).toBe("interne");
     expect(c("ctl_returns", e).sources!.map((x) => x.file)).toEqual(["Total sales over time - 2026-01-01 - 2026-08-31.csv", "Lecture du mois précédent"]);
   });
   it("sans type de pièce connu, renvoie vers les pièces qui portent les chiffres (e-commerce)", () => {

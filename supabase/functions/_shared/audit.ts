@@ -517,8 +517,12 @@ export function runAudit(inp: AuditInput): AuditFile {
     const byKind: CheckSource[] = [...known].filter(([, kind]) => !!kind && o.kinds.includes(kind))
       .map(([file, kind]) => ({ file, kind, ...(carried.get(file) ? { rowId: carried.get(file) } : {}) }));
     const untyped = (fromRows.sources ?? []).filter((s) => !isDocKind(s.kind));
-    const sources = [...byKind, ...untyped, ...(o.nature === "historique" ? [PREV] : [])];
-    return { nature: o.nature, sources, rows: fromRows.rows };
+    // Un calcul « dans une même pièce » dont un chiffre est saisi à la main (trésorerie déclarée face au relevé) compare
+    // en réalité deux sources : la saisie et la pièce.
+    const hand = o.nature === "interne" && byKind.length
+      ? o.rows.map((x) => by.get(x)).find((r) => !!r && num(r.value) != null && r.confidence === "manual" && !filesOf(r).length) : undefined;
+    const sources = [...byKind, ...untyped, ...(hand ? [{ file: "Chiffre saisi à la main", kind: "dossier", rowId: hand.id }] : []), ...(o.nature === "historique" ? [PREV] : [])];
+    return { nature: hand ? "croise" : o.nature, sources, rows: fromRows.rows };
   };
   // Contrôles du moteur (banque, encaissements, TVA…) repris tels quels.
   // Un poste qui bouge d'un mois à l'autre (retours, ticket, loyer, ratios…) est une variation à expliquer, pas un

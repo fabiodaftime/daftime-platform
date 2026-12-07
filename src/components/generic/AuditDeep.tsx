@@ -529,7 +529,7 @@ function Origin({ c, onOpenRow, hasFile, onOpenFile }: { c: CrossCheck; onOpenRo
         {sources.map((s, i) => hasFile(s.file)
           ? <button key={i} type="button" onClick={() => onOpenFile(s.file)} title="Ouvrir la pièce" className={`${link} text-left break-all`}><FileText className="w-3 h-3 shrink-0" />{sourceLabel(s)}</button>
           : s.rowId
-          ? <button key={i} type="button" onClick={() => onOpenRow(s.rowId!, s.file)} title="Ouvrir la pièce à côté du chiffre" className={`${link} text-left break-all`}>{sourceLabel(s)}<ArrowRight className="w-3 h-3 shrink-0" /></button>
+          ? <button key={i} type="button" onClick={() => onOpenRow(s.rowId!, s.file)} title={s.kind === 'dossier' ? 'Ouvrir le chiffre saisi' : 'Ouvrir la pièce à côté du chiffre'} className={`${link} text-left break-all`}>{sourceLabel(s)}<ArrowRight className="w-3 h-3 shrink-0" /></button>
           : <span key={i} className="break-all">{sourceLabel(s)}</span>).reduce<React.ReactNode[]>((acc, x, i) => (i ? [...acc, <span key={`s${i}`} className="text-muted-foreground/50">·</span>, x] : [x]), [])}
         {c.nature === 'croise' && pieces === 1 && <span>(seule pièce retrouvée ce mois pour ce contrôle)</span>}
       </div>
