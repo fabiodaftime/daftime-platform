@@ -6,7 +6,7 @@
 // tous les dossiers. Une entrée absente du menu reste de toute façon refusée par la page.
 import { useMemo } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Boxes, Briefcase, ClipboardList, FileText, Headset, Home, ListChecks, Megaphone, Mic, Settings, Target, Upload, Users } from 'lucide-react';
+import { Boxes, Briefcase, ClipboardList, FileText, Headset, Home, ListChecks, Megaphone, Mic, Target, Users } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import type { ShellNavItem } from './AppShell';
 
@@ -27,8 +27,6 @@ const ENTRIES: Entry[] = [
   { key: 'users', label: 'Utilisateurs', icon: Users, path: '/admin/users', group: 'Configuration', need: 'super' },
   { key: 'advisors', label: 'Conseillers', icon: Headset, path: '/admin/advisors', group: 'Configuration', need: 'super' },
   { key: 'activities', label: 'Activités & templates', short: 'Activités', icon: Boxes, path: '/admin/activities', group: 'Configuration', need: 'super', match: (p) => p.startsWith('/admin/activities') },
-  { key: 'imports', label: 'Imports', icon: Upload, path: '/admin/csv-import', group: 'Configuration', need: 'super' },
-  { key: 'legacy', label: 'Outils legacy', short: 'Legacy', icon: Settings, path: '/admin/data-sources', group: 'Configuration', need: 'super' },
 ];
 
 export function useStaffNav(): { nav: ShellNavItem[]; active: string; onNav: (key: string) => void } {
