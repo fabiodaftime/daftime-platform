@@ -154,10 +154,10 @@ describe("pièces à demander au client", () => {
     expect(by.psp.lifts).toEqual(["PAYMENT_FEES (estimé)", "Encaissements absents des relevés"]);
     expect(by.cogs.lifts).toEqual(["COGS (estimé)"]);
   });
-  it("écrit pour le client : le mois, pas de tiret long, pas de tutoiement", () => {
+  it("écrit pour le client : le mois, pas de tiret long, tutoiement (jamais de vouvoiement)", () => {
     expect(asks.find((a) => a.key === "bank")!.label).toBe("Relevés bancaires de tous les comptes, du premier au dernier jour de juillet 2026");
     expect(asks.find((a) => a.key === "ads")!.label).toBe("Factures publicitaires de juillet 2026");
-    for (const a of asks) { expect(`${a.label} ${a.note}`).not.toMatch(/[—–]/); expect(`${a.label} ${a.note}`).not.toMatch(/\b(tu|ton|ta|tes)\b/i); }
+    for (const a of asks) { expect(`${a.label} ${a.note}`).not.toMatch(/[—–]/); expect(`${a.label} ${a.note}`).not.toMatch(/\b(vous|votre|vos)\b/i); }
   });
   it("nomme les plateformes publicitaires quand le détail existe", () => {
     const withAds = { sections: [{ rows: [R("ca", 300_000, { confidence: "parsed", ...file("v.csv") }), R("ads_meta", 44_000, { source: "plateforme" }), R("ads_google", 22_000, { source: "plateforme" })] }] };

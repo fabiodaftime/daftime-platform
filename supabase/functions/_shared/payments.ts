@@ -74,9 +74,9 @@ export function paymentMessage(i: { firstName?: string | null; establishment: st
     "",
     i.link,
     "",
-    "Le paiement se fait en ligne en quelques clics. Dès qu'il est validé, vous recevez par e-mail votre accès à votre tableau de bord.",
+    "Le paiement se fait en ligne en quelques clics. Dès qu'il est validé, tu reçois par e-mail ton accès à ton tableau de bord.",
     "",
-    "Merci pour votre confiance, et à très vite.",
+    "Merci pour ta confiance, et à très vite.",
     "L'équipe Daftime",
   ].join("\n");
 }
@@ -122,15 +122,15 @@ const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replac
 export function welcomeEmail(i: { firstName?: string | null; establishment: string; link: string; days?: number }): { subject: string; html: string; text: string } {
   const fn = firstNameOf(i.firstName);
   const days = i.days ?? 7;
-  const subject = `Bienvenue chez Daftime : votre accès au tableau de bord de ${i.establishment}`;
+  const subject = `Bienvenue chez Daftime : ton accès au tableau de bord de ${i.establishment}`;
   const hello = fn ? `Bonjour ${fn},` : "Bonjour,";
   const text = [
     hello, "",
-    `Merci, votre paiement est bien reçu : le suivi de ${i.establishment} démarre.`, "",
-    "Voici votre accès personnel à votre tableau de bord. Vous y choisirez votre mot de passe à la première connexion :",
+    `Merci, ton paiement est bien reçu : le suivi de ${i.establishment} démarre.`, "",
+    "Voici ton accès personnel à ton tableau de bord. Tu y choisiras ton mot de passe à la première connexion :",
     i.link, "",
-    `Ce lien est valable ${days} jours et ne sert qu'une fois. S'il a expiré, répondez simplement à cet e-mail et on vous en envoie un nouveau.`, "",
-    "Votre conseiller Daftime revient vers vous très vite pour la suite.", "",
+    `Ce lien est valable ${days} jours et ne sert qu'une fois. S'il a expiré, réponds simplement à cet e-mail et on t'en envoie un nouveau.`, "",
+    "Ton conseiller Daftime revient vers toi très vite pour la suite.", "",
     "À très vite,", "L'équipe Daftime",
   ].join("\n");
   const html = `<!DOCTYPE html><html><body style="margin:0;background:#F4F5F9;font-family:Helvetica,Arial,sans-serif;color:#1A1D56">
@@ -140,11 +140,11 @@ export function welcomeEmail(i: { firstName?: string | null; establishment: stri
 <tr><td style="height:4px;background:#D8D403;line-height:4px;font-size:0">&nbsp;</td></tr>
 <tr><td style="padding:28px;font-size:15px;line-height:1.55">
 <p style="margin:0 0 14px">${esc(hello)}</p>
-<p style="margin:0 0 14px">Merci, votre paiement est bien reçu : le suivi de <strong>${esc(i.establishment)}</strong> démarre.</p>
-<p style="margin:0 0 22px">Voici votre accès personnel à votre tableau de bord. Vous y choisirez votre mot de passe à la première connexion.</p>
+<p style="margin:0 0 14px">Merci, ton paiement est bien reçu : le suivi de <strong>${esc(i.establishment)}</strong> démarre.</p>
+<p style="margin:0 0 22px">Voici ton accès personnel à ton tableau de bord. Tu y choisiras ton mot de passe à la première connexion.</p>
 <p style="margin:0 0 22px"><a href="${esc(i.link)}" style="display:inline-block;background:#1A1D56;color:#ffffff;text-decoration:none;padding:12px 22px;border-radius:8px;font-weight:bold">Accéder à mon tableau de bord</a></p>
-<p style="margin:0 0 14px;color:#5B5F86;font-size:13px">Ce lien est valable ${days} jours et ne sert qu'une fois. S'il a expiré, répondez simplement à cet e-mail et on vous en envoie un nouveau.</p>
-<p style="margin:0">Votre conseiller Daftime revient vers vous très vite pour la suite.</p>
+<p style="margin:0 0 14px;color:#5B5F86;font-size:13px">Ce lien est valable ${days} jours et ne sert qu'une fois. S'il a expiré, réponds simplement à cet e-mail et on t'en envoie un nouveau.</p>
+<p style="margin:0">Ton conseiller Daftime revient vers toi très vite pour la suite.</p>
 </td></tr>
 <tr><td style="padding:16px 28px;border-top:1px solid #ECEDF3;color:#8A8DA8;font-size:12px">Daftime Advisory · Direction financière externalisée</td></tr>
 </table></td></tr></table></body></html>`;

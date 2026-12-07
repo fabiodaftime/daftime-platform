@@ -85,10 +85,10 @@ export function reminderText(i: ReminderInput): string {
   const lines = [hello, "", `Pour finaliser le tableau de bord de ${i.establishment}, il nous manque encore :`];
   for (const m of req) lines.push(`• ${missingLabel(m)}`);
   if (opt.length) {
-    lines.push("", "Et si vous les avez sous la main (facultatif) :");
+    lines.push("", "Et si tu les as sous la main (facultatif) :");
     for (const m of opt) lines.push(`• ${missingLabel(m)}`);
   }
-  lines.push("", "Vous pouvez tout déposer ici, sans créer de compte :", i.link, "", "Merci, et à très vite.", "L'équipe Daftime");
+  lines.push("", "Tu peux tout déposer ici, sans créer de compte :", i.link, "", "Merci, et à très vite.", "L'équipe Daftime");
   return lines.join("\n");
 }
 
@@ -98,8 +98,8 @@ const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replac
 export function reminderEmail(i: ReminderInput): { subject: string; html: string; text: string } {
   const n = i.n ?? 1;
   const subject = n >= MAX_REMINDERS
-    ? `Dernier rappel : vos documents pour ${i.establishment}`
-    : n === 1 ? `Vos documents pour le tableau de bord de ${i.establishment}` : `Rappel : quelques documents pour ${i.establishment}`;
+    ? `Dernier rappel : tes documents pour ${i.establishment}`
+    : n === 1 ? `Tes documents pour le tableau de bord de ${i.establishment}` : `Rappel : quelques documents pour ${i.establishment}`;
   const { req, opt } = listOf(i.missing);
   const fn = firstNameOf(i.firstName);
   const li = (m: MissingItem) => `<li style="margin:0 0 6px">${esc(missingLabel(m))}</li>`;
@@ -112,10 +112,10 @@ export function reminderEmail(i: ReminderInput): { subject: string; html: string
 <p style="margin:0 0 14px">${fn ? `Bonjour ${esc(fn)},` : "Bonjour,"}</p>
 <p style="margin:0 0 14px">Pour finaliser le tableau de bord de <strong>${esc(i.establishment)}</strong>, il nous manque encore :</p>
 <ul style="margin:0 0 14px;padding-left:20px">${req.map(li).join("")}</ul>
-${opt.length ? `<p style="margin:0 0 8px;color:#5B5F86">Et si vous les avez sous la main (facultatif) :</p><ul style="margin:0 0 14px;padding-left:20px;color:#5B5F86">${opt.map(li).join("")}</ul>` : ""}
-<p style="margin:0 0 22px">Vous pouvez tout déposer en quelques clics, sans créer de compte. Un export ou une photo lisible suffit.</p>
+${opt.length ? `<p style="margin:0 0 8px;color:#5B5F86">Et si tu les as sous la main (facultatif) :</p><ul style="margin:0 0 14px;padding-left:20px;color:#5B5F86">${opt.map(li).join("")}</ul>` : ""}
+<p style="margin:0 0 22px">Tu peux tout déposer en quelques clics, sans créer de compte. Un export ou une photo lisible suffit.</p>
 <p style="margin:0 0 22px"><a href="${esc(i.link)}" style="display:inline-block;background:#1A1D56;color:#ffffff;text-decoration:none;padding:12px 22px;border-radius:8px;font-weight:bold">Déposer mes documents</a></p>
-<p style="margin:0;color:#5B5F86;font-size:13px">Une question ? Répondez simplement à cet e-mail.</p>
+<p style="margin:0;color:#5B5F86;font-size:13px">Une question ? Réponds simplement à cet e-mail.</p>
 </td></tr>
 <tr><td style="padding:16px 28px;border-top:1px solid #ECEDF3;color:#8A8DA8;font-size:12px">Daftime Advisory · Direction financière externalisée</td></tr>
 </table></td></tr></table></body></html>`;
