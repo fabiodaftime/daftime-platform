@@ -23,8 +23,8 @@ const eur = (x: number, currency = 'EUR') => formatMoney(x, currency);
 
 function Certainty({ c }: { c: string }) {
   return c === 'confirmé'
-    ? <span className="inline-block rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 px-2 py-0.5 text-[11px] whitespace-nowrap">confirmé</span>
-    : <span className="inline-block rounded-full bg-amber-50 text-amber-700 border border-amber-200 px-2 py-0.5 text-[11px] whitespace-nowrap">à confirmer</span>;
+    ? <span className="inline-block rounded-full bg-good/[0.07] text-good border border-good/30 px-2 py-0.5 text-[11px] whitespace-nowrap">confirmé</span>
+    : <span className="inline-block rounded-full bg-warn/[0.07] text-warn border border-warn/30 px-2 py-0.5 text-[11px] whitespace-nowrap">à confirmer</span>;
 }
 
 function Section({ icon, title, hint, children }: { icon: React.ReactNode; title: string; hint?: string; children: React.ReactNode }) {
@@ -158,7 +158,7 @@ export function FlowMapView({ map, currency = 'EUR' }: { map: FlowMap; currency?
                 <li key={a.id} className="rounded-lg border bg-background p-3">
                   <div className="flex items-center justify-between gap-2">
                     <span className="flex items-center gap-2 font-medium">{accIcon(a)}{a.name}</span>
-                    <span className={`text-[11px] rounded-full px-2 py-0.5 border ${a.in_treasury ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-muted text-muted-foreground'}`}>{a.in_treasury ? 'dans la trésorerie suivie' : 'hors trésorerie suivie'}</span>
+                    <span className={`text-[11px] rounded-full px-2 py-0.5 border ${a.in_treasury ? 'bg-good/[0.07] text-good border-good/30' : 'bg-muted text-muted-foreground'}`}>{a.in_treasury ? 'dans la trésorerie suivie' : 'hors trésorerie suivie'}</span>
                   </div>
                   <p className="text-xs text-muted-foreground mt-1">{[a.bank, a.kind].filter(Boolean).join(' · ')}</p>
                   <p className="text-sm mt-1">{a.role}</p>

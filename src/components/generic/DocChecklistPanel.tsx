@@ -36,11 +36,11 @@ export function DocChecklistPanel({ activitySlug }: { activitySlug?: string }) {
         ))}
       </div>
       {!!c.params?.length && (
-        <div className="border rounded-lg p-3 bg-amber-50/60 dark:bg-amber-950/20 border-amber-200 dark:border-amber-900/40">
-          <div className="text-xs font-semibold text-amber-700 dark:text-amber-500 mb-1.5">À définir ensemble (pas des documents — onboarding)</div>
+        <div className="border rounded-lg p-3 bg-warn/[0.04] border-warn/30">
+          <div className="text-xs font-semibold text-warn mb-1.5">À définir ensemble (pas des documents — onboarding)</div>
           <ul className="grid sm:grid-cols-2 gap-1.5 text-sm">
             {c.params.map((p, i) => (
-              <li key={i} className="flex gap-2"><span className="mt-[6px] w-2 h-2 rotate-45 bg-amber-500 shrink-0" /><span>{p}</span></li>
+              <li key={i} className="flex gap-2"><span className="mt-[6px] w-2 h-2 rotate-45 bg-warn shrink-0" /><span>{p}</span></li>
             ))}
           </ul>
         </div>

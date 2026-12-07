@@ -26,7 +26,7 @@ type Row = {
 // `?a=` de la landing restauration → pub d'origine.
 const VARIANTS: Record<string, string> = { '1': 'Trois chiffres', '2': 'Vos chiffres parlent', '3': 'Restaurant plein', '4': 'Cas client' };
 const STATUS: Record<Row['status'], { label: string; cls: string }> = {
-  pending: { label: 'Dépôt non terminé', cls: 'bg-amber-100 text-amber-800' },
+  pending: { label: 'Dépôt non terminé', cls: 'bg-warn/15 text-warn' },
   received: { label: 'À traiter', cls: 'bg-primary text-primary-foreground' },
   done: { label: 'Traité', cls: 'bg-muted text-muted-foreground' },
 };
@@ -141,7 +141,7 @@ export default function AdminProspects() {
                   </ul>
                 )}
                 {r.files.length > 0 && received.length < r.files.length && (
-                  <p className="mt-2 text-xs text-amber-700">{r.files.length - received.length} fichier(s) annoncé(s) mais non reçu(s) : à redemander.</p>
+                  <p className="mt-2 text-xs text-warn">{r.files.length - received.length} fichier(s) annoncé(s) mais non reçu(s) : à redemander.</p>
                 )}
               </div>
 

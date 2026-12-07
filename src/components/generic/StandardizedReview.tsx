@@ -16,14 +16,14 @@ interface Flag { id: string; label: string; severity: 'error' | 'warn' | 'info' 
 interface Classif { parser?: string; file?: string; role?: string; effRole?: string; manual?: boolean; revenueCandidate?: number | null; note?: string }
 
 const CONF: Record<string, { label: string; cls: string; Icon: typeof Info }> = {
-  parsed: { label: 'fichier (exact)', cls: 'bg-teal-100 text-teal-700', Icon: ShieldCheck },
-  corroborated: { label: 'corroboré', cls: 'bg-emerald-100 text-emerald-700', Icon: ShieldCheck },
+  parsed: { label: 'fichier (exact)', cls: 'bg-good/25 text-good', Icon: ShieldCheck },
+  corroborated: { label: 'corroboré', cls: 'bg-good/15 text-good', Icon: ShieldCheck },
   single: { label: '1 source', cls: 'bg-muted text-muted-foreground', Icon: Info },
-  arbitrated: { label: 'arbitré', cls: 'bg-amber-100 text-amber-800', Icon: GitMerge },
-  conflict: { label: 'conflit', cls: 'bg-red-100 text-red-700', Icon: GitMerge },
-  manual: { label: 'manuel', cls: 'bg-blue-100 text-blue-700', Icon: CircleHelp },
-  decided: { label: 'décidé', cls: 'bg-blue-100 text-blue-800', Icon: UserCheck },
-  estimated: { label: 'estimé', cls: 'bg-amber-50 text-amber-700', Icon: Info },
+  arbitrated: { label: 'arbitré', cls: 'bg-warn/15 text-warn', Icon: GitMerge },
+  conflict: { label: 'conflit', cls: 'bg-bad/15 text-bad', Icon: GitMerge },
+  manual: { label: 'manuel', cls: 'bg-info/15 text-info', Icon: CircleHelp },
+  decided: { label: 'décidé', cls: 'bg-info/15 text-info', Icon: UserCheck },
+  estimated: { label: 'estimé', cls: 'bg-warn/[0.07] text-warn', Icon: Info },
 };
 
 const ROLE: Record<string, string> = {
@@ -91,12 +91,12 @@ export function StandardizedReview({
       {(errors.length > 0 || warns.length > 0) && (
         <div className="space-y-1.5">
           {errors.map((f, i) => (
-            <div key={`e${i}`} className="flex items-start gap-2 text-sm rounded-md border border-red-200 bg-red-50 text-red-800 px-3 py-1.5">
+            <div key={`e${i}`} className="flex items-start gap-2 text-sm rounded-md border border-bad/30 bg-bad/[0.07] text-bad px-3 py-1.5">
               <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" /> {f.label}
             </div>
           ))}
           {warns.map((f, i) => (
-            <div key={`w${i}`} className="flex items-start gap-2 text-sm rounded-md border border-amber-200 bg-amber-50 text-amber-800 px-3 py-1.5">
+            <div key={`w${i}`} className="flex items-start gap-2 text-sm rounded-md border border-warn/30 bg-warn/[0.07] text-warn px-3 py-1.5">
               <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" /> {f.label}
             </div>
           ))}
@@ -104,7 +104,7 @@ export function StandardizedReview({
       )}
 
       {shown.length === 0 && (
-        <p className="rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-800 px-3 py-2 text-sm flex items-center gap-2">
+        <p className="rounded-lg border border-good/30 bg-good/[0.07] text-good px-3 py-2 text-sm flex items-center gap-2">
           <ShieldCheck className="w-4 h-4" /> Rien à vérifier : chaque chiffre vient d'une pièce, sans conflit ni estimation.
         </p>
       )}
@@ -132,7 +132,7 @@ export function StandardizedReview({
                     className={`border-b last:border-0 align-top ${onSelect ? 'cursor-pointer hover:bg-muted/40' : ''} ${sel ? 'bg-primary/[0.07] shadow-[inset_3px_0_0_hsl(var(--primary))]' : ''} ${row.type === 'total' ? 'font-semibold' : ''}`}>
                     <td className="px-3 py-1.5" title={row.id}>
                       <span className="inline-flex items-center gap-1.5">
-                        {check && <span className="w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0" aria-label="à vérifier" />}
+                        {check && <span className="w-1.5 h-1.5 rounded-full bg-warn shrink-0" aria-label="à vérifier" />}
                         {row.label}
                         {row.note && <span title={row.note}><Info className="w-3.5 h-3.5 text-muted-foreground/60" /></span>}
                       </span>

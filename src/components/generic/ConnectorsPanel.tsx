@@ -18,6 +18,7 @@ import { LeanBankCard, type LeanConn } from '@/components/generic/LeanBankCard';
 import { FinverseBankCard } from '@/components/generic/FinverseBankCard';
 import { ConnectorGuide } from '@/components/generic/ConnectorGuide';
 import { CONNECTORS, KIND_LABELS, KIND_ORDER, connectorTitle, type ConnectorDoc } from '@/lib/connectorCatalog';
+import { askConfirm } from '@/components/common/ConfirmDialog';
 
 type Conn = LeanConn & { updated_at?: string | null };
 // Le NOM, la famille et le guide de chaque connexion viennent du catalogue (src/lib/connectorCatalog.ts) ; ici, seulement
@@ -43,9 +44,9 @@ const BEHAVIOUR: Record<string, Behaviour> = {
 const PROVIDERS: Provider[] = CONNECTORS.map((c) => ({ key: c.key, short: c.short, doc: c, ...(BEHAVIOUR[c.key] ?? {}) }));
 type Pending = { id: string; provider: string; shop: string | null; nango_connection_id: string; created_at: string };
 const STATUS: Record<string, { label: string; cls: string }> = {
-  active: { label: 'connectée', cls: 'bg-emerald-100 text-emerald-800' },
-  pending: { label: 'en attente', cls: 'bg-amber-100 text-amber-800' },
-  error: { label: 'erreur', cls: 'bg-red-100 text-red-700' },
+  active: { label: 'connectée', cls: 'bg-good/15 text-good' },
+  pending: { label: 'en attente', cls: 'bg-warn/15 text-warn' },
+  error: { label: 'erreur', cls: 'bg-bad/15 text-bad' },
   revoked: { label: 'révoquée', cls: 'bg-muted text-muted-foreground' },
 };
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }) : '—');
@@ -178,7 +179,7 @@ export function ConnectorsPanel({ clientId, clientMode = false }: { clientId: st
   };
 
   const unlink = async (p: Provider) => {
-    if (!window.confirm(`Délier ${p.short} ? ${p.bank ? 'Ses mouvements et soldes lus' : 'Ses ventes lues'} seront retirés du dossier.`)) return;
+    if (!(await askConfirm({ title: `Délier ${p.short} ?`, description: `${p.bank ? 'Ses mouvements et soldes lus' : 'Ses ventes lues'} seront retirés du dossier.`, confirmLabel: 'Délier', danger: true }))) return;
     setBusy(`remove:${p.key}`); setMsg(null);
     try {
       const r = await invokeFn<{ ok?: boolean; error?: string }>(`${p.key}-connect`, { action: 'remove', client_id: clientId });
@@ -246,7 +247,7 @@ export function ConnectorsPanel({ clientId, clientMode = false }: { clientId: st
           const c = conns.find((x) => x.provider === p.key);
           const st = c ? (STATUS[c.status] ?? STATUS.pending) : null;
           return (
-            <li key={p.key} className={`border rounded-lg p-3 flex flex-col gap-1.5 text-sm ${c?.status === 'active' ? 'bg-emerald-50/40 border-emerald-200' : 'bg-background'}`}>
+            <li key={p.key} className={`border rounded-lg p-3 flex flex-col gap-1.5 text-sm ${c?.status === 'active' ? 'bg-good/[0.03] border-good/30' : 'bg-background'}`}>
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                 <span className="font-medium">{title}</span>
                 <span className="flex flex-1 items-center gap-2 whitespace-nowrap">
@@ -301,7 +302,7 @@ export function ConnectorsPanel({ clientId, clientMode = false }: { clientId: st
                 </form>
               )}
               {choose?.provider === p.key && (
-                <div className="rounded-md border border-amber-200 bg-amber-50/60 p-2 flex flex-col gap-1.5">
+                <div className="rounded-md border border-warn/30 bg-warn/[0.04] p-2 flex flex-col gap-1.5">
                   <span className="text-xs">{p.grant ? 'Restaurants qui ont donné accès à Daftime. Lequel est celui de ce dossier ?' : clientMode ? 'Ton compte donne accès à plusieurs entreprises. Laquelle est la tienne ?' : 'Ce compte donne accès à plusieurs organisations. Laquelle est celle de ce dossier ?'}</span>
                   {choose.orgs.map((o) => (
                     <Button key={o.id} size="sm" variant="outline" className="h-7 justify-start" disabled={!!busy || o.disabled} onClick={() => sync(p, o.id)}>{o.name}</Button>
@@ -351,7 +352,7 @@ export function ConnectorsPanel({ clientId, clientMode = false }: { clientId: st
           </ul>
         </div>
       )}
-      {msg && <p className={`text-xs mt-2 ${msg.kind === 'err' ? 'text-destructive' : 'text-emerald-700'}`}>{msg.text}</p>}
+      {msg && <p className={`text-xs mt-2 ${msg.kind === 'err' ? 'text-destructive' : 'text-good'}`}>{msg.text}</p>}
       <p className="text-xs text-muted-foreground mt-2">{clientMode
         ? "Tu te connectes directement chez ta banque ou ton logiciel et tu autorises une lecture seule : Daftime ne voit jamais ton mot de passe et ne peut rien modifier. Tu peux couper l'accès à tout moment. Le lien « Guide » de chaque carte te montre les étapes."
         : "Toutes les connexions sont en lecture seule et aucun mot de passe ne transite par Daftime ; les jetons et les clés sont gardés chiffrés côté serveur. Le lien « Guide » de chaque carte dit qui fait quoi, côté cabinet et côté client, avec un texte prêt à envoyer au client."}</p>

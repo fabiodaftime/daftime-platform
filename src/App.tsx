@@ -4,7 +4,6 @@ import { lazy, Suspense, useEffect } from "react";
 // (seule LP en diffusion) ; /ecommerce passe en chargement à la demande.
 import LandingEcommerce2 from "./pages/LandingEcommerce2";
 const LandingEcommerce = lazy(() => import("./pages/LandingEcommerce"));
-import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -13,6 +12,7 @@ import { AuthProvider } from "@/hooks/useAuth";
 import { ProtectedRoute } from "@/components/ProtectedRoute";
 import { AppLoading } from "@/components/layout/AppLoading";
 import { RouteTitle } from "@/components/layout/RouteTitle";
+import { ConfirmHost } from "@/components/common/ConfirmDialog";
 
 // Pages principales du front v2 : chargées en tâche de fond dès que le navigateur est libre, pour que le passage
 // d'une page à l'autre soit immédiat (pas d'écran d'attente le temps de télécharger la page).
@@ -92,8 +92,8 @@ const App = () => {
   return (
   <QueryClientProvider client={queryClient}>
     <TooltipProvider>
-      <Toaster />
       <Sonner />
+      <ConfirmHost />
       <BrowserRouter future={{ v7_startTransition: true }}>
         <RouteTitle />
         <AuthProvider>

@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Copy, Inbox, KeyRound, Loader2, Mic } from 'lucide-react';
 import { geminiScript } from '@/lib/geminiScript';
 import { CALL_COLUMNS, KIND_LABELS, KIND_SHORT, MATCH_LABELS, STATUS_INFO, fmtDateTime, fmtDuration, isPending, staffNames, type CallKind, type CallRow } from '@/lib/calls';
+import { askConfirm } from '@/components/common/ConfirmDialog';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- tables de la phase 57, absentes des types générés
 const sb = supabase as any;
@@ -173,7 +174,11 @@ function CallsSetup() {
   const [link, setLink] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const create = async () => {
-    if (!window.confirm('Créer ton adresse personnelle d\'envoi ? Si tu en avais déjà une, elle cessera de fonctionner : il faudra réinstaller le script (et changer l\'adresse dans Zapier si tu utilises Plaud).')) return;
+    if (!(await askConfirm({
+      title: 'Créer ton adresse personnelle d’envoi ?',
+      description: 'Si tu en avais déjà une, elle cessera de fonctionner : il faudra réinstaller le script (et changer l’adresse dans Zapier si tu utilises Plaud).',
+      confirmLabel: 'Créer l’adresse',
+    }))) return;
     setBusy(true);
     try { const r = await invokeFn<{ url: string }>('calls', { action: 'token' }); setLink(r.url); }
     catch (e) { toast.error(e instanceof Error ? e.message : String(e)); }

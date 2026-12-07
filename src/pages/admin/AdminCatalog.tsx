@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Plus, Trash2, Save } from 'lucide-react';
 import { StaffShell } from '@/components/layout/StaffShell';
+import { askConfirm } from '@/components/common/ConfirmDialog';
 
 type Line = { id: string; label: string; section: string; unit?: string; formula?: string; total?: boolean; core?: boolean; note?: string };
 type Check = { id: string; label: string; severity: string; expr: string };
@@ -60,8 +61,8 @@ export default function AdminCatalog() {
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
   }, [dirty]);
-  const back = () => {
-    if (dirty && !window.confirm('Des modifications du catalogue ne sont pas enregistrées. Quitter quand même ?')) return;
+  const back = async () => {
+    if (dirty && !(await askConfirm({ title: 'Quitter sans enregistrer ?', description: 'Des modifications du catalogue ne sont pas enregistrées.', confirmLabel: 'Quitter', cancelLabel: 'Rester', danger: true }))) return;
     navigate('/admin/activities');
   };
 

@@ -24,22 +24,22 @@ const fmt = (v: number | null | undefined, unit?: string) => {
 const monthShort = (p: string) => new Date(`${p.slice(0, 7)}-01T00:00:00Z`).toLocaleDateString('fr-FR', { month: 'short', year: '2-digit', timeZone: 'UTC' });
 
 const LEVEL: Record<Level, { cls: string; Icon: typeof CheckCircle2; label: string }> = {
-  ok: { cls: 'text-emerald-600', Icon: CheckCircle2, label: 'satisfaisant' },
-  warn: { cls: 'text-amber-600', Icon: AlertTriangle, label: 'à vérifier' },
-  ko: { cls: 'text-red-600', Icon: XCircle, label: 'en défaut' },
+  ok: { cls: 'text-good', Icon: CheckCircle2, label: 'satisfaisant' },
+  warn: { cls: 'text-warn', Icon: AlertTriangle, label: 'à vérifier' },
+  ko: { cls: 'text-bad', Icon: XCircle, label: 'en défaut' },
   na: { cls: 'text-muted-foreground/60', Icon: CircleDashed, label: 'non testable' },
 };
 const CHECK: Record<CheckStatus, { cls: string; label: string }> = {
-  ok: { cls: 'bg-emerald-50 text-emerald-800 border-emerald-200', label: 'concorde' },
-  minor: { cls: 'bg-amber-50 text-amber-800 border-amber-200', label: 'écart mineur' },
-  material: { cls: 'bg-red-50 text-red-800 border-red-200', label: 'écart significatif' },
+  ok: { cls: 'bg-good/[0.07] text-good border-good/30', label: 'concorde' },
+  minor: { cls: 'bg-warn/[0.07] text-warn border-warn/30', label: 'écart mineur' },
+  material: { cls: 'bg-bad/[0.07] text-bad border-bad/30', label: 'écart significatif' },
   na: { cls: 'bg-muted text-muted-foreground border-border', label: 'non contrôlable' },
 };
 // Une variation d'un mois à l'autre n'est pas un écart de recoupement : elle s'explique, elle ne se corrige pas.
 const checkLabel = (c: CrossCheck) => (c.kind === 'variation' && c.status === 'minor' ? 'à expliquer' : CHECK[c.status].label);
 const PROOF_ORDER: Proof[] = ['recoupe', 'piece', 'tranche', 'estime', 'declare', 'sans_piece'];
-const proofCls = (p: Proof) => (p === 'recoupe' ? 'bg-emerald-50 text-emerald-800' : isWeakProof(p) ? 'bg-amber-50 text-amber-800' : 'bg-muted text-muted-foreground');
-const RISK_CLS = { eleve: 'bg-red-50 text-red-800', moyen: 'bg-amber-50 text-amber-800', faible: 'bg-muted text-muted-foreground' } as const;
+const proofCls = (p: Proof) => (p === 'recoupe' ? 'bg-good/[0.07] text-good' : isWeakProof(p) ? 'bg-warn/[0.07] text-warn' : 'bg-muted text-muted-foreground');
+const RISK_CLS = { eleve: 'bg-bad/[0.07] text-bad', moyen: 'bg-warn/[0.07] text-warn', faible: 'bg-muted text-muted-foreground' } as const;
 type Part = 'posts' | 'ratios' | 'checks' | 'opinion';
 const PARTS: { key: Part; title: string }[] = [{ key: 'posts', title: 'Postes' }, { key: 'ratios', title: 'Ratios du secteur' }, { key: 'checks', title: 'Recoupements' }, { key: 'opinion', title: 'Avis' }];
 
@@ -181,11 +181,11 @@ export function AuditDeep({ data, period, prevMonths, activity, currency, foreca
                 {i > 0 && <span className="hidden sm:block w-3 h-px bg-border" aria-hidden />}
                 <button type="button" role="tab" aria-selected={on} onClick={() => setPart(x.key)}
                   className={`flex items-center gap-2 pl-1.5 pr-3 py-1.5 rounded-lg text-sm transition-colors ${on ? 'bg-primary/10 text-primary font-medium' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}`}>
-                  <span className={`w-6 h-6 rounded-full grid place-items-center text-xs num ${done ? 'bg-emerald-100 text-emerald-700' : on ? 'bg-primary text-primary-foreground' : 'bg-amber-100 text-amber-800'}`}>
+                  <span className={`w-6 h-6 rounded-full grid place-items-center text-xs num ${done ? 'bg-good/15 text-good' : on ? 'bg-primary text-primary-foreground' : 'bg-warn/15 text-warn'}`}>
                     {done ? <Check className="w-3.5 h-3.5" /> : i + 1}
                   </span>
                   {x.title}
-                  <span className={`text-xs font-normal ${done ? 'text-muted-foreground' : 'text-amber-800'}`}>{leftText[x.key]}</span>
+                  <span className={`text-xs font-normal ${done ? 'text-muted-foreground' : 'text-warn'}`}>{leftText[x.key]}</span>
                 </button>
               </li>
             );
@@ -295,8 +295,8 @@ function PostRow({ p, rv, isOpen, hist, period, busy, note, setNote, onToggle, o
           return <td key={a.key} className="px-1.5 py-1.5 text-center" title={`${ASSERTIONS.find((x) => x.key === a.key)!.label} : ${a.detail}`}><L.Icon className={`w-4 h-4 inline ${L.cls}`} /></td>;
         })}
         <td className="px-3 py-1.5 whitespace-nowrap">
-          {rv ? <span className={`text-xs px-1.5 py-0.5 rounded ${rv.status === 'ok' ? 'bg-emerald-50 text-emerald-800' : 'bg-amber-50 text-amber-800'}`}>{rv.status === 'ok' ? 'revu' : 'réserve'}</span>
-            : p.weak ? <span className="text-xs px-1.5 py-0.5 rounded bg-amber-50 text-amber-800" title="Montant significatif sans preuve solide : réserve tant que la revue ne la lève pas">réserve auto</span>
+          {rv ? <span className={`text-xs px-1.5 py-0.5 rounded ${rv.status === 'ok' ? 'bg-good/[0.07] text-good' : 'bg-warn/[0.07] text-warn'}`}>{rv.status === 'ok' ? 'revu' : 'réserve'}</span>
+            : p.weak ? <span className="text-xs px-1.5 py-0.5 rounded bg-warn/[0.07] text-warn" title="Montant significatif sans preuve solide : réserve tant que la revue ne la lève pas">réserve auto</span>
             : needsReview(p) ? <span className="text-xs text-muted-foreground">à revoir</span> : <span className="text-xs text-muted-foreground/60">—</span>}
         </td>
       </tr>
@@ -305,7 +305,7 @@ function PostRow({ p, rv, isOpen, hist, period, busy, note, setNote, onToggle, o
           <td />
           <td colSpan={11} className="px-3 py-3">
             {p.weak && (
-              <p className="mb-3 text-xs rounded-md border border-amber-200 bg-amber-50 text-amber-900 px-2.5 py-1.5 flex items-start gap-1.5">
+              <p className="mb-3 text-xs rounded-md border border-warn/30 bg-warn/[0.07] text-warn px-2.5 py-1.5 flex items-start gap-1.5">
                 <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
                 <span><b>Preuve insuffisante : {PROOF_LABELS[p.proof]}.</b> {PROOF_HINTS[p.proof]} Le montant dépasse le seuil de travail : il porte une réserve automatique. Pour la lever, obtiens la pièce ou justifie le chiffre dans la note ; sinon, garde la réserve.</span>
               </p>
@@ -361,9 +361,9 @@ function PostRow({ p, rv, isOpen, hist, period, busy, note, setNote, onToggle, o
 
 // ───────────────────────── Étape 2 : revue analytique sectorielle ─────────────────────────
 const POSITION = {
-  bad: { label: 'hors repère', cls: 'bg-red-50 text-red-800 border-red-200' },
-  warn: { label: 'en limite', cls: 'bg-amber-50 text-amber-800 border-amber-200' },
-  good: { label: 'dans le repère', cls: 'bg-emerald-50 text-emerald-800 border-emerald-200' },
+  bad: { label: 'hors repère', cls: 'bg-bad/[0.07] text-bad border-bad/30' },
+  warn: { label: 'en limite', cls: 'bg-warn/[0.07] text-warn border-warn/30' },
+  good: { label: 'dans le repère', cls: 'bg-good/[0.07] text-good border-good/30' },
 } as const;
 type SavedNote = { note?: string; by?: string; at?: string } | undefined;
 
@@ -405,7 +405,7 @@ function RatiosView({ lines, saved, period, notes, setNotes, busy, onSave }: {
             <Pill n={at('warn')} label="en limite" cls={POSITION.warn.cls} />
             <Pill n={at('good')} label="dans le repère" cls={POSITION.good.cls} />
             <Pill n={lines.filter((a) => !a.bench).length} label="sans repère" cls="bg-muted/40 text-foreground border-border" />
-            <span className={`ml-auto text-sm inline-flex items-center gap-1.5 ${todo.length ? 'text-amber-800 font-medium' : 'text-emerald-700'}`}>
+            <span className={`ml-auto text-sm inline-flex items-center gap-1.5 ${todo.length ? 'text-warn font-medium' : 'text-good'}`}>
               {todo.length ? <><AlertTriangle className="w-4 h-4" />{todo.length} explication{todo.length > 1 ? 's' : ''} à écrire</> : <><CheckCircle2 className="w-4 h-4" />{flagged.length ? 'Tous les ratios signalés sont expliqués' : 'Aucun ratio signalé'}</>}
             </span>
           </div>
@@ -435,10 +435,10 @@ function RatiosView({ lines, saved, period, notes, setNotes, busy, onSave }: {
                       // La position face au repère a sa colonne : sous le libellé ne restent que les écarts à la moyenne et au prévisionnel.
                       const signals = a.why.filter((w) => !/repère du secteur/i.test(w));
                       return (
-                        <tr key={a.id} className={`border-b last:border-0 align-top ${st === 'todo' ? 'bg-amber-50/50' : ''}`}>
+                        <tr key={a.id} className={`border-b last:border-0 align-top ${st === 'todo' ? 'bg-warn/[0.04]' : ''}`}>
                           <td className={`px-3 py-2 border-l-2 ${st === 'todo' ? 'border-l-amber-400' : st === 'done' ? 'border-l-emerald-400' : 'border-l-transparent'}`}>
                             <div className={st === 'none' ? '' : 'font-medium'}>{a.label}</div>
-                            {signals.length > 0 && <div className="text-[11px] text-amber-800">{signals.join(' · ')}</div>}
+                            {signals.length > 0 && <div className="text-[11px] text-warn">{signals.join(' · ')}</div>}
                           </td>
                           <td className="px-3 py-2 text-right num font-semibold whitespace-nowrap">{fmt(a.value, a.unit)}</td>
                           {bench && <td className="px-3 py-2 text-xs text-muted-foreground">{a.bench?.ref.replace(/^repère\s+/i, '') || '—'}</td>}
@@ -474,7 +474,7 @@ function Explain({ id, part = 'analytics', st, saved, notes, setNotes, busy, onS
     <div>
       <p className="text-xs whitespace-pre-wrap">{saved?.note}</p>
       <div className="mt-0.5 text-[11px] text-muted-foreground flex flex-wrap items-center gap-x-2">
-        <span className="inline-flex items-center gap-1 text-emerald-700"><CheckCircle2 className="w-3 h-3" />expliqué</span>
+        <span className="inline-flex items-center gap-1 text-good"><CheckCircle2 className="w-3 h-3" />expliqué</span>
         <span>{saved?.by ?? ''}{saved?.at ? ` le ${dateFr(saved.at)}` : ''}</span>
         <button type="button" onClick={() => setNotes((n) => ({ ...n, [key]: saved?.note ?? '' }))} className="text-primary hover:underline">Modifier</button>
       </div>
@@ -503,7 +503,7 @@ const CHECK_GRID = 'grid gap-x-3 grid-cols-[auto_minmax(0,1fr)_auto] sm:grid-col
 
 const NATURE_ORDER: CheckNature[] = ['croise', 'interne', 'historique', 'plausibilite'];
 const NATURE_CLS: Record<CheckNature, string> = {
-  croise: 'bg-sky-50 text-sky-800 border-sky-200', interne: 'bg-violet-50 text-violet-800 border-violet-200',
+  croise: 'bg-info/[0.07] text-info border-info/30', interne: 'bg-primary/[0.06] text-primary border-primary/25',
   historique: 'bg-muted text-muted-foreground border-border', plausibilite: 'bg-muted text-muted-foreground border-border',
 };
 const sourceLabel = (s: CheckSource) => (isDocKind(s.kind) ? `${DOC_KIND_LABELS[s.kind]} · ${s.file}` : s.file);
@@ -577,7 +577,7 @@ function ChecksView({ checks, saved, notes, setNotes, busy, onSave, onOpenRow, h
         <Pill n={n((c) => c.status === 'minor' && c.kind === 'variation')} label="à expliquer" cls={CHECK.minor.cls} />
         <Pill n={n((c) => c.status === 'na')} label="non contrôlable" cls="bg-muted/40 text-foreground border-border" />
         <Pill n={n((c) => c.status === 'ok')} label={n((c) => c.status === 'ok') > 1 ? 'concordent' : 'concorde'} cls={CHECK.ok.cls} />
-        {n((c) => c.status === 'material' && told(c)) > 0 && <span className="text-xs text-emerald-700 inline-flex items-center gap-1"><CheckCircle2 className="w-3.5 h-3.5" />{n((c) => c.status === 'material' && told(c))} écart{n((c) => c.status === 'material' && told(c)) > 1 ? 's' : ''} significatif{n((c) => c.status === 'material' && told(c)) > 1 ? 's' : ''} expliqué{n((c) => c.status === 'material' && told(c)) > 1 ? 's' : ''}</span>}
+        {n((c) => c.status === 'material' && told(c)) > 0 && <span className="text-xs text-good inline-flex items-center gap-1"><CheckCircle2 className="w-3.5 h-3.5" />{n((c) => c.status === 'material' && told(c))} écart{n((c) => c.status === 'material' && told(c)) > 1 ? 's' : ''} significatif{n((c) => c.status === 'material' && told(c)) > 1 ? 's' : ''} expliqué{n((c) => c.status === 'material' && told(c)) > 1 ? 's' : ''}</span>}
         {show === 'all' && <button type="button" onClick={() => { setAllOpen((v) => !v); setOpened(new Set()); }} className="ml-auto text-xs text-primary hover:underline">{allOpen ? 'Replier les détails' : 'Déplier tous les détails'}</button>}
       </div>
       {/* Ce que les recoupements du mois prouvent : combien croisent vraiment deux sources, combien ne sont qu'un calcul refait. */}
@@ -588,7 +588,7 @@ function ChecksView({ checks, saved, notes, setNotes, busy, onSave, onOpenRow, h
         ))}
         <span>Seul « entre sources » confirme un chiffre par une autre pièce ; le détail de chaque ligne nomme ses pièces.</span>
       </p>
-      {!list.length && <p className="mt-3 text-sm text-emerald-700 flex items-center gap-1.5"><CheckCircle2 className="w-4 h-4" />Aucun écart : les {checks.length} recoupements concordent.</p>}
+      {!list.length && <p className="mt-3 text-sm text-good flex items-center gap-1.5"><CheckCircle2 className="w-4 h-4" />Aucun écart : les {checks.length} recoupements concordent.</p>}
       {/* Écran très large : deux colonnes équilibrées en hauteur (un cycle long ne laisse pas de vide à côté de lui). */}
       <div className="mt-3 gap-4 min-[2100px]:columns-2">
         {groups.map((g) => (
@@ -604,7 +604,7 @@ function ChecksView({ checks, saved, notes, setNotes, busy, onSave, onOpenRow, h
               {g.items.map((c) => {
                 const fold = c.status === 'ok', isOpen = !fold || allOpen || opened.has(c.id);
                 return (
-                  <li key={c.id} className={`px-3 py-1.5 ${c.status === 'material' ? 'bg-red-50/40' : c.status === 'minor' ? 'bg-amber-50/40' : ''}`}>
+                  <li key={c.id} className={`px-3 py-1.5 ${c.status === 'material' ? 'bg-bad/[0.03]' : c.status === 'minor' ? 'bg-warn/[0.03]' : ''}`}>
                     <div className={`${CHECK_GRID} items-baseline`}>
                       <span><span className={`text-xs px-1.5 py-0.5 rounded border whitespace-nowrap ${CHECK[c.status].cls}`}>{checkLabel(c)}</span></span>
                       {fold
@@ -620,7 +620,7 @@ function ChecksView({ checks, saved, notes, setNotes, busy, onSave, onOpenRow, h
                     {isOpen && (
                       <div className="mt-0.5 sm:pl-[136px] sm:pr-[64px] text-xs text-muted-foreground">
                         {c.detail}
-                        {c.action && <div className="text-amber-800 mt-0.5">À faire : {c.action}</div>}
+                        {c.action && <div className="text-warn mt-0.5">À faire : {c.action}</div>}
                         <Origin c={c} onOpenRow={onOpenRow} hasFile={hasFile} onOpenFile={onOpenFile} />
                         {(c.status === 'material' || c.status === 'minor') && (
                           <div className="mt-1.5">

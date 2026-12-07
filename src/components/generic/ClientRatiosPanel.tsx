@@ -10,6 +10,7 @@ import { invokeFn } from '@/lib/genericApi';
 import {
   buildFormula, evalRatio, inspectFormula, MAX_RATIOS, ratioId, RATIO_UNITS, type CustomRatio,
 } from '../../../supabase/functions/_shared/customRatios';
+import { askConfirm } from '@/components/common/ConfirmDialog';
 
 export type MetricRow = { id: string; label: string; value: number; unit?: string };
 type PinRow = { metric_id: string; target: number | null; direction: string; comment: string | null; display_order: number };
@@ -89,8 +90,8 @@ export function ClientRatiosPanel({ clientId, period, currency, rows, ratios, on
     saveRatios(next, draft.id ? `« ${label} » mis à jour.` : `« ${label} » ajouté : il sera dans le rapport à la prochaine génération.`);
   };
   const edit = (r: CustomRatio) => setDraft({ id: r.id, label: r.label, mode: 'free', a: '', op: '/', b: '', pct: false, formula: r.formula, unit: r.unit ?? '', note: r.note ?? '' });
-  const remove = (r: CustomRatio) => {
-    if (!window.confirm(`Retirer le ratio « ${r.label} » ? Il disparaîtra des prochains rapports.`)) return;
+  const remove = async (r: CustomRatio) => {
+    if (!(await askConfirm({ title: `Retirer le ratio « ${r.label} » ?`, description: 'Il disparaîtra des prochains rapports.', confirmLabel: 'Retirer', danger: true }))) return;
     saveRatios(ratios.filter((x) => x.id !== r.id), `« ${r.label} » retiré.`);
   };
 
@@ -118,7 +119,7 @@ export function ClientRatiosPanel({ clientId, period, currency, rows, ratios, on
 
   return (
     <div className="space-y-6">
-      {msg && <p className={`text-sm ${msg.kind === 'ok' ? 'text-emerald-700' : 'text-destructive'}`}>{msg.text}</p>}
+      {msg && <p className={`text-sm ${msg.kind === 'ok' ? 'text-good' : 'text-destructive'}`}>{msg.text}</p>}
 
       {/* RATIOS DU DOSSIER */}
       <div>
@@ -200,7 +201,7 @@ export function ClientRatiosPanel({ clientId, period, currency, rows, ratios, on
             </label>
             <div className="text-sm">
               {insp && !insp.ok ? <span className="text-destructive">{insp.error}</span>
-                : unknown.length ? <span className="text-amber-700">Postes absents ce mois-ci : {unknown.join(', ')}. Le ratio sera vide tant qu'ils manquent.</span>
+                : unknown.length ? <span className="text-warn">Postes absents ce mois-ci : {unknown.join(', ')}. Le ratio sera vide tant qu'ils manquent.</span>
                 : <span className="text-muted-foreground">Ce mois-ci : <b className="text-foreground tabular-nums">{fmt(preview, draft.unit, currency)}</b> <span className="font-mono text-xs">= {formula}</span></span>}
             </div>
             <div className="flex gap-2">

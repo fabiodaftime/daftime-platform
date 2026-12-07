@@ -9,6 +9,7 @@ import { leadOf, loadLink, type LeadContact, type UploadLink } from '@/lib/docRe
 import { cancelWelcome, loadOffers, loadPayments, notePaymentLinkSent, type ClientPayment, type Offer, type WelcomeMail } from '@/lib/payments';
 import { formatAmount, offerSummary, paymentLinkUrl, paymentMessage } from '../../../supabase/functions/_shared/payments';
 import { useGmailCompose } from '@/lib/gmail';
+import { askConfirm } from '@/components/common/ConfirmDialog';
 
 const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' }) : '');
 const WELCOME_LABEL: Record<WelcomeMail['status'], string> = { a_envoyer: 'part dans le quart d\'heure', envoye: 'envoyé', annule: 'annulé' };
@@ -71,7 +72,7 @@ export function PaymentPanel({ clientId, clientName, userId, canSend }: { client
             <li key={w.id} className="flex flex-wrap items-center gap-x-2 text-[13px] text-muted-foreground pl-5">
               <span>E-mail de bienvenue à {w.email} : {WELCOME_LABEL[w.status]}{w.sent_at ? ` le ${day(w.sent_at)}` : ''}</span>
               {w.status === 'a_envoyer' && (
-                <button className="underline hover:text-foreground" onClick={() => { if (confirm('Annuler l\'e-mail de bienvenue ? Tu enverras l\'accès toi-même depuis l\'onglet Accès.')) cancelWelcome(w.id).then(reload).catch((e) => setError(String(e?.message ?? e))); }}>Annuler</button>
+                <button className="underline hover:text-foreground" onClick={async () => { if (await askConfirm({ title: 'Annuler l’e-mail de bienvenue ?', description: 'Tu enverras l’accès toi-même depuis l’onglet Accès.', confirmLabel: 'Annuler l’e-mail', cancelLabel: 'Garder l’e-mail' })) cancelWelcome(w.id).then(reload).catch((e) => setError(String(e?.message ?? e))); }}>Annuler</button>
               )}
             </li>
           ))}

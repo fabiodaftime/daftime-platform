@@ -23,8 +23,8 @@ function statusOf(cur: number, target: number | null, dir: string): 'good' | 'wa
   const ratio = dir === 'down' ? target / cur : cur / target;
   return ratio >= 1 ? 'good' : ratio >= 0.75 ? 'warn' : 'bad';
 }
-const stColor: Record<string, string> = { good: 'text-emerald-600', warn: 'text-amber-600', bad: 'text-red-600' };
-const stDot: Record<string, string> = { good: 'bg-emerald-500', warn: 'bg-amber-500', bad: 'bg-red-500' };
+const stColor: Record<string, string> = { good: 'text-good', warn: 'text-warn', bad: 'text-bad' };
+const stDot: Record<string, string> = { good: 'bg-good', warn: 'bg-warn', bad: 'bg-bad' };
 
 export function KpiPins({ clientId, currency = 'EUR' }: { clientId: string; currency?: string }) {
   const [pins, setPins] = useState<Pin[] | null>(null);

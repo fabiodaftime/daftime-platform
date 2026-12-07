@@ -25,11 +25,11 @@ export const CALL_COLUMNS = 'id, created_at, source, recorded_by, title, started
 export const KIND_LABELS: Record<CallKind, string> = { onboarding: 'Premier call / onboarding', mensuel: 'Call mensuel de rendu', autre: 'Autre call' };
 export const KIND_SHORT: Record<CallKind, string> = { onboarding: 'Onboarding', mensuel: 'Mensuel', autre: 'Autre' };
 export const STATUS_INFO: Record<CallStatus, { label: string; tone: string }> = {
-  a_classer: { label: 'À classer', tone: 'bg-amber-100 text-amber-800' },
+  a_classer: { label: 'À classer', tone: 'bg-warn/15 text-warn' },
   en_attente: { label: 'Analyse en attente', tone: 'bg-muted text-muted-foreground' },
   en_cours: { label: 'Analyse en cours', tone: 'bg-primary/10 text-primary' },
-  analyse: { label: 'Analysé', tone: 'bg-emerald-100 text-emerald-800' },
-  erreur: { label: 'Erreur d\'analyse', tone: 'bg-red-100 text-red-800' },
+  analyse: { label: 'Analysé', tone: 'bg-good/15 text-good' },
+  erreur: { label: 'Erreur d\'analyse', tone: 'bg-bad/15 text-bad' },
   ignore: { label: 'Ignoré', tone: 'bg-muted text-muted-foreground' },
 };
 export const CATEGORY_LABELS: Record<string, string> = {

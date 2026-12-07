@@ -104,7 +104,7 @@ export function BenchmarksPanel({ clientId, activity, metrics, benchmarks, dashb
   return (
     <div className="space-y-3">
       <p className="text-xs text-muted-foreground">
-        Ajustez les seuils <span className="text-green-600 font-medium">vert</span> / <span className="text-amber-600 font-medium">orange</span> par indicateur.
+        Ajustez les seuils <span className="text-good font-medium">vert</span> / <span className="text-warn font-medium">orange</span> par indicateur.
         Laissez vide pour garder le repère sectoriel (valeur grisée). Ces seuils pilotent la couleur sous chaque KPI <strong>et</strong> l'analyse de l'IA.
       </p>
       <div className="overflow-x-auto">
@@ -154,7 +154,7 @@ export function BenchmarksPanel({ clientId, activity, metrics, benchmarks, dashb
         <Button size="sm" onClick={save} disabled={busy}>
           {busy ? <><Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />Application…</> : 'Enregistrer & appliquer'}
         </Button>
-        {done && <span className="text-xs text-green-600">Repères appliqués — le dashboard a été ré-affiché.</span>}
+        {done && <span className="text-xs text-good">Repères appliqués — le dashboard a été ré-affiché.</span>}
         {saveError && <span className="text-xs text-destructive">{saveError}</span>}
       </div>
     </div>

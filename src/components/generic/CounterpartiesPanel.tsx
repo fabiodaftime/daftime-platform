@@ -58,8 +58,8 @@ export function CounterpartiesPanel({ context, busy, onApply }: {
     <details className="mb-4 border rounded-lg bg-background" open={proposals.length > 0}>
       <summary className="cursor-pointer px-3 py-2 text-sm font-medium flex flex-wrap items-center gap-2">
         Contreparties bancaires
-        {proposals.length > 0 && <span className="text-xs px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">{proposals.length} à valider</span>}
-        {iaRules.length > 0 && <span className="text-xs px-2 py-0.5 rounded-full bg-sky-100 text-sky-800">{iaRules.length} qualifiée(s) par l'IA</span>}
+        {proposals.length > 0 && <span className="text-xs px-2 py-0.5 rounded-full bg-warn/15 text-warn">{proposals.length} à valider</span>}
+        {iaRules.length > 0 && <span className="text-xs px-2 py-0.5 rounded-full bg-info/15 text-info">{iaRules.length} qualifiée(s) par l'IA</span>}
         <span className="text-xs text-muted-foreground">{staffRules.length} règle(s) validée(s)</span>
         {busy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
       </summary>
@@ -131,7 +131,7 @@ export function CounterpartiesPanel({ context, busy, onApply }: {
 
         {rules.length > 0 && (
           <div>
-            <p className="text-xs text-muted-foreground mb-1.5">Règles appliquées. <span className="px-1.5 rounded bg-sky-100 text-sky-800">IA</span> = hypothèse posée automatiquement (confiance ≥ 90 %) : confirme-la ou corrige-la.</p>
+            <p className="text-xs text-muted-foreground mb-1.5">Règles appliquées. <span className="px-1.5 rounded bg-info/15 text-info">IA</span> = hypothèse posée automatiquement (confiance ≥ 90 %) : confirme-la ou corrige-la.</p>
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <tbody>
@@ -144,7 +144,7 @@ export function CounterpartiesPanel({ context, busy, onApply }: {
                       <td className="py-1.5 pr-2 whitespace-nowrap">
                         <CatSelect value={r.category} disabled={busy}
                           onChange={(v) => onApply([{ op: 'set', match: r.match, category: v, label: r.label }])} />
-                        {r.source === 'ia' && <span className="ml-1.5 text-[11px] px-1.5 rounded bg-sky-100 text-sky-800">IA {pct(r.confidence)}</span>}
+                        {r.source === 'ia' && <span className="ml-1.5 text-[11px] px-1.5 rounded bg-info/15 text-info">IA {pct(r.confidence)}</span>}
                       </td>
                       <td className="py-1.5 whitespace-nowrap text-right">
                         {r.source === 'ia' && (

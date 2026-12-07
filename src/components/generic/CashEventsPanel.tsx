@@ -8,6 +8,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { Button } from '@/components/ui/button';
 import { Loader2, Pencil, Plus, Trash2, X, Check } from 'lucide-react';
 import { cleanEvents, nextOccurrence, rhythmLabel, RHYTHMS, type CashEvent } from '../../../supabase/functions/_shared/cashEvents';
+import { askConfirm } from '@/components/common/ConfirmDialog';
 
 const COLS = 'id, label, amount, direction, first_date, every_months, until_date, spread_months, note';
 const fmt = (n: number) => Math.round(n).toLocaleString('fr-FR');
@@ -65,7 +66,7 @@ export function CashEventsPanel({ clientId, currency, period, onChange }: { clie
     setDraft(null);
   };
   const remove = async (e: CashEvent) => {
-    if (!e.id || !window.confirm(`Supprimer l'échéance « ${e.label} » ?`)) return;
+    if (!e.id || !(await askConfirm({ title: `Supprimer l’échéance « ${e.label} » ?`, description: 'Elle disparaît des 13 semaines de trésorerie du dossier.', confirmLabel: 'Supprimer', danger: true }))) return;
     setErr(null);
     const { error } = await supabase.from('client_cash_events' as never).delete().eq('id', e.id);
     if (error) { setErr(error.message); return; }
@@ -74,7 +75,7 @@ export function CashEventsPanel({ clientId, currency, period, onChange }: { clie
   };
 
   if (loading) return <div className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="w-4 h-4 animate-spin" /> Chargement des échéances…</div>;
-  if (missingTable) return <p className="text-sm text-amber-700">Les échéances ne sont pas encore activées sur cette base (table à créer). Préviens l'équipe technique.</p>;
+  if (missingTable) return <p className="text-sm text-warn">Les échéances ne sont pas encore activées sur cette base (table à créer). Préviens l'équipe technique.</p>;
 
   const set = (patch: Partial<Draft>) => setDraft((d) => (d ? { ...d, ...patch } : d));
   return (
@@ -112,7 +113,7 @@ export function CashEventsPanel({ clientId, currency, period, onChange }: { clie
                   <td className="px-3 py-2">{e.spread_months > 0
                     ? <>Déjà comptée<span className="block text-xs text-muted-foreground">{fmt(e.amount / (e.every_months || e.spread_months))} par mois dans le résultat</span></>
                     : <>En plus des charges<span className="block text-xs text-muted-foreground">sort de la trésorerie à sa date</span></>}</td>
-                  <td className={`px-3 py-2 text-right font-semibold tabular-nums whitespace-nowrap ${e.direction === 'in' ? 'text-emerald-700' : 'text-foreground'}`}>{e.direction === 'in' ? '+' : '−'}{fmt(e.amount)}</td>
+                  <td className={`px-3 py-2 text-right font-semibold tabular-nums whitespace-nowrap ${e.direction === 'in' ? 'text-good' : 'text-foreground'}`}>{e.direction === 'in' ? '+' : '−'}{fmt(e.amount)}</td>
                   <td className="px-2 py-1.5 whitespace-nowrap text-right">
                     <Button variant="ghost" size="sm" onClick={() => { setErr(null); setDraft(toDraft(e)); }} title="Corriger" aria-label={`Corriger ${e.label}`}><Pencil className="w-3.5 h-3.5" /></Button>
                     <Button variant="ghost" size="sm" onClick={() => remove(e)} title="Supprimer" aria-label={`Supprimer ${e.label}`}><Trash2 className="w-3.5 h-3.5" /></Button>

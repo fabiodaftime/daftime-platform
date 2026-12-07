@@ -6,6 +6,11 @@
 
 @layer base {
   :root {
+    /* Tons d'état de la charte v2 (bon / à surveiller / problème / information), repris aussi hors de .v2 */
+    --good: 152 60% 29%;
+    --warn: 32 90% 33%;
+    --bad: 0 68% 46%;
+    --info: 214 72% 42%;
     /* Charte Daftime officielle : #1A1D56 (navy) · #D6D303 (jaune) · #FFFFFF */
     --background: 240 25% 99%;
     --foreground: 237 45% 18%;
@@ -211,9 +216,10 @@
   --input: 232 22% 88%;
   --ring: 237 54% 30%;
   --radius: 0.75rem;
-  --good: 152 58% 34%;
-  --warn: 36 88% 40%;
+  --good: 152 60% 29%;
+  --warn: 32 90% 33%;
   --bad: 0 68% 46%;
+  --info: 214 72% 42%;
   --shadow-card: 0 1px 1px hsl(236 40% 20% / 0.03), 0 2px 6px -1px hsl(236 40% 20% / 0.05), 0 12px 28px -12px hsl(236 40% 20% / 0.10);
   --shadow-lift: 0 2px 4px hsl(236 40% 20% / 0.05), 0 18px 40px -14px hsl(236 40% 20% / 0.22);
   font-family: 'Geist', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
@@ -278,6 +284,7 @@ html.v2-dark, html.v2-dark .v2 {
   --good: 152 55% 55%;
   --warn: 38 90% 62%;
   --bad: 0 82% 68%;
+  --info: 210 85% 70%;
   --shadow-card: 0 1px 1px rgb(0 0 0 / 0.35), 0 12px 28px -14px rgb(0 0 0 / 0.7);
   --shadow-lift: 0 2px 4px rgb(0 0 0 / 0.4), 0 22px 44px -16px rgb(0 0 0 / 0.8);
 }
