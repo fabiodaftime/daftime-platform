@@ -621,18 +621,20 @@ export default function AdminClientCockpit() {
     return ops.length > 1 ? `${ops.length} contreparties qualifiées.` : 'Contrepartie mise à jour.';
   });
 
+  // Enregistrer (mois sans modèle) et Valider : gestes du serveur (fonctions save_standardized_month et
+  // validate_standardized_month). La base crée la nouvelle version en une seule transaction et refuse si la version
+  // courante n'est plus celle que l'écran a chargée (relue, tranchée ou validée ailleurs entre-temps).
+  const monthOnServer = async (fn: 'save_standardized_month' | 'validate_standardized_month', args: Record<string, unknown>) => {
+    const { data, error } = await supabase.rpc(fn as any, { _client_id: id, _period: period, _seen_id: sd?.id ?? null, ...args } as any);
+    if (error) throw Object.assign(new Error(error.message), { code: (error as { code?: string }).code });
+    return data as { id: string; version: number; already?: boolean } | null;
+  };
+  const isStale = (e: unknown) => (e as { code?: string } | null)?.code === 'PT409';
+
   const saveStandardized = () => run('save-sd', async () => {
     if (!(editData?.sections?.length)) throw new Error('Aucune donnée à enregistrer.');
-    const { data: last } = await supabase.from('standardized_data' as any).select('version').eq('client_id', id).eq('period', period).order('version', { ascending: false }).limit(1).maybeSingle();
-    const version = (((last as any)?.version) ?? 0) + 1;
-    const { data: inserted, error: insErr } = await supabase.from('standardized_data' as any).insert({
-      client_id: id, period, activity_type_id: client?.activity_type_id ?? null,
-      data: editData, missing_items: sd?.missing_items ?? [], source: 'manual', version, is_current: true, created_by: user?.id ?? null,
-    }).select('id').single();
-    if (insErr) throw insErr;
-    const old = await supabase.from('standardized_data' as any).update({ is_current: false })
-      .eq('client_id', id).eq('period', period).eq('is_current', true).neq('id', (inserted as any).id);
-    if (old.error) throw new Error(`Mois validé, mais l'ancienne version reste marquée courante (${old.error.message}). Recharge la page avant de continuer.`);
+    // En cas de refus (version périmée), les modifications restent à l'écran : le message dit quoi faire.
+    await monthOnServer('save_standardized_month', { _data: editData });
     await loadStandardized();
   });
 
@@ -671,8 +673,9 @@ export default function AdminClientCockpit() {
     return `${decisions.length} correction${decisions.length > 1 ? 's' : ''} enregistrée${decisions.length > 1 ? 's' : ''} : ratios recalculés, à revalider.`;
   });
 
-  // Valider = porte de confiance : enregistre une version marquée "validée".
-  // Insert D'ABORD (is_current), désactivation des autres ENSUITE → jamais de perte de données.
+  // Valider = porte de confiance : le serveur crée, à partir de la version courante relue en base, une version marquée
+  // « validée » avec la personne qui valide et l'heure. Il refuse si les chiffres ont changé depuis l'ouverture de
+  // l'écran : ils sont alors rechargés, à relire avant de valider.
   const validate = () => run('validate', async () => {
     if (!sd || !(editData?.sections?.length)) throw new Error("Aucun chiffre lu à valider : lance d'abord la lecture (Données › Lecture).");
     if (pendingEdits.length) throw new Error(`${pendingEdits.length} correction${pendingEdits.length > 1 ? 's' : ''} non enregistrée${pendingEdits.length > 1 ? 's' : ''} : clique d'abord sur « Enregistrer mes corrections » (les ratios seront recalculés).`);
@@ -680,16 +683,8 @@ export default function AdminClientCockpit() {
     if (v && v.ok === false) throw new Error(`Validation impossible, il reste des points bloquants : ${(v.blocking ?? []).join(' · ')}`);
     const gaps = ((sd?.data?.controls ?? []) as { label: string; status: string }[]).filter((c) => c.status === 'ecart');
     if (gaps.length && !(await askConfirm({ title: 'Valider le mois malgré des contrôles en écart ?', description: <><p>En écart : {gaps.map((c) => c.label).join(', ')}.</p><p>L’écart doit être expliqué ou corrigé.</p></>, confirmLabel: 'Valider quand même' }))) return KEEP_NOTICE;
-    const validated = { ...(sd.data ?? editData), meta: { ...(editData?.meta ?? {}), validated: true, validated_at: new Date().toISOString() } };
-    const { data: last } = await supabase.from('standardized_data' as any).select('version').eq('client_id', id).eq('period', period).order('version', { ascending: false }).limit(1).maybeSingle();
-    const version = (((last as any)?.version) ?? 0) + 1;
-    const { data: inserted, error: insErr } = await supabase.from('standardized_data' as any).insert({
-      client_id: id, period, activity_type_id: client?.activity_type_id ?? null,
-      data: validated, missing_items: sd?.missing_items ?? [], source: 'manual', version, is_current: true, created_by: user?.id ?? null,
-    }).select('id').single();
-    if (insErr) throw insErr;
-    await supabase.from('standardized_data' as any).update({ is_current: false })
-      .eq('client_id', id).eq('period', period).eq('is_current', true).neq('id', (inserted as any).id);
+    try { await monthOnServer('validate_standardized_month', {}); }
+    catch (e) { if (isStale(e)) await loadStandardized(); throw e; }
     await loadStandardized();
   });
 
@@ -943,6 +938,10 @@ export default function AdminClientCockpit() {
     if (st.key === 'review' && pendingEdits.length) return saveCorrections();
   };
   const validated = !!editData?.meta?.validated;
+  // Qui a validé, et quand (versions validées par le serveur depuis le 7 déc. 2026).
+  const validatedBy = validated ? String(sd?.data?.meta?.validated_by_name ?? '') : '';
+  const validatedWhen = validated && sd?.data?.meta?.validated_at
+    ? new Date(sd.data.meta.validated_at).toLocaleString('fr-FR', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) : '';
   const published = dash?.status === 'publie';
   // Synthèse pour la page d'accueil de la fiche.
   const charteSet = brandIsSet(client?.brand);
@@ -1537,7 +1536,7 @@ export default function AdminClientCockpit() {
                     {busy === 'save-corrections' ? <><Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />Enregistrement…</> : 'Enregistrer mes corrections'}
                   </Button>
                 </>}
-                {validated && <span className="text-xs inline-flex items-center gap-1 px-2 py-1 rounded-full bg-good/15 text-good"><Check className="w-3 h-3" />Validé</span>}
+                {validated && <span className="text-xs inline-flex items-center gap-1 px-2 py-1 rounded-full bg-good/15 text-good" title={validatedWhen ? `Validé le ${validatedWhen}` : undefined}><Check className="w-3 h-3" />Validé{validatedBy ? ` par ${validatedBy}` : ''}</span>}
                 <Button size="sm" variant="ghost" onClick={() => setTab('audit')} title="Fiabilité, contrôles croisés, variations et décisions du mois, avant d'envoyer au client">
                   <ShieldCheck className="w-3.5 h-3.5 mr-1.5" />Contrôle qualité
                 </Button>
