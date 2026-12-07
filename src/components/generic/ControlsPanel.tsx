@@ -1,5 +1,6 @@
 // Contrôles croisés du mois + indice de fiabilité (/100), calculés par le moteur à la standardisation.
 // Chaque contrôle : OK · écart (montants, explication, action) · non contrôlable (pièce à fournir).
+import { ChevronRight } from 'lucide-react';
 import type { Control, Reliability } from '../../../supabase/functions/_shared/controls';
 import { CYCLE_LABELS, CYCLE_ORDER, type AuditCoverage, type AuditCycle } from '../../../supabase/functions/_shared/auditPlan';
 
@@ -15,7 +16,8 @@ const CONCLUSION_TONE: Record<string, string> = {
 };
 export const reliabilityTone = (s: number) => (s >= 90 ? 'text-emerald-700 bg-emerald-50 border-emerald-200' : s >= 70 ? 'text-amber-800 bg-amber-50 border-amber-200' : 'text-red-700 bg-red-50 border-red-200');
 
-export function ControlsPanel({ controls, reliability, coverage, bare = false }: { controls?: Control[] | null; reliability?: Reliability | null; coverage?: AuditCoverage | null; bare?: boolean }) {
+/** compact : un contrôle qui concorde tient sur une ligne (détail au clic) ; les écarts et les contrôles impossibles restent ouverts. */
+export function ControlsPanel({ controls, reliability, coverage, bare = false, compact = false }: { controls?: Control[] | null; reliability?: Reliability | null; coverage?: AuditCoverage | null; bare?: boolean; compact?: boolean }) {
   if (!controls?.length && !reliability) return null;
   const order = { ecart: 0, non_controlable: 1, ok: 2 } as const;
   const list = [...(controls ?? [])].sort((a, b) => order[a.status] - order[b.status]);
@@ -65,10 +67,21 @@ export function ControlsPanel({ controls, reliability, coverage, bare = false }:
               </div>
             )}
             <ul className="divide-y">
-              {g.items.map((c) => (
-                <li key={c.id} className="px-3 py-2 text-sm flex flex-wrap gap-x-3 gap-y-1">
-                  <span className={`text-[11px] px-1.5 py-0.5 rounded h-fit whitespace-nowrap ${STATUS[c.status].cls}`}>{STATUS[c.status].label}</span>
-                  <div className="flex-1 min-w-[220px]">
+              {g.items.map((c) => compact && c.status === 'ok' ? (
+                <li key={c.id} className="px-3 py-1.5 text-sm">
+                  <details className="group">
+                    <summary className="flex items-center gap-x-3 cursor-pointer list-none [&::-webkit-details-marker]:hidden">
+                      <span className="w-[108px] shrink-0"><span className={`text-[11px] px-1.5 py-0.5 rounded whitespace-nowrap ${STATUS.ok.cls}`}>{STATUS.ok.label}</span></span>
+                      <span className="flex-1 min-w-0">{c.label}</span>
+                      <ChevronRight className="w-3.5 h-3.5 shrink-0 text-muted-foreground transition-transform group-open:rotate-90" />
+                    </summary>
+                    <div className="mt-1 pl-[120px] text-xs text-muted-foreground">{c.detail}</div>
+                  </details>
+                </li>
+              ) : (
+                <li key={c.id} className={`px-3 py-2 text-sm flex gap-x-3 gap-y-1 ${compact ? '' : 'flex-wrap'} ${compact && c.status === 'ecart' ? 'bg-amber-50/40' : ''}`}>
+                  <span className={compact ? 'w-[108px] shrink-0' : 'h-fit'}><span className={`text-[11px] px-1.5 py-0.5 rounded whitespace-nowrap ${STATUS[c.status].cls}`}>{STATUS[c.status].label}</span></span>
+                  <div className={`flex-1 ${compact ? 'min-w-0' : 'min-w-[220px]'}`}>
                     <div className="font-medium">{c.label}</div>
                     <div className="text-muted-foreground text-xs">{c.detail}</div>
                     {c.action && <div className="text-xs mt-0.5">→ {c.action}</div>}

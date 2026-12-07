@@ -130,6 +130,8 @@ export const isWeakFigure = (r: Row | undefined, currency: string, performance: 
 };
 const nice = (x: number) => (x >= 1000 ? Math.round(x / 100) * 100 : x >= 10 ? Math.round(x) : Math.round(x * 100) / 100);
 const nf = (n: number, d = 0) => n.toLocaleString("fr-FR", { maximumFractionDigits: d });
+// Un seul mois d'historique : « le mois précédent », pas « la moyenne des 1 mois précédents ».
+const pastAvg = (n: number) => (n > 1 ? `la moyenne des ${n} mois précédents` : "le mois précédent");
 
 // ---------------------------------------------------------------------------------------------------------------
 // 1. Seuil de signification
@@ -266,8 +268,8 @@ function exhaustivite(r: Row | undefined, history: (number | null)[], m: Materia
   if (!past.length) return { key: k, status: "na", detail: "Pas d'historique pour juger." };
   const avg = past.reduce((s, x) => s + x, 0) / past.length;
   if (money && avg > 0 && v < avg * 0.6 && avg - v >= m.performance)
-    return { key: k, status: "warn", detail: `Nettement sous la moyenne des ${past.length} mois précédents (${nf(avg)}) : facture ou compte manquant ?` };
-  return { key: k, status: "ok", detail: `Cohérent avec les ${past.length} mois précédents.` };
+    return { key: k, status: "warn", detail: `Nettement sous ${pastAvg(past.length)} (${nf(avg)}) : facture ou compte manquant ?` };
+  return { key: k, status: "ok", detail: past.length > 1 ? `Cohérent avec les ${past.length} mois précédents.` : "Cohérent avec le mois précédent." };
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -363,7 +365,7 @@ export function runAudit(inp: AuditInput): AuditFile {
     const why: string[] = [];
     if (verdict && verdict.level !== "good") why.push(`${verdict.level === "bad" ? "Hors repère du secteur" : "En limite du repère du secteur"} (${bench?.ref || "repère"})`);
     if (gap != null && (pts ? Math.abs(gap) >= 3 : Math.abs(gap) >= 15))
-      why.push(`${gap > 0 ? "+" : "−"}${nf(Math.abs(gap), 1)} ${pts ? "pts" : "%"} vs la moyenne des ${past.length} mois précédents`);
+      why.push(`${gap > 0 ? "+" : "−"}${nf(Math.abs(gap), 1)} ${pts ? "pts" : "%"} vs ${pastAvg(past.length)}`);
     if (forecast != null && Math.abs(value - forecast) >= 3) why.push(`${value > forecast ? "+" : "−"}${nf(Math.abs(value - forecast), 1)} pts vs le prévisionnel`);
     analytics.push({ id: r.id, label: r.label, value, unit: r.unit, avg3, gap, gapUnit: pts ? "pts" : "%", forecast,
       bench: verdict ? { level: verdict.level, ref: bench?.ref ?? "" } : null, flag: why.length > 0, why });
@@ -375,7 +377,7 @@ export function runAudit(inp: AuditInput): AuditFile {
   const money = (id: string, label: string, expected: number | null, actual: number | null, detail: (gap: number) => string, rowId?: string) => {
     if (expected == null || actual == null) return;
     const gap = actual - expected, a = Math.abs(gap);
-    checks.push({ id, kind: "amount", label, expected, actual, gap, unit: currency, rowId, ...(rowId && ROW_CYCLE[rowId] ? { cycle: ROW_CYCLE[rowId] } : {}),
+    checks.push({ id, kind: "amount", label, expected, actual, gap, unit: currency, rowId,
       status: a <= Math.max(m.trivial, 1) ? "ok" : a <= m.performance ? "minor" : "material", detail: detail(gap) });
   };
   const fmtM = (x: number) => `${nf(x)} ${currency}`;
@@ -480,6 +482,8 @@ export function runAudit(inp: AuditInput): AuditFile {
       status: c.status === "ok" ? "ok" : c.status === "ecart" ? (byGap ?? (soft ? "minor" : "material")) : "na", detail: c.detail,
       ...(c.status !== "ok" && c.action ? { action: c.action } : {}), ...(c.cycle ? { cycle: c.cycle } : {}), ...(g != null && c.gap_parts?.length ? { parts: c.gap_parts } : {}) });
   }
+  // Cycle d'audit de chaque recoupement : celui du contrôle du moteur, sinon celui du poste qu'il vérifie.
+  for (const c of checks) if (!c.cycle && c.rowId && ROW_CYCLE[c.rowId]) c.cycle = ROW_CYCLE[c.rowId];
   const order: Record<CheckStatus, number> = { material: 0, minor: 1, na: 3, ok: 2 };
   checks.sort((a, b) => order[a.status] - order[b.status]);
 
@@ -504,9 +508,11 @@ export function openPoints(file: AuditFile, review: AuditReview | null | undefin
   return { posts, reserved, analytics, checks, missing, weak };
 }
 
-// Cycle d'audit des recoupements au montant de l'audit approfondi, par poste.
+// Cycle d'audit des recoupements de l'audit approfondi, par poste vérifié.
 const ROW_CYCLE: Record<string, string> = { ca: "ventes", gross_sales: "ventes", food_sales: "ventes", beverage_sales: "ventes", delivery_sales: "ventes",
-  food_cost: "achats", payroll: "personnel", rent: "charges", energy: "charges", other_opex: "charges", marketing: "charges", cash_start: "tresorerie", cash_end: "tresorerie" };
+  discounts: "ventes", comps: "ventes", service_charge: "ventes", covers: "ventes", open_days: "ventes", seats: "ventes", payment_fees: "ventes", delivery_fees: "ventes",
+  food_cost: "achats", payroll: "personnel", labor_hours: "personnel", headcount: "personnel",
+  rent: "charges", energy: "charges", other_opex: "charges", marketing: "charges", cash_start: "tresorerie", cash_end: "tresorerie" };
 
 /** Avis proposé : impossibilité si le CA manque, défavorable si un écart dépasse le seuil global, réserves s'il reste
  *  des points ouverts ou réservés, sinon sans réserve. */

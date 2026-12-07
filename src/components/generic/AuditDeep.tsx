@@ -1,11 +1,13 @@
 // CONTRÔLE QUALITÉ › AUDIT APPROFONDI : la vérification interne de l'équipe, poste par poste, comme un auditeur.
-// Seuil de signification, programme de travail (5 assertions + vérifications à faire à la main), revue analytique face
-// au secteur, recoupements, puis un avis. Ne bloque pas l'envoi du rapport. Les notes sont gardées avec le mois
+// La synthèse (avis, seuil, avancement) reste en tête ; le travail se fait une étape à la fois : 1 postes (5 assertions
+// + vérifications à la main), 2 ratios face au secteur, 3 recoupements rangés par cycle, 4 avis. Chaque étape dit ce
+// qu'il reste à faire. Ne bloque pas l'envoi du rapport. Les notes sont gardées avec le mois
 // (contexte du dossier, `audit_reviews`) ; rien ne change les chiffres ici : un chiffre faux se règle dans Données.
-import { useMemo, useState } from 'react';
-import { AlertTriangle, ArrowRight, CheckCircle2, ChevronDown, ChevronRight, CircleDashed, Gavel, Link2, ListChecks, Scale, ShieldCheck, TrendingUp, XCircle } from 'lucide-react';
+import { useMemo, useRef, useState } from 'react';
+import { AlertTriangle, ArrowRight, Check, CheckCircle2, ChevronDown, ChevronRight, CircleDashed, Gavel, Link2, ListChecks, Scale, ShieldCheck, TrendingUp, XCircle } from 'lucide-react';
 import { ASSERTIONS, OPINION_HINTS, OPINION_LABELS, PROOF_HINTS, PROOF_LABELS, RISK_LABELS, isWeakProof, needsReview, openPoints, runAudit, suggestOpinion,
-  type AuditPatch, type AuditPost, type AuditReview, type CheckStatus, type CrossCheck, type Level, type Opinion, type Proof } from '../../../supabase/functions/_shared/audit';
+  type AnalyticLine, type AuditPatch, type AuditPost, type AuditReview, type CheckStatus, type CrossCheck, type Level, type Opinion, type Proof } from '../../../supabase/functions/_shared/audit';
+import { CYCLE_LABELS, CYCLE_ORDER } from '../../../supabase/functions/_shared/auditPlan';
 import type { BenchOverride } from '../../../supabase/functions/_shared/benchmarks';
 import type { CashEvent } from '../../../supabase/functions/_shared/cashEvents';
 import { dateFr } from './RowDecision';
@@ -36,7 +38,8 @@ const checkLabel = (c: CrossCheck) => (c.kind === 'variation' && c.status === 'm
 const PROOF_ORDER: Proof[] = ['recoupe', 'piece', 'tranche', 'estime', 'declare', 'sans_piece'];
 const proofCls = (p: Proof) => (p === 'recoupe' ? 'bg-emerald-50 text-emerald-800' : isWeakProof(p) ? 'bg-amber-50 text-amber-800' : 'bg-muted text-muted-foreground');
 const RISK_CLS = { eleve: 'bg-red-50 text-red-800', moyen: 'bg-amber-50 text-amber-800', faible: 'bg-muted text-muted-foreground' } as const;
-const BENCH_CLS = { good: 'bg-emerald-50 text-emerald-800', warn: 'bg-amber-50 text-amber-800', bad: 'bg-red-50 text-red-800' } as const;
+type Part = 'posts' | 'ratios' | 'checks' | 'opinion';
+const PARTS: { key: Part; title: string }[] = [{ key: 'posts', title: 'Postes' }, { key: 'ratios', title: 'Ratios du secteur' }, { key: 'checks', title: 'Recoupements' }, { key: 'opinion', title: 'Avis' }];
 
 export type { AuditPatch };
 
@@ -91,6 +94,19 @@ export function AuditDeep({ data, period, prevMonths, activity, currency, foreca
   const amounts = file.posts.filter((p) => p.money && p.value != null);
   const proofCount = PROOF_ORDER.map((k) => ({ k, n: amounts.filter((p) => p.proof === k).length })).filter((x) => x.n > 0);
   const m = file.materiality;
+  // Étapes : ce qu'il reste à faire dans chacune, et celle qui s'ouvre (la première où il reste du travail).
+  const gapChecks = file.checks.filter((c) => c.status === 'material' || c.status === 'minor');
+  const left: Record<Part, number> = { posts: open.posts.length, ratios: open.analytics.length, checks: open.checks.length, opinion: concl ? 0 : 1 };
+  const leftText: Record<Part, string> = {
+    posts: open.posts.length ? `${open.posts.length} à revoir` : toReview.length ? 'tous revus' : 'rien à revoir',
+    ratios: open.analytics.length ? `${open.analytics.length} à expliquer` : 'rien à expliquer',
+    checks: open.checks.length ? `${open.checks.length} écart${open.checks.length > 1 ? 's' : ''} significatif${open.checks.length > 1 ? 's' : ''}` : gapChecks.length ? `${gapChecks.length} à regarder` : 'tout concorde',
+    opinion: concl ? 'arrêté' : 'à arrêter',
+  };
+  const [part, setPart] = useState<Part>(() => PARTS.find((x) => x.key !== 'opinion' && left[x.key] > 0)?.key ?? (concl ? 'posts' : 'opinion'));
+  const barRef = useRef<HTMLDivElement>(null);
+  const go = (k: Part) => { setPart(k); barRef.current?.scrollIntoView({ block: 'start' }); };
+  const next = PARTS[PARTS.findIndex((x) => x.key === part) + 1];
 
   const saveMat = async () => {
     const x = Number(String(matEdit ?? '').replace(/\s/g, '').replace(',', '.'));
@@ -144,8 +160,30 @@ export function AuditDeep({ data, period, prevMonths, activity, currency, foreca
         </div>
       </section>
 
+      {/* Étapes : une à la fois, avec ce qu'il reste à faire dans chacune */}
+      <div ref={barRef} className="surface px-4 py-3 scroll-mt-24">
+        <ol className="flex items-center gap-1 flex-wrap" role="tablist" aria-label="Étapes de l'audit">
+          {PARTS.map((x, i) => {
+            const on = part === x.key, done = left[x.key] === 0;
+            return (
+              <li key={x.key} className="flex items-center gap-1">
+                {i > 0 && <span className="hidden sm:block w-3 h-px bg-border" aria-hidden />}
+                <button type="button" role="tab" aria-selected={on} onClick={() => setPart(x.key)}
+                  className={`flex items-center gap-2 pl-1.5 pr-3 py-1.5 rounded-lg text-sm transition-colors ${on ? 'bg-primary/10 text-primary font-medium' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}`}>
+                  <span className={`w-6 h-6 rounded-full grid place-items-center text-xs num ${done ? 'bg-emerald-100 text-emerald-700' : on ? 'bg-primary text-primary-foreground' : 'bg-amber-100 text-amber-800'}`}>
+                    {done ? <Check className="w-3.5 h-3.5" /> : i + 1}
+                  </span>
+                  {x.title}
+                  <span className={`text-xs font-normal ${done ? 'text-muted-foreground' : 'text-amber-800'}`}>{leftText[x.key]}</span>
+                </button>
+              </li>
+            );
+          })}
+        </ol>
+      </div>
+
       {/* Programme de travail */}
-      <Block icon={<ListChecks className="w-4 h-4" />} title="Programme de travail par poste"
+      {part === 'posts' && <Block icon={<ListChecks className="w-4 h-4" />} title="Programme de travail par poste"
         hint={<>Pour chaque poste lu, les cinq assertions d'audit testées depuis les pièces ({ASSERTIONS.map((a) => `${a.short} ${a.label.toLowerCase()}`).join(' · ')}), puis les vérifications à faire à la main. Un poste est à revoir s'il dépasse le seuil de travail ou si une assertion est en défaut. La colonne Preuve dit sur quoi repose le chiffre : un montant estimé, saisi à la main ou sans pièce au-dessus du seuil de travail porte une réserve automatique, jusqu'à ce que la revue la lève.</>}
         right={(
           <div className="inline-flex rounded-md border p-0.5 text-xs">
@@ -185,95 +223,14 @@ export function AuditDeep({ data, period, prevMonths, activity, currency, foreca
             </tbody>
           </table>
         </div>
-      </Block>
+      </Block>}
 
-      {/* Revue analytique */}
-      <Block icon={<TrendingUp className="w-4 h-4" />} title="Revue analytique sectorielle"
-        hint="Chaque ratio face au repère du secteur, à la moyenne des mois précédents et au prévisionnel. Un ratio signalé demande une explication écrite : hausse réelle, saison, événement, ou erreur à corriger dans Données.">
-        {!file.analytics.length
-          ? <p className="text-sm text-muted-foreground">Pas de ratio calculé ce mois.</p>
-          : (
-            <div className="border rounded-lg overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead className="bg-muted/40">
-                  <tr className="text-[11px] uppercase tracking-wide text-muted-foreground border-b">
-                    <th className="text-left px-3 py-1.5">Ratio</th>
-                    <th className="text-right px-3 py-1.5">{monthShort(period)}</th>
-                    <th className="text-right px-3 py-1.5 whitespace-nowrap">Moy. mois préc.</th>
-                    <th className="text-right px-3 py-1.5">Écart</th>
-                    <th className="text-right px-3 py-1.5">Prévu</th>
-                    <th className="text-left px-3 py-1.5">Repère secteur</th>
-                    <th className="text-left px-3 py-1.5 min-w-[260px]">Explication</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {file.analytics.map((a) => {
-                    const saved = review?.analytics?.[a.id];
-                    const val = notes[`a:${a.id}`] ?? saved?.note ?? '';
-                    return (
-                      <tr key={a.id} className={`border-b last:border-0 align-top ${a.flag && !saved ? 'bg-amber-50/40' : ''}`}>
-                        <td className="px-3 py-1.5">
-                          {a.label}
-                          {a.why.length > 0 && <div className="text-[11px] text-amber-800">{a.why.join(' · ')}</div>}
-                        </td>
-                        <td className="px-3 py-1.5 text-right num font-medium whitespace-nowrap">{fmt(a.value, a.unit)}</td>
-                        <td className="px-3 py-1.5 text-right num text-muted-foreground whitespace-nowrap">{fmt(a.avg3, a.unit)}</td>
-                        <td className="px-3 py-1.5 text-right num whitespace-nowrap">{a.gap == null ? '—' : `${a.gap > 0 ? '+' : '−'}${nf(Math.abs(a.gap), 1)} ${a.gapUnit}`}</td>
-                        <td className="px-3 py-1.5 text-right num text-muted-foreground whitespace-nowrap">{fmt(a.forecast, '%')}</td>
-                        <td className="px-3 py-1.5">{a.bench ? <span className={`text-xs px-1.5 py-0.5 rounded whitespace-nowrap ${BENCH_CLS[a.bench.level]}`}>{a.bench.ref || '—'}</span> : <span className="text-xs text-muted-foreground">—</span>}</td>
-                        <td className="px-3 py-1.5">
-                          {a.flag || saved ? (
-                            <div className="flex items-start gap-1.5">
-                              <textarea rows={1} value={val} onChange={(e) => setNotes((n) => ({ ...n, [`a:${a.id}`]: e.target.value }))}
-                                placeholder="Pourquoi ce ratio ?" className="flex-1 min-w-0 bg-background border rounded px-2 py-1 text-xs resize-y" />
-                              {val !== (saved?.note ?? '') && (
-                                <button type="button" disabled={busy} onClick={() => onSave({ analytics: { [a.id]: val.trim() ? { note: val } : null } })}
-                                  className="text-xs px-2 py-1 rounded bg-primary text-primary-foreground disabled:opacity-50">OK</button>
-                              )}
-                            </div>
-                          ) : <span className="text-xs text-muted-foreground">rien à expliquer</span>}
-                          {saved && val === saved.note && <div className="text-[11px] text-muted-foreground mt-0.5">{saved.by ?? ''}{saved.at ? ` le ${dateFr(saved.at)}` : ''}</div>}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
-      </Block>
-
-      {/* Recoupements */}
-      <Block icon={<Link2 className="w-4 h-4" />} title="Recoupements"
-        hint="Des chiffres qui doivent se tenir entre eux. Un écart sous le seuil négligeable concorde ; au-delà du seuil de travail, il est significatif et doit être expliqué ou corrigé. Un poste qui bouge d'un mois à l'autre est seulement à expliquer.">
-        <div className="border rounded-lg overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead className="bg-muted/40">
-              <tr className="text-[11px] uppercase tracking-wide text-muted-foreground border-b">
-                <th className="text-left px-3 py-1.5">Contrôle</th>
-                <th className="text-right px-3 py-1.5">Attendu</th>
-                <th className="text-right px-3 py-1.5">Constaté</th>
-                <th className="text-left px-3 py-1.5">Résultat</th>
-                <th className="px-3 py-1.5" />
-              </tr>
-            </thead>
-            <tbody>
-              {file.checks.map((c) => (
-                <tr key={c.id} className="border-b last:border-0 align-top">
-                  <td className="px-3 py-1.5">{c.label}<div className="text-xs text-muted-foreground">{c.detail}</div>{c.action && <div className="text-xs text-amber-800 mt-0.5">À faire : {c.action}</div>}</td>
-                  <td className="px-3 py-1.5 text-right num text-muted-foreground whitespace-nowrap">{c.kind === 'engine' || c.kind === 'variation' ? '' : fmt(c.expected, c.unit)}</td>
-                  <td className="px-3 py-1.5 text-right num whitespace-nowrap">{c.kind === 'engine' || c.kind === 'variation' ? '' : fmt(c.actual, c.unit)}</td>
-                  <td className="px-3 py-1.5"><span className={`text-xs px-1.5 py-0.5 rounded border whitespace-nowrap ${CHECK[c.status].cls}`}>{checkLabel(c)}</span></td>
-                  <td className="px-3 py-1.5 text-right">{c.rowId && <button type="button" onClick={() => onOpenRow(c.rowId!)} className="text-xs text-primary hover:underline inline-flex items-center gap-1 whitespace-nowrap">Voir<ArrowRight className="w-3 h-3" /></button>}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </Block>
+      {/* Revue analytique, recoupements */}
+      {part === 'ratios' && <RatiosView lines={file.analytics} saved={(id) => review?.analytics?.[id]} period={period} notes={notes} setNotes={setNotes} busy={busy} onSave={onSave} />}
+      {part === 'checks' && <ChecksView checks={file.checks} onOpenRow={onOpenRow} />}
 
       {/* Conclusion */}
-      <Block icon={<Gavel className="w-4 h-4" />} title="Conclusion de l'audit"
+      {part === 'opinion' && <Block icon={<Gavel className="w-4 h-4" />} title="Conclusion de l'audit"
         hint="L'avis est proposé d'après les points encore ouverts ; tu l'arrêtes, avec un commentaire si besoin. Il est gardé avec le mois.">
         <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
           {(Object.keys(OPINION_LABELS) as Opinion[]).map((o) => (
@@ -294,7 +251,15 @@ export function AuditDeep({ data, period, prevMonths, activity, currency, foreca
           {concl && <button type="button" disabled={busy} onClick={() => onSave({ conclusion: null })} className="text-xs text-muted-foreground hover:underline">Retirer l'avis</button>}
           {concl && <span className="text-xs text-muted-foreground">{OPINION_LABELS[concl.opinion]}{concl.by ? ` · ${concl.by}` : ''}{concl.at ? ` le ${dateFr(concl.at)}` : ''}</span>}
         </div>
-      </Block>
+      </Block>}
+
+      {next && (
+        <div className="flex justify-end">
+          <button type="button" onClick={() => go(next.key)} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border bg-background text-sm hover:bg-muted">
+            Étape suivante : {next.title}<ArrowRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
     </div>
   );
 }
@@ -378,5 +343,219 @@ function PostRow({ p, rv, isOpen, hist, period, busy, note, setNote, onToggle, o
         </tr>
       )}
     </>
+  );
+}
+
+// ───────────────────────── Étape 2 : revue analytique sectorielle ─────────────────────────
+const POSITION = {
+  bad: { label: 'hors repère', cls: 'bg-red-50 text-red-800 border-red-200' },
+  warn: { label: 'en limite', cls: 'bg-amber-50 text-amber-800 border-amber-200' },
+  good: { label: 'dans le repère', cls: 'bg-emerald-50 text-emerald-800 border-emerald-200' },
+} as const;
+type SavedNote = { note?: string; by?: string; at?: string } | undefined;
+
+function Pill({ n, label, cls }: { n: number; label: string; cls: string }) {
+  return <span className={`inline-flex items-baseline gap-1.5 px-2.5 py-1 rounded-md border text-xs whitespace-nowrap ${n ? cls : 'bg-muted/40 text-muted-foreground border-border'}`}><b className="num text-sm">{n}</b>{label}</span>;
+}
+function Toggle<K extends string>({ value, onPick, options }: { value: K; onPick: (k: K) => void; options: [K, string][] }) {
+  return (
+    <div className="inline-flex rounded-md border p-0.5 text-xs">
+      {options.map(([k, l]) => <button key={k} type="button" onClick={() => onPick(k)} className={`px-2.5 py-1 rounded whitespace-nowrap ${value === k ? 'bg-primary text-primary-foreground' : 'hover:bg-muted'}`}>{l}</button>)}
+    </div>
+  );
+}
+
+function RatiosView({ lines, saved, period, notes, setNotes, busy, onSave }: {
+  lines: AnalyticLine[]; saved: (id: string) => SavedNote; period: string; notes: Record<string, string>;
+  setNotes: React.Dispatch<React.SetStateAction<Record<string, string>>>; busy?: boolean; onSave: (patch: AuditPatch) => Promise<void> | void;
+}) {
+  // Un ratio signalé attend une explication ; une fois écrite, il reste affiché avec sa note.
+  const state = (a: AnalyticLine): 'todo' | 'done' | 'none' => (saved(a.id)?.note?.trim() ? 'done' : a.flag ? 'todo' : 'none');
+  const flagged = lines.filter((a) => state(a) !== 'none'), todo = flagged.filter((a) => state(a) === 'todo');
+  const [show, setShow] = useState<'flag' | 'all'>(flagged.length ? 'flag' : 'all');
+  const rank = { todo: 0, done: 1, none: 2 } as const, lvl = { bad: 0, warn: 1, good: 2 } as const;
+  const shown = (show === 'flag' ? flagged : lines).slice().sort((a, b) => rank[state(a)] - rank[state(b)] || (a.bench ? lvl[a.bench.level] : 3) - (b.bench ? lvl[b.bench.level] : 3));
+  const at = (l: 'bad' | 'warn' | 'good') => lines.filter((a) => a.bench?.level === l).length;
+  const tables: [boolean, string, string, AnalyticLine[]][] = [
+    [true, 'Face au repère du secteur', 'où se situe le ratio du mois par rapport à ce qui se pratique dans le métier', shown.filter((a) => a.bench)],
+    [false, "Suivi d'un mois sur l'autre", 'indicateurs sans repère de secteur : seule leur évolution se lit', shown.filter((a) => !a.bench)],
+  ];
+  const cols = tables.filter((t) => t[3].length).length;
+  return (
+    <Block icon={<TrendingUp className="w-4 h-4" />} title="Revue analytique sectorielle"
+      hint="Un ratio est signalé quand il sort du repère du secteur, ou qu'il s'écarte nettement de sa moyenne ou du prévisionnel. Il demande alors une explication écrite : hausse réelle, saison, événement, ou erreur à corriger dans Données."
+      right={<Toggle<'flag' | 'all'> value={show} onPick={setShow} options={[['flag', `Signalés (${flagged.length})`], ['all', `Tous (${lines.length})`]]} />}>
+      {!lines.length ? <p className="text-sm text-muted-foreground">Pas de ratio calculé ce mois.</p> : (
+        <>
+          <div className="flex flex-wrap items-center gap-2">
+            <Pill n={at('bad')} label="hors repère" cls={POSITION.bad.cls} />
+            <Pill n={at('warn')} label="en limite" cls={POSITION.warn.cls} />
+            <Pill n={at('good')} label="dans le repère" cls={POSITION.good.cls} />
+            <Pill n={lines.filter((a) => !a.bench).length} label="sans repère" cls="bg-muted/40 text-foreground border-border" />
+            <span className={`ml-auto text-sm inline-flex items-center gap-1.5 ${todo.length ? 'text-amber-800 font-medium' : 'text-emerald-700'}`}>
+              {todo.length ? <><AlertTriangle className="w-4 h-4" />{todo.length} explication{todo.length > 1 ? 's' : ''} à écrire</> : <><CheckCircle2 className="w-4 h-4" />{flagged.length ? 'Tous les ratios signalés sont expliqués' : 'Aucun ratio signalé'}</>}
+            </span>
+          </div>
+          {!shown.length && <p className="mt-3 text-sm text-muted-foreground">Aucun ratio signalé ce mois : tous sont dans le repère et proches de leur moyenne.</p>}
+          <div className={`mt-3 grid gap-4 items-start ${cols > 1 ? 'min-[2100px]:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]' : ''}`}>
+            {tables.filter((t) => t[3].length).map(([bench, title, sub, rows]) => (
+              <div key={title} className="border rounded-lg overflow-x-auto min-w-0">
+                <div className="px-3 py-1.5 bg-muted/40 border-b flex flex-wrap items-baseline gap-x-3 text-xs">
+                  <span className="font-semibold uppercase tracking-wide">{title}</span><span className="text-muted-foreground">{sub}</span>
+                </div>
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="text-[11px] uppercase tracking-wide text-muted-foreground border-b">
+                      <th className="text-left px-3 py-1.5">{bench ? 'Ratio' : 'Indicateur'}</th>
+                      <th className="text-right px-3 py-1.5 whitespace-nowrap">{monthShort(period)}</th>
+                      {bench && <th className="text-left px-3 py-1.5 whitespace-nowrap">Repère du secteur</th>}
+                      {bench && <th className="text-left px-3 py-1.5">Position</th>}
+                      <th className="text-right px-3 py-1.5 whitespace-nowrap">Moy. mois préc.</th>
+                      <th className="text-right px-3 py-1.5">Écart</th>
+                      <th className="text-right px-3 py-1.5">Prévu</th>
+                      <th className="text-left px-3 py-1.5 min-w-[260px] w-[34%]">Explication</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {rows.map((a) => {
+                      const st = state(a);
+                      // La position face au repère a sa colonne : sous le libellé ne restent que les écarts à la moyenne et au prévisionnel.
+                      const signals = a.why.filter((w) => !/repère du secteur/i.test(w));
+                      return (
+                        <tr key={a.id} className={`border-b last:border-0 align-top ${st === 'todo' ? 'bg-amber-50/50' : ''}`}>
+                          <td className={`px-3 py-2 border-l-2 ${st === 'todo' ? 'border-l-amber-400' : st === 'done' ? 'border-l-emerald-400' : 'border-l-transparent'}`}>
+                            <div className={st === 'none' ? '' : 'font-medium'}>{a.label}</div>
+                            {signals.length > 0 && <div className="text-[11px] text-amber-800">{signals.join(' · ')}</div>}
+                          </td>
+                          <td className="px-3 py-2 text-right num font-semibold whitespace-nowrap">{fmt(a.value, a.unit)}</td>
+                          {bench && <td className="px-3 py-2 text-xs text-muted-foreground">{a.bench?.ref.replace(/^repère\s+/i, '') || '—'}</td>}
+                          {bench && <td className="px-3 py-2">{a.bench && <span className={`text-xs px-1.5 py-0.5 rounded border whitespace-nowrap ${POSITION[a.bench.level].cls}`}>{POSITION[a.bench.level].label}</span>}</td>}
+                          <td className="px-3 py-2 text-right num text-muted-foreground whitespace-nowrap">{fmt(a.avg3, a.unit)}</td>
+                          <td className="px-3 py-2 text-right num whitespace-nowrap">{a.gap == null ? '—' : `${a.gap > 0 ? '+' : '−'}${nf(Math.abs(a.gap), 1)} ${a.gapUnit}`}</td>
+                          <td className="px-3 py-2 text-right num text-muted-foreground whitespace-nowrap">{fmt(a.forecast, '%')}</td>
+                          <td className="px-3 py-2"><Explain a={a} st={st} saved={saved(a.id)} notes={notes} setNotes={setNotes} busy={busy} onSave={onSave} /></td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+    </Block>
+  );
+}
+
+/** Explication d'un ratio : à écrire (zone de saisie), écrite (texte lisible, modifiable), ou sans objet. */
+function Explain({ a, st, saved, notes, setNotes, busy, onSave }: {
+  a: AnalyticLine; st: 'todo' | 'done' | 'none'; saved: SavedNote; notes: Record<string, string>;
+  setNotes: React.Dispatch<React.SetStateAction<Record<string, string>>>; busy?: boolean; onSave: (patch: AuditPatch) => Promise<void> | void;
+}) {
+  const key = `a:${a.id}`, draft = notes[key];
+  const close = () => setNotes((n) => { const { [key]: _drop, ...rest } = n; return rest; });
+  if (st === 'done' && draft === undefined) return (
+    <div>
+      <p className="text-xs whitespace-pre-wrap">{saved?.note}</p>
+      <div className="mt-0.5 text-[11px] text-muted-foreground flex flex-wrap items-center gap-x-2">
+        <span className="inline-flex items-center gap-1 text-emerald-700"><CheckCircle2 className="w-3 h-3" />expliqué</span>
+        <span>{saved?.by ?? ''}{saved?.at ? ` le ${dateFr(saved.at)}` : ''}</span>
+        <button type="button" onClick={() => setNotes((n) => ({ ...n, [key]: saved?.note ?? '' }))} className="text-primary hover:underline">Modifier</button>
+      </div>
+    </div>
+  );
+  if (st === 'none' && draft === undefined) return <span className="text-xs text-muted-foreground/70">—</span>;
+  const val = draft ?? '';
+  return (
+    <div>
+      <textarea rows={2} value={val} onChange={(e) => setNotes((n) => ({ ...n, [key]: e.target.value }))}
+        placeholder="Pourquoi ce ratio ? Hausse réelle, saison, événement…" className="w-full bg-background border rounded px-2 py-1 text-xs resize-y" />
+      <div className="mt-1 flex items-center gap-2">
+        <button type="button" disabled={busy || (!val.trim() && !saved)} onClick={async () => { await onSave({ analytics: { [a.id]: val.trim() ? { note: val } : null } }); close(); }}
+          className="text-xs px-2 py-1 rounded bg-primary text-primary-foreground disabled:opacity-50">Enregistrer</button>
+        {saved && <button type="button" onClick={close} className="text-xs text-muted-foreground hover:underline">Annuler</button>}
+      </div>
+    </div>
+  );
+}
+
+// ───────────────────────── Étape 3 : recoupements ─────────────────────────
+// Téléphone : étiquette, libellé (l'écart passe sous le libellé), lien ; à partir de la tablette, les trois montants en colonnes.
+const CHECK_GRID = 'grid gap-x-3 grid-cols-[auto_minmax(0,1fr)_auto] sm:grid-cols-[124px_minmax(0,1fr)_repeat(3,108px)_52px]';
+
+function ChecksView({ checks, onOpenRow }: { checks: CrossCheck[]; onOpenRow: (id: string) => void }) {
+  const gaps = checks.filter((c) => c.status === 'material' || c.status === 'minor');
+  const [show, setShow] = useState<'gap' | 'all'>(gaps.length ? 'gap' : 'all');
+  const [opened, setOpened] = useState<Set<string>>(new Set());
+  const [allOpen, setAllOpen] = useState(false);
+  const rank: Record<CheckStatus, number> = { material: 0, minor: 1, na: 2, ok: 3 };
+  const list = (show === 'gap' ? gaps : checks).slice().sort((a, b) => rank[a.status] - rank[b.status]);
+  const known = (c: CrossCheck) => !!c.cycle && c.cycle in CYCLE_LABELS;
+  const groups = [...CYCLE_ORDER.map((k) => ({ key: k as string, label: CYCLE_LABELS[k], items: list.filter((c) => c.cycle === k) })),
+    { key: 'autres', label: 'Autres recoupements', items: list.filter((c) => !known(c)) }].filter((g) => g.items.length);
+  const n = (f: (c: CrossCheck) => boolean) => checks.filter(f).length;
+  const toggle = (id: string) => setOpened((s) => { const t = new Set(s); if (t.has(id)) t.delete(id); else t.add(id); return t; });
+  const cell = (c: CrossCheck, x: number | null) => (c.kind === 'engine' || c.kind === 'variation' || x == null ? '' : fmt(x, c.unit));
+  const gapOf = (c: CrossCheck) => (c.gap == null || Math.abs(c.gap) < 0.005 ? '' : `${c.gap > 0 ? '+' : '−'}${fmt(Math.abs(c.gap), c.unit)}`);
+  const summary = (items: CrossCheck[]) => {
+    const g = items.filter((c) => c.status === 'material' || c.status === 'minor').length, na = items.filter((c) => c.status === 'na').length, ok = items.length - g - na;
+    return [g ? `${g} à regarder` : '', na ? `${na} non contrôlable${na > 1 ? 's' : ''}` : '', ok ? (g || na ? `${ok} concorde${ok > 1 ? 'nt' : ''}` : 'tout concorde') : ''].filter(Boolean).join(' · ');
+  };
+  return (
+    <Block icon={<Link2 className="w-4 h-4" />} title="Recoupements"
+      hint="Des chiffres qui doivent se tenir entre eux, rangés par cycle. Sous le seuil négligeable, un écart concorde ; au-delà du seuil de travail, il est significatif et doit être expliqué ou corrigé. Un poste qui bouge d'un mois à l'autre est seulement à expliquer."
+      right={<Toggle<'gap' | 'all'> value={show} onPick={setShow} options={[['gap', `À regarder (${gaps.length})`], ['all', `Tous (${checks.length})`]]} />}>
+      <div className="flex flex-wrap items-center gap-2">
+        <Pill n={n((c) => c.status === 'material')} label="écart significatif" cls={CHECK.material.cls} />
+        <Pill n={n((c) => c.status === 'minor' && c.kind !== 'variation')} label="écart mineur" cls={CHECK.minor.cls} />
+        <Pill n={n((c) => c.status === 'minor' && c.kind === 'variation')} label="à expliquer" cls={CHECK.minor.cls} />
+        <Pill n={n((c) => c.status === 'na')} label="non contrôlable" cls="bg-muted/40 text-foreground border-border" />
+        <Pill n={n((c) => c.status === 'ok')} label={n((c) => c.status === 'ok') > 1 ? 'concordent' : 'concorde'} cls={CHECK.ok.cls} />
+        {show === 'all' && <button type="button" onClick={() => { setAllOpen((v) => !v); setOpened(new Set()); }} className="ml-auto text-xs text-primary hover:underline">{allOpen ? 'Replier les détails' : 'Déplier tous les détails'}</button>}
+      </div>
+      {!list.length && <p className="mt-3 text-sm text-emerald-700 flex items-center gap-1.5"><CheckCircle2 className="w-4 h-4" />Aucun écart : les {checks.length} recoupements concordent.</p>}
+      {/* Écran très large : deux colonnes équilibrées en hauteur (un cycle long ne laisse pas de vide à côté de lui). */}
+      <div className="mt-3 gap-4 min-[2100px]:columns-2">
+        {groups.map((g) => (
+          <section key={g.key} className="border rounded-lg overflow-hidden min-w-0 mb-4 last:mb-0 break-inside-avoid">
+            <div className={`${CHECK_GRID} items-baseline px-3 py-1.5 bg-muted/40 border-b text-xs`}>
+              <span className="col-span-2 flex flex-wrap items-baseline gap-x-3 min-w-0">
+                <span className="font-semibold uppercase tracking-wide">{g.label}</span><span className="text-muted-foreground">{summary(g.items)}</span>
+              </span>
+              {['Attendu', 'Constaté', 'Écart'].map((h) => <span key={h} className="hidden sm:block text-right text-[11px] uppercase tracking-wide text-muted-foreground">{h}</span>)}
+              <span />
+            </div>
+            <ul className="divide-y text-sm">
+              {g.items.map((c) => {
+                const fold = c.status === 'ok', isOpen = !fold || allOpen || opened.has(c.id);
+                return (
+                  <li key={c.id} className={`px-3 py-1.5 ${c.status === 'material' ? 'bg-red-50/40' : c.status === 'minor' ? 'bg-amber-50/40' : ''}`}>
+                    <div className={`${CHECK_GRID} items-baseline`}>
+                      <span><span className={`text-xs px-1.5 py-0.5 rounded border whitespace-nowrap ${CHECK[c.status].cls}`}>{checkLabel(c)}</span></span>
+                      {fold
+                        ? <button type="button" onClick={() => toggle(c.id)} aria-expanded={isOpen} className="text-left min-w-0 inline-flex items-center gap-1 hover:text-primary">
+                            <ChevronRight className={`w-3.5 h-3.5 shrink-0 text-muted-foreground transition-transform ${isOpen ? 'rotate-90' : ''}`} /><span className="min-w-0">{c.label}</span>
+                          </button>
+                        : <span className="min-w-0 font-medium">{c.label}{gapOf(c) && <span className="sm:hidden block text-xs num">Écart {gapOf(c)}</span>}</span>}
+                      <span className="hidden sm:block text-right num text-muted-foreground whitespace-nowrap">{cell(c, c.expected)}</span>
+                      <span className="hidden sm:block text-right num whitespace-nowrap">{cell(c, c.actual)}</span>
+                      <span className={`hidden sm:block text-right num whitespace-nowrap ${fold ? 'text-muted-foreground' : 'font-medium'}`}>{gapOf(c)}</span>
+                      <span className="text-right">{c.rowId && <button type="button" onClick={() => onOpenRow(c.rowId!)} className="text-xs text-primary hover:underline inline-flex items-center gap-1 whitespace-nowrap">Voir<ArrowRight className="w-3 h-3" /></button>}</span>
+                    </div>
+                    {isOpen && (
+                      <div className="mt-0.5 sm:pl-[136px] sm:pr-[64px] text-xs text-muted-foreground">
+                        {c.detail}
+                        {c.action && <div className="text-amber-800 mt-0.5">À faire : {c.action}</div>}
+                      </div>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        ))}
+      </div>
+    </Block>
   );
 }

@@ -89,8 +89,8 @@ export function QualityCheck({ data, period, prevMonths, decisions, activity, fi
 
       {/* Contrôles croisés */}
       {(controls.length > 0 || flags.length > 0) && (
-        <Block icon={<ListChecks className="w-4 h-4" />} title="Contrôles du mois" hint="Les chiffres se recoupent-ils entre eux ? Un écart se règle dans Données : pièce manquante, poste à trancher ou correction.">
-          <ControlsPanel controls={data?.controls} reliability={null} coverage={data?.audit_coverage} bare />
+        <Block icon={<ListChecks className="w-4 h-4" />} title="Contrôles du mois" hint="Les chiffres se recoupent-ils entre eux ? Les écarts sont ouverts, un contrôle qui concorde se déplie au clic. Un écart se règle dans Données : pièce manquante, poste à trancher ou correction.">
+          <ControlsPanel controls={data?.controls} reliability={null} coverage={data?.audit_coverage} bare compact />
           {flags.length > 0 && (
             <div className="space-y-1.5">
               {flags.map((f, i) => (
