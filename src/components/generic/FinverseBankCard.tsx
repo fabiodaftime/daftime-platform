@@ -1,8 +1,8 @@
-// Carte « Banques Hong Kong en direct (Finverse) » de l'onglet Connecteurs : plusieurs banques par dossier (HSBC,
+// Carte « Banque en direct · Hong Kong (Finverse) » de l'onglet Connecteurs (nom et guide : connectorCatalog) : plusieurs banques par dossier (HSBC,
 // Hang Seng, Bank of China HK…), chacune avec son état. Connecter ouvre la page Finverse Link (le client choisit sa
 // banque et s'y connecte) ; au retour (/connect/finverse/callback) la banque est lue. « Synchroniser » relit les
 // banques et demande à chacune une nouvelle lecture quand elle le permet sans le client.
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { invokeFn } from '@/lib/genericApi';
 import { startFinverseConnect } from '@/lib/finverseConnect';
 import { Button } from '@/components/ui/button';
@@ -17,7 +17,7 @@ type SyncRes = { ok?: boolean; transactions?: number; months?: string[]; banks?:
 const day = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleDateString('fr-FR', { dateStyle: 'short' }) : '—');
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }) : '—');
 
-export function FinverseBankCard({ clientId, clientMode, conns, hint, onChanged }: { clientId: string; clientMode: boolean; conns: FinverseConn[]; hint: string; onChanged: () => Promise<unknown> }) {
+export function FinverseBankCard({ clientId, clientMode, conns, title, hint, guide, onChanged }: { clientId: string; clientMode: boolean; conns: FinverseConn[]; title: string; hint: string; guide?: ReactNode; onChanged: () => Promise<unknown> }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const active = conns.filter((c) => c.status === 'active');
@@ -62,10 +62,13 @@ export function FinverseBankCard({ clientId, clientMode, conns, hint, onChanged 
 
   return (
     <li className={`border rounded-lg p-3 flex flex-col gap-1.5 text-sm ${active.length ? 'bg-emerald-50/40 border-emerald-200' : 'bg-background'}`}>
-      <div className="flex items-center gap-2">
-        <span className="font-medium">{clientMode ? 'Ma banque (Hong Kong)' : 'Banques Hong Kong en direct (Finverse)'}</span>
-        <span className={`text-[11px] px-1.5 py-0.5 rounded ${active.length ? 'bg-emerald-100 text-emerald-800' : 'bg-muted text-muted-foreground'}`}>
-          {active.length ? `${active.length} banque${active.length > 1 ? 's' : ''} reliée${active.length > 1 ? 's' : ''}` : 'non connectée'}
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <span className="font-medium">{title}</span>
+        <span className="flex flex-1 items-center gap-2 whitespace-nowrap">
+          <span className={`text-[11px] px-1.5 py-0.5 rounded whitespace-nowrap ${active.length ? 'bg-emerald-100 text-emerald-800' : 'bg-muted text-muted-foreground'}`}>
+            {active.length ? `${active.length} banque${active.length > 1 ? 's' : ''} reliée${active.length > 1 ? 's' : ''}` : 'non connectée'}
+          </span>
+          {guide}
         </span>
       </div>
       <span className="text-xs text-muted-foreground">{hint}</span>
