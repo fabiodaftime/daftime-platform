@@ -62,7 +62,7 @@ Deno.serve(async (req) => {
 
     const { data: ctx } = await admin.from("contexts").select("data").eq("client_id", client_id).eq("is_current", true).maybeSingle();
     const { data: sd } = await admin.from("standardized_data").select("data, missing_items").eq("client_id", client_id).eq("period", period).eq("is_current", true).maybeSingle();
-    const { data: files } = await admin.from("files").select("id, original_name, storage_path, updated_at").eq("client_id", client_id).eq("period", period);
+    const { data: files } = await admin.from("files").select("id, client_id, original_name, storage_path, updated_at").eq("client_id", client_id).eq("period", period);
 
     // Données actuelles, compactes (id, libellé, valeur, provenance) — pas de ré-écriture demandée.
     const rows: string[] = [];

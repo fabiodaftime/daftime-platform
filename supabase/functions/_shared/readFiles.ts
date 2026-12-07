@@ -7,6 +7,7 @@ import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.45.0
 import * as XLSX from "https://esm.sh/xlsx@0.18.5";
 import { encodeBase64 } from "https://deno.land/std@0.224.0/encoding/base64.ts";
 import { derivedCsvPath, isExcelName, workbookToText } from "./xlsxText.ts";
+import { OUTSIDE_CLIENT_REASON, pathBelongsToClient } from "./storagePath.ts";
 
 export type FileItem =
   | { kind: "text"; name: string; content: string }
@@ -30,7 +31,8 @@ const mb = (n: number) => (n / 1e6).toFixed(1);
 // peut réapparaître), et signalé explicitement au lieu d'être ignoré en silence.
 export const MISSING_CONTENT = "contenu introuvable dans le stockage — redépose le fichier";
 
-export type FileRow = { id?: string; storage_path?: string | null; original_name?: string | null; updated_at?: string | null };
+// client_id : dossier de la ligne `files`, OBLIGATOIRE pour lire (le chemin doit être rangé dans ce dossier).
+export type FileRow = { id?: string; client_id?: string | null; storage_path?: string | null; original_name?: string | null; updated_at?: string | null };
 // "prepare" : Excel sans CSV préparé et trop lourd pour l'edge → le navigateur doit le convertir.
 // "defer"   : Excel à convertir côté edge, mais pas en milieu de lot (budget CPU) → au prochain passage.
 export type ReadResult = { item: FileItem; cpuMs: number } | { kind: "prepare" | "defer"; name: string; reason: string };
@@ -38,6 +40,8 @@ export type ReadResult = { item: FileItem; cpuMs: number } | { kind: "prepare" |
 export async function readOneFile(admin: SupabaseClient, f: FileRow, opts: { allowEdgeXlsx?: boolean } = {}): Promise<ReadResult> {
   const name = String(f.original_name ?? f.id ?? "fichier");
   if (!f.storage_path) return { item: { kind: "skipped", name, reason: "fichier sans contenu stocké" }, cpuMs: 0 };
+  // Chemin hors du dossier (ou dossier inconnu) : rien n'est téléchargé ni écrit (pas de CSV dérivé ailleurs).
+  if (!pathBelongsToClient(f.storage_path, f.client_id)) return { item: { kind: "skipped", name, reason: OUTSIDE_CLIENT_REASON }, cpuMs: 0 };
   const lower = name.toLowerCase();
   const ext = lower.slice(lower.lastIndexOf("."));
   const bucket = admin.storage.from("client-files");
