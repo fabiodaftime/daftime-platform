@@ -38,6 +38,7 @@ import { withKind, type DetectedSource } from "../_shared/detectSource.ts";
 import { sanitizeRatios, withCustomRatios } from "../_shared/customRatios.ts";
 import { carriesItemCosts, materialAuxLines, materialMeasures, splitMaterialAux } from "../_shared/materialsCross.ts";
 import { itemCostsFromTable } from "../_shared/itemCosts.ts";
+import { auditCoverage, tagControls, type NotCovered } from "../_shared/auditPlan.ts";
 import { CLASSIFY_SYSTEM, CLASSIFY_TOOL, classifyUserText, mergeRules, sanitizeClassified, splitByConfidence, toClassify,
   CP_CATEGORY_LABELS, type BankRule, type CpCategory, type Proposal } from "../_shared/counterparties.ts";
 
@@ -753,6 +754,11 @@ Deno.serve(async (req) => {
         controls.push(ctl);
       }
       const reliability = reliabilityIndex(cur, controls, merged.kept, activity);
+      // Programme d'audit (restauration) : chaque contrôle rangé dans son cycle, et les tests qui n'ont pas pu tourner
+      // faute de pièce listés à part, sans peser sur la fiabilité.
+      const notCovered: NotCovered[] = [];
+      const controlsOut = sectorTable ? tagControls(controls) : controls;
+      const coverage = sectorTable ? auditCoverage(controlsOut, notCovered) : null;
       // 7) TRÉSORERIE À 13 SEMAINES (registre : flux au jour) — seulement si la trésorerie de fin de mois est connue.
       let cashForecast: unknown = null;
       let paymentLv: PaymentLevers | null = null;
@@ -807,7 +813,7 @@ Deno.serve(async (req) => {
           if (lv) { if (cashForecast) lv.scenario = leverScenario(cashForecast as CashForecast, lv.total); paymentLv = lv; }
         } catch (e) { console.warn("trésorerie 13 semaines :", e instanceof Error ? e.message : String(e)); }
       }
-      dataToSave = { ...out.data, controls, reliability, ...(cashForecast ? { cash_forecast: cashForecast } : {}), ...(paymentLv ? { payment_levers: paymentLv } : {}), meta: { ...(out.data.meta as Record<string, unknown>), engine: ENGINE_VERSION, files_period: filesPeriod, registry_check: registryCheck,
+      dataToSave = { ...out.data, controls: controlsOut, reliability, ...(coverage ? { audit_coverage: coverage } : {}), ...(cashForecast ? { cash_forecast: cashForecast } : {}), ...(paymentLv ? { payment_levers: paymentLv } : {}), meta: { ...(out.data.meta as Record<string, unknown>), engine: ENGINE_VERSION, files_period: filesPeriod, registry_check: registryCheck,
         ...(merged.cogsMissingProducts?.length ? { cogs_missing_products: merged.cogsMissingProducts.slice(0, 60) } : {}),
         ...(bankAccounts.length ? { bank_accounts: bankAccounts } : {}) } };
       missing = out.missing;

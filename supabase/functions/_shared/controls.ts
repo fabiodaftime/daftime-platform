@@ -7,9 +7,14 @@ import type { ParsedExtract } from "./parsers.ts";
 import { sectorOf } from "./sector.ts";
 import { isNotMonthlyCost, type PnlAccount } from "./accountingPnl.ts";
 import { materialsControl, type MaterialMeasures } from "./materialsCross.ts";
+import type { AuditCycle } from "./auditPlan.ts";
+import type { AssertionKey } from "./audit.ts";
 
 export type ControlStatus = "ok" | "ecart" | "non_controlable";
-export interface Control { id: string; label: string; status: ControlStatus; detail: string; action?: string }
+/** cycle, assertions : rangement dans le programme d'audit (auditPlan.ts). gap : écart en montant, quand le contrôle
+ *  compare deux montants : l'audit approfondi le mesure au seuil de signification du mois. */
+export interface Control { id: string; label: string; status: ControlStatus; detail: string; action?: string;
+  cycle?: AuditCycle; assertions?: AssertionKey[]; gap?: number }
 export interface Reliability { score: number; completeness: number; controls: number; classified: number; missing: string[] }
 
 type V = Record<string, number | undefined>;
@@ -73,7 +78,7 @@ export function crossSourceControls(v: V, kept: ParsedExtract[], currency: strin
     const head = retained.length === 1 ? retained[0].label : retained.length > 1 ? `${retained.length} pièces additionnées` : "CA";
     out.push({ id: "ca_sources", label: "Chiffre d'affaires : sources croisées", status: ok ? "ok" : "ecart",
       detail: `${head} ${money(ca)} (retenu) · ${others.map((x) => `${x.label} ${money(x.value)} (${gapPct(x.value, ca)})`).join(" · ")}${bank}.`,
-      ...(ok ? {} : { action: "Les sources ne donnent pas le même CA : ventes non saisies ou saisies en retard dans la comptabilité, taxes ou service charge comptés d'un côté seulement, remises, journée manquante en caisse. Tranche dans Données, vue Vérifier." }) });
+      ...(ok ? {} : { gap: others.map((x) => x.value - ca).sort((a, b) => Math.abs(b) - Math.abs(a))[0], action: "Les sources ne donnent pas le même CA : ventes non saisies ou saisies en retard dans la comptabilité, taxes ou service charge comptés d'un côté seulement, remises, journée manquante en caisse. Tranche dans Données, vue Vérifier." }) });
   }
 
   // 2) Charges du mois : ce que la lecture a retenu (pièces, banque classée) face au compte de résultat de la
@@ -106,7 +111,7 @@ export function crossSourceControls(v: V, kept: ParsedExtract[], currency: strin
       const lower = "Des charges de la comptabilité ne sont pas dans la lecture : débits non classés, factures non déposées, charges payées un autre mois.";
       out.push({ id: "acc_costs", label: "Charges : lecture vs comptabilité", status: ok ? "ok" : "ecart",
         detail: `Charges retenues ${money(total)}${part} vs ${money(acc)} dans la comptabilité${asideTxt} (${gapPct(total, acc)})${accCogs != null && accOpex != null ? ` : coût des ventes ${money(accCogs)}, charges d'exploitation ${money(accOpex)}` : ""}${bank}.`,
-        ...(ok ? {} : { action: total < acc
+        ...(ok ? {} : { gap: total - acc, action: total < acc
           ? (classify ? `${classify}, ils couvrent ${unq >= (acc - total) * 0.8 ? "l'essentiel" : "une partie"} de l'écart (${money(acc - total)}). ${lower}` : lower)
           : "La lecture compte plus de charges que la comptabilité : écritures pas encore saisies, achat d'immobilisation ou remboursement d'emprunt classé en charge, pièce en double." }) });
     }
@@ -275,7 +280,7 @@ function runRestaurantControls(v: V, prev: V | null, kept: ParsedExtract[], curr
     const ok = Math.abs(gap) <= Math.max(500, Math.abs(n("cash_start")!) * 0.01);
     out.push({ id: "cash", label: "Trésorerie vs flux bancaire", status: ok ? "ok" : "ecart",
       detail: `Variation de trésorerie ${money(variation)} vs flux net du relevé ${money(netFlow)}${ok ? "." : ` : écart ${money(gap)}.`}`,
-      ...(ok ? {} : { action: "Un compte manque au relevé (compte du terminal de paiement, compte des plateformes de livraison, caisse espèces) ou un compte du relevé n'est pas dans la trésorerie." }) });
+      ...(ok ? {} : { gap, action: "Un compte manque au relevé (compte du terminal de paiement, compte des plateformes de livraison, caisse espèces) ou un compte du relevé n'est pas dans la trésorerie." }) });
   }
 
   // 2) Ventes vs encaissements : cartes versées à J+1 ou J+2, plateformes de livraison à la semaine, espèces déposées ou non.
