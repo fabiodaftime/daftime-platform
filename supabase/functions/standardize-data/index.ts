@@ -654,12 +654,18 @@ Deno.serve(async (req) => {
             const r = await readOneFile(admin, f, { allowEdgeXlsx: false });
             if ("kind" in r || r.item.kind === "skipped") return null;
             const doc: FileItem = r.item;
+            // Pièce en tableau : ses lignes (jours de vente, terminal, plateformes) sont lues ici, sans IA, et gardées
+            // pour le programme d'audit. Si l'IA ne répond pas ou ne retient rien, la pièce reste lue pour l'audit
+            // (rien n'est alors mis en cache : la lecture par l'IA sera retentée la fois suivante).
+            const factsOf = (k: DocKind | null) => (sectorTable && doc.kind === "text" ? pieceFacts(k, doc.content) : null);
+            const factsOnly = (): FileExtract | null => { const facts = factsOf(known);
+              return facts ? { file: doc.name, type: "other", values: {}, sources: {}, ...(known ? { kind: known } : {}), facts } : null; };
             const content: unknown[] = [...filesToContentBlocks([doc]), { type: "text", text: `Classe ce fichier et renseigne UNIQUEMENT les postes présents pour ${period.slice(0, 7)}, via l'outil.` }];
             try {
               const askKind = !!sectorTable && (!known || known === "other");
               const { input } = await callAnthropicTool<ToolOut>({ model: MODELS.fast, system: PERFILE_SYSTEM(activity, want, ctxText, period, natureFor(f)),
                 messages: [{ role: "user", content } as AnthropicMessage], tool: extractTool(want.map((l) => l.id), askKind), max_tokens: sectorTable ? 3000 : 1500 });
-              if (!input) return null;
+              if (!input) return factsOnly();
               const values: Record<string, number> = {}; const sources: Record<string, string> = {};
               for (const x of input.fields ?? []) {
                 if (typeof x.value === "number" && isFinite(x.value) && x.provenance && x.provenance.trim())
@@ -675,12 +681,11 @@ Deno.serve(async (req) => {
                   if (ic.sales != null) values._theoretical_sales = ic.sales;
                 }
               }
-              // Pièce en tableau : ses lignes (jours de vente, terminal, plateformes) sont gardées pour le programme d'audit.
-              const facts = sectorTable && doc.kind === "text" ? pieceFacts(kind, doc.content) : null;
+              const facts = factsOf(kind ?? null);
               const ex = { file: doc.name, type: (input.source_type ?? "other") as FileExtract["type"], currency: input.currency, values, sources, ...(kind ? { kind } : {}), ...(facts ? { facts } : {}) } as FileExtract;
               await admin.from("std_file_extracts").update({ extract: { llm_key: llmKey, llm: ex } as LlmCache }).eq("file_id", f.id).eq("period", period).eq("fingerprint", fpOf(f));
               return ex;
-            } catch { return null; }
+            } catch (e) { console.warn("lecture par fichier :", doc.name, e instanceof Error ? e.message : String(e)); return factsOnly(); }
           })).filter((x): x is FileExtract => !!x)
         : [];
 
