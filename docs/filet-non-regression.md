@@ -74,3 +74,34 @@ Pour une nouvelle migration : prendre l'heure réelle (`date -u +%Y%m%d%H%M%S`),
 **Reconstruire une base depuis zéro** (copie de test, reprise après incident) : l'ordre des fichiers est maintenant le bon. La reconstruction complète n'a pas été essayée : ni Docker ni Postgres sur le poste du 7 déc. Deux points connus restent à surveiller :
 - `20260621124000_drop_inapp_messaging.sql` supprime une table ;
 - chaque évolution du catalogue réécrit `activity_types.config`.
+
+## 4. Les cas de test restauration (`supabase/functions/_shared/__tests__/restaurantCases.test.ts`)
+
+Le cœur du moteur rejoué sur deux dossiers de test, **sans IA ni base**, à chaque PR qui touche le moteur (CI et workflow des fonctions) :
+
+| Dossier | Mois | Ce qui est vérifié |
+|---|---|---|
+| Le Pavillon Démo (Hong Kong, HKD) | août → novembre 2026 | Les 25 postes de chaque mois retombent sur les résultats attendus de la simulation (`_attendus/verite.json`), puis la sortie complète est figée. |
+| Dar Zefira (Dubaï, AED) | octobre 2026 | Dossier volontairement imparfait : seule la sortie **actuelle** du moteur est figée (référence de non-régression, pas un corrigé — le corrigé des défauts n'a pas été lu). Au 7 déc. 2026, elle reproduit la version 5 enregistrée en prod : 24 contrôles et leurs statuts, fiabilité 76, conclusion « écarts significatifs », mêmes chiffres. |
+
+**Ce qui est rejoué** (mêmes fonctions que la prod, dans le même ordre) : lecteurs sans IA (relevés bancaires), faits par pièce, coût théorique des articles vendus, fusion, compléments (`completeMerged`), arbitrage par nature de document et contrôles croisés (`finalizeMonth`), cycles d'audit ventes / achats / personnel / charges / trésorerie / ensemble, fiabilité, couverture et conclusion (`auditMonth`), puis côté rapport : trésorerie estimée depuis la comptabilité et le prévisionnel, échéances notées, données du livrable, plan restauration et 3 points. Chaque mois prend le précédent rejoué comme mois précédent.
+
+Les trois étapes du mois vivent dans `_shared/monthCore.ts`, appelé par `standardize-data` : modifier le moteur à cet endroit, jamais en recopiant le code ailleurs.
+
+**Ce qui n'est pas rejoué** (IA ou base) : la lecture des PDF et des pièces non reconnues par l'IA (remplacée par la lecture en cache, figée) ; la qualification IA des débits inconnus ; le registre bancaire et les connecteurs (ces dossiers n'en ont pas) ; la reformulation IA des 3 points et l'adaptation IA du plan (celle du mois, figée, est reprise). Ni le réseau (taux de change : table de repli), ni l'horloge, ni le fuseau ne changent le résultat.
+
+**Les fichiers** (`__tests__/restaurantCases/`) :
+- `<cas>.base.json` : instantané de la base, pris par SELECT le 7 déc. 2026. Il contient les pièces du mois (doublons écartés comme le fait l'edge), leur nature et leur rôle, les lectures IA en cache, les paramètres de l'établissement, les corrections du conseiller, la carte des flux, le prévisionnel et les échéances. Pour le Démo, il contient aussi les valeurs attendues.
+- `<cas>.texts.json` : texte des pièces en tableau, généré depuis la simulation par `capture-texts.mjs` (CSV tels quels, Excel par `workbookToText`, comme le navigateur et l'edge). Les dossiers réservés (corrigé, générateur, résultats attendus) ne sont jamais parcourus.
+- `replay.ts` : le rejeu, étape par étape, calqué sur `standardize-data` et `generate-dashboard`.
+- `__tests__/__snapshots__/restaurantCases.<cas>.json` : la sortie figée. Elle contient les chiffres, l'origine retenue, l'arbitrage entre pièces, les absences, les alertes, les contrôles avec leur cycle et leur écart, les tests non couverts, la fiabilité, la couverture, les 3 points, le point bas de trésorerie et le plan.
+
+**Quand le test casse :**
+- **Un chiffre attendu du Démo ne tombe plus juste** : c'est une régression, sauf si la simulation elle-même a changé.
+- **L'instantané diffère** : relis l'écart. Si le changement du moteur est voulu (nouveau contrôle, 3 points reformulés…), mets l'instantané à jour avec la commande ci-dessous, relis le diff des fichiers `__snapshots__/*.json` et commite-le avec le changement du moteur.
+
+  ```
+  npx vitest run supabase/functions/_shared/__tests__/restaurantCases.test.ts -u
+  ```
+
+**Rafraîchir les lectures figées** (nouvelle lecture IA, nouveau mois) : refaire l'instantané par SELECT sur le dossier de test (pièces `files` et lectures en cache `std_file_extracts`, `contexts`, `clients`, `client_flow_maps`, `client_forecasts`, `client_cash_events`) en gardant la forme de `<cas>.base.json`, puis relancer `node supabase/functions/_shared/__tests__/restaurantCases/capture-texts.mjs <cas> <dossier de la simulation>`.

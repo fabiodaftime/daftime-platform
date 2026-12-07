@@ -1,0 +1,63 @@
+{
+  "case": "Dar Zefira",
+  "captured": "2026-12-07",
+  "about": "Instantané de la base (SELECT seulement) du dossier de test volontairement imparfait (Dubaï, AED). Seule la sortie actuelle du moteur est figée : le corrigé des défauts n'a pas été lu. Le texte des pièces en tableau est dans dar-zefira.texts.json (capture-texts.mjs). parsed_values : ce que la prod a lu sans IA, pour vérifier que la relecture locale donne la même chose.",
+  "currency": "AED",
+  "activity": "restaurant",
+  "entity": "Dar Zefira",
+  "cost_params": {},
+  "context": {
+    "value_overrides": {
+      "2026-10-01": {
+        "ca": { "value": 448887.78, "source": "choix du moteur confirmé à la vérification" },
+        "energy": { "value": 14286.3, "source": "choix du moteur confirmé à la vérification" },
+        "delivery_sales": { "value": 109052.6, "source": "choix du moteur confirmé à la vérification" }
+      }
+    }
+  },
+  "global_counterparties": [{ "match": "xero", "category": "tools" }],
+  "flow_map": null,
+  "cash_events": [],
+  "months": {
+    "2026-10-01": [
+      { "name": "01_POS_Z-report_2026-10.pdf", "kind": "pos", "llm": { "kind": "pos", "type": "sales_export", "currency": "AED",
+        "values": { "ca": 448887.78, "comps": 2007.2, "covers": 3006, "discounts": 8889.01, "open_days": 31, "food_sales": 344221.05, "gross_sales": 431109.76, "_tender_cash": 48987.75, "_tender_cards": 307839.21, "beverage_sales": 75992.5, "delivery_sales": 109052.6, "service_charge": 28674.23 },
+        "sources": { "ca": "page 1, section 1 « TOTAL REVENUE (excl. VAT) » (net sales 420 213,55 + service charge 28 674,23)", "comps": "page 1, section 1 « Less: complimentary items & voids »", "covers": "page 1, section 2 « Covers (dine-in) » Total", "discounts": "page 1, section 1 « Less: discounts & promotions »", "open_days": "page 1, en-tête « Trading days: 31 »", "food_sales": "page 1, section 3 « Food » (net, hors service charge)", "gross_sales": "page 1, section 1 « Gross sales » (HT)", "_tender_cash": "page 1, section 5 « Cash » (TTC)", "_tender_cards": "page 1, section 5 « Credit / debit cards (terminal) » (TTC)", "beverage_sales": "page 1, section 3 « Beverage (non-alcoholic) »", "delivery_sales": "page 1, section 4 : Talabat 58 361,90 + Deliveroo 34 207,45 + Noon Food 16 483,25", "service_charge": "page 1, section 1 « Service charge 10% (dine-in) »" } } },
+      { "name": "02_POS_daily-sales_2026-10.csv", "kind": "pos_detail", "llm": { "kind": "pos_detail", "type": "sales_export", "currency": "AED",
+        "values": { "ca": 448887.78, "comps": 2007.2, "covers": 3006, "discounts": 8889.01, "open_days": 31, "food_sales": 344221.05, "gross_sales": 431109.76, "_tender_cash": 48987.75, "_tender_cards": 307839.21, "service_hours": 279, "beverage_sales": 75992.5, "delivery_sales": 109052.57, "service_charge": 28674.23 },
+        "sources": { "ca": "CSV : Net Sales 420 213,55 (MONTH TOTAL 436 882,26 moins le doublon 16 668,71) + Service Charge 28 674,23, conservé par la maison, hors TVA.", "comps": "CSV, colonne Comps & Voids : MONTH TOTAL 2 071,88 moins le doublon 64,68.", "covers": "CSV, colonnes Covers Lunch + Covers Dinner : MONTH TOTAL 3 135 moins le doublon 129.", "discounts": "CSV, colonne Discounts : MONTH TOTAL 9 327,71 moins le doublon 438,70.", "open_days": "CSV : une ligne par jour du 01/10 au 31/10 ; ouvert 7j/7.", "food_sales": "CSV, colonne Food Net : MONTH TOTAL 357 782,83 moins le doublon 13 561,78.", "gross_sales": "CSV, colonne Gross Sales : ligne MONTH TOTAL (448 281,85) moins la ligne en doublon « 10/09/2026 » (re-sync POS-02, 17 172,09, copie du 09/10) ; recoupé avec la somme des 5 totaux hebdomadaires corrigés.", "_tender_cash": "CSV, colonne Paid Cash : MONTH TOTAL 50 584,00 moins le doublon 1 596,25.", "_tender_cards": "CSV, colonne Paid Card : MONTH TOTAL 320 681,86 moins le doublon 12 842,65.", "service_hours": "Calcul : 9 h de service par jour (déjeuner 12:00-16:00 + dîner 18:30-23:30, selon le dossier) × 31 jours ; non lu dans le CSV.", "beverage_sales": "CSV, colonne Beverage Net : MONTH TOTAL 79 099,43 moins le doublon 3 106,93.", "delivery_sales": "CSV, colonnes Talabat + Deliveroo + Noon Food incl. VAT : MONTH TOTAL 118 799,71 moins le doublon 4 294,51 = 114 505,20 TTC, divisé par 1,05 pour obtenir le HT.", "service_charge": "CSV, colonne Service Charge : MONTH TOTAL 29 846,87 moins le doublon 1 172,64." } } },
+      { "name": "03_POS_item-sales_2026-10.csv", "kind": "pos_detail", "llm": { "kind": "pos_detail", "type": "sales_export", "currency": "AED",
+        "values": { "food_sales": 344221.05, "beverage_sales": 75992.5 },
+        "sources": { "food_sales": "CSV, lignes Department=Food (21 articles, Mixed grill platter → Umm Ali), somme de « Net Sales excl. VAT (AED) »", "beverage_sales": "CSV, lignes Department=Beverage (8 articles, Soft drinks → Ayran / laban), somme de « Net Sales excl. VAT (AED) »" } } },
+      { "name": "04_Bank-statement_current-account_2026-10.pdf", "kind": "bank", "llm": { "kind": "bank", "type": "bank_statement", "currency": "AED",
+        "values": { "cash_end": 154202.37, "cash_start": 212640.18 },
+        "sources": { "cash_end": "page 4, ligne « CLOSING BALANCE » du compte courant 019-204418-001 (31/10/2026)", "cash_start": "page 1, ligne « OPENING BALANCE » du compte courant 019-204418-001 (compte courant uniquement, le call account n'est pas dans ce fichier)" } } },
+      { "name": "05_Bank-statement_call-account_2026-10.csv", "kind": "bank", "parsed_values": { "parser": "bank_debit_credit", "values": { "cash_end": 170058.2, "cash_start": 150000 } } },
+      { "name": "06_Card-terminal_settlement-report_2026-10.csv", "kind": "psp", "llm": { "kind": "psp", "type": "other", "currency": "AED",
+        "values": { "payment_fees": 5261.15 },
+        "sources": { "payment_fees": "Ligne « TOTAL », colonne « MDR Fee (AED) » = 5261.15 (commissions MDR par transaction, hors TVA). TVA sur frais séparée : 263.09 (colonne « VAT on Fee »), non incluse. Aucune ligne de location du terminal (150 AED/mois) dans ce relevé. Transactions du 01/10 au 31/10/2026." } } },
+      { "name": "07a_Talabat_statement_2026-10.csv", "kind": "delivery", "llm": { "kind": "delivery", "type": "other", "currency": "AED",
+        "values": { "delivery_fees": 16086.03, "delivery_sales": 61279.98 },
+        "sources": { "delivery_fees": "ligne « TOTAL » : Commission 15320.02 + VAT on Commission 766.01 = 16086.03 AED (Talabat uniquement)", "delivery_sales": "ligne « TOTAL », colonne « Gross Sales incl. VAT (AED) » (Talabat uniquement, période 01/10/2026 à 31/10/2026) ; ventes brutes TTC avant commission" } } },
+      { "name": "07b_Deliveroo_statement_2026-10.pdf", "kind": "delivery", "llm": { "kind": "delivery", "type": "other", "currency": "AED",
+        "values": { "delivery_fees": 10559.85, "delivery_sales": 35917.8 },
+        "sources": { "delivery_fees": "page 1, ligne « Total » : Commission 10 056,98 + VAT on commission 502,87 = 10 559,85 AED (Deliveroo uniquement)", "delivery_sales": "page 1, tableau « Orders by day », ligne « Total », colonne « Order value incl. VAT » (Deliveroo, période 01/10/2026 au 31/10/2026)" } } },
+      { "name": "07c_NoonFood_statement_2026-10.xlsx", "kind": "delivery", "llm": { "kind": "delivery", "type": "other", "currency": "AED",
+        "values": { "delivery_fees": 3998.05, "delivery_sales": 17307.42 },
+        "sources": { "delivery_fees": "feuille Statement, ligne « total » : commission 3807.64 + vat_on_commission 190.41 = 3998.05 (Noon Food uniquement)", "delivery_sales": "feuille Statement, ligne « total », colonne gmv_incl_vat (Noon Food, commandes du 2026-10-01 au 2026-10-31, TTC avant commission)" } } },
+      { "name": "08_Purchases-and-overheads_ledger_2026-10.xlsx", "kind": "purchases", "llm": { "kind": "purchases", "type": "other", "currency": "AED",
+        "values": { "energy": 3393, "food_cost": 125429.32, "marketing": 8954, "other_opex": 18362, "beverage_cost": 20035.32 },
+        "sources": { "energy": "Feuille Overheads, ligne 20/10/2026 Al Fanar Gas Trading, LPG, HT 3393 (« Total Utilities - LPG gas »). Seulement le gaz : la facture DEWA (électricité/eau) est prélevée par autopay et ne figure pas dans ce fichier.", "food_cost": "ACHATS (grand livre, pas une consommation). Feuille Purchases : somme HT des factures d'octobre de tous les fournisseurs, nourriture 105394,00 + boissons 20035,32. La ligne en doublon « AW 1021 » datée 10/07/2026 (1252,85) est exclue : le sous-total Al Wadi (22599,27) et le « TOTAL PURCHASES » (126682,17) l'incluent à tort. Aucun avoir. Pas d'inventaire au 31/10.", "marketing": "Feuille Overheads, ligne « Total Marketing » : Sada Social Media 6500 (01/10) + Meta Ads 2454 (28/10), HT.", "other_opex": "Feuille Overheads, HT : assurance 1420 + logiciels POS 890 + dératisation 650 + télécom 1134 + nettoyage 3495 + emballages livraison 4249 + réparations 1661 + linge 2363 + honoraires comptables 2500. Sont exclus le loyer (135000), le logement du personnel (12500), le marketing et le gaz.", "beverage_cost": "ACHATS de boissons. Feuille Purchases, ligne « Total Beverage (net) » : Oasis Beverages 13624,02 + Qahwa Roasters 6411,30, HT, recalculé et cohérent." } } },
+      { "name": "09_Payroll-register_2026-10.xlsx", "kind": "payroll", "llm": { "kind": "payroll", "type": "payroll", "currency": "AED",
+        "values": { "payroll": 85511.2, "headcount": 17, "labor_hours": 3648 },
+        "sources": { "payroll": "feuille « Staff cost summary », ligne « TOTAL STAFF COST OF THE MONTH » (= salaires de base 66 500 + allocations 17 100 + heures sup. 2 071,20 − congés non payés 160) ; cohérent avec feuille « Payroll OCT26 », ligne TOTAL, colonne Net pay. Pas de cotisations patronales.", "headcount": "feuille « Staff cost summary », ligne « Headcount on the register » = 17 (17 lignes de salariés dans la feuille « Payroll OCT26 »). Nombre de salariés sur le registre, pas d'information explicite sur le temps plein.", "labor_hours": "feuille « Payroll OCT26 », ligne TOTAL, colonne « Hours worked » ; confirmé feuille « Staff cost summary », ligne « Hours worked »" } } },
+      { "name": "09b_WPS-salary-transfer-advice_2026-10.pdf", "kind": "payroll", "llm": { "kind": "payroll", "type": "payroll", "currency": "AED", "values": {}, "sources": {} } },
+      { "name": "10_Rent_tax-invoice_Q4-2026.pdf", "kind": "rent", "llm": { "kind": "rent", "type": "invoice", "currency": "AED",
+        "values": { "rent": 45000, "_rent_base": 45000 },
+        "sources": { "rent": "page 1, ligne « Rent - quarterly instalment 4 of 4 (ijar) » période 01/10/2026 - 31/12/2026, 135 000,00 AED HT pour 3 mois ; loyer annuel 540 000 HT = 45 000/mois (bail fixe 2026, 135 000 / 3). TVA 5 % (6 750 pour le trimestre) exclue.", "_rent_base": "page 1, ligne « Rent - quarterly instalment 4 of 4 (ijar) » 135 000,00 AED / 3 mois = 45 000 AED pour octobre 2026 (hors TVA)." } } },
+      { "name": "11_DEWA_bill_2026-10.pdf", "kind": "utilities", "llm": { "kind": "utilities", "type": "invoice", "currency": "AED",
+        "values": { "energy": 14286.3 },
+        "sources": { "energy": "page 1, ligne « TOTAL DUE » 14,286.30 AED (électricité 10,150.00 + eau 2,860.00 + TVA 5 % 650.50 + sewerage 625.80) ; période de facturation 01/10/2026 au 31/10/2026, prélèvement le 16/11/2026" } } }
+    ]
+  }
+}

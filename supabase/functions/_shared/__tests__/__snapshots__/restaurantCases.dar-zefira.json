@@ -1,0 +1,237 @@
+[
+ {
+  "period": "2026-10-01",
+  "lues_sans_ia": [
+   "05_Bank-statement_call-account_2026-10.csv"
+  ],
+  "valeurs": {
+   "beverage_cost": 20035.32,
+   "beverage_cost_rate": 26.36,
+   "beverage_sales": 75992.5,
+   "beverage_share": 16.93,
+   "breakeven_ca": 268679.32,
+   "breakeven_covers_day": 58.04,
+   "ca": 448887.78,
+   "ca_par_employe": 26405.16,
+   "ca_par_heure": 123.05,
+   "ca_par_jour": 14480.25,
+   "cash_end": 324260.57,
+   "cash_start": 362640.18,
+   "cash_variation": -38379.61,
+   "comps": 2007.2,
+   "covers": 3006,
+   "covers_per_day": 96.97,
+   "delivery_fee_rate": 28.1,
+   "delivery_fees": 30643.93,
+   "delivery_margin": 47936.93,
+   "delivery_sales": 109052.6,
+   "delivery_share": 24.29,
+   "discount_rate": 2.53,
+   "discounts": 8889.01,
+   "ebitda": 115439.88,
+   "energy": 14286.3,
+   "fixed_costs": 172113.5,
+   "food_cost": 125429.32,
+   "food_cost_per_cover": 41.73,
+   "food_cost_rate": 27.94,
+   "food_sales": 344221.05,
+   "gross_sales": 431109.76,
+   "headcount": 17,
+   "kitchen_cost_rate": 30.62,
+   "labor_hours": 3648,
+   "marge_avant_loyer": 160439.88,
+   "marge_brute": 323458.46,
+   "marge_ebitda": 25.72,
+   "marge_par_couvert": 107.6,
+   "marge_personnel": 237947.26,
+   "marketing": 8954,
+   "open_days": 31,
+   "other_opex": 18362,
+   "payment_fees": 5261.15,
+   "payroll": 85511.2,
+   "payroll_per_cover": 28.45,
+   "payroll_rate": 19.05,
+   "prime_cost": 210940.52,
+   "prime_cost_rate": 46.99,
+   "rent": 45000,
+   "rent_rate": 10.02,
+   "safety_margin": 40.15,
+   "service_charge": 28674.23,
+   "service_hours": 279,
+   "taux_marge_brute": 72.06,
+   "ticket_moyen": 113.05,
+   "variable_costs": 161334.4
+  },
+  "origine": {
+   "gross_sales": "01_POS_Z-report_2026-10.pdf (page 1, section 1 « Gross sales » (HT)) (corroboré par 1 autre(s) source(s))",
+   "discounts": "01_POS_Z-report_2026-10.pdf (page 1, section 1 « Less: discounts & promotions ») (corroboré par 1 autre(s) source(s))",
+   "comps": "01_POS_Z-report_2026-10.pdf (page 1, section 1 « Less: complimentary items & voids ») (corroboré par 1 autre(s) source(s))",
+   "ca": "correction du conseiller : choix du moteur confirmé à la vérification",
+   "service_charge": "01_POS_Z-report_2026-10.pdf (page 1, section 1 « Service charge 10% (dine-in) ») (corroboré par 1 autre(s) source(s))",
+   "food_sales": "01_POS_Z-report_2026-10.pdf (page 1, section 3 « Food » (net, hors service charge)) (corroboré par 2 autre(s) source(s))",
+   "beverage_sales": "01_POS_Z-report_2026-10.pdf (page 1, section 3 « Beverage (non-alcoholic) ») (corroboré par 2 autre(s) source(s))",
+   "delivery_sales": "correction du conseiller : choix du moteur confirmé à la vérification",
+   "food_cost": "08_Purchases-and-overheads_ledger_2026-10.xlsx (ACHATS (grand livre, pas une consommation). Feuille Purchases : somme HT des factures d'octobre de tous les fournisseurs, nourriture 105394,00 + boissons 20035,32. La ligne en doublon « AW 1021 » datée 10/07/2026 (1252,85) est exclue : le sous-total Al Wadi (22599,27) et le « TOTAL PURCHASES » (126682,17) l'incluent à tort. Aucun avoir. Pas d'inventaire au 31/10.)",
+   "beverage_cost": "08_Purchases-and-overheads_ledger_2026-10.xlsx (ACHATS de boissons. Feuille Purchases, ligne « Total Beverage (net) » : Oasis Beverages 13624,02 + Qahwa Roasters 6411,30, HT, recalculé et cohérent.)",
+   "payroll": "09_Payroll-register_2026-10.xlsx (feuille « Staff cost summary », ligne « TOTAL STAFF COST OF THE MONTH » (= salaires de base 66 500 + allocations 17 100 + heures sup. 2 071,20 − congés non payés 160) ; cohérent avec feuille « Payroll OCT26 », ligne TOTAL, colonne Net pay. Pas de cotisations patronales.)",
+   "delivery_fees": "07a_Talabat_statement_2026-10.csv (ligne « TOTAL » : Commission 15320.02 + VAT on Commission 766.01 = 16086.03 AED (Talabat uniquement)) + 07b_Deliveroo_statement_2026-10.pdf (page 1, ligne « Total » : Commission 10 056,98 + VAT on commission 502,87 = 10 559,85 AED (Deliveroo uniquement)) + 07c_NoonFood_statement_2026-10.xlsx (feuille Statement, ligne « total » : commission 3807.64 + vat_on_commission 190.41 = 3998.05 (Noon Food uniquement)) — additionnés (3 documents « plateforme de livraison »)",
+   "payment_fees": "06_Card-terminal_settlement-report_2026-10.csv (Ligne « TOTAL », colonne « MDR Fee (AED) » = 5261.15 (commissions MDR par transaction, hors TVA). TVA sur frais séparée : 263.09 (colonne « VAT on Fee »), non incluse. Aucune ligne de location du terminal (150 AED/mois) dans ce relevé. Transactions du 01/10 au 31/10/2026.)",
+   "energy": "correction du conseiller : choix du moteur confirmé à la vérification",
+   "marketing": "08_Purchases-and-overheads_ledger_2026-10.xlsx (Feuille Overheads, ligne « Total Marketing » : Sada Social Media 6500 (01/10) + Meta Ads 2454 (28/10), HT.)",
+   "other_opex": "08_Purchases-and-overheads_ledger_2026-10.xlsx (Feuille Overheads, HT : assurance 1420 + logiciels POS 890 + dératisation 650 + télécom 1134 + nettoyage 3495 + emballages livraison 4249 + réparations 1661 + linge 2363 + honoraires comptables 2500. Sont exclus le loyer (135000), le logement du personnel (12500), le marketing et le gaz.)",
+   "rent": "10_Rent_tax-invoice_Q4-2026.pdf (page 1, ligne « Rent - quarterly instalment 4 of 4 (ijar) » période 01/10/2026 - 31/12/2026, 135 000,00 AED HT pour 3 mois ; loyer annuel 540 000 HT = 45 000/mois (bail fixe 2026, 135 000 / 3). TVA 5 % (6 750 pour le trimestre) exclue.)",
+   "covers": "01_POS_Z-report_2026-10.pdf (page 1, section 2 « Covers (dine-in) » Total) (corroboré par 1 autre(s) source(s))",
+   "open_days": "01_POS_Z-report_2026-10.pdf (page 1, en-tête « Trading days: 31 ») (corroboré par 1 autre(s) source(s))",
+   "service_hours": "02_POS_daily-sales_2026-10.csv (Calcul : 9 h de service par jour (déjeuner 12:00-16:00 + dîner 18:30-23:30, selon le dossier) × 31 jours ; non lu dans le CSV.)",
+   "labor_hours": "09_Payroll-register_2026-10.xlsx (feuille « Payroll OCT26 », ligne TOTAL, colonne « Hours worked » ; confirmé feuille « Staff cost summary », ligne « Hours worked »)",
+   "headcount": "09_Payroll-register_2026-10.xlsx (feuille « Staff cost summary », ligne « Headcount on the register » = 17 (17 lignes de salariés dans la feuille « Payroll OCT26 »). Nombre de salariés sur le registre, pas d'information explicite sur le temps plein.)",
+   "cash_start": "05_Bank-statement_call-account_2026-10.csv (« Opening balance » du relevé (019-204418-702)) + 04_Bank-statement_current-account_2026-10.pdf (page 1, ligne « OPENING BALANCE » du compte courant 019-204418-001 (compte courant uniquement, le call account n'est pas dans ce fichier)) — additionnés (2 documents « relevé bancaire »)",
+   "cash_end": "05_Bank-statement_call-account_2026-10.csv (dernier solde du mois, colonne « Balance (AED) » (019-204418-702)) + 04_Bank-statement_current-account_2026-10.pdf (page 4, ligne « CLOSING BALANCE » du compte courant 019-204418-001 (31/10/2026)) — additionnés (2 documents « relevé bancaire »)"
+  },
+  "arbitrage": {
+   "gross_sales": [
+    "✓ 01_POS_Z-report_2026-10.pdf 431109.76",
+    "· 02_POS_daily-sales_2026-10.csv 431109.76"
+   ],
+   "discounts": [
+    "✓ 01_POS_Z-report_2026-10.pdf 8889.01",
+    "· 02_POS_daily-sales_2026-10.csv 8889.01"
+   ],
+   "comps": [
+    "✓ 01_POS_Z-report_2026-10.pdf 2007.2",
+    "· 02_POS_daily-sales_2026-10.csv 2007.2"
+   ],
+   "ca": [
+    "✓ 01_POS_Z-report_2026-10.pdf 448887.78",
+    "· 02_POS_daily-sales_2026-10.csv 448887.78"
+   ],
+   "service_charge": [
+    "✓ 01_POS_Z-report_2026-10.pdf 28674.23",
+    "· 02_POS_daily-sales_2026-10.csv 28674.23"
+   ],
+   "food_sales": [
+    "✓ 01_POS_Z-report_2026-10.pdf 344221.05",
+    "· 02_POS_daily-sales_2026-10.csv 344221.05",
+    "· 03_POS_item-sales_2026-10.csv 344221.05"
+   ],
+   "beverage_sales": [
+    "✓ 01_POS_Z-report_2026-10.pdf 75992.5",
+    "· 02_POS_daily-sales_2026-10.csv 75992.5",
+    "· 03_POS_item-sales_2026-10.csv 75992.5"
+   ],
+   "delivery_sales": [
+    "✓ 01_POS_Z-report_2026-10.pdf 109052.6",
+    "· 07a_Talabat_statement_2026-10.csv 61279.98",
+    "· 07b_Deliveroo_statement_2026-10.pdf 35917.8",
+    "· 07c_NoonFood_statement_2026-10.xlsx 17307.42",
+    "· 02_POS_daily-sales_2026-10.csv 109052.57"
+   ],
+   "delivery_fees": [
+    "✓ 07a_Talabat_statement_2026-10.csv 16086.03",
+    "✓ 07b_Deliveroo_statement_2026-10.pdf 10559.85",
+    "✓ 07c_NoonFood_statement_2026-10.xlsx 3998.05"
+   ],
+   "energy": [
+    "✓ 11_DEWA_bill_2026-10.pdf 14286.3",
+    "· 08_Purchases-and-overheads_ledger_2026-10.xlsx 3393"
+   ],
+   "covers": [
+    "✓ 01_POS_Z-report_2026-10.pdf 3006",
+    "· 02_POS_daily-sales_2026-10.csv 3006"
+   ],
+   "open_days": [
+    "✓ 01_POS_Z-report_2026-10.pdf 31",
+    "· 02_POS_daily-sales_2026-10.csv 31"
+   ],
+   "cash_start": [
+    "✓ 05_Bank-statement_call-account_2026-10.csv 150000",
+    "✓ 04_Bank-statement_current-account_2026-10.pdf 212640.18"
+   ],
+   "cash_end": [
+    "✓ 05_Bank-statement_call-account_2026-10.csv 170058.2",
+    "✓ 04_Bank-statement_current-account_2026-10.pdf 154202.37"
+   ]
+  },
+  "absents": [],
+  "bloquants": [],
+  "alertes": [
+   "info _fx",
+   "info _classif",
+   "info _note_bank_debit_credit_0",
+   "info _completeness"
+  ],
+  "controles": [
+   "ecart tresorerie cash (écart -58437.81)",
+   "ecart ventes cash_in",
+   "ok achats food_cost",
+   "ok personnel payroll",
+   "non_controlable ventes ticket",
+   "non_controlable charges rent",
+   "non_controlable ensemble history",
+   "ecart ventes sales_daily (écart -63386.59)",
+   "ecart ventes sales_tenders (écart -92060.82)",
+   "ecart ventes sales_cards (écart -276868.5)",
+   "ecart ventes sales_cash (écart 48987.75)",
+   "ok ventes sales_reductions",
+   "ecart achats purch_ledger (écart 13624.02)",
+   "ecart achats purch_bank (écart -171455.55)",
+   "ok achats cost_family",
+   "ecart personnel pay_register (écart -133256)",
+   "ecart personnel pay_bank (écart -85511.2)",
+   "ecart personnel pay_total",
+   "ok charges rent_notice",
+   "ok charges energy_bills",
+   "ecart charges overheads (écart -159803.45)",
+   "ecart tresorerie bank_roll (écart 154202.37)",
+   "ok tresorerie bank_transfers",
+   "ok tresorerie bank_receipts"
+  ],
+  "non_couverts": [
+   "ventes Livraison : caisse, plateformes, versements en banque : le relevé des plateformes de livraison (ventes, commission, versements)",
+   "achats Inventaire : chaque ligne recalculée, total, coûts unitaires : une fiche d'inventaire en tableau (articles, quantités, coûts)",
+   "tresorerie Solde de début de chaque compte = solde de fin du mois précédent : les relevés du mois précédent",
+   "tresorerie Virements entre comptes : contrepartie retrouvée : le relevé de l'autre compte (épargne, second compte)",
+   "ensemble Passage du résultat à la variation de trésorerie : le mois précédent lu avec ses pièces : encaissements en attente, dettes fournisseurs, stock, paie à verser"
+  ],
+  "fiabilite": {
+   "score": 76,
+   "completeness": 1,
+   "controls": 0.76,
+   "classified": 1,
+   "missing": []
+  },
+  "couverture": {
+   "cycles": [
+    "ventes ok 1 · écart 5 · non contrôlable 1 · non couvert 1",
+    "achats ok 2 · écart 2 · non contrôlable 0 · non couvert 1",
+    "personnel ok 1 · écart 3 · non contrôlable 0 · non couvert 0",
+    "charges ok 2 · écart 1 · non contrôlable 1 · non couvert 0",
+    "tresorerie ok 2 · écart 2 · non contrôlable 0 · non couvert 2",
+    "ensemble ok 0 · écart 0 · non contrôlable 1 · non couvert 1"
+   ],
+   "conclusion": "ecarts_significatifs — Écarts au-dessus du seuil"
+  },
+  "rapport": {
+   "trois_points": [
+    "[gagne · good] Ton restaurant dégage 115 440 AED de résultat d'exploitation (25,7 % du CA). Sur 100 de CA, 27,9 partent en matières, 19,1 en personnel (prime cost : 47 %) et 10 en loyer.",
+    "[point_mort · good] Il te faut 59 couverts par jour pour couvrir tes charges ; tu en fais 97 : marge de sécurité de 40,2 %.",
+    "[tresorerie · good] Ta trésorerie a baissé de 38 380 AED ce mois, mais ta projection à 13 semaines, estimée depuis ta comptabilité, reste solide : point bas 287 457 AED le 01/11. Échéances fixes retenues : 130 500 AED par mois (Personnel (fin de mois), Loyer & charges d'occupation (le 1er))."
+   ],
+   "tresorerie": {
+    "point_bas": {
+     "date": "2026-11-01",
+     "balance": 287457
+    },
+    "source": "books"
+   },
+   "plan": [
+    "Le mois : points « Les 3 points du mois », kpi_row, waterfall « Du CA net à ton résultat d'exploitation », share",
+    "Compte de résultat : pnl « Compte de résultat du mois », ranking « Tes charges, de la plus lourde à la plus légère »",
+    "Salle & ventes : kpi_row, donut « Nourriture et boissons », kpi_row « Mix et remises »",
+    "Coûts & marges : kpi_row, kpi_row « Ton point mort », bar « Couverts par jour : ta moyenne face à ton point mort », bar « Ton CA face au CA à atteindre pour couvrir tes charges », kpi_row « Par couvert », bar « Ce que rapporte et ce que coûte un couvert », kpi_row « Livraison », kpi_row « Cuisine, bar et productivité »",
+    "Trésorerie : kpi_row, cash_cover, cash_forecast, scheduled, bar « Trésorerie : début et fin de mois », bar « Ce que tu as gagné et ce qui est resté en caisse ce mois-ci »",
+    "Les chiffres : table « Ventes », table « Cascade de marges », table « Coûts », table « Ratios clés », table « Salle & activité », table « Point mort », table « Trésorerie »"
+   ]
+  }
+ }
+]

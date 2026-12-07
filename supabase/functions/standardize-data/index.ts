@@ -11,14 +11,13 @@
 //   files_period (optionnel) : mois où sont déposés les fichiers, si différent du mois standardisé
 //   (ex. exports janv.→août déposés sur août, standardisation de juillet).
 
-import { attachRefs } from "../_shared/provenance.ts";
 import { corsHeaders, json } from "../_shared/cors.ts";
 import { forbidClient, requireStaff } from "../_shared/guard.ts";
 import { callAnthropic, callAnthropicTool, extractJson, MODELS, type AnthropicMessage } from "../_shared/anthropic.ts";
 import { insertVersion, poorerStandardized } from "../_shared/versioning.ts";
 import { MISSING_CONTENT, readClientFiles, readOneFile, filesToContentBlocks, type FileItem } from "../_shared/readFiles.ts";
 import { getCatalog, inputLines, type CatalogLine } from "../_shared/templates.ts";
-import { type Candidate, type FileExtract } from "../_shared/reconcile.ts";
+import { type FileExtract } from "../_shared/reconcile.ts";
 import { ACCOUNTING_PNL_LABELS, restaurantLinesFromAccounts, type PnlAccount } from "../_shared/accountingPnl.ts";
 import { ratesToReporting } from "../_shared/fx.ts";
 import { classifyDebit, parseFile, pennylaneTransactions, type ParsedExtract } from "../_shared/parsers.ts";
@@ -27,27 +26,21 @@ import { connectorFactsToExtract } from "../_shared/shopifyql.ts";
 import { forecastCash, type CashForecast } from "../_shared/cashForecast.ts";
 import { leverScenario, paymentLevers, type PaymentLevers } from "../_shared/paymentLevers.ts";
 import { sectorOf } from "../_shared/sector.ts";
-import { applyAdsSpend, applyCostParams, channelMargin, cohortMetrics, completeLogistics, estimatePaymentFees, finalize, guardComponents, mergeParsed, netShippingBilled, returnsByProduct, stockByProduct, type AdsSpend, type CostParams } from "../_shared/standardizeCore.ts";
+import { mergeParsed, type AdsSpend, type CostParams } from "../_shared/standardizeCore.ts";
+import { auditMonth, completeMerged, finalizeMonth, previousPeriod } from "../_shared/monthCore.ts";
 import { diffSummary, referenceDiff } from "../_shared/referenceDiff.ts";
-import { costKeysOf, reliabilityIndex, runControls, type Control } from "../_shared/controls.ts";
+import type { Control } from "../_shared/controls.ts";
 import { sanitizeFlowMap, type FlowMap } from "../_shared/flowMap.ts";
 import { isOutOfTreasury, leverDefsFromMap, mapDiscrepancies, rulesFromMap, treasuryPerimeter } from "../_shared/flowRules.ts";
 import { flatValues } from "../_shared/marginBridge.ts";
 import { DOC_KINDS, KIND_LABELS, KIND_READING_HINT, KIND_TREATMENT, feedsOf, guessKind, isDocKind, lineSources, type DocKind } from "../_shared/docKinds.ts";
 import { withKind, type DetectedSource } from "../_shared/detectSource.ts";
-import { sanitizeRatios, withCustomRatios } from "../_shared/customRatios.ts";
-import { carriesItemCosts, materialAuxLines, materialMeasures, splitMaterialAux } from "../_shared/materialsCross.ts";
+import { sanitizeRatios } from "../_shared/customRatios.ts";
+import { carriesItemCosts, materialAuxLines } from "../_shared/materialsCross.ts";
 import { itemCostsFromTable } from "../_shared/itemCosts.ts";
-import { convertFacts, FACTS_VERSION, pieceFacts } from "../_shared/pieceFacts.ts";
-import { salesAudit, salesAuxLines, splitSalesAux, type AuditCarry } from "../_shared/salesAudit.ts";
-import { purchasesAudit } from "../_shared/purchasesAudit.ts";
-import { personnelAudit } from "../_shared/personnelAudit.ts";
-import { chargesAudit, chargesAuxLines, splitChargesAux } from "../_shared/chargesAudit.ts";
-import { cashAudit } from "../_shared/cashAudit.ts";
-import type { BankMove, StatementFacts } from "../_shared/parsers.ts";
-import { convert } from "../_shared/fx.ts";
-import { auditCoverage, tagControls, thresholdsOf, type AuditConclusion, type NotCovered } from "../_shared/auditPlan.ts";
-import { auditConclusion, overallAudit } from "../_shared/overallAudit.ts";
+import { FACTS_VERSION, pieceFacts } from "../_shared/pieceFacts.ts";
+import { salesAuxLines } from "../_shared/salesAudit.ts";
+import { chargesAuxLines } from "../_shared/chargesAudit.ts";
 import { CLASSIFY_SYSTEM, CLASSIFY_TOOL, classifyUserText, mergeRules, sanitizeClassified, splitByConfidence, toClassify,
   CP_CATEGORY_LABELS, type BankRule, type CpCategory, type Proposal } from "../_shared/counterparties.ts";
 
@@ -554,43 +547,9 @@ Deno.serve(async (req) => {
       const iaRules = (ctxData.bank_rules ?? []).filter((r) => r.source === "ia");
       if (iaRules.length) merged.flags.push({ id: "_ia_rules", severity: "info",
         label: `Débits qualifiés automatiquement par l'IA (hypothèse, à vérifier dans « Contreparties ») : ${iaRules.slice(0, 8).map((r) => `${r.label ?? r.match} → ${CP_CATEGORY_LABELS[r.category as CpCategory] ?? r.category}${r.confidence ? ` (${Math.round(r.confidence * 100)} %)` : ""}`).join(" · ")}${iaRules.length > 8 ? ` · +${iaRules.length - 8}` : ""}.` });
-      applyCostParams(merged, costParams, currency);
-      completeLogistics(merged, period, currency);
-      netShippingBilled(merged, currency);
-      estimatePaymentFees(merged, currency, costParams?.psp_rates);
-      returnsByProduct(merged);
-      stockByProduct(merged, period, currency);
-      cohortMetrics(merged);
-      applyAdsSpend(merged, ctxData.ads_spend?.[period], currency); // dépense des plateformes (engagement) si fournie
-      channelMargin(merged, ctxData.ads_spend?.[period], currency);  // marge par canal si la valeur attribuée est fournie
-      // Corrections explicites du conseiller pour ce mois (réponses aux pièces manquantes / audit) : priment.
-      for (const [id, o] of Object.entries(ctxData.value_overrides?.[period] ?? {})) {
-        if (typeof o?.value !== "number" || !isFinite(o.value)) continue;
-        if (merged.values[id] != null) (merged.replaced ??= {})[id] = { value: merged.values[id], source: merged.sources[id] ?? "" };
-        merged.values[id] = o.value; merged.sources[id] = `correction du conseiller : ${o.source}`;
-        merged.traces[id] = [{ src: merged.sources[id], value: o.value }, ...(merged.traces[id] ?? []).map((t) => ({ ...t, src: `${t.src} (remplacé)` }))];
-        merged.confidence[id] = "manual";
-      }
-      // Trésorerie de DÉBUT = trésorerie de fin du mois précédent, si le conseiller l'a déclarée.
-      const prevP = (() => { const [y, m] = period.slice(0, 7).split("-").map(Number); const d = new Date(Date.UTC(y, m - 2, 1)); return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-01`; })();
-      const prevEnd = ctxData.value_overrides?.[prevP]?.cash_end;
-      if (!ctxData.value_overrides?.[period]?.cash_start && typeof prevEnd?.value === "number" && isFinite(prevEnd.value)) {
-        merged.values.cash_start = prevEnd.value;
-        merged.sources.cash_start = `trésorerie de fin ${prevP.slice(0, 7)} déclarée par le conseiller`;
-        merged.traces.cash_start = [{ src: merged.sources.cash_start, value: prevEnd.value }];
-        merged.confidence.cash_start = "manual";
-      }
-      // Contrôle : une trésorerie DÉCLARÉE doit être cohérente avec le flux net du relevé bancaire du mois.
-      const flows = merged.kept.map((e) => e.aux?.netFlow as number | undefined).filter((x): x is number => typeof x === "number");
-      const netFlow = flows.length ? Math.round(flows.reduce((a, b) => a + b, 0) * 100) / 100 : undefined; // un relevé par compte : flux additionnés
-      const declared = merged.confidence.cash_end === "manual" || merged.confidence.cash_start === "manual";
-      if (declared && netFlow != null && merged.values.cash_end != null && merged.values.cash_start != null) {
-        const fe = (x: number) => Math.round(x).toLocaleString("fr-FR");
-        const variation = merged.values.cash_end - merged.values.cash_start, gap = variation - netFlow;
-        merged.flags.push(Math.abs(gap) > Math.max(500, Math.abs(merged.values.cash_start) * 0.01)
-          ? { id: "_cash_recon", severity: "warn" as const, label: `Contrôle trésorerie : variation du mois ${fe(variation)} ${currency} (fin − début déclarées) vs flux net du relevé bancaire ${fe(netFlow)} ${currency} — écart ${fe(gap)} ${currency}. Un compte manque au relevé, ou un compte du relevé n'est pas dans ta trésorerie déclarée (ex. solde Shopify Payments, carte).` }
-          : { id: "_cash_recon", severity: "info" as const, label: `Contrôle trésorerie OK : la variation déclarée correspond au flux net du relevé (${fe(netFlow)} ${currency}).` });
-      }
+      // Compléments déterministes de la fusion (coûts, frais, stock, corrections du conseiller, trésorerie) : _shared/monthCore.ts.
+      completeMerged(merged, { costParams, currency, period, ctx: ctxData });
+      const prevP = previousPeriod(period);
 
       // 4) IA DE SECOURS : fichiers non reconnus, postes encore manquants, MOIS CIBLE explicite.
       const missingLines = lines.filter((l) => merged.values[l.id] == null);
@@ -694,42 +653,15 @@ Deno.serve(async (req) => {
           })).filter((x): x is FileExtract => !!x)
         : [];
 
-      // 5) FINALISATION (calcul, contrôles, tri des absences).
-      // Garde-fou de cohérence sur les valeurs lues par l'IA : une composante ne dépasse pas son total du mois
-      // (ex. une capture Triple Whale non datée, cumul janv.→août, lue comme « pub Meta de juillet »).
-      // Les pièces lues par l'IA et la comptabilité connectée passent ensemble dans l'arbitrage par nature de document.
-      // Les repères des matières (stock, coût théorique) sont retirés des pièces : ils ne servent qu'au contrôle croisé.
-      const { docs: matDocs, aux: materialAux } = splitMaterialAux(llmExtracts);
-      const { docs: salesDocs, tenders } = splitSalesAux(matDocs, factor);
-      const { docs: llmDocs, rentParts } = splitChargesAux(salesDocs, factor);
-      const docExtracts: FileExtract[] = [...accountingDocs, ...llmDocs];
-      for (const n of accountingNotes) merged.flags.push({ id: "_accounting_excluded", severity: "info", label: n });
-      guardComponents(docExtracts, merged.values, merged.flags, currency);
-      const out = finalize({ tpl: withCustomRatios(tpl, (ctx?.data as { custom_ratios?: unknown } | null)?.custom_ratios)!, activity, currency, period, entity: (client as { name?: string }).name ?? null,
-        merged, llmExtracts: docExtracts, factor, fxSource, skipped,
-        establishment: sectorOf(activity) === "restaurant" ? costParams?.restaurant : null,
-        expectedBreakdowns: (at?.config as { expected_breakdowns?: { key: string; label: string }[] })?.expected_breakdowns });
-      // Origine des chiffres : chaque ligne garde le fichier (identifiant), la page, la feuille ou la ligne qui l'ont donnée.
-      attachRefs(out.data as Parameters<typeof attachRefs>[0], files.map((f) => ({ id: f.id, original_name: f.original_name })));
-      const bankAccounts = [...new Set(merged.kept.flatMap((e) => (e.aux?.bankAccounts as string[] | undefined) ?? []))];
-      // 6) CONTRÔLES CROISÉS + INDICE DE FIABILITÉ (onglet Audit, accueil) — comparés au mois précédent standardisé.
+      // 5) FINALISATION (calcul, contrôles, tri des absences) et 6) CONTRÔLES CROISÉS : _shared/monthCore.ts, sans IA ni base,
+      // rejoué tel quel par les cas de test restauration. Comparés au mois précédent standardisé.
       const { data: prevSd } = await admin.from("standardized_data").select("data").eq("client_id", client_id).eq("period", prevP).eq("is_current", true).maybeSingle();
-      const cur = flatValues(out.data);
-      // Sources du CA posées côte à côte : candidats de l'arbitrage par nature (restauration) ou pièces au rôle « CA ».
-      const outRows = (out.data as { sections?: { rows: { id: string; value?: unknown; source?: unknown; candidates?: Candidate[] }[] }[] }).sections?.flatMap((x) => x.rows) ?? [];
-      const caRow = outRows.find((r) => r.id === "ca");
-      // Charges dont la valeur retenue vient de la comptabilité elle-même : elles ne peuvent pas servir à la contrôler.
-      const fromAccounting = (r: (typeof outRows)[number]) => { const ret = (r.candidates ?? []).filter((c) => c.retained);
-        return ret.length ? ret.every((c) => c.kind === "accounting") : accountingDocs.some((d) => String(r.source ?? "").startsWith(d.file)); };
-      const costKeys = costKeysOf(tpl.lines);
-      const costsFromAccounting = outRows.filter((r) => costKeys.includes(r.id) && typeof r.value === "number" && fromAccounting(r)).reduce((t, r) => t + (r.value as number), 0);
-      const caSources = sectorTable ? (caRow?.candidates ?? []).map((c) => ({ label: c.file, value: c.value, retained: c.retained, accounting: c.kind === "accounting" })) : undefined;
-      // Matières : ce que chaque source en dit (caisse, inventaire, achats, comptabilité), la banque en repère.
-      const bankMaterials = merged.confidence.food_cost !== "manual" ? merged.values.food_cost : merged.replaced?.food_cost?.value;
-      const materials = sectorTable ? materialMeasures(docExtracts, materialAux, factor,
-        typeof bankMaterials === "number" ? { value: bankMaterials, file: "relevé bancaire" } : null) : null;
-      const controls = runControls(cur, prevSd ? flatValues(prevSd.data) : null, sectorTable ? [...merged.kept, ...accountingConn] : merged.kept, currency,
-        { cogsMissing: merged.cogsMissing, activity, costKeys, revenueDocs: merged.revenueDocs, caSources, costsFromAccounting, materials });
+      const finalized = finalizeMonth({ tpl, customRatios: (ctx?.data as { custom_ratios?: unknown } | null)?.custom_ratios, activity, currency, period,
+        entity: (client as { name?: string }).name ?? null, merged, llmExtracts, accountingDocs, accountingNotes, accountingConn, factor, fxSource, skipped,
+        establishment: sectorOf(activity) === "restaurant" ? costParams?.restaurant : null,
+        expectedBreakdowns: (at?.config as { expected_breakdowns?: { key: string; label: string }[] })?.expected_breakdowns,
+        sectorTable: !!sectorTable, files: files.map((f) => ({ id: f.id, original_name: f.original_name })), prev: prevSd ? prevSd.data : null });
+      const { out, cur, controls, bankAccounts } = finalized;
       // Transactions brutes des 90 derniers jours (registre) : projection de trésorerie, leviers, contrôle de la carte.
       const [y, mo] = period.slice(0, 7).split("-").map(Number);
       const asOf = new Date(Date.UTC(y, mo, 0)).toISOString().slice(0, 10);
@@ -771,39 +703,10 @@ Deno.serve(async (req) => {
           : { id: "carte_flux", label: "Carte des flux ↔ classement du relevé", status: "ok", detail: `Les dépenses du mois sont classées comme le décrit la carte des flux (${flowMap.outflows.length} postes de sortie).` };
         controls.push(ctl);
       }
-      // PROGRAMME D'AUDIT (restauration), cycle par cycle : chaque test ne tourne que si ses pièces sont là ; ceux qui
-      // n'ont pas pu tourner sont listés à part avec la pièce qui manque, sans peser sur la fiabilité.
-      const notCovered: NotCovered[] = [];
-      let auditCarry: AuditCarry | null = null;
-      let conclude: ((cs: Control[]) => AuditConclusion) | null = null;
-      if (sectorTable) {
-        try {
-          const ymA = period.slice(0, 7);
-          const money = (x: number) => { try { return new Intl.NumberFormat("fr-FR", { style: "currency", currency, maximumFractionDigits: 0 }).format(x); } catch { return `${Math.round(x).toLocaleString("fr-FR")} ${currency}`; } };
-          // Mouvements bancaires du mois : ceux des relevés déposés, sinon ceux des banques connectées (registre).
-          const fileMoves = merged.kept.flatMap((e) => (e.aux?.moves as BankMove[] | undefined) ?? []);
-          const moves: BankMove[] = fileMoves.length ? fileMoves
-            : txsUsed.filter((t) => t.tx_date.slice(0, 7) === ymA).map((t): BankMove => [t.tx_date, t.amount, `${t.label ?? ""} ${t.counterparty ?? ""}`.trim(), t.account ?? ""]);
-          const pieces = llmExtracts.filter((e) => e.facts).map((e) => ({ file: e.file, facts: convertFacts(e.facts!, (x) => convert(x, e.currency, factor)) }));
-          const prevV = prevSd ? flatValues(prevSd.data) : null, carry = (prevSd?.data as { audit_carry?: AuditCarry } | null)?.audit_carry ?? null;
-          const common = { v: cur, prev: prevV, period, pieces, moves, hasBank: moves.length > 0, carry, money, t: thresholdsOf(cur.ca) };
-          const sales = salesAudit({ ...common, tenders, establishment: costParams?.restaurant as { service_charge_pct?: number } | undefined });
-          const purchases = purchasesAudit({ ...common, materials });
-          const personnel = personnelAudit(common);
-          const rentSource = String(outRows.find((r) => r.id === "rent")?.source ?? "");
-          const charges = chargesAudit({ ...common, rentParts, establishment: costParams?.restaurant as { rent?: number } | undefined, rentFromDossier: rentSource.startsWith("paramètres de l'établissement") });
-          const statements = merged.kept.flatMap((e) => (e.aux?.statement ? [e.aux.statement as StatementFacts] : []));
-          const cash = cashAudit({ ...common, statements });
-          auditCarry = { ...sales.carry, ...purchases.carry, ...personnel.carry, ...charges.carry, ...cash.carry };
-          // Revue d'ensemble : du résultat à la trésorerie, avec ce que les cycles viennent d'établir.
-          const overall = overallAudit({ ...common, flows: cash.flows, now: auditCarry });
-          for (const part of [sales, purchases, personnel, charges, cash, overall]) { controls.push(...part.controls); notCovered.push(...part.notCovered); }
-          conclude = (cs) => auditConclusion(cs, notCovered, cur, common.t, money);
-        } catch (e) { console.warn("programme d'audit :", e instanceof Error ? e.message : String(e)); }
-      }
-      const reliability = reliabilityIndex(cur, controls, merged.kept, activity);
-      const controlsOut = sectorTable ? tagControls(controls) : controls;
-      const coverage = sectorTable ? auditCoverage(controlsOut, notCovered, conclude?.(controlsOut)) : null;
+      // PROGRAMME D'AUDIT (restauration), cycle par cycle, puis fiabilité et couverture : _shared/monthCore.ts.
+      const { controlsOut, auditCarry, reliability, coverage } = auditMonth({ sectorTable: !!sectorTable, activity, currency, period, factor,
+        merged, llmExtracts, finalized, controls, prev: prevSd ? prevSd.data : null, registryTxs: txsUsed,
+        establishment: costParams?.restaurant as { service_charge_pct?: number; rent?: number } | undefined });
       // 7) TRÉSORERIE À 13 SEMAINES (registre : flux au jour) — seulement si la trésorerie de fin de mois est connue.
       let cashForecast: unknown = null;
       let paymentLv: PaymentLevers | null = null;
