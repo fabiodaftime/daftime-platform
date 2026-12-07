@@ -2,7 +2,7 @@
 // page publique de dépôt et les edge functions client-upload / doc-reminders. Testée dans __tests__/docRequests.test.ts.
 // Rédaction des messages au prospect : pas de tiret long (consigne de Fabio pour tout texte envoyé à un prospect).
 
-// « a_refaire » (phase 65) : arrivée mais inutilisable (illisible, incomplète, mauvais mois) ; l'équipe dit pourquoi dans
+// « a_refaire » (phase 66) : arrivée mais inutilisable (illisible, incomplète, mauvais mois) ; l'équipe dit pourquoi dans
 // redo_reason, que le client lit. Elle compte comme manquante jusqu'au prochain dépôt.
 export type DocStatus = "attendu" | "recu" | "non_dispo" | "a_refaire";
 export type DocRequest = {

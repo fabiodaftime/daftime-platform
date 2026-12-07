@@ -5,7 +5,7 @@
 // choisi ici (dossier/mois/nom), sans écrasement.
 //
 // Body { action: 'info', token }
-//   → { ok, name, items: [{ id, grp, label, note, required, status, redo_reason }] }   (status a_refaire : phase 65)
+//   → { ok, name, items: [{ id, grp, label, note, required, status, redo_reason }] }   (status a_refaire : phase 66)
 // Body { action: 'start', token, files: [{ name, size, type, item_id? }] }
 //   → { ok, uploads: [{ index, url, path }] }
 // Body { action: 'complete', token, files: [{ path, name, item_id? }] }

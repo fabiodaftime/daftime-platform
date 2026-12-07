@@ -1,4 +1,4 @@
--- Phase 65 : le client voit dans son espace les pièces demandées à son dossier, et l'équipe peut marquer une pièce
+-- Phase 66 : le client voit dans son espace les pièces demandées à son dossier, et l'équipe peut marquer une pièce
 -- « à refaire » avec un mot pour lui (7 déc. 2026, vérification de l'interface client).
 -- Additif : une règle de lecture en plus, une colonne en plus, une valeur de statut en plus. Table propre à la
 -- plateforme (phase 59), absente de l'application Lovable.

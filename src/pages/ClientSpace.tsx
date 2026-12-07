@@ -30,7 +30,7 @@ import { safeFileName } from '../../supabase/functions/_shared/trialRules';
 import { ADVISOR } from '@/lib/config';
 
 const BUCKET = 'client-files';
-// Pièces demandées au dossier (phase 59), lisibles par le client depuis la phase 65, avec leur état.
+// Pièces demandées au dossier (phase 59), lisibles par le client depuis la phase 66, avec leur état.
 type DocReq = { id: string; grp: string | null; label: string; note: string | null; required: boolean; status: DocStatus; redo_reason: string | null };
 // Un fichier déjà envoyé : colonnes choisies une à une (la note interne de l'équipe, doc_note, n'est pas lue ici).
 type SentFile = { id: string; original_name: string | null; storage_path: string | null; created_at: string | null; doc_role: string | null };
