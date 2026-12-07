@@ -20,6 +20,7 @@ import { FLOOR, materiality, materialityBase, type Materiality } from "./materia
 import { stillJudged } from "./decisions.ts";
 import { hasRowChecks, rowChecks } from "./rowChecks.ts";
 import type { CashEvent } from "./cashEvents.ts";
+import { describeControls } from "./controlOrigin.ts";
 
 export type Grade = "ok" | "negligible" | "minor" | "material" | "open" | "variation" | "not_covered";
 export const GRADE_LABELS: Record<Grade, string> = {
@@ -183,6 +184,9 @@ export interface VerdictInput {
   prev?: unknown[];
   cashEvents?: CashEvent[];
   money?: (x: number) => string;
+  /** Pièces déposées du mois avec leur type (relevés bancaires compris) : pour nommer les pièces d'un contrôle d'un
+   *  mois lu avant que le moteur ne les range (C31). */
+  pieces?: { file: string; kind?: string | null }[];
 }
 export interface MonthVerdict {
   materiality: Materiality | null;
@@ -202,20 +206,26 @@ export interface MonthVerdict {
 }
 
 type Data = { sections?: { rows?: Row[] }[]; controls?: Control[]; reliability?: { classified?: number; missing?: string[]; base?: { ca?: number | null; costs?: number | null } } | null;
-  audit_coverage?: { not_covered?: NotCovered[]; failed?: FailedCycle[] } | null; meta?: { currency?: string; period?: string; validation?: { blocking?: string[] } } };
+  audit_coverage?: { not_covered?: NotCovered[]; failed?: FailedCycle[] } | null;
+  meta?: { currency?: string; period?: string; validation?: { blocking?: string[] }; documents?: { file: string; kind?: string | null }[] } };
 const rowsOf = (d: unknown): Row[] => ((d as Data | null)?.sections ?? []).flatMap((s) => s?.rows ?? []).filter((r) => r && r.id);
 const moneyOf = (currency: string) => (x: number) => { try { return new Intl.NumberFormat("fr-FR", { style: "currency", currency, maximumFractionDigits: 0 }).format(x); } catch { return `${Math.round(x).toLocaleString("fr-FR")} ${currency}`; } };
 
 /** Les contrôles du mois : ceux rangés par le moteur, plus les recoupements des chiffres quand le mois a été lu avant
- *  qu'ils ne soient rangés (calculés alors avec la même fonction). */
-export function monthControls(data: unknown, inp: Pick<VerdictInput, "pct" | "currency" | "period" | "prev" | "cashEvents"> = {}): Control[] {
+ *  qu'ils ne soient rangés (calculés alors avec la même fonction). Chacun dit ce qu'il prouve, ses pièces et son geste
+ *  (règle (b)) : rangés par le moteur depuis le 8 déc. 2026, calculés ici sinon. */
+export function monthControls(data: unknown, inp: Pick<VerdictInput, "pct" | "currency" | "period" | "prev" | "cashEvents" | "pieces"> = {}): Control[] {
   const d = (data ?? {}) as Data;
-  const controls = [...(d.controls ?? [])];
-  if (hasRowChecks(data) || !inp.period) return controls;
+  const stored = [...(d.controls ?? [])];
   const rows = rowsOf(data), currency = inp.currency ?? d.meta?.currency ?? "EUR";
-  const m = materiality(materialityBase(rows, currency), inp.pct);
-  return [...controls, ...rowChecks({ rows, period: inp.period, prev: (inp.prev ?? []).map(rowsOf), currency, cashEvents: inp.cashEvents,
-    t: m ? { overall: m.overall, trivial: m.trivial } : null, engine: controls })];
+  let controls = stored;
+  if (!hasRowChecks(data) && inp.period) {
+    const m = materiality(materialityBase(rows, currency), inp.pct);
+    controls = [...stored, ...rowChecks({ rows, period: inp.period, prev: (inp.prev ?? []).map(rowsOf), currency, cashEvents: inp.cashEvents,
+      t: m ? { overall: m.overall, trivial: m.trivial } : null, engine: stored })];
+  }
+  return controls.every((c) => c.nature && (c.status === "ok" || c.gesture)) ? controls
+    : describeControls(controls, { rows, documents: [...(d.meta?.documents ?? []), ...(inp.pieces ?? [])] });
 }
 
 /** Le verdict du mois, tel que le Contrôle qualité, la conclusion, l'audit approfondi et le rapport le lisent. */

@@ -26,6 +26,8 @@ import { auditCoverage, CYCLE_LABELS, CYCLE_ORDER, tagControls, thresholdsOf, ty
 import { overallAudit } from "./overallAudit.ts";
 import { materiality, materialityBase } from "./materiality.ts";
 import { rowChecks } from "./rowChecks.ts";
+import { describeControls, monthDocuments, pieceName } from "./controlOrigin.ts";
+import type { Row } from "./proof.ts";
 import { conclusionOf, gradeControls } from "./verdict.ts";
 import type { AuditReview } from "./audit.ts";
 import type { CashEvent } from "./cashEvents.ts";
@@ -227,6 +229,8 @@ export function auditMonth(inp: AuditMonthInput): AuditedMonth {
   const rowsNow = outRows.map((r) => ({ id: r.id, value: r.value, unit: (r as { unit?: string }).unit, derived: (r as { derived?: boolean }).derived }));
   const base = materialityBase(rowsNow, currency);
   const m = materiality(base, inp.pct);
+  // Une pièce lue par l'IA (PDF, photo) : les repères qu'elle donne aux croisements sont à confirmer, le contrôle le dit (C33).
+  const aiRead = (file: string) => llmExtracts.some((e) => pieceName(e.file) === pieceName(file) && (e.by ?? "ia") === "ia");
   let auditCarry: AuditCarry | null = null;
   let conclude: ((cs: Control[]) => AuditConclusion) | null = null;
   if (sectorTable) {
@@ -244,11 +248,11 @@ export function auditMonth(inp: AuditMonthInput): AuditedMonth {
     });
     if (!common) { const error = failed[0].error; failed.length = 0; for (const cycle of CYCLE_ORDER) failed.push({ cycle, error }); }
     else {
-      const sales = guarded("ventes", failed, () => salesAudit({ ...common, tenders, establishment: inp.establishment as { service_charge_pct?: number } | undefined }));
+      const sales = guarded("ventes", failed, () => salesAudit({ ...common, tenders: tenders ? { ...tenders, ai: aiRead(tenders.file) } : null, establishment: inp.establishment as { service_charge_pct?: number } | undefined }));
       const purchases = guarded("achats", failed, () => purchasesAudit({ ...common, materials }));
       const personnel = guarded("personnel", failed, () => personnelAudit(common));
       const rentSource = String(outRows.find((r) => r.id === "rent")?.source ?? "");
-      const charges = guarded("charges", failed, () => chargesAudit({ ...common, rentParts, establishment: inp.establishment as { rent?: number } | undefined, rentFromDossier: rentSource.startsWith("paramètres de l'établissement") }));
+      const charges = guarded("charges", failed, () => chargesAudit({ ...common, rentParts: rentParts ? { ...rentParts, ai: aiRead(rentParts.file) } : null, establishment: inp.establishment as { rent?: number } | undefined, rentFromDossier: rentSource.startsWith("paramètres de l'établissement") }));
       const statements = merged.kept.flatMap((e) => (e.aux?.statement ? [e.aux.statement as StatementFacts] : []));
       const cash = guarded("tresorerie", failed, () => cashAudit({ ...common, statements }));
       // Report au mois suivant : ce que les cycles qui ont tourné ont établi.
@@ -269,7 +273,10 @@ export function auditMonth(inp: AuditMonthInput): AuditedMonth {
   // Score rangé avec le mois : le verdict unique, avec le seuil du dossier et les notes du moment (C28, C29). Une pièce
   // absente ne le baisse plus ; la complétude reste dite à part.
   const reliability: Reliability = { ...reliabilityIndex(cur, controls, merged.kept, activity, { m, review: inp.review }), base, pct: m?.pct ?? inp.pct ?? 1 };
-  const controlsOut = sectorTable ? tagControls(controls) : controls;
+  // Règle (b) côté serveur (C31) : chaque contrôle rangé dit ce qu'il prouve, les pièces qu'il lit, les chiffres qu'il met
+  // en jeu et le geste attendu (demander la pièce, trancher, expliquer). Le Contrôle qualité et l'audit approfondi le lisent.
+  const controlsOut = describeControls(sectorTable ? tagControls(controls) : controls,
+    { rows: outRows as unknown as Row[], documents: monthDocuments(llmExtracts, merged.kept) });
   let conclusion: AuditConclusion | null = null;
   if (conclude) {
     const c = conclude;

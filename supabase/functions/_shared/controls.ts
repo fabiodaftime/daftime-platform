@@ -7,7 +7,7 @@ import type { ParsedExtract } from "./parsers.ts";
 import { sectorOf } from "./sector.ts";
 import { isNotMonthlyCost, type PnlAccount } from "./accountingPnl.ts";
 import { materialsControl, type MaterialMeasures } from "./materialsCross.ts";
-import type { AuditCycle } from "./auditPlan.ts";
+import type { AuditCycle, CheckNature, CheckSource, Gesture } from "./auditPlan.ts";
 import type { AssertionKey, AuditReview } from "./audit.ts";
 import type { Materiality } from "./materiality.ts";
 import { gradeControls, scoreOf } from "./verdict.ts";
@@ -23,7 +23,13 @@ export interface Control { id: string; label: string; status: ControlStatus; det
   soft?: boolean;
   /** Recoupements des chiffres du mois (rowChecks.ts) : ce qui était attendu, ce qui est lu, dans quelle unité, et le
    *  chiffre du mois que le recoupement vérifie. */
-  measure?: "amount" | "ratio"; expected?: number | null; actual?: number | null; unit?: string; row?: string }
+  measure?: "amount" | "ratio"; expected?: number | null; actual?: number | null; unit?: string; row?: string;
+  /** Règle (b), rangée par le moteur (controlOrigin.ts) : ce que le contrôle prouve, les pièces qu'il lit, les chiffres
+   *  du mois qu'il met en jeu, et le geste attendu s'il n'est pas juste. */
+  nature?: CheckNature; sources?: CheckSource[]; rows?: { id: string; label: string }[]; gesture?: Gesture;
+  /** Pièces dont un repère lu par l'IA nourrit le contrôle (modes de paiement, composantes du loyer, stock, coût
+   *  théorique) : à confirmer avant de s'appuyer sur le résultat. */
+  ai_read?: string[] }
 /** score : le verdict unique (verdict.ts), null quand aucun contrôle n'a pu tourner. completeness et missing : la
  *  complétude des pièces, dite à part (elle ne baisse plus le score). base et pct : la base du seuil du dossier. */
 export interface Reliability { score: number | null; completeness: number; controls: number | null; classified: number; missing: string[];

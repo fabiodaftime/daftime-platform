@@ -177,6 +177,35 @@ describe("pièces à demander au client", () => {
   });
 });
 
+describe("« Demander cette pièce » : les contrôles qui n'ont pas pu tourner (C31)", () => {
+  const clean = { sections: [{ rows: [R("ca", 100_000, { confidence: "corroborated" })] }] };
+  it("propose la pièce d'un test non réalisé, même quand aucun chiffre n'est fragile", () => {
+    const sd = { ...clean, audit_coverage: { not_covered: [
+      { cycle: "charges", test: "Loyer : avis, loyer connu au dossier, paiement en banque", missing: "l'avis de loyer du mois (ou le bail)" },
+      { cycle: "ventes", test: "Espèces : ventes vs dépôts en banque", missing: "les relevés bancaires du mois" },
+      { cycle: "tresorerie", test: "Relevé du compte épargne", missing: "le relevé de l'autre compte (épargne, second compte)" },
+      { cycle: "achats", test: "Stock d'ouverture", missing: "l'inventaire du mois précédent" },
+    ] } };
+    const asks = piecesToRequest(sd, "HKD", null, "novembre 2026");
+    expect(asks.map((a) => a.label)).toEqual([
+      "L'avis de loyer de novembre 2026 (ou le bail)",
+      "Relevés bancaires de tous les comptes, du premier au dernier jour de novembre 2026",
+      "L'inventaire du mois précédent",
+    ]);
+    // Les relevés du mois, quel que soit le compte, ne font qu'une demande ; elle dit les contrôles qu'elle ferait tourner.
+    expect(asks[1]).toMatchObject({ key: "bank", lifts: [], tests: ["Espèces : ventes vs dépôts en banque", "Relevé du compte épargne"] });
+  });
+  it("propose la pièce qu'un contrôle non contrôlable nomme, pas une simple consigne ni un mois déjà lu", () => {
+    const sd = { ...clean, controls: [
+      { id: "ticket", label: "Ticket moyen", status: "non_controlable", action: "Dépose le rapport de caisse avec le nombre de couverts du mois." },
+      { id: "history", label: "Variations", status: "non_controlable", nature: "historique", action: "Dépose le relevé du mois précédent." },
+      { id: "cash", label: "Trésorerie", status: "non_controlable", action: "Renseigne un solde de référence par compte (Paramètres shop) ou la trésorerie de fin de mois." },
+    ] };
+    expect(piecesToRequest(sd, "HKD", null, "août 2026")).toEqual([{ key: expect.stringMatching(/^nc:/), label: "Le rapport de caisse avec le nombre de couverts d'août 2026",
+      note: "Pour vérifier les chiffres du mois qui en dépendent.", lifts: [], tests: ["Ticket moyen"] }]);
+  });
+});
+
 // Programme d'audit (restauration) : un test en écart rend son poste « à confirmer » dans le rapport.
 describe("postes en écart du programme d'audit", () => {
   const H = (id: string, value: number, o: Record<string, unknown> = {}) => ({ id, label: id.toUpperCase(), value, unit: "HKD", confidence: "parsed", ...file("piece.xlsx"), ...o });

@@ -42,8 +42,8 @@ const WHY_BY_ID: Record<string, Partial<Record<WeakProof, string>>> = {
 const CASH_CONTROLS: Record<string, string> = { cash: "Écart avec les relevés bancaires", psp_payouts: "Encaissements absents des relevés" };
 const plain = (s: string) => s.replace(/\s+[—–]\s+/g, " : ").replace(/\s+/g, " ").trim();
 
-type SdData = { sections?: { rows?: Row[] }[]; controls?: { id?: string; status?: string; detail?: string; gap?: number }[]; flags?: { id?: string; label?: string }[];
-  audit_coverage?: { conclusion?: { level?: string } | null } | null };
+type SdData = { sections?: { rows?: Row[] }[]; controls?: { id?: string; label?: string; status?: string; detail?: string; action?: string; gap?: number; nature?: string }[]; flags?: { id?: string; label?: string }[];
+  audit_coverage?: { conclusion?: { level?: string } | null; not_covered?: { cycle?: string; test: string; missing: string }[] } | null };
 
 /** Chiffres fragiles du mois et notes de trésorerie. `null` quand rien n'est à signaler. pct : seuil du dossier. */
 export function reportReliability(sdData: unknown, currency: string, review?: AuditReview | null, pct?: number): Reliability | null {
@@ -172,6 +172,8 @@ export interface PieceAsk {
   note: string;
   /** Côté équipe : les chiffres (ou écarts) que cette pièce justifierait. */
   lifts: string[];
+  /** Contrôles du mois qui n'ont pas pu tourner faute de cette pièce, et qu'elle ferait tourner (règle (b), C31). */
+  tests?: string[];
 }
 
 const ADS_NAMES: Record<string, string> = { ads_meta: "Meta", ads_google: "Google", ads_tiktok: "TikTok", ads_pinterest: "Pinterest", ads_snapchat: "Snapchat" };
@@ -185,9 +187,10 @@ const ASKS_OF_CONTROL: Record<string, ("bank" | "psp")[]> = { cash: ["bank"], ps
 /** Pièces à demander au client pour justifier les montants fragiles du mois, la plus utile d'abord. */
 export function piecesToRequest(sdData: unknown, currency: string, review: AuditReview | null | undefined, month: string, pct?: number): PieceAsk[] {
   const rel = reportReliability(sdData, currency, review, pct);
-  if (!rel) return [];
-  const controls = (((sdData ?? {}) as SdData).controls ?? []).filter((c) => c.status === "ecart" && c.id && ASKS_OF_CONTROL[c.id]);
-  const ads = rel.figures.map((f) => ADS_NAMES[f.id]).filter(Boolean);
+  const d = (sdData ?? {}) as SdData;
+  const controls = (d.controls ?? []).filter((c) => c.status === "ecart" && c.id && ASKS_OF_CONTROL[c.id]);
+  const figures = rel?.figures ?? [];
+  const ads = figures.map((f) => ADS_NAMES[f.id]).filter(Boolean);
   const of = /^[aeiouyhàâéèêîôû]/i.test(month) ? `d'${month}` : `de ${month}`; // « d'août », « de juillet »
   const text: Record<string, { label: string; note: string }> = {
     bank: { label: `Relevés bancaires de tous les comptes, du premier au dernier jour ${of}`, note: "Pour confirmer la trésorerie, aujourd'hui déclarée sans relevé complet." },
@@ -202,7 +205,7 @@ export function piecesToRequest(sdData: unknown, currency: string, review: Audit
     if (!a.lifts.includes(lift)) a.lifts.push(lift);
     out.set(key, a);
   };
-  for (const f of rel.figures) {
+  for (const f of figures) {
     // Un écart ou un conflit entre deux pièces, une lecture de l'IA à confirmer : se règlent avec l'équipe, pas par une pièce de plus.
     if (f.proof === "ecart" || f.proof === "conflit" || f.proof === "lu_ia") continue;
     const k = askOf(f.id);
@@ -211,5 +214,31 @@ export function piecesToRequest(sdData: unknown, currency: string, review: Audit
     else add(`fig:${f.id}`, { label: `Justificatif de « ${f.label} » pour ${month} (facture, relevé ou export)`, note: "Pour confirmer ce montant, aujourd'hui sans justificatif." }, lift);
   }
   for (const c of controls) for (const k of ASKS_OF_CONTROL[c.id!]) add(k, text[k], CASH_CONTROLS[c.id!]);
+  // « Demander cette pièce » (C31) : la pièce qui ferait tourner un contrôle du mois resté sans elle. Les tests non
+  // réalisés disent la pièce qui manque ; un contrôle non contrôlable la dit dans son action (« Dépose … »). Les relevés
+  // bancaires rejoignent la demande de relevés déjà faite, une seule fois.
+  const runs = (key: string, t: { label: string; note: string }, test: string) => {
+    const a = out.get(key) ?? { key, ...t, lifts: [] };
+    a.tests = [...new Set([...(a.tests ?? []), test])];
+    out.set(key, a);
+  };
+  // Relevés de ce mois, quel que soit le compte : la demande de relevés de tous les comptes les couvre. Ceux du mois
+  // précédent restent une demande à part.
+  const isBank = (s: string) => !/mois précédent/i.test(s) && /relev[ée]s? bancaires?|relevé de (ce|l'autre) compte/i.test(s);
+  const bankRun = { label: text.bank.label, note: "Pour rapprocher tes ventes, tes paiements et ta trésorerie de ce qui passe vraiment sur tes comptes." };
+  const piece = (what: string) => {
+    const w = what.trim().replace(/\.$/, "").replace(/\bdu mois\b(?! précédent)/, of);
+    return { label: w.charAt(0).toUpperCase() + w.slice(1), note: "Pour vérifier les chiffres du mois qui en dépendent." };
+  };
+  const keyOf = (s: string) => `nc:${s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim()}`;
+  for (const n of d.audit_coverage?.not_covered ?? []) {
+    if (!n?.missing || !n.test) continue;
+    if (isBank(n.missing)) runs("bank", bankRun, n.test); else runs(keyOf(n.missing), piece(n.missing), n.test);
+  }
+  for (const c of d.controls ?? []) {
+    if (c.status !== "non_controlable" || c.nature === "historique" || !/^Dépose /.test(c.action ?? "")) continue;
+    const what = c.action!.replace(/^Dépose /, "");
+    if (isBank(what)) runs("bank", bankRun, c.label ?? c.id ?? ""); else runs(keyOf(what), piece(what), c.label ?? c.id ?? "");
+  }
   return [...out.values()];
 }

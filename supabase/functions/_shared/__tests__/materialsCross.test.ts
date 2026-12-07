@@ -31,8 +31,11 @@ describe("repères lus en plus des postes", () => {
     expect(docs[0].sources).toEqual({ food_cost: "feuille Stock movement, ligne 7" });
     expect(docs[1]).toBe(bank);
     expect(docs[2].values).toEqual({ rent: 100 });
+    // Lus par l'IA (défaut d'une pièce lue) : repères à confirmer, le croisement le dira.
     expect(aux).toEqual([{ file: "inventaire.xlsx", kind: "inventory", currency: "HKD",
-      values: { _stock_open: 182000, _stock_close: 202500, _purchases_inv: 472500 }, sources: { _stock_open: "ligne 4" } }]);
+      values: { _stock_open: 182000, _stock_close: 202500, _purchases_inv: 472500 }, sources: { _stock_open: "ligne 4" }, ai: true }]);
+    // Lus par un connecteur : rien à confirmer.
+    expect(splitMaterialAux([{ ...inv, by: "connecteur" }]).aux[0].ai).toBeUndefined();
   });
 });
 
@@ -107,7 +110,7 @@ describe("mesures du mois", () => {
     expect(m.purchasesInv?.value).toBe(472500);
     expect(m.wastage?.value).toBe(4332);
     // Le détail des ventes par article passe avant le rapport de caisse.
-    expect(m.theoretical).toEqual({ value: 431000, file: "03_item-sales.csv", note: "« Quantity Sold » × « Unit Cost », 64 articles", sales: 1490000 });
+    expect(m.theoretical).toEqual({ value: 431000, file: "03_item-sales.csv", note: "« Quantity Sold » × « Unit Cost », 64 articles", sales: 1490000, ai: true });
   });
 
   it("convertit dans la devise du dossier", () => {

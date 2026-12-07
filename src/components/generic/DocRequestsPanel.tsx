@@ -121,7 +121,7 @@ function Asks({ asks, month, items, busy, onAdd }: {
         {todo.length > 1 && <Button size="sm" variant="outline" className="h-7 text-xs" disabled={busy} onClick={() => onAdd(todo)}>Tout ajouter</Button>}
       </div>
       <p className="text-xs text-muted-foreground">
-        Ces montants sont estimés, déclarés ou sans pièce dans le rapport. Une fois ajoutée, la demande est obligatoire : le client la voit sur son lien de dépôt et elle entre dans les relances.
+        Ces montants sont estimés, déclarés ou sans pièce dans le rapport, ou un contrôle du mois n'a pas pu tourner sans la pièce. Une fois ajoutée, la demande est obligatoire : le client la voit sur son lien de dépôt et elle entre dans les relances.
       </p>
       <ul className="space-y-2">
         {asks.map((a) => {
@@ -132,7 +132,8 @@ function Asks({ asks, month, items, busy, onAdd }: {
                 <div className="min-w-[12rem] flex-1">
                   <span className="font-medium">{a.label}</span>
                   <span className="block text-xs text-muted-foreground">{a.note}</span>
-                  <span className="block text-xs text-warn mt-0.5">Justifierait : {a.lifts.join(' · ')}</span>
+                  {a.lifts.length > 0 && <span className="block text-xs text-warn mt-0.5">Justifierait : {a.lifts.join(' · ')}</span>}
+                  {a.tests?.length ? <span className="block text-xs text-muted-foreground mt-0.5">Ferait tourner : {a.tests.join(' · ')}</span> : null}
                 </div>
                 {r
                   ? <span className={`shrink-0 rounded-md border px-1.5 py-0.5 text-xs font-medium ${STATUS_TONE[r.status]}`}>{ASK_STATE[r.status]}</span>

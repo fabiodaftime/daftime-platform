@@ -46,6 +46,8 @@ function summary(months: MonthReplay[], reports: ReportReplay[]) {
       absents: m.finalized.out.missing, bloquants: m.finalized.out.blocking,
       alertes: (d.flags ?? []).map((f) => `${f.severity} ${f.id}`),
       controles: m.audited.controlsOut.map((c) => `${c.status} ${c.cycle ?? "-"} ${c.id}${typeof c.gap === "number" ? ` (écart ${r2(c.gap)})` : ""}`),
+      // Règle (b) rangée par le moteur (C31) : ce que chaque contrôle prouve, son geste, les repères lus par l'IA et ses pièces.
+      preuve_des_controles: m.audited.controlsOut.map((c) => `${c.id} · ${c.nature ?? "?"}${c.gesture ? ` · ${c.gesture}` : ""}${c.ai_read?.length ? ` · repère IA : ${c.ai_read.join(", ")}` : ""} ← ${(c.sources ?? []).map((x) => x.file).join(", ") || "aucune pièce"}`),
       non_couverts: m.audited.notCovered.map((n) => `${n.cycle} ${n.test} : ${n.missing}`),
       fiabilite: { ...m.audited.reliability, score: r2(m.audited.reliability.score) },
       couverture: cov ? { cycles: cov.cycles.map((c) => `${c.cycle} ok ${c.ok} · écart ${c.ecart} · non contrôlable ${c.non_controlable} · non couvert ${c.not_covered}`),
@@ -65,6 +67,11 @@ describe("cas de test restauration (rejeu sans IA)", () => {
     const { months, reports } = await replayCase(base, load<CaseTexts>("pavillon-demo.texts.json"));
     expect(months.map((m) => m.period)).toEqual(["2026-08-01", "2026-09-01", "2026-10-01", "2026-11-01"]);
     for (const m of months) expect(m.audited.failed, `${m.period} : cycle d'audit interrompu`).toEqual([]);
+    // Règle (b) tenue côté serveur : chaque contrôle rangé dit ce qu'il prouve, et chaque écart a un geste.
+    for (const m of months) for (const c of m.audited.controlsOut) {
+      expect(c.nature, `${m.period} ${c.id} : nature`).toBeTruthy();
+      if (c.status === "ecart") expect(c.gesture, `${m.period} ${c.id} : geste`).toBeTruthy();
+    }
 
     // Chiffres attendus (simulation) : tout écart doit être connu, et un écart connu qui disparaît doit être retiré.
     const gaps: Record<string, string> = {};
@@ -85,6 +92,10 @@ describe("cas de test restauration (rejeu sans IA)", () => {
     const { months, reports } = await replayCase(base, load<CaseTexts>("dar-zefira.texts.json"));
     expect(months.map((m) => m.period)).toEqual(["2026-10-01"]);
     expect(months[0].audited.failed, "cycle d'audit interrompu").toEqual([]);
+    for (const c of months[0].audited.controlsOut) {
+      expect(c.nature, `${c.id} : nature`).toBeTruthy();
+      if (c.status === "ecart") expect(c.gesture, `${c.id} : geste`).toBeTruthy();
+    }
     // La relecture locale des pièces lues sans IA donne ce que la prod a lu (même lecteur, mêmes valeurs).
     for (const f of base.months["2026-10-01"].filter((x) => x.parsed_values)) {
       const kept = months[0].merged.kept.find((e) => e.file === f.name);

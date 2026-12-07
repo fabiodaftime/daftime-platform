@@ -31,7 +31,7 @@ function Block({ icon, title, hint, children }: { icon: React.ReactNode; title: 
   );
 }
 
-export function QualityCheck({ data, period, prevMonths, decisions, activity, files, verdict, busy, onOpenRow, onRevert, onGoCheck }: {
+export function QualityCheck({ data, period, prevMonths, decisions, activity, files, verdict, busy, onOpenRow, onRevert, onGoCheck, onExplain, onAsk }: {
   data: any;
   /** Verdict unique du mois (monthVerdict), calculé par la page avec le seuil et les notes du dossier. */
   verdict: MonthVerdict | null;
@@ -43,9 +43,12 @@ export function QualityCheck({ data, period, prevMonths, decisions, activity, fi
   activity?: string;
   files?: FileLite[];
   busy?: boolean;
-  onOpenRow: (id: string) => void;
+  onOpenRow: (id: string, file?: string) => void;
   onRevert: (id: string) => void;
   onGoCheck: () => void;
+  /** Gestes d'un contrôle (règle (b)) : expliquer l'écart dans l'audit approfondi, demander la pièce au client. */
+  onExplain?: (checkId: string) => void;
+  onAsk?: () => void;
 }) {
   const rows = rowsOf(data);
   const controls = verdict?.checks ?? [];
@@ -111,8 +114,8 @@ export function QualityCheck({ data, period, prevMonths, decisions, activity, fi
 
       {/* Contrôles croisés */}
       {(controls.length > 0 || flags.length > 0) && (
-        <Block icon={<ListChecks className="w-4 h-4" />} title="Contrôles du mois" hint="Les chiffres se recoupent-ils entre eux ? Les écarts sont ouverts, un contrôle qui concorde se déplie au clic. Un écart se règle dans Données : pièce manquante, poste à trancher ou correction.">
-          <ControlsPanel controls={controls} coverage={data?.audit_coverage} conclusion={verdict?.conclusion} bare compact />
+        <Block icon={<ListChecks className="w-4 h-4" />} title="Contrôles du mois" hint="Les chiffres se recoupent-ils entre eux ? Chaque contrôle dit ce qu'il compare et depuis quelles pièces. Les écarts sont ouverts avec leur geste : trancher (le chiffre à côté de sa pièce), expliquer (audit approfondi) ou demander la pièce au client. Un contrôle qui concorde se déplie au clic.">
+          <ControlsPanel controls={controls} coverage={data?.audit_coverage} conclusion={verdict?.conclusion} bare compact onOpenRow={onOpenRow} onExplain={onExplain} onAsk={onAsk} />
           {flags.length > 0 && (
             <div className="space-y-1.5">
               {flags.map((f, i) => (

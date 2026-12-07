@@ -38,7 +38,8 @@ export function materialAuxLines(kind: DocKind | null | undefined): CatalogLine[
 /** Le document porte-t-il le coût des articles vendus ? (détail des ventes ou rapport de caisse) */
 export const carriesItemCosts = (kind: DocKind | null | undefined): boolean => kind === "pos" || kind === "pos_detail";
 
-export type MaterialAux = { file: string; kind?: DocKind | null; currency?: string; values: Record<string, number>; sources: Record<string, string> };
+/** ai : repères lus par l'IA (PDF, photo), à confirmer ; lus par le code ou un connecteur, ils ne le sont pas. */
+export type MaterialAux = { file: string; kind?: DocKind | null; currency?: string; values: Record<string, number>; sources: Record<string, string>; ai?: boolean };
 
 /** Sépare les repères (« _… ») des postes du catalogue : les pièces repartent sans eux vers l'arbitrage. Un repère
  *  qui ne correspond pas à la nature finalement reconnue du document est écarté (nature inconnue : aucun gardé). */
@@ -55,13 +56,14 @@ export function splitMaterialAux(extracts: FileExtract[]): { docs: FileExtract[]
       else if (allowed.has(k) && typeof v === "number" && isFinite(v) && v >= 0) { values[k] = v; if (e.sources?.[k]) sources[k] = e.sources[k]; }
     }
     docs.push({ ...e, values: keep, sources: keepSrc });
-    if (Object.keys(values).length) out.push({ file: e.file, kind: e.kind, currency: e.currency, values, sources });
+    if (Object.keys(values).length) out.push({ file: e.file, kind: e.kind, currency: e.currency, values, sources, ...((e.by ?? "ia") === "ia" ? { ai: true } : {}) });
   }
   return { docs, aux: out };
 }
 
 // ── Mesures du mois ───────────────────────────────────────────────────────────────────────────────────────────────
-export type Measure = { value: number; file: string; note?: string };
+/** ai : repère lu par l'IA (modes de calcul de la caisse, stock, pertes), à confirmer. */
+export type Measure = { value: number; file: string; note?: string; ai?: boolean };
 export type MaterialMeasures = {
   theoretical?: Measure & { sales?: number };
   consumed?: Measure; purchases?: Measure; purchasesInv?: Measure; accounting?: Measure; bank?: Measure;
@@ -87,7 +89,7 @@ export function materialMeasures(docs: FileExtract[], auxReads: MaterialAux[], f
   if (bank && bank.value > 0) m.bank = bank;
   const first = (id: string, kinds: DocKind[]): Measure | undefined => {
     for (const k of kinds) for (const a of auxReads) if (a.kind === k) {
-      const v = a.values[id]; if (typeof v === "number") return { value: conv(v, a.currency), file: a.file, ...(a.sources[id] ? { note: a.sources[id] } : {}) };
+      const v = a.values[id]; if (typeof v === "number") return { value: conv(v, a.currency), file: a.file, ...(a.sources[id] ? { note: a.sources[id] } : {}), ...(a.ai ? { ai: true } : {}) };
     }
     return undefined;
   };
@@ -105,7 +107,7 @@ export function materialMeasures(docs: FileExtract[], auxReads: MaterialAux[], f
 }
 
 // ── Contrôle ─────────────────────────────────────────────────────────────────────────────────────────────────────
-export type MaterialsControl = { id: string; label: string; status: "ok" | "ecart"; detail: string; action?: string };
+export type MaterialsControl = { id: string; label: string; status: "ok" | "ecart"; detail: string; action?: string; ai_read?: string[] };
 const near = (a: number, b: number, tol: number) => Math.abs(a - b) <= Math.max(Math.abs(b) * tol, 1);
 
 /** Contrôle « Matières : caisse, inventaire, achats ». Émis seulement quand au moins deux mesures indépendantes
@@ -192,6 +194,8 @@ export function materialsControl(m: MaterialMeasures | null | undefined, ca: num
   }
   if (!m.theoretical) parts.push("coût théorique non lu (aucun détail des ventes ne donne le coût par article)");
   const detail = detailText(parts, issues);
+  // Repères lus par l'IA (coût théorique, stock, pertes, repas du personnel) : le croisement le dit, ils sont à confirmer (C33).
+  const ai = [...new Set([m.theoretical, m.stockOpen, m.stockClose, m.purchasesInv, m.wastage, m.staffMeals].filter((x) => x?.ai).map((x) => x!.file))];
   return { id: "materials_cross", label: "Matières : caisse, inventaire, achats", status: issues.length ? "ecart" : "ok", detail,
-    ...(issues.length ? { action: actions.join(" ") } : {}) };
+    ...(issues.length ? { action: actions.join(" ") } : {}), ...(ai.length ? { ai_read: ai } : {}) };
 }

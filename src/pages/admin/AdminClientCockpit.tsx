@@ -882,7 +882,10 @@ export default function AdminClientCockpit() {
     review: auditReview, pct: matPct, currency: client?.currency ?? 'EUR', period,
     // Mois précédents et échéances du mois affiché seulement (pas ceux du mois quitté, le temps du chargement).
     prev: qcInputsFor === period ? prevMonths.map((m) => m.data) : [], cashEvents,
-  }), [auditReview, matPct, client?.currency, period, prevMonths, cashEvents, qcInputsFor]);
+    // Pièces déposées du mois et leur type : un mois lu avant le 8 déc. 2026 nomme ainsi les pièces de chaque contrôle (C31).
+    pieces: (pieces as { original_name?: string | null; detected?: { kind?: string | null } | null; doc_role?: string | null }[])
+      .filter((f) => f.original_name && f.doc_role !== 'ignore').map((f) => ({ file: f.original_name as string, kind: f.detected?.kind ?? (f.doc_role === 'bank' ? 'bank' : null) })),
+  }), [auditReview, matPct, client?.currency, period, prevMonths, cashEvents, qcInputsFor, pieces]);
   const verdict = useMemo(() => (sd?.data ? monthVerdict(sd.data, verdictInput) : null), [sd?.data, verdictInput]);
   const checkCtx: CheckCtx | null = verdict?.materiality ? { currency: client?.currency ?? 'EUR', performance: verdict.materiality.performance } : null;
   const checkIds = useMemo(() => new Set<string>(verdict?.toCheck ?? []), [verdict]);
@@ -896,6 +899,9 @@ export default function AdminClientCockpit() {
   }, [reviewRows, checkIds, selRow]);
   const qcView = (searchParams.get('qc') === 'deep' ? 'deep' : 'check') as 'check' | 'deep';
   const setQcView = (v: 'check' | 'deep') => setSearchParams((prev) => { const p = new URLSearchParams(prev); if (v === 'deep') p.set('qc', 'deep'); else p.delete('qc'); return p; }, { replace: true });
+  // Contrôle qualité → « Expliquer » : l'audit approfondi s'ouvre sur ce recoupement, sa note à écrire (règle (b)).
+  const [deepFocus, setDeepFocus] = useState<{ id: string; at: number } | null>(null);
+  const explainCheck = (checkId: string) => { setDeepFocus({ id: checkId, at: Date.now() }); setQcView('deep'); };
   // Audit approfondi : les notes de l'équipe (revue des postes, explications, avis), gardées avec le mois. Aucun chiffre
   // ne change. La note s'affiche tout de suite ; l'enregistrement part en arrière-plan, un à la fois, dans l'ordre où
   // l'équipe les a notées (une ligne par décision). En cas d'échec, l'écran revient à l'état enregistré.
@@ -1658,8 +1664,8 @@ export default function AdminClientCockpit() {
               <div className="mb-4 rounded-lg border border-warn/30 bg-warn/[0.04] px-4 py-3 text-sm flex items-center gap-x-4 gap-y-2 flex-wrap">
                 <FileQuestion className="w-4 h-4 text-warn shrink-0" />
                 <p className="min-w-[200px] flex-1">
-                  <b>{pieceAsks.length} pièce{pieceAsks.length > 1 ? 's' : ''} du client</b> justifierai{pieceAsks.length > 1 ? 'ent' : 't'} les chiffres fragiles {/^[aeiouyhàâéèêîôû]/i.test(periodLabel(period)) ? "d'" : 'de '}{periodLabel(period)}
-                  <span className="text-muted-foreground"> (estimés, déclarés ou sans pièce).</span>
+                  <b>{pieceAsks.length} pièce{pieceAsks.length > 1 ? 's' : ''} à demander au client</b> pour {periodLabel(period)}
+                  <span className="text-muted-foreground"> : chiffres fragiles (estimés, déclarés ou sans pièce) et contrôles qui n'ont pas pu tourner.</span>
                 </p>
                 <Button size="sm" variant="outline" onClick={goAsks}>Voir les pièces à demander<ArrowRight className="w-3.5 h-3.5 ml-1.5" /></Button>
               </div>
@@ -1675,10 +1681,10 @@ export default function AdminClientCockpit() {
                   : sd?.data && qcView === 'deep'
                   ? <AuditDeep data={sd.data} period={period} prevMonths={prevMonths} activity={activitySlug} currency={client?.currency ?? 'EUR'}
                       forecast={forecastMonth} cashEvents={cashEvents} benchOverrides={(client as any)?.benchmarks ?? {}} review={auditReview} pct={matPct}
-                      files={pieces} busy={!!busy} onSave={saveAudit} onOpenRow={openRow} />
+                      files={pieces} busy={!!busy} onSave={saveAudit} onOpenRow={openRow} focus={deepFocus} />
                   : sd?.data
                   ? <QualityCheck data={sd.data} period={period} prevMonths={prevMonths} decisions={decisionsMeta} activity={activitySlug} files={pieces} verdict={verdict}
-                      busy={!!busy} onOpenRow={openRow} onRevert={(rowId) => decideValue(rowId, null, '')} onGoCheck={goCheck} />
+                      busy={!!busy} onOpenRow={openRow} onRevert={(rowId) => decideValue(rowId, null, '')} onGoCheck={goCheck} onExplain={explainCheck} onAsk={goAsks} />
                   : (
                     <div className="surface p-8 text-sm text-muted-foreground flex items-center gap-3 flex-wrap">
                       <span>Rien à contrôler pour ce mois : les pièces ne sont pas encore lues.</span>
