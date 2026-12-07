@@ -8,7 +8,8 @@ project_id = "emsixhbnlvnhpfleecln"
 #   cal.com via Make, Zapier, dépôt client, invitations…).
 # - Toujours déployer une fonction NOMMÉE : jamais `supabase functions deploy` sans nom (le backend est partagé avec la
 #   prod Lovable ; sync-gsheet-to-inputs lui appartient et ne doit jamais partir d'ici).
-# Relevé en prod le 7 déc. 2026 : les 47 fonctions de la liste blanche ont exactement ces réglages.
+# Relevé en prod le 7 déc. 2026 : les fonctions de la liste blanche ont exactement ces réglages (43 depuis le retrait de
+# chat-iterate, distill-feedback, template-recompute et ingest-records le même jour, déploiements laissés en place).
 
 # ── Adresses publiques : l'appelant n'a pas de session Daftime, la signature ou le jeton est vérifié dans le code ──
 [functions.shopify-install]
@@ -18,9 +19,6 @@ verify_jwt = false
 verify_jwt = false
 
 [functions.nango-webhook]
-verify_jwt = false
-
-[functions.ingest-records]
 verify_jwt = false
 
 [functions.client-invite-accept]
@@ -60,9 +58,6 @@ verify_jwt = true
 [functions.chat-standardize]
 verify_jwt = true
 
-[functions.chat-iterate]
-verify_jwt = true
-
 [functions.extract-context]
 verify_jwt = true
 
@@ -70,12 +65,6 @@ verify_jwt = true
 verify_jwt = true
 
 [functions.client-chat]
-verify_jwt = true
-
-[functions.template-recompute]
-verify_jwt = true
-
-[functions.distill-feedback]
 verify_jwt = true
 
 [functions.restyle-dashboard]
