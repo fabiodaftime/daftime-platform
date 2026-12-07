@@ -204,7 +204,9 @@ export function AdsPanel() {
               </div>
               <div className="mt-1 flex justify-between text-[11px] text-muted-foreground"><span>{dateFr(range.since)}</span><span>Pic : {fmt.money(peak)}</span><span>{dateFr(range.until)}</span></div>
             </>
-          ) : <p className="mt-2 text-sm text-muted-foreground">{insights.isLoading ? 'Chargement…' : 'Aucune dépense sur la période.'}</p>}
+          ) : insights.error
+            ? <p className="mt-2 text-sm text-destructive">Dépenses non chargées : {(insights.error as Error).message ?? String(insights.error)}</p>
+            : <p className="mt-2 text-sm text-muted-foreground">{insights.isLoading ? 'Chargement…' : 'Aucune dépense sur la période.'}</p>}
         </section>
 
         <section className="surface p-4 min-w-0">
@@ -285,7 +287,7 @@ export function AdsPanel() {
           <h2 className="eyebrow">Leads venus des publicités</h2>
           <Button type="button" variant="ghost" size="sm" className="h-8 rounded-lg text-xs" onClick={() => navigate('/?view=commercial')}>Ouvrir le suivi des leads</Button>
         </div>
-        {leadsQ.isLoading ? <p className="px-4 pb-4 text-sm text-muted-foreground">Chargement…</p> : !matched.length ? <p className="px-4 pb-4 text-sm text-muted-foreground">Aucun lead rattaché aux campagnes suivies sur la période.</p> : (
+        {leadsQ.isLoading ? <p className="px-4 pb-4 text-sm text-muted-foreground">Chargement…</p> : leadsQ.error ? <p className="px-4 pb-4 text-sm text-destructive">Leads non chargés : {(leadsQ.error as Error).message ?? String(leadsQ.error)}</p> : !matched.length ? <p className="px-4 pb-4 text-sm text-muted-foreground">Aucun lead rattaché aux campagnes suivies sur la période.</p> : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead><tr className="text-left text-xs text-muted-foreground border-y">

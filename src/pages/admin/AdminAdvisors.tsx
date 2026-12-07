@@ -21,14 +21,16 @@ export default function AdminAdvisors() {
   const [accounts, setAccounts] = useState<StaffAccount[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    const [{ data: ad }, { data: cl }, { data: roles }, { data: profiles }] = await Promise.all([
+    const [{ data: ad, error: adErr }, { data: cl }, { data: roles }, { data: profiles }] = await Promise.all([
       supabase.from('advisors' as any).select('*').order('name'),
       supabase.from('clients' as any).select('advisor_id'),
       supabase.from('user_roles').select('user_id, role'),
       supabase.from('profiles').select('id, email, full_name'),
     ]);
+    if (adErr) { setError(`Conseillers non chargés : ${adErr.message}`); return; }
     setAdvisors(((ad as any[]) ?? []).map((a) => ({ ...EMPTY, ...a, user_id: a.user_id ?? '' })));
     // Comptes staff (un rôle admin / manager / collaborateur / super_admin) : candidats au lien conseiller ↔ compte.
     const byUser: Record<string, string[]> = {};
@@ -56,6 +58,7 @@ export default function AdminAdvisors() {
     const url = supabase.storage.from('advisors').getPublicUrl(path).data.publicUrl;
     setField(i, 'photo_url', url);
     setBusy(null);
+    setNotice(`Photo envoyée : clique sur « Enregistrer » pour la garder sur la fiche.`);
   };
 
   const save = (i: number) => {
@@ -68,7 +71,7 @@ export default function AdminAdvisors() {
         ? await supabase.from('advisors' as any).update(row).eq('id', a.id)
         : await supabase.from('advisors' as any).insert(row);
       setBusy(null);
-      if (res.error) setError(res.error.message); else load();
+      if (res.error) setError(res.error.message); else { setNotice(`${row.name} : enregistré.`); load(); }
     })();
   };
 
@@ -89,6 +92,7 @@ export default function AdminAdvisors() {
       actions={<Button variant="ghost" size="sm" onClick={addDraft} className="text-primary-foreground hover:bg-white/10"><Plus className="w-4 h-4 mr-1" /> Ajouter</Button>}>
       <div className="space-y-4">
         {error && <div className="border border-destructive text-destructive rounded-lg px-4 py-2 text-sm">{error}</div>}
+        {notice && !error && <div className="border border-emerald-300 bg-emerald-50 text-emerald-800 rounded-lg px-4 py-2 text-sm">{notice}</div>}
         {advisors.length === 0 && <p className="text-sm text-muted-foreground">Aucun conseiller. Cliquez « Ajouter ».</p>}
 
         {advisors.map((a, i) => (

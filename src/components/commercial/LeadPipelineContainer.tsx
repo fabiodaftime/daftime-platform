@@ -44,8 +44,9 @@ export function LeadPipelineContainer() {
 
   const addEvent = useCallback(async (id: string, kind: string, detail: string) => {
     const { data, error: err } = await eventsTable().insert({ lead_id: id, kind, detail, author_id: user?.id }).select('*').single();
-    if (err) { setError(`Historique non enregistré : ${err.message}`); return; }
+    if (err) { setError(`Historique non enregistré : ${err.message}`); return false; }
     setEventsByLead((cur) => ({ ...cur, [id]: [data as any as LeadEvent, ...(cur[id] ?? [])] }));
+    return true;
   }, [user?.id]);
 
   const update = useCallback(async (id: string, patch: LeadPatch) => {
@@ -64,11 +65,14 @@ export function LeadPipelineContainer() {
     if (stageChanged) await addEvent(id, 'etape', `Étape : ${stageLabel(before.stage)} → ${stageLabel(patch.stage!)}`);
   }, [leads, addEvent]);
 
+  // Renvoie false si la note n'est pas enregistrée : le champ garde alors le texte (il était vidé quand même).
   const note = useCallback(async (id: string, text: string) => {
-    await addEvent(id, 'note', text);
+    if (!(await addEvent(id, 'note', text))) return false;
     const now = new Date().toISOString();
     setLeads((cur) => cur.map((l) => (l.id === id ? { ...l, last_event_at: now } : l)));
-    await leadsTable().update({ last_event_at: now }).eq('id', id);
+    const { error: err } = await leadsTable().update({ last_event_at: now }).eq('id', id);
+    if (err) console.warn('leads.last_event_at', err);
+    return true;
   }, [addEvent]);
 
   const create = useCallback(async (input: NewLead): Promise<string | null> => {
