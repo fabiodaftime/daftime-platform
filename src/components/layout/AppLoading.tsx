@@ -42,10 +42,10 @@ export function AppLoading({ nav = false, maxWidth = SHELL_WIDTH }: { nav?: bool
           <div className="hidden lg:block border-r bg-muted/40 px-6 pt-8 space-y-4">
             {[70, 55, 62, 48, 58].map((w, i) => <div key={i} className="v2-skel h-5 rounded-md" style={{ width: `${w}%` }} />)}
           </div>
-          <div className="px-4 sm:px-6 lg:px-8 pt-6"><div className={`w-full ${maxWidth} ${maxWidth === SHELL_WIDTH ? 'mx-auto' : ''}`}>{content}</div></div>
+          <div className="px-4 sm:px-6 lg:px-8 pt-6"><div className={`w-full ${maxWidth}`}>{content}</div></div>
         </div>
       ) : (
-        <div className={`${maxWidth} mx-auto px-4 sm:px-6 pt-8`}>{content}</div>
+        <div className="px-4 sm:px-6 lg:px-8 pt-6"><div className={`w-full ${maxWidth}`}>{content}</div></div>
       )}
     </div>
   );

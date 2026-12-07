@@ -1002,7 +1002,8 @@ export default function AdminClientCockpit() {
               <Trash2 className="w-4 h-4" />
             </Button>
           )}
-          <div className="hidden sm:flex items-center gap-1.5">
+          {/* Choix du mois : visible aussi sur téléphone (rangée d'actions sous la barre du haut). */}
+          <div className="flex items-center gap-1.5">
             <Button variant="ghost" size="icon" onClick={() => setPeriod(shiftPeriod(period, -1))} aria-label="Mois précédent" className="text-primary-foreground hover:bg-white/10 h-8 w-8">
               <ChevronLeft className="w-4 h-4" />
             </Button>
