@@ -58,6 +58,9 @@ export type AuditCarry = {
   payables?: Record<string, number>; stockClose?: number; unitCosts?: Record<string, number>;
   /** Paie : net restant à payer, cotisations restant à verser, salariés présents au registre et leur brut total. */
   netPayDue?: number; contribDue?: number; staffIds?: string[]; staffGross?: number;
+  /** Charges : loyer dû moins loyer payé (négatif = payé d'avance), énergie facturée restant à payer, et les charges
+   *  habituelles (clé → [montant, nombre de mois de suite]) : fournisseurs de frais généraux, prélèvements fixes. */
+  rentBalance?: number; energyDue?: number; overheads?: Record<string, [number, number]>; fixedDebits?: Record<string, [number, number]>;
 };
 /** Le report n'est repris que s'il vient bien du mois précédent. */
 export function carryFor(period: string, carry: AuditCarry | null | undefined): AuditCarry | null {

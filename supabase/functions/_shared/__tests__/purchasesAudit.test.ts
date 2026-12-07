@@ -239,7 +239,7 @@ Date facture;Fournisseur;N° facture;Famille;Montant TTC;Échéance;Statut;Date 
   it("un classeur à deux feuilles : les deux tableaux de factures sont gardés", () => {
     const f = pieceFacts("purchases", ledgerText(world()))!.ledgers!;
     expect(f.map((l) => [l.rows.length, l.totals[0].amount])).toEqual([[9, 106000], [3, 20400]]);
-    expect(f[1].rows[2]).toEqual({ date: "2026-03-31", supplier: "Harbour Commercial Bank", amount: 1100, cat: "Bank charges", status: "paid", paidOn: "2026-03-31" });
+    expect(f[1].rows[2]).toEqual({ date: "2026-03-31", supplier: "Harbour Commercial Bank", amount: 1100, cat: "Bank charges", desc: "service", status: "paid", paidOn: "2026-03-31" });
   });
   it("fiche d'inventaire en français, sans colonne de valeur", () => {
     const s = pieceFacts("inventory", "Désignation;Unité;Quantité;Prix unitaire\nFilet de boeuf;kg;12,5;42,00\nBeurre;kg;30;8,50\nVin rouge maison;bt;60;6,20")!.stock!;
