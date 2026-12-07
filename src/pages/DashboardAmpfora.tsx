@@ -24,11 +24,13 @@ export default function DashboardAmpfora() {
           Ampfora Real Estate · Valorisation du portefeuille
         </div>
       </div>
-      <iframe
-        src="/dashboards/ampfora-valorisation.html"
-        title="Ampfora Real Estate — Valorisation"
-        style={{ flex: 1, width: '100%', border: 'none' }}
-      />
+      {/* La valorisation était un fichier public du site (public/dashboards/), lisible sans compte :
+          retirée le 7 déc. 2026. Si elle doit revenir, la servir depuis un stockage privé, jamais depuis public/. */}
+      <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24 }}>
+        <p style={{ maxWidth: 480, textAlign: 'center', color: '#0A1628', fontSize: 15, lineHeight: 1.6 }}>
+          Cette valorisation n'est plus consultable en ligne. Ton conseiller Daftime peut te la transmettre sur demande.
+        </p>
+      </div>
     </div>
   );
 }
