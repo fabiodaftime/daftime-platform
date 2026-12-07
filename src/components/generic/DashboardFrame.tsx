@@ -1,7 +1,10 @@
 // Cadre d'affichage du dashboard (HTML généré) — IDENTIQUE côté admin et côté client.
 // - rendu large (remplit la largeur dispo), hauteur généreuse 16:9-friendly
-// - vrai "Plein écran" via l'API Fullscreen (présentation client nette)
+// - vrai "Plein écran" via l'API Fullscreen (présentation client nette) ; sans cette API (iPhone), « Ouvrir en grand »
+//   ouvre le rapport seul dans un onglet
 // - export PDF (impression du HTML) optionnel
+// Les boutons sont dans une barre AU-DESSUS du rapport (7 déc. 2026) : posés dessus, ils cachaient son en-tête
+// (titre, mois, choix de devise), sur téléphone comme sur grand écran.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Maximize2, Minimize2, Printer, ExternalLink } from 'lucide-react';
@@ -23,6 +26,8 @@ export function DashboardFrame({ html, showPdf = true, className = '', page, fit
   const showPage = useCallback(() => { if (page) frameRef.current?.contentWindow?.postMessage({ daftimePage: page }, '*'); }, [page]);
   useEffect(() => { showPage(); }, [showPage]);
   const [full, setFull] = useState(false);
+  // iPhone (Safari) : pas de plein écran pour un bloc de page. On ouvre alors le rapport seul dans un onglet.
+  const [canFull] = useState(() => typeof document !== 'undefined' && !!document.fullscreenEnabled && typeof HTMLElement.prototype.requestFullscreen === 'function');
   const fitH = useFitHeight(wrapRef, { ...fit, enabled: !!fit && fit.enabled !== false });
 
   useEffect(() => {
@@ -59,26 +64,35 @@ export function DashboardFrame({ html, showPdf = true, className = '', page, fit
     w.onload = () => setTimeout(() => { w.focus(); w.print(); }, 500);
   }, [html, openTab]);
 
+  const btn = 'h-7 px-2 text-xs text-foreground';
   return (
     <div
       ref={wrapRef}
-      className={`relative bg-white ${full ? 'h-screen w-screen' : `rounded-xl border overflow-hidden shadow-sm ${className || 'h-[78vh] min-h-[520px]'}`}`}
+      className={`flex flex-col bg-white ${full ? 'h-screen w-screen' : `rounded-xl border overflow-hidden shadow-sm ${className || 'h-[78vh] min-h-[520px]'}`}`}
       style={!full && fitH ? { height: fitH, minHeight: 0 } : undefined}
     >
-      <div className="absolute top-2.5 right-2.5 z-10 flex items-center gap-1">
+      <div className="shrink-0 flex items-center justify-end gap-1 border-b bg-card px-2 py-1">
         {showPdf && (
-          <Button variant="secondary" size="sm" onClick={printPdf} className="shadow-sm bg-card/90 text-foreground backdrop-blur hover:bg-card">
-            <Printer className="w-4 h-4 mr-1.5" /> PDF
+          <Button variant="ghost" size="sm" onClick={printPdf} className={btn} title="Télécharger en PDF">
+            <Printer className="w-3.5 h-3.5 mr-1" /> PDF
           </Button>
         )}
-        <Button variant="secondary" size="sm" onClick={openTab} className="shadow-sm bg-card/90 text-foreground backdrop-blur hover:bg-card" title="Ouvrir dans un onglet" aria-label="Ouvrir dans un onglet">
-          <ExternalLink className="w-4 h-4" />
-        </Button>
-        <Button variant="secondary" size="sm" onClick={toggleFull} className="shadow-sm bg-card/90 text-foreground backdrop-blur hover:bg-card">
-          {full ? <><Minimize2 className="w-4 h-4 mr-1.5" /> Quitter</> : <><Maximize2 className="w-4 h-4 mr-1.5" /> Plein écran</>}
-        </Button>
+        {canFull && (
+          <Button variant="ghost" size="sm" onClick={openTab} className={btn} title="Ouvrir dans un onglet" aria-label="Ouvrir dans un onglet">
+            <ExternalLink className="w-3.5 h-3.5" />
+          </Button>
+        )}
+        {canFull ? (
+          <Button variant="ghost" size="sm" onClick={toggleFull} className={btn}>
+            {full ? <><Minimize2 className="w-3.5 h-3.5 mr-1" /> Quitter</> : <><Maximize2 className="w-3.5 h-3.5 mr-1" /> Plein écran</>}
+          </Button>
+        ) : (
+          <Button variant="ghost" size="sm" onClick={openTab} className={btn}>
+            <Maximize2 className="w-3.5 h-3.5 mr-1" /> Ouvrir en grand
+          </Button>
+        )}
       </div>
-      <iframe ref={frameRef} title="dashboard" srcDoc={page === undefined ? html : html + PAGE_SCRIPT} onLoad={showPage} sandbox="allow-scripts" className="w-full h-full bg-white border-0" />
+      <iframe ref={frameRef} title="dashboard" srcDoc={page === undefined ? html : html + PAGE_SCRIPT} onLoad={showPage} sandbox="allow-scripts" className="w-full flex-1 min-h-0 bg-white border-0" />
     </div>
   );
 }

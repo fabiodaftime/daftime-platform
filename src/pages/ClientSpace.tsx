@@ -513,8 +513,16 @@ export default function ClientSpace() {
   const hasCascade = (isResto ? RESTO_STEPS.map((x) => x.id) : ECOM_STEP_IDS).filter((k) => metricById(dj, k) != null).length >= 2;
   const money = moneyFmt(client.currency ?? 'EUR');
 
-  const visibleNav = NAV.filter((n) => (n.key === 'flux' ? !!flowMap : n.key === 'quotidien' ? hasDaily : n.key === 'activity' ? activity.length > 0 : true))
-    .map((n) => ({ ...n, badge: n.key === 'dashboard' && hasNew }));
+  // Restaurant : « Mes pièces » monte en 3e position, donc dans la barre du bas sur téléphone (geste de chaque mois),
+  // à la place de « Mes flux » qui passe sous « Plus ». Pastille tant qu'une pièce obligatoire manque ou est à refaire.
+  const FIRST: TabKey[] = ['accueil', 'dashboard', 'documents'];
+  const ordered = isResto ? [...FIRST.map((k) => NAV.find((n) => n.key === k)!), ...NAV.filter((n) => !FIRST.includes(n.key))] : NAV;
+  const visibleNav = ordered
+    .filter((n) => (n.key === 'flux' ? !!flowMap : n.key === 'quotidien' ? hasDaily : n.key === 'activity' ? activity.length > 0 : true))
+    .map((n) => ({
+      ...n, ...(isResto && n.key === 'documents' ? { label: 'Mes pièces', short: 'Pièces' } : {}),
+      badge: (n.key === 'dashboard' && hasNew) || (n.key === 'documents' && askedMissing.some((r) => r.required)),
+    }));
   const go = (k: string) => { setTab(k as TabKey); try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch { /* */ } };
 
   // Navigation entre les MOIS PUBLIÉS uniquement.
@@ -715,10 +723,10 @@ export default function ClientSpace() {
         {tab === 'dashboard' && (noReportYet ? EmptyFirstReport : (
           <div className="space-y-4">
             <Head eyebrow="Rapport mensuel" title={<span className="capitalize">{periodLabel(period)}</span>}
-              hint={`Le détail de ton mois, préparé par ${advisorName}. Passe en plein écran pour le lire confortablement, ou garde-le en PDF.`}>
+              hint={<span className="hidden sm:inline">Le détail de ton mois, préparé par {advisorName}. Les boutons au-dessus du rapport l'ouvrent en grand ou le gardent en PDF.</span>}>
               <MonthSwitch />
             </Head>
-            {dash ? <DashboardFrame html={dash.html ?? ''} className={`h-[78vh] min-h-[520px] ${isStaff ? 'lg:h-[calc(100vh-17.5rem)]' : 'lg:h-[calc(100vh-14rem)]'}`} fit={{ minWidth: 1024 }} />
+            {dash ? <DashboardFrame html={dash.html ?? ''} className={`h-[78vh] min-h-[520px] ${isStaff ? 'lg:h-[calc(100vh-17.5rem)]' : 'lg:h-[calc(100vh-14rem)]'}`} fit={{ minWidth: 0, min: 380 }} />
               : !dashLoaded ? <Shimmer className="h-[70vh]" />
               : <div className="surface p-8 text-sm text-muted-foreground">Pas de rapport publié pour {periodLabel(period)}. Choisis un autre mois ci-dessus.</div>}
           </div>
