@@ -2,14 +2,17 @@
 // Valide / corrige / écarte les propositions de l'IA et gère les règles (contrepartie → catégorie),
 // valables pour tous les mois. Nouvelle version du contexte à chaque modification (historique conservé), calculée sur
 // la fiche relue juste avant d'écrire : seules les trois clés des règles changent (contextWrite.ts).
-// « share » : pousse une règle dans le dictionnaire GLOBAL (acteur dont la nature est la même partout).
+// Dictionnaire COMMUN (acteur dont la nature est la même partout, std_counterparties) — audit de production C18 :
+//  « share » : la règle du dossier devient commune, validée d'emblée (c'est un humain qui la pousse) ;
+//  « validate_shared » / « refuse_shared » : une entrée proposée par l'IA est validée (appliquée à tous les dossiers)
+//  ou écartée (jamais reproposée). Chaque décision est signée (validated_by, validated_at).
 //
-// Body: { client_id, ops: [{ op: "accept"|"set"|"reject"|"delete"|"share", match, category?, label? }] }
+// Body: { client_id, ops: [{ op: "accept"|"set"|"reject"|"delete"|"share"|"validate_shared"|"refuse_shared", match, category?, label? }] }
 
 import { corsHeaders, json } from "../_shared/cors.ts";
 import { forbidClient, requireStaff } from "../_shared/guard.ts";
 import { setKeys, writeContext } from "../_shared/contextWrite.ts";
-import { applyRuleOps, CP_CATEGORIES, normMatch, type RuleOp, type RuleState } from "../_shared/counterparties.ts";
+import { applyRuleOps, isSharedOp, sharedWrite, type RuleOp, type RuleState, type SharedOp } from "../_shared/counterparties.ts";
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
@@ -20,18 +23,25 @@ Deno.serve(async (req) => {
 
     const body = await req.json().catch(() => ({}));
     const client_id: string | undefined = body.client_id;
-    const ops: (RuleOp | { op: "share"; match: string; category: string; label?: string })[] = Array.isArray(body.ops) ? body.ops.slice(0, 100) : [];
+    const ops: (RuleOp | SharedOp)[] = Array.isArray(body.ops) ? body.ops.slice(0, 100) : [];
     if (!client_id || !ops.length) return json({ error: "client_id et ops requis" }, 400);
     const forbidden = await forbidClient(guard, client_id); if (forbidden) return forbidden;
 
-    const local = ops.filter((o): o is RuleOp => o.op !== "share");
-    const shared = ops.filter((o) => o.op === "share" && normMatch(o.match ?? "").length >= 3 && (CP_CATEGORIES as readonly string[]).includes(String(o.category)));
+    const local = ops.filter((o): o is RuleOp => !isSharedOp(o));
+    const at = new Date().toISOString();
+    const shared = ops.filter(isSharedOp).map((o) => ({ op: o.op, w: sharedWrite(o, user.id, at) })).filter((x) => x.w);
     if (local.length) await writeContext(admin, client_id, (fresh) => setKeys(applyRuleOps(fresh as RuleState, local)), { createdBy: user.id });
-    for (const s of shared) {
-      const match = normMatch(s.match);
-      await admin.from("std_counterparties").upsert({ match, category: s.category, label: s.label ?? null, source: "staff", confidence: 1, updated_at: new Date().toISOString() }, { onConflict: "match" });
+    let sharedDone = 0, sharedApplied = 0;
+    for (const { op, w } of shared) {
+      const q = w!.upsert
+        ? admin.from("std_counterparties").upsert(w!.row, { onConflict: "match" }).select("id")
+        : admin.from("std_counterparties").update(w!.row).eq("match", w!.match).eq("status", w!.onlyIf!).select("id");
+      const { data, error } = await q;
+      if (error) throw new Error(`dictionnaire commun : ${error.message}`);
+      if ((data ?? []).length) { sharedDone++; if (op !== "refuse_shared") sharedApplied++; }
     }
-    return json({ ok: true, applied: local.length, shared: shared.length, rerun: local.some((o) => o.op !== "reject") || shared.length > 0 });
+    return json({ ok: true, applied: local.length, shared: sharedDone,
+      rerun: local.some((o) => o.op !== "reject") || sharedApplied > 0 });
   } catch (e) {
     console.error("bank-rules:", e);
     return json({ error: e instanceof Error ? e.message : String(e) }, 500);

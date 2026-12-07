@@ -46,7 +46,7 @@ import { itemCostsFromTable } from "../_shared/itemCosts.ts";
 import { FACTS_VERSION, pieceFacts } from "../_shared/pieceFacts.ts";
 import { salesAuxLines } from "../_shared/salesAudit.ts";
 import { chargesAuxLines } from "../_shared/chargesAudit.ts";
-import { CLASSIFY_SYSTEM, CLASSIFY_TOOL, classifyUserText, mergeRules, normMatch, sanitizeClassified, splitByConfidence, toClassify,
+import { aiSharedProposal, CLASSIFY_SYSTEM, CLASSIFY_TOOL, classifyUserText, mergeRules, normMatch, sanitizeClassified, SHARED_APPLIED, splitByConfidence, toClassify,
   CP_CATEGORY_LABELS, type BankRule, type CpCategory, type Proposal } from "../_shared/counterparties.ts";
 
 // Changer cette version invalide tout le cache d'extraction (nouveaux parsers → re-lecture).
@@ -376,7 +376,8 @@ Deno.serve(async (req) => {
       const flowMap: FlowMap | null = fmRow?.data ? sanitizeFlowMap(fmRow.data) : null;
       const perimeter = treasuryPerimeter(flowMap);
       // Priorité : décisions du conseiller > carte des flux > hypothèses de l'IA > playbook > dictionnaire global (> classement intégré).
-      const { data: globalCp } = await admin.from("std_counterparties").select("match, category").order("match");
+      // Dictionnaire commun : seules les entrées VALIDÉES par l'équipe s'appliquent (une proposition de l'IA, non ; C18).
+      const { data: globalCp } = await admin.from("std_counterparties").select("match, category").eq("status", SHARED_APPLIED).order("match");
       const asRule = (r: BankRule) => ({ match: r.match, category: r.category, ...(typeof r.amount === "number" ? { amount: r.amount } : {}) });
       const ctxRules = ctxData.bank_rules ?? [];
       const categoryRules = [...ctxRules.filter((r) => r.source !== "ia").map(asRule),
@@ -529,10 +530,13 @@ Deno.serve(async (req) => {
                 ...((fresh.bank_rules_rejected as string[] | undefined) ?? []).map(normMatch)]);
               return setKeys({ bank_rules: mergeRules(rules, split.auto), bank_rule_proposals: [...props, ...newProps.filter((p) => !known.has(normMatch(p.match)))] });
             }, { createdBy: user.id });
+            // Contrepartie universelle selon l'IA : PROPOSÉE au dictionnaire commun, appliquée nulle part avant
+            // validation par l'équipe (le dossier garde sa propre règle « IA » ci-dessus). Déjà connue → simple compteur.
             for (const u of split.universal) {
-              const { data: cur } = await admin.from("std_counterparties").select("id, hits").eq("match", u.match).maybeSingle();
+              const row = aiSharedProposal(u);
+              const { data: cur } = await admin.from("std_counterparties").select("id, hits").eq("match", row.match).maybeSingle();
               if (cur) await admin.from("std_counterparties").update({ hits: ((cur as { hits: number }).hits ?? 0) + 1, updated_at: new Date().toISOString() }).eq("id", (cur as { id: string }).id);
-              else await admin.from("std_counterparties").insert({ match: u.match, category: u.category, label: u.label, source: "ai", confidence: u.confidence });
+              else await admin.from("std_counterparties").insert(row);
             }
             // Nouvelles règles → le relevé doit être relu (empreinte bancaire changée) : on rend la main au front.
             if (split.auto.length) {

@@ -640,6 +640,8 @@ export default function AdminClientCockpit() {
       finally { setStdProgress(null); }
       await loadStandardized();
     }
+    if (ops.length === 1 && ops[0].op === 'validate_shared') return 'Entrée commune validée : elle s\'applique désormais à tous les dossiers.';
+    if (ops.length === 1 && ops[0].op === 'refuse_shared') return 'Proposition écartée : elle reste propre à chaque dossier.';
     return ops.length > 1 ? `${ops.length} contreparties qualifiées.` : 'Contrepartie mise à jour.';
   });
 
