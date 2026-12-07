@@ -46,7 +46,8 @@ import { chargesAudit, chargesAuxLines, splitChargesAux } from "../_shared/charg
 import { cashAudit } from "../_shared/cashAudit.ts";
 import type { BankMove, StatementFacts } from "../_shared/parsers.ts";
 import { convert } from "../_shared/fx.ts";
-import { auditCoverage, tagControls, thresholdsOf, type NotCovered } from "../_shared/auditPlan.ts";
+import { auditCoverage, tagControls, thresholdsOf, type AuditConclusion, type NotCovered } from "../_shared/auditPlan.ts";
+import { auditConclusion, overallAudit } from "../_shared/overallAudit.ts";
 import { CLASSIFY_SYSTEM, CLASSIFY_TOOL, classifyUserText, mergeRules, sanitizeClassified, splitByConfidence, toClassify,
   CP_CATEGORY_LABELS, type BankRule, type CpCategory, type Proposal } from "../_shared/counterparties.ts";
 
@@ -774,6 +775,7 @@ Deno.serve(async (req) => {
       // n'ont pas pu tourner sont listés à part avec la pièce qui manque, sans peser sur la fiabilité.
       const notCovered: NotCovered[] = [];
       let auditCarry: AuditCarry | null = null;
+      let conclude: ((cs: Control[]) => AuditConclusion) | null = null;
       if (sectorTable) {
         try {
           const ymA = period.slice(0, 7);
@@ -792,13 +794,16 @@ Deno.serve(async (req) => {
           const charges = chargesAudit({ ...common, rentParts, establishment: costParams?.restaurant as { rent?: number } | undefined, rentFromDossier: rentSource.startsWith("paramètres de l'établissement") });
           const statements = merged.kept.flatMap((e) => (e.aux?.statement ? [e.aux.statement as StatementFacts] : []));
           const cash = cashAudit({ ...common, statements });
-          for (const part of [sales, purchases, personnel, charges, cash]) { controls.push(...part.controls); notCovered.push(...part.notCovered); }
           auditCarry = { ...sales.carry, ...purchases.carry, ...personnel.carry, ...charges.carry, ...cash.carry };
+          // Revue d'ensemble : du résultat à la trésorerie, avec ce que les cycles viennent d'établir.
+          const overall = overallAudit({ ...common, flows: cash.flows, now: auditCarry });
+          for (const part of [sales, purchases, personnel, charges, cash, overall]) { controls.push(...part.controls); notCovered.push(...part.notCovered); }
+          conclude = (cs) => auditConclusion(cs, notCovered, cur, common.t, money);
         } catch (e) { console.warn("programme d'audit :", e instanceof Error ? e.message : String(e)); }
       }
       const reliability = reliabilityIndex(cur, controls, merged.kept, activity);
       const controlsOut = sectorTable ? tagControls(controls) : controls;
-      const coverage = sectorTable ? auditCoverage(controlsOut, notCovered) : null;
+      const coverage = sectorTable ? auditCoverage(controlsOut, notCovered, conclude?.(controlsOut)) : null;
       // 7) TRÉSORERIE À 13 SEMAINES (registre : flux au jour) — seulement si la trésorerie de fin de mois est connue.
       let cashForecast: unknown = null;
       let paymentLv: PaymentLevers | null = null;

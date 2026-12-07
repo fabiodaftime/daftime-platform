@@ -8,6 +8,11 @@ const STATUS: Record<Control['status'], { label: string; cls: string }> = {
   ecart: { label: 'Écart', cls: 'bg-amber-100 text-amber-800' },
   non_controlable: { label: 'Non contrôlable', cls: 'bg-muted text-muted-foreground' },
 };
+// Conclusion de la revue d'ensemble : un texte pour l'équipe, jamais un blocage.
+const CONCLUSION_TONE: Record<string, string> = {
+  sans_ecart: 'bg-emerald-50 text-emerald-900', ecarts_mineurs: 'bg-muted/40 text-foreground',
+  a_trancher: 'bg-amber-50 text-amber-900', ecarts_significatifs: 'bg-red-50 text-red-900',
+};
 export const reliabilityTone = (s: number) => (s >= 90 ? 'text-emerald-700 bg-emerald-50 border-emerald-200' : s >= 70 ? 'text-amber-800 bg-amber-50 border-amber-200' : 'text-red-700 bg-red-50 border-red-200');
 
 export function ControlsPanel({ controls, reliability, coverage, bare = false }: { controls?: Control[] | null; reliability?: Reliability | null; coverage?: AuditCoverage | null; bare?: boolean }) {
@@ -42,6 +47,12 @@ export function ControlsPanel({ controls, reliability, coverage, bare = false }:
           Cible avant envoi au client : 90. {reliability.missing.length ? <>Sources manquantes : <b>{reliability.missing.join(', ')}</b>. </> : null}
           Complétude {Math.round(reliability.completeness * 100)} % · contrôles {Math.round(reliability.controls * 100)} % · débits classés {Math.round(reliability.classified * 100)} %.
         </p>
+      )}
+      {coverage?.conclusion && (
+        <div className={`px-3 py-2 text-sm border-b ${CONCLUSION_TONE[coverage.conclusion.level] ?? ''}`}>
+          <span className="font-semibold">Conclusion du mois : {coverage.conclusion.title}.</span>{' '}
+          <span className="text-xs">{coverage.conclusion.text}</span>
+        </div>
       )}
       {groups.map((g) => {
         const missing = (coverage?.not_covered ?? []).filter((n) => n.cycle === g.key);
