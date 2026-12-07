@@ -4,7 +4,6 @@
 // sont recalculés à chaque frappe ; le réalisé des mois clos s'affiche sous chaque case pour comparer.
 // Le calcul est celui du rapport : supabase/functions/_shared/forecast.ts.
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import * as XLSX from 'xlsx';
 import { supabase } from '@/integrations/supabase/client';
 import { Button } from '@/components/ui/button';
 import { Loader2, Save, Check, Sparkles, FileUp, ChevronLeft, ChevronRight, CopyPlus, Eraser } from 'lucide-react';
@@ -168,7 +167,8 @@ export function ForecastPanel({ clientId, currency, activity, period, events = N
     ].filter(Boolean).join(' '));
     setErr(null); touch();
   };
-  const readWorkbook = (name: string, buf: ArrayBuffer) => {
+  const readWorkbook = async (name: string, buf: ArrayBuffer) => {
+    const XLSX = await import('xlsx'); // chargé seulement à l'import d'un fichier
     const wb = XLSX.read(buf, { type: 'array', cellDates: true });
     let best: { sheet: string; parsed: ParsedForecast } | null = null;
     for (const sheet of wb.SheetNames) {
@@ -182,7 +182,7 @@ export function ForecastPanel({ clientId, currency, activity, period, events = N
   const importLocal = async (file: File | undefined) => {
     if (!file) return;
     setBusy('import'); setErr(null);
-    try { readWorkbook(file.name, await file.arrayBuffer()); } catch (e) { setErr(`Lecture impossible : ${(e as Error).message}`); }
+    try { await readWorkbook(file.name, await file.arrayBuffer()); } catch (e) { setErr(`Lecture impossible : ${(e as Error).message}`); }
     setBusy(null); if (fileRef.current) fileRef.current.value = '';
   };
   const importDeposited = async (c: { name: string; path: string }) => {
@@ -190,7 +190,7 @@ export function ForecastPanel({ clientId, currency, activity, period, events = N
     try {
       const { data, error } = await supabase.storage.from(BUCKET).download(c.path);
       if (error || !data) throw new Error(error?.message ?? 'fichier introuvable');
-      readWorkbook(c.name, await data.arrayBuffer());
+      await readWorkbook(c.name, await data.arrayBuffer());
     } catch (e) { setErr(`Lecture impossible : ${(e as Error).message}`); }
     setBusy(null);
   };

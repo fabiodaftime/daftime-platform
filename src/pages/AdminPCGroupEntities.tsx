@@ -19,6 +19,9 @@ import {
   type PCGEntityRow,
 } from '@/components/dashboard/pcgroup/config/types';
 import { askConfirm } from '@/components/common/ConfirmDialog';
+import { loadLegacyFonts } from '@/lib/legacyFonts';
+
+loadLegacyFonts(); // polices propres à cet ancien rapport
 
 type Draft = Partial<PCGEntityRow> & { code: string };
 

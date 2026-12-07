@@ -2,7 +2,6 @@
 // (PDF à la bonne page, image, tableur avec la ligne surlignée). Le collaborateur vérifie sans quitter la fiche.
 // Les références viennent de rows[].refs (moteur) ou, pour un mois lu avant, sont retrouvées depuis les traces.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import * as XLSX from 'xlsx';
 import Papa from 'papaparse';
 import { ExternalLink, FileText, Loader2 } from 'lucide-react';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
@@ -111,7 +110,7 @@ export function SourceDocPane({ refs, index = 0, title, value, unit, actions, cl
       if (['csv', 'txt', 'xls', 'xlsx', 'xlsm'].includes(ext)) {
         const { data: blob } = await supabase.storage.from(BUCKET).download(meta.storage_path);
         if (!blob) throw new Error('Téléchargement impossible.');
-        const text = ext.startsWith('xls') ? workbookToText(XLSX, new Uint8Array(await blob.arrayBuffer())) : await blob.text();
+        const text = ext.startsWith('xls') ? workbookToText(await import('xlsx'), new Uint8Array(await blob.arrayBuffer())) : await blob.text();
         const rows = (Papa.parse<string[]>(text, { skipEmptyLines: false }).data ?? []).slice(0, 3000);
         const sheets = rows.map((r, i) => ({ r, i })).filter(({ r }) => /^# Feuille:/i.test(r[0] ?? '')).map(({ r, i }) => ({ name: (r[0] ?? '').replace(/^# Feuille:\s*/i, ''), start: i }));
         return { kind: 'table', url: signed.signedUrl, rows, sheets } as Loaded;
