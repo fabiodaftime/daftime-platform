@@ -24,6 +24,7 @@ import { applyAuditPatch, proofOf, type AuditReview, type Row as AuditRow } from
 import { overridesFrom, reviewFrom, type MonthDecision } from '../../../supabase/functions/_shared/decisions';
 import { carryOutdated, type CarryUsed } from '../../../supabase/functions/_shared/auditPlan';
 import { RowDecision, hasDecision, type DecisionMeta } from '@/components/generic/RowDecision';
+import { ChatProposalPanel, type ChatProposal } from '@/components/generic/ChatProposalPanel';
 import { StandardizedTableEditor } from '@/components/generic/StandardizedTableEditor';
 import { DataStepBar, SectorChecklist, StepDot } from '@/components/generic/DataGuide';
 import { SourcesChangedNotice } from '@/components/generic/SourcesChangedNotice';
@@ -191,6 +192,8 @@ export default function AdminClientCockpit() {
   const [editData, setEditData] = useState<any>({ sections: [] });
   const [selRow, setSelRow] = useState<{ id: string; ref: number } | null>(null);   // Données › Vérifier : chiffre ouvert à côté
   const [figFilter, setFigFilter] = useState<'check' | 'ia' | 'all'>('check');
+  // Ce que l'assistant de standardisation propose, en attente de confirmation (rien n'est enregistré avant).
+  const [chatProposal, setChatProposal] = useState<ChatProposal | null>(null);
   const [dragging, setDragging] = useState(false);
   const [dash, setDash] = useState<any>(null);
   const [history, setHistory] = useState<any[]>([]);
@@ -592,8 +595,17 @@ export default function AdminClientCockpit() {
     return `${list.length} mois lus (${periodLabel(list[0])} → ${periodLabel(list[list.length - 1])}).`;
   });
   // Réponses / corrections en langage naturel → règles + corrections mémorisées → re-standardisation.
+  // L'assistant PROPOSE (chiffres contrôlés, proposition signée) ; le conseiller confirme ce qu'il garde (audit C19).
   const applyAnswer = async (message: string, history?: any[]) => {
-    const res = await invokeFn<{ summary: string; rerun?: boolean; rerun_periods?: string[] }>('chat-standardize', { client_id: id, period, message, history });
+    const res = await invokeFn<{ summary: string; proposal?: { items: ChatProposal['items'] }; signature?: string | null }>('chat-standardize', { client_id: id, period, message, history });
+    setChatProposal(res?.proposal?.items?.length ? { items: res.proposal.items, signature: res.signature ?? null } : null);
+    return res?.summary || 'Rien à modifier.';
+  };
+  const applyChatProposal = (keep: string[]) => run('chat-apply', async () => {
+    if (!chatProposal) return 'Rien à appliquer.';
+    const res = await invokeFn<{ summary: string; rerun?: boolean; rerun_periods?: string[] }>('chat-standardize',
+      { client_id: id, period, mode: 'apply', proposal: { items: chatProposal.items }, signature: chatProposal.signature, keep });
+    setChatProposal(null);
     if (res?.rerun) {
       // Mois touchés par la réponse (ex. trésorerie de juillet donnée depuis août → juillet ET août),
       // limités aux mois déjà travaillés : on ne crée jamais un mois « fantôme ».
@@ -606,7 +618,7 @@ export default function AdminClientCockpit() {
     }
     await Promise.all([loadStandardized(), loadDecisions()]);
     return res?.summary || 'Données mises à jour.';
-  };
+  });
 
   // Réponses structurées (soldes par compte, coûts produit) → onboarding → re-standardisation du mois.
   const saveStructured = (next: CostParamsLite, summary: string) => run('structured', async () => {
@@ -965,7 +977,7 @@ export default function AdminClientCockpit() {
     const first = reviewRows.find((r) => checkIds.has(r.id)) ?? reviewRows.find((r) => !r.derived) ?? reviewRows[0];
     setSelRow({ id: first.id, ref: 0 });
   }, [dataView, selected, reviewRows, checkIds]);
-  useEffect(() => { setSelRow(null); setFigFilter('check'); setAuditLocal(undefined); }, [period]);
+  useEffect(() => { setSelRow(null); setFigFilter('check'); setAuditLocal(undefined); setChatProposal(null); }, [period]);
   // L'action d'une étape de Données, quand elle est évidente (classer, lire, enregistrer les corrections) ; sinon la vue suffit.
   const runGuideStep = (st: GuideStep) => {
     if (busy) return;
@@ -1481,11 +1493,15 @@ export default function AdminClientCockpit() {
                 </section>
                 <aside className="surface p-5 min-w-0 xl:sticky xl:top-20">
                   <h2 className="font-semibold">Préciser ou corriger en langage naturel</h2>
-                  <p className="text-xs text-muted-foreground mb-3">Pour ce que les questions ne couvrent pas. L'IA relit les pièces avec ta consigne.</p>
+                  <p className="text-xs text-muted-foreground mb-3">Pour ce que les questions ne couvrent pas. L'IA te propose les modifications ; rien n'est enregistré avant que tu confirmes.</p>
                   <AssistantChat
                     placeholder="Ex : « le CA de mars ne sera pas dispo », « ajoute une ligne marge brute = 5000 », « regroupe les charges »…"
                     onSend={async (message, history) => applyAnswer(message, history)}
                   />
+                  {chatProposal && (
+                    <ChatProposalPanel key={chatProposal.signature ?? 'p'} proposal={chatProposal} busy={busy === 'chat-apply'}
+                      onApply={applyChatProposal} onDismiss={() => setChatProposal(null)} />
+                  )}
                 </aside>
               </div>
             )}
