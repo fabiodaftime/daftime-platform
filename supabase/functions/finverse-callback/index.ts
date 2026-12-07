@@ -5,8 +5,11 @@
 //  - appel de la page Finverse : code échangé ICI (state vérifié : créé par un utilisateur ayant accès au dossier,
 //    15 minutes, usage unique), banque enregistrée, réponse JSON ;
 //  - navigation du navigateur : même échange si ce n'est pas déjà fait, puis renvoi vers la plateforme
-//    /connect/finverse/callback (ok, dossier, banque) qui lance la première lecture. Jamais d'autre destination.
+//    /connect/finverse/callback (ok, identifiant de la banque reliée) qui lance la première lecture. Jamais d'autre destination.
 // Publique (verify_jwt false : l'appel arrive sans session). Secret facultatif : FINVERSE_APP_URL.
+// L'appelant n'est pas connecté : la réponse ne dit JAMAIS quel dossier ni quelle banque (audit du 7 déc. 2026, C48).
+// La page de la plateforme retrouve le dossier dans la session du navigateur (mémorisé au départ) et la banque
+// dans la première lecture, faite avec le compte connecté.
 import { serviceClient } from "../_shared/supabaseClients.ts";
 import { FinverseError, finishLink, StateError } from "../_shared/finverseApi.ts";
 
@@ -45,20 +48,20 @@ Deno.serve(async (req) => {
   const navigate = mode ? mode === "navigate" : (req.headers.get("Accept") ?? "").includes("text/html");
 
   const admin = serviceClient();
-  let result: { ok: true; client_id: string; bank: string; login_identity_id: string } | { ok: false; error: string };
+  let result: { ok: true; login_identity_id: string } | { ok: false; error: string };
   const code = p.get("code"), state = p.get("state");
   if (!code || !state) result = { ok: false, error: p.get("error_description") || p.get("error") || "Connexion annulée : rien n'a été lu." };
   else {
     try {
       const a = await finishLink(admin, code, state);
-      result = { ok: true, client_id: a.client_id, bank: a.bank, login_identity_id: a.login_identity_id };
+      result = { ok: true, login_identity_id: a.login_identity_id };
     } catch (e) {
       // Déjà fait (appel de la page Finverse, puis navigation avec le même retour) : la banque est enregistrée.
       const li = p.get("login_identity_id");
       const { data: done } = e instanceof StateError && li
-        ? await admin.from("src_connections").select("client_id, meta").eq("provider", "finverse").eq("external_account_id", li).maybeSingle()
+        ? await admin.from("src_connections").select("id").eq("provider", "finverse").eq("external_account_id", li).maybeSingle()
         : { data: null };
-      if (done) result = { ok: true, client_id: done.client_id, bank: String((done.meta as Record<string, unknown> | null)?.bank_name ?? "Banque"), login_identity_id: li! };
+      if (done) result = { ok: true, login_identity_id: li! };
       else {
         console.error("finverse-callback :", e instanceof FinverseError ? `${e.status} ${JSON.stringify(e.body).slice(0, 300)}` : e);
         result = { ok: false, error: e instanceof StateError ? e.message : `Finverse a refusé la connexion${e instanceof FinverseError ? ` (${e.status})` : ""}. Relance-la depuis la plateforme.` };
@@ -66,7 +69,7 @@ Deno.serve(async (req) => {
     }
   }
 
-  if (!navigate) return new Response(JSON.stringify(result), { status: result.ok ? 200 : 400, headers: { ...cors(req), "Content-Type": "application/json", "Cache-Control": "no-store" } });
-  const q = new URLSearchParams(result.ok ? { ok: "1", client_id: result.client_id, bank: result.bank, login_identity_id: result.login_identity_id } : { error: result.error });
+  if (!navigate) return new Response(JSON.stringify(result.ok ? { ok: true } : result), { status: result.ok ? 200 : 400, headers: { ...cors(req), "Content-Type": "application/json", "Cache-Control": "no-store" } });
+  const q = new URLSearchParams(result.ok ? { ok: "1", login_identity_id: result.login_identity_id } : { error: result.error });
   return new Response(null, { status: 303, headers: { Location: `${APP}/connect/finverse/callback?${q}`, "Cache-Control": "no-store" } });
 });
