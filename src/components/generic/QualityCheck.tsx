@@ -58,6 +58,8 @@ export function QualityCheck({ data, period, prevMonths, decisions, activity, fi
   const documents = (data?.meta?.documents ?? []) as { file: string; kind?: string | null; lines?: string[] }[];
   const unread = (data?.meta?.unread ?? []) as { file: string; reason: string }[];
   const unreadOf = new Map(unread.map((u) => [u.file, u.reason]));
+  // Pièces au contenu identique à une autre (même fichier sous un autre nom) : lues une seule fois.
+  const duplicates = (data?.meta?.duplicates ?? []) as { file: string; same_as: string }[];
 
   const score = reliability?.score ?? null;
   const ready = qcVerdict(data).ready; // même verdict que le fil du mois du dossier
@@ -179,6 +181,12 @@ export function QualityCheck({ data, period, prevMonths, decisions, activity, fi
         <details className="surface overflow-hidden">
           <summary className="px-5 py-3 cursor-pointer font-semibold flex items-center gap-2"><FileText className="w-4 h-4" />Documents lus ({documents.length})</summary>
           <div className="divide-y border-t">
+            {duplicates.map((d, i) => (
+              <div key={`d${i}`} className="px-5 py-1.5 text-xs flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span className="font-medium">{d.file}</span>
+                <span className="text-muted-foreground">même contenu que {d.same_as} : lue une seule fois</span>
+              </div>
+            ))}
             {documents.map((d, i) => (
               <div key={i} className="px-5 py-1.5 text-xs flex flex-wrap items-center gap-x-3 gap-y-1">
                 <span className="font-medium">{d.file}</span>

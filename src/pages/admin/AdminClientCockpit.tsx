@@ -20,7 +20,7 @@ import { BrandPanel } from '@/components/generic/BrandPanel';
 import { BenchmarksPanel } from '@/components/generic/BenchmarksPanel';
 import { QualityCheck } from '@/components/generic/QualityCheck';
 import { AuditDeep, type AuditPatch } from '@/components/generic/AuditDeep';
-import { applyAuditPatch, type AuditReview } from '../../../supabase/functions/_shared/audit';
+import { applyAuditPatch, proofOf, type AuditReview, type Row as AuditRow } from '../../../supabase/functions/_shared/audit';
 import { overridesFrom, reviewFrom, type MonthDecision } from '../../../supabase/functions/_shared/decisions';
 import { carryOutdated, type CarryUsed } from '../../../supabase/functions/_shared/auditPlan';
 import { RowDecision, hasDecision, type DecisionMeta } from '@/components/generic/RowDecision';
@@ -190,7 +190,7 @@ export default function AdminClientCockpit() {
   const [lent, setLent] = useState<{ from: string; files: any[] } | null>(null);
   const [editData, setEditData] = useState<any>({ sections: [] });
   const [selRow, setSelRow] = useState<{ id: string; ref: number } | null>(null);   // Données › Vérifier : chiffre ouvert à côté
-  const [figFilter, setFigFilter] = useState<'check' | 'all'>('check');
+  const [figFilter, setFigFilter] = useState<'check' | 'ia' | 'all'>('check');
   const [dragging, setDragging] = useState(false);
   const [dash, setDash] = useState<any>(null);
   const [history, setHistory] = useState<any[]>([]);
@@ -851,6 +851,9 @@ export default function AdminClientCockpit() {
   const reviewRows = useMemo(() => ((editData?.sections ?? []) as any[]).flatMap((s) => (s.rows ?? []) as any[]), [editData]);
   const checkIds = useMemo(() => new Set<string>(((sd?.data?.sections ?? []) as any[]).flatMap((s) => (s.rows ?? []) as any[]).filter(needsCheck).map((r) => r.id)), [sd]);
   const liveToCheck = reviewRows.filter(needsCheck).length;
+  // Chiffres lus par l'IA dans une seule pièce, pas encore confirmés : marqués « lu par l'IA » dans le rapport (audit C33).
+  const iaIds = useMemo(() => new Set<string>(((sd?.data?.sections ?? []) as any[]).flatMap((s) => (s.rows ?? []) as any[])
+    .filter((r) => !r.derived && proofOf(r as AuditRow) === 'lu_ia').map((r) => r.id)), [sd]);
   const missingEssential = (sectorRows ?? []).filter((r) => r.essential && r.state === 'missing').length;
   const selected = selRow ? reviewRows.find((r) => r.id === selRow.id) ?? null : null;
   const selectedRefs = useMemo(() => (selected ? rowRefs(selected, pieces) : []), [selected, pieces]);
@@ -1507,8 +1510,15 @@ export default function AdminClientCockpit() {
                             À vérifier ({checkIds.size})
                           </button>
                         )}
-                        <button type="button" role="tab" aria-selected={figFilter === 'all' || !checkIds.size} onClick={() => setFigFilter('all')}
-                          className={`px-3 py-1 rounded-md ${figFilter === 'all' || !checkIds.size ? 'bg-muted text-foreground font-medium' : 'text-muted-foreground hover:text-foreground'}`}>
+                        {iaIds.size > 0 && (
+                          <button type="button" role="tab" aria-selected={figFilter === 'ia'} onClick={() => setFigFilter('ia')}
+                            title="Chiffres lus par l'IA dans une seule pièce : le rapport les marque « lu par l'IA » tant que tu ne les as pas confirmés."
+                            className={`px-3 py-1 rounded-md ${figFilter === 'ia' ? 'bg-warn/15 text-warn font-medium' : 'text-muted-foreground hover:text-foreground'}`}>
+                            Lus par l'IA ({iaIds.size})
+                          </button>
+                        )}
+                        <button type="button" role="tab" aria-selected={figFilter === 'all' || (figFilter === 'check' && !checkIds.size) || (figFilter === 'ia' && !iaIds.size)} onClick={() => setFigFilter('all')}
+                          className={`px-3 py-1 rounded-md ${figFilter === 'all' || (figFilter === 'check' && !checkIds.size) || (figFilter === 'ia' && !iaIds.size) ? 'bg-muted text-foreground font-medium' : 'text-muted-foreground hover:text-foreground'}`}>
                           Tous ({reviewRows.length})
                         </button>
                       </div>
@@ -1518,7 +1528,7 @@ export default function AdminClientCockpit() {
                         Validation bloquée tant que ces points ne sont pas réglés : {(sd.data.meta.validation.blocking ?? []).join(' · ')}
                       </p>)}
                     <StandardizedReview data={editData} onInputChange={setInputValue} files={pieces}
-                      onlyIds={figFilter === 'check' && checkIds.size ? checkIds : null}
+                      onlyIds={figFilter === 'check' && checkIds.size ? checkIds : figFilter === 'ia' && iaIds.size ? iaIds : null}
                       selectedId={selRow?.id ?? null}
                       onSelect={(r) => setSelRow((cur) => (cur?.id === r.id ? cur : { id: r.id, ref: 0 }))}
                       onOpenSource={(r, _refs, i) => setSelRow({ id: r.id, ref: i })} />

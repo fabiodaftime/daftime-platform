@@ -3,7 +3,7 @@
 // Séparé de l'edge function pour être rejoué à l'identique sur un banc de test (fichiers réels).
 
 import type { Breakdown, ParsedExtract } from "./parsers.ts";
-import { reconcile, type FileExtract } from "./reconcile.ts";
+import { reconcile, type FileExtract, type ReadBy } from "./reconcile.ts";
 import { buildStandardized, EXPECTED_BREAKDOWNS, inputLines, type Catalog } from "./templates.ts";
 import { classifyGap } from "./conceptSources.ts";
 import { KIND_LABELS, lineSources, type DocKind } from "./docKinds.ts";
@@ -84,6 +84,7 @@ export interface Merged {
   questions: string[]; // questions ciblées ajoutées aux « pièces manquantes » (réponses → règles)
   cogsMissing?: number; // lignes vendues toujours sans coût après complément SKU (contrôle de couverture)
   cogsMissingProducts?: { title: string; lines: number }[]; // produits concernés (saisie structurée)
+  confirmed?: Record<string, { value: number; by?: string; at?: string }>; // estimations confirmées par le conseiller (completeMerged)
 }
 
 // 1) FUSION des extractions déterministes.
@@ -479,6 +480,7 @@ export interface FinalizeInput {
   tpl: Catalog; activity: string; currency: string; period: string; entity: string | null;
   merged: Merged; llmExtracts: FileExtract[]; factor: Record<string, number>; fxSource: string;
   skipped: { name: string; reason: string }[];
+  duplicates?: { file: string; same_as: string }[];
   expectedBreakdowns?: { key: string; label: string }[];
   establishment?: EstablishmentParams | null;
 }
@@ -510,9 +512,11 @@ export function finalize(inp: FinalizeInput): { data: Record<string, unknown>; m
       }
       else if (m.replaced?.[k]) { vals[k] = m.replaced[k].value; if (m.replaced[k].source) srcs[k] = m.replaced[k].source; }
     }
-    for (const [e, x] of pos) det.push({ file: String(e.file ?? e.parser).split(" · ")[0], type: "sales_export", kind: "pos", currency, values: x.values, sources: x.sources });
-    const bankFiles = [...new Set(m.kept.filter((e) => !posConn.includes(e)).map((e) => e.file).filter(Boolean))].join(" + ") || "relevé bancaire";
-    if (Object.keys(vals).length) det.push({ file: bankFiles, type: "bank_statement", kind: "bank", currency, values: vals, sources: srcs });
+    for (const [e, x] of pos) det.push({ file: String(e.file ?? e.parser).split(" · ")[0], type: "sales_export", kind: "pos", currency, values: x.values, sources: x.sources, by: "connecteur" });
+    const bankDocs = m.kept.filter((e) => !posConn.includes(e));
+    const bankFiles = [...new Set(bankDocs.map((e) => e.file).filter(Boolean))].join(" + ") || "relevé bancaire";
+    if (Object.keys(vals).length) det.push({ file: bankFiles, type: "bank_statement", kind: "bank", currency, values: vals, sources: srcs,
+      by: bankDocs.length && bankDocs.every((e) => e.aux?.connector) ? "connecteur" : "code" });
   }
   const recLLM = reconcile([...det, ...inp.llmExtracts], labelOf, { factor: inp.factor, monetaryIds, reporting: currency, activity: inp.activity });
   const multi = (k: string) => (recLLM.candidates[k]?.length ?? 0) >= 2; // poste vu par plusieurs documents
@@ -530,14 +534,22 @@ export function finalize(inp: FinalizeInput): { data: Record<string, unknown>; m
   }
   const values: Record<string, number> = { ...recLLM.values }, sources: Record<string, string> = { ...recLLM.sources };
   const confidence: Record<string, string> = { ...recLLM.confidence };
+  // Qui a lu chaque chiffre (audit C33) : l'IA, le code, un connecteur, ou une saisie du conseiller.
+  const origin: Record<string, ReadBy | "saisie"> = { ...recLLM.origin };
+  const keptBy = (k: string): ReadBy => {
+    const docs = m.kept.filter((e) => (k === "ca" ? m.revenueDocs.includes(e) : typeof e.values[k] === "number"));
+    return docs.length && docs.every((e) => e.aux?.connector) ? "connecteur" : "code";
+  };
   for (const k of Object.keys(m.values)) {
     if (fromRec(k)) continue; // arbitré par nature de document (la source déterministe y figure déjà comme candidate)
     values[k] = m.values[k]; if (m.sources[k]) sources[k] = m.sources[k]; if (m.confidence[k]) confidence[k] = m.confidence[k];
+    origin[k] = m.confidence[k] === "manual" ? "saisie" : keptBy(k);
   }
+  for (const k of Object.keys(values)) if (confidence[k] === "manual") origin[k] = "saisie";
   // Restauration : places, effectif et loyer du bail sont stables — repris de l'onboarding si le mois ne les documente pas.
   for (const f of establishmentFallbacks(values, inp.establishment)) {
     const src = f.source ?? ESTABLISHMENT_SOURCE;
-    values[f.id] = f.value; sources[f.id] = src; confidence[f.id] = f.estimated ? "estimated" : "manual";
+    values[f.id] = f.value; sources[f.id] = src; confidence[f.id] = f.estimated ? "estimated" : "manual"; origin[f.id] = "saisie";
     (m.traces[f.id] ??= []).push({ src, value: f.value });
   }
 
@@ -546,6 +558,13 @@ export function finalize(inp: FinalizeInput): { data: Record<string, unknown>; m
   for (const sec of data.sections) for (const row of sec.rows) {
     const id = row.id as string;
     const c = confidence[id]; if (c) row.confidence = c;
+    const o = origin[id]; if (o && row.value != null) row.origin = o;
+    // Lecture de l'IA confirmée par une autre pièce qui donne le même montant (même si elle est de même nature).
+    if (o === "ia" && (recLLM.agree[id] ?? 0) > 0) row.read_twice = true;
+    // Estimation confirmée par le conseiller : notée, tant que l'estimation donne toujours le même montant.
+    const ok = m.confirmed?.[id];
+    if (ok && c === "estimated" && typeof row.value === "number" && Math.abs(row.value - ok.value) <= Math.max(0.005, Math.abs(ok.value) * 1e-6))
+      row.estimate_confirmed = { ...(ok.by ? { by: ok.by } : {}), ...(ok.at ? { at: ok.at } : {}) };
     // Audit : valeurs candidates, raison du choix, et valeur que le moteur retiendrait seul (si le conseiller a tranché).
     if (multi(id) || (c === "manual" && recLLM.candidates[id])) {
       row.candidates = recLLM.candidates[id]; row.why = recLLM.why[id];
@@ -559,6 +578,7 @@ export function finalize(inp: FinalizeInput): { data: Record<string, unknown>; m
     for (const d of inp.skipped) byReason.set(d.reason, [...(byReason.get(d.reason) ?? []), d.name]);
     flags.push({ id: "_skipped", severity: "warn", label: `Fichiers non lus (${inp.skipped.length}) — ${[...byReason.entries()].map(([r, ns]) => `${r} : ${ns.join(", ")}`).join(" · ")}.` });
   }
+  if (inp.duplicates?.length) flags.push({ id: "_duplicates", severity: "info", label: `Pièces en double, même contenu sous un autre nom (${inp.duplicates.length}), lues une seule fois : ${inp.duplicates.map((d) => `${d.file} = ${d.same_as}`).join(" · ")}.` });
   flags.push({ id: "_fx", severity: "info", label: `Devises converties vers ${currency} (taux ${inp.fxSource}).` });
   const uniq = (xs: string[]) => xs.filter((x, i, a) => a.indexOf(x) === i).join(", ") || "—";
   const byRole = (role: string) => uniq(m.kept.filter((e) => m.effRoleOf(e) === role && role !== "revenue").map((e) => e.parser));
@@ -595,6 +615,7 @@ export function finalize(inp: FinalizeInput): { data: Record<string, unknown>; m
     ...(table ? { documents: inp.llmExtracts.map((e) => ({ file: e.file, kind: e.kind ?? null, type: e.type, lines: Object.keys(e.values) })) } : {}),
     // Pièces du mois restées sans lecture (contenu absent, lecture par l'IA impossible…) : le mois le dit, pièce par pièce.
     ...(inp.skipped.length ? { unread: inp.skipped.map((d) => ({ file: d.name, reason: d.reason })) } : {}),
+    ...(inp.duplicates?.length ? { duplicates: inp.duplicates.map((d) => ({ file: d.file, same_as: d.same_as })) } : {}),
     sources_count: m.kept.length + inp.llmExtracts.length, period: inp.period, currency, entity: inp.entity, gaps,
     validation: { ok: blocking.length === 0, blocking }, ...(completeness ? { completeness } : {}) };
 

@@ -30,6 +30,7 @@ import { sectorOf } from "../_shared/sector.ts";
 import { mergeParsed, type AdsSpend, type CostParams } from "../_shared/standardizeCore.ts";
 import { auditMonth, completeMerged, finalizeMonth, previousPeriod } from "../_shared/monthCore.ts";
 import { carryUsed } from "../_shared/auditPlan.ts";
+import { contentDuplicates, storageHashes } from "../_shared/duplicates.ts";
 import { MONTH_TARGET, engineValue, loadDecisions, markStaleDecisions, num, overridesFrom, recordDecisions, reviewFrom, rowOf, type MonthDecision } from "../_shared/decisions.ts";
 import { diffSummary, referenceDiff } from "../_shared/referenceDiff.ts";
 import type { Control } from "../_shared/controls.ts";
@@ -275,7 +276,13 @@ Deno.serve(async (req) => {
       const k = f.storage_path ?? f.id; const cur = byPath.get(k);
       if (!cur || (f.updated_at ?? "") > (cur.updated_at ?? "")) byPath.set(k, f);
     }
-    const files = [...byPath.values()];
+    // Pièces en double PAR CONTENU (même empreinte du stockage), quel que soit leur nom : une seule est lue, l'autre est
+    // dite « en double » dans le mois (audit C33 : une pièce ne se recoupe pas avec sa copie).
+    const hashes = await storageHashes(admin.storage.from("client-files"), [...byPath.values()].map((f) => f.storage_path ?? "").filter(Boolean));
+    const duplicates = contentDuplicates([...byPath.values()].map((f) => ({ id: f.id, name: f.original_name ?? f.id, ...(hashes.get(f.storage_path ?? "") ?? {}),
+      at: f.updated_at, classified: !!(f.doc_role || f.doc_note || f.detected?.kind) })));
+    const dupIds = new Set(duplicates.map((d) => d.id));
+    const files = [...byPath.values()].filter((f) => !dupIds.has(f.id));
 
     const at = (client as { activity_types?: { slug?: string; config?: Record<string, unknown> } }).activity_types;
     const activity = at?.slug ?? "inconnu";
@@ -693,7 +700,7 @@ Deno.serve(async (req) => {
       // cockpit propose de relire celui-ci (C27).
       const { data: prevSd } = await admin.from("standardized_data").select("id, data").eq("client_id", client_id).eq("period", prevP).eq("is_current", true).maybeSingle();
       const finalized = finalizeMonth({ tpl, customRatios: (ctx?.data as { custom_ratios?: unknown } | null)?.custom_ratios, activity, currency, period,
-        entity: (client as { name?: string }).name ?? null, merged, llmExtracts, accountingDocs, accountingNotes, accountingConn, factor, fxSource, skipped,
+        entity: (client as { name?: string }).name ?? null, merged, llmExtracts, accountingDocs, accountingNotes, accountingConn, factor, fxSource, skipped, duplicates,
         establishment: sectorOf(activity) === "restaurant" ? costParams?.restaurant : null,
         expectedBreakdowns: (at?.config as { expected_breakdowns?: { key: string; label: string }[] })?.expected_breakdowns,
         sectorTable: !!sectorTable, files: files.map((f) => ({ id: f.id, original_name: f.original_name })), prev: prevSd ? prevSd.data : null });

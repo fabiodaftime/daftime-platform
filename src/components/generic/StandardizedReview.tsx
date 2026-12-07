@@ -1,16 +1,19 @@
 // Revue/AUDIT des données standardisées (template) : provenance visible par chiffre, documents
 // analysés (rôle + source), détail des calculs (formule + substitution), inputs éditables.
 // Le recalcul des dérivés + la validation sont gérés par le parent (édition → nouvelle version → régénération).
-import { AlertTriangle, Info, ShieldCheck, CircleHelp, GitMerge, FileText, FunctionSquare, UserCheck } from 'lucide-react';
+import { AlertTriangle, Info, ShieldCheck, CircleHelp, GitMerge, FileText, FunctionSquare, Sparkles, UserCheck } from 'lucide-react';
 import { SourceRefChips, rowRefs } from './SourceDocViewer';
 import type { FileLite, SourceRef } from '../../../supabase/functions/_shared/provenance';
 import { formulaInWords, isDecided, needsCheck } from '../../../supabase/functions/_shared/dataGuide';
+import { proofOf, type Row as AuditRow } from '../../../supabase/functions/_shared/audit';
 import { rowAction } from '@/lib/a11y';
 
 export interface Row {
   id: string; label: string; value: number | string | null; unit?: string;
   derived?: boolean; formula?: string; type?: string; note?: string; source?: string; refs?: SourceRef[];
   confidence?: 'parsed' | 'single' | 'corroborated' | 'arbitrated' | 'conflict' | 'manual' | 'estimated';
+  /** Qui a lu le chiffre retenu (moteur) ; lecture de l'IA confirmée par une autre pièce ; estimation confirmée. */
+  origin?: 'ia' | 'code' | 'connecteur' | 'saisie'; read_twice?: boolean; estimate_confirmed?: { by?: string; at?: string };
 }
 interface Section { key: string; label: string; rows: Row[] }
 interface Flag { id: string; label: string; severity: 'error' | 'warn' | 'info' }
@@ -25,7 +28,14 @@ const CONF: Record<string, { label: string; cls: string; Icon: typeof Info }> = 
   manual: { label: 'manuel', cls: 'bg-info/15 text-info', Icon: CircleHelp },
   decided: { label: 'décidé', cls: 'bg-info/15 text-info', Icon: UserCheck },
   estimated: { label: 'estimé', cls: 'bg-warn/[0.07] text-warn', Icon: Info },
+  estimate_ok: { label: 'estimé · confirmé', cls: 'bg-info/15 text-info', Icon: UserCheck },
+  lu_ia: { label: 'lu par l\'IA', cls: 'bg-warn/[0.07] text-warn', Icon: Sparkles },
 };
+/** Qui a lu le chiffre (info-bulle du badge de fiabilité). */
+const ORIGIN: Record<string, string> = { ia: 'Lu par l\'IA', code: 'Lu par le code, ligne à ligne', connecteur: 'Repris d\'un connecteur', saisie: 'Saisi ou arrêté par le conseiller' };
+/** Badge de fiabilité d'un chiffre : décision, estimation confirmée, lecture de l'IA à confirmer, sinon sa confiance. */
+const confOf = (row: Row) => (row.estimate_confirmed ? CONF.estimate_ok : isDecided(row) ? CONF.decided
+  : proofOf(row as unknown as AuditRow) === 'lu_ia' ? CONF.lu_ia : row.confidence ? CONF[row.confidence] : null);
 
 const ROLE: Record<string, string> = {
   revenue: 'CA (facturé)', payment: 'Réception (encaissements)', bank: 'Banque',
@@ -125,7 +135,7 @@ export function StandardizedReview({
             <tbody key={`${section.key ?? ''}-${si}`}>
               <tr><td colSpan={4} className="bg-muted/60 px-3 py-1 text-xs font-semibold text-muted-foreground border-b">{section.label}</td></tr>
               {section.rows.map((row, ri) => {
-                const conf = isDecided(row) ? CONF.decided : row.confidence ? CONF[row.confidence] : null;
+                const conf = confOf(row);
                 const sel = selectedId === row.id;
                 const check = needsCheck(row);
                 return (
@@ -159,7 +169,7 @@ export function StandardizedReview({
                     </td>
                     <td className="px-3 py-1.5">
                       {conf && (
-                        <span className={`inline-flex items-center gap-1 text-[11px] px-1.5 py-0.5 rounded-full whitespace-nowrap ${conf.cls}`}>
+                        <span title={row.origin ? ORIGIN[row.origin] : undefined} className={`inline-flex items-center gap-1 text-[11px] px-1.5 py-0.5 rounded-full whitespace-nowrap ${conf.cls}`}>
                           <conf.Icon className="w-3 h-3" /> {conf.label}
                         </span>
                       )}

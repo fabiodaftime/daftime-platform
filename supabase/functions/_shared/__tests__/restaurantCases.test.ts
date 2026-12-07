@@ -12,6 +12,8 @@
 import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { flatValues } from "../marginBridge.ts";
+import { proofOf, type Row as AuditRow } from "../audit.ts";
+import { reportReliability } from "../reliability.ts";
 import { replayCase, type CaseBase, type CaseTexts, type MonthReplay, type ReportReplay } from "./restaurantCases/replay.ts";
 
 const load = <T>(f: string): T => JSON.parse(readFileSync(new URL(`./restaurantCases/${f}`, import.meta.url), "utf8")) as T;
@@ -34,6 +36,11 @@ function summary(months: MonthReplay[], reports: ReportReplay[]) {
       lues_sans_ia: m.parsedFiles,
       valeurs: Object.fromEntries(Object.entries(flatValues(m.data as never)).sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => [k, r2(v)])),
       origine: Object.fromEntries(rows.filter((r) => r.id && r.value != null && r.source).map((r) => [r.id, String(r.source)])),
+      // Niveau de preuve de chaque chiffre lu, et qui l'a lu (audit C33), puis les chiffres marqués fragiles dans le rapport.
+      preuve: Object.fromEntries(rows.filter((r) => r.id && !(r as { derived?: boolean }).derived && r.value != null)
+        .map((r) => [r.id, `${proofOf(r as AuditRow)} · ${(r as { origin?: string }).origin ?? "-"}${(r as { estimate_confirmed?: unknown }).estimate_confirmed ? " · confirmé" : ""}`])),
+      fragiles: (reportReliability(m.data, String((m.data as { meta?: { currency?: string } }).meta?.currency ?? ""))?.figures ?? [])
+        .map((f) => `${f.id} ${f.proof}${f.range ? ` [${f.range.low} → ${f.range.high}]` : ""}`),
       arbitrage: Object.fromEntries(rows.filter((r) => r.id && r.candidates?.length).map((r) => [r.id,
         r.candidates!.map((c) => `${c.retained ? "✓" : "·"} ${c.file} ${r2(c.value)}`)])),
       absents: m.finalized.out.missing, bloquants: m.finalized.out.blocking,

@@ -24,15 +24,19 @@ import { convertFacts } from "./pieceFacts.ts";
 import { convert } from "./fx.ts";
 import { auditCoverage, tagControls, thresholdsOf, type AuditConclusion, type AuditCoverage, type NotCovered } from "./auditPlan.ts";
 import { auditConclusion, overallAudit } from "./overallAudit.ts";
+import type { Duplicate } from "./duplicates.ts";
 import type { Catalog } from "./templates.ts";
 
 type V = Record<string, number>;
 
 /** Ce que la fiche de contexte du dossier apporte aux compléments de la fusion. */
 export type MonthContext = {
-  value_overrides?: Record<string, Record<string, { value: number; source: string }>>;
+  value_overrides?: Record<string, Record<string, { value: number; source: string; by?: string; at?: string }>>;
   ads_spend?: Record<string, AdsSpend>;
 };
+
+/** Motif enregistré par « Confirmer ce chiffre » sur une estimation (RowDecision). */
+export const ESTIMATE_CONFIRMED = /^estimation confirmée/;
 
 /** Mois précédent (« AAAA-MM-01 ») d'une période « AAAA-MM-01 ». */
 export const previousPeriod = (period: string): string => {
@@ -55,6 +59,13 @@ export function completeMerged(merged: Merged, inp: { costParams: CostParams | n
   // Corrections explicites du conseiller pour ce mois (réponses aux pièces manquantes / audit) : priment.
   for (const [id, o] of Object.entries(ctxData.value_overrides?.[period] ?? {})) {
     if (typeof o?.value !== "number" || !isFinite(o.value)) continue;
+    // Estimation confirmée (« Confirmer ce chiffre ») : le chiffre reste une ESTIMATION, avec sa marque et sa fourchette
+    // dans le rapport (doctrine : une hypothèse ne devient pas un fait parce qu'on l'accepte). La confirmation est
+    // notée sur la ligne (finalize) et ne vaut que tant que l'estimation donne le même montant (audit C33).
+    if (ESTIMATE_CONFIRMED.test(o.source ?? "")) {
+      (merged.confirmed ??= {})[id] = { value: o.value, ...(o.by ? { by: o.by } : {}), ...(o.at ? { at: o.at } : {}) };
+      continue;
+    }
     if (merged.values[id] != null) (merged.replaced ??= {})[id] = { value: merged.values[id], source: merged.sources[id] ?? "" };
     merged.values[id] = o.value; merged.sources[id] = `correction du conseiller : ${o.source}`;
     merged.traces[id] = [{ src: merged.sources[id], value: o.value }, ...(merged.traces[id] ?? []).map((t) => ({ ...t, src: `${t.src} (remplacé)` }))];
@@ -92,6 +103,8 @@ export interface FinalizeMonthInput {
   /** Comptabilité connectée rangée par poste (restauration), ses notes, et les extraits de connecteur comptable. */
   accountingDocs: FileExtract[]; accountingNotes: string[]; accountingConn: ParsedExtract[];
   factor: Record<string, number>; fxSource: string; skipped: { name: string; reason: string }[];
+  /** Pièces au contenu identique à une autre pièce du mois : écartées avant lecture (duplicates.ts). */
+  duplicates?: Duplicate[];
   establishment?: EstablishmentParams | null; expectedBreakdowns?: { key: string; label: string }[];
   /** Secteur à table des sources (restauration) : arbitrage par nature de document et programme d'audit. */
   sectorTable: boolean;
@@ -117,11 +130,12 @@ export function finalizeMonth(inp: FinalizeMonthInput): FinalizedMonth {
   const { docs: matDocs, aux: materialAux } = splitMaterialAux(llmExtracts);
   const { docs: salesDocs, tenders } = splitSalesAux(matDocs, factor);
   const { docs: llmDocs, rentParts } = splitChargesAux(salesDocs, factor);
-  const docExtracts: FileExtract[] = [...accountingDocs, ...llmDocs];
+  // Qui a lu : la comptabilité connectée vient d'un connecteur, les pièces lues ici de l'IA (audit C33).
+  const docExtracts: FileExtract[] = [...accountingDocs.map((d) => ({ ...d, by: d.by ?? "connecteur" as const })), ...llmDocs.map((d) => ({ ...d, by: d.by ?? "ia" as const }))];
   for (const n of accountingNotes) merged.flags.push({ id: "_accounting_excluded", severity: "info", label: n });
   guardComponents(docExtracts, merged.values, merged.flags, currency);
   const out = finalize({ tpl: withCustomRatios(tpl, inp.customRatios)!, activity, currency, period, entity: inp.entity,
-    merged, llmExtracts: docExtracts, factor, fxSource: inp.fxSource, skipped: inp.skipped,
+    merged, llmExtracts: docExtracts, factor, fxSource: inp.fxSource, skipped: inp.skipped, duplicates: inp.duplicates,
     establishment: inp.establishment ?? null,
     expectedBreakdowns: inp.expectedBreakdowns });
   // Origine des chiffres : chaque ligne garde le fichier (identifiant), la page, la feuille ou la ligne qui l'ont donnée.
