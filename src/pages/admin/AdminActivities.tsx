@@ -46,7 +46,7 @@ export default function AdminActivities() {
     <StaffShell title="Activités & templates" maxWidth="max-w-4xl">
       <div className="space-y-4">
         <p className="text-sm text-muted-foreground">
-          Chaque type d'activité peut porter un <strong>catalogue d'indicateurs</strong> (postes extraits + KPIs calculés) utilisé par le moteur de standardisation et de génération. Les catalogues détaillés sont pour l'instant définis dans le code.
+          Chaque type d'activité peut porter un <strong>catalogue d'indicateurs</strong> (postes extraits + KPIs calculés) utilisé par le moteur de standardisation et de génération. Le moteur lit ces catalogues dans la base : une modification ici change la production de tous les dossiers de l'activité. Le catalogue garde aussi des réglages que l'écran ne montre pas (consignes du rapport, ventilations attendues), conservés à l'enregistrement.
         </p>
         {error && <div className="border border-destructive text-destructive rounded-lg px-4 py-2 text-sm">{error}</div>}
 
