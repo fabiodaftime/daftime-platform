@@ -40,6 +40,7 @@ import { DOC_KINDS, KIND_LABELS, KIND_READING_HINT, KIND_TREATMENT, feedsOf, gue
 import { withKind, type DetectedSource } from "../_shared/detectSource.ts";
 import { sanitizeRatios } from "../_shared/customRatios.ts";
 import { carriesItemCosts, materialAuxLines } from "../_shared/materialsCross.ts";
+import { PERFILE_SYSTEM, contextText, readingKeyText, readingParams } from "../_shared/pieceReading.ts";
 import { itemCostsFromTable } from "../_shared/itemCosts.ts";
 import { FACTS_VERSION, pieceFacts } from "../_shared/pieceFacts.ts";
 import { salesAuxLines } from "../_shared/salesAudit.ts";
@@ -93,27 +94,6 @@ Format attendu (STRICT, structure tabulaire) :
   "missing_items": [ "ce qu'il faut demander au client" ]
 }`;
 
-// IA de SECOURS : un fichier NON reconnu par les parsers, pour les postes encore manquants.
-// Le MOIS CIBLE est explicite (avant : absent → l'IA mélangeait août et cumul janv.→août).
-const PERFILE_SYSTEM = (activity: string, lines: CatalogLine[], ctxText: string, period: string, nature = "") => `Tu analyses UN SEUL fichier d'un client "${activity}". Tu fais partie d'une chaîne qui agrège plusieurs fichiers ensuite : extrais SEULEMENT ce que CE fichier contient, sans déduire le reste.
-
-MOIS CIBLE : ${period.slice(0, 7)} (du 1er au dernier jour du mois). N'extrais QUE des montants qui concernent CE mois.
-- Si le document couvre PLUSIEURS mois et que tu ne peux pas isoler ce mois (cumul, capture d'un tableau de bord sur une plage de dates, total annuel…) : n'inclus AUCUNE valeur pour ces postes (value=null, provenance = « cumul multi-mois, mois non isolable »). Ne divise JAMAIS un cumul par le nombre de mois.
-- Vérifie la plage de dates affichée (en-tête, filtre, titre) AVANT d'extraire.
-- Si AUCUNE date ni période n'est visible (capture d'écran recadrée, tableau sans en-tête de période) : tu ne peux pas savoir quel mois elle couvre → n'inclus AUCUNE valeur (provenance = « période non visible »).
-
-${ctxText ? `CONTEXTE DU DOSSIER (rôle des sources, montage financier — à respecter) :\n${ctxText}\n` : ""}${nature ? `${nature}\n` : ""}
-1) IDENTIFIE le type de source (source_type) parmi : "sales_export", "ads_dashboard", "bank_statement", "invoice", "payroll", "pnl", "other".
-2) DEVISE : "currency" = devise PRINCIPALE des montants (code ISO). Montants bruts DANS CETTE DEVISE, sans conversion.
-3) EXTRAIS uniquement les postes ci-dessous que CE fichier fournit réellement pour LE MOIS CIBLE (valeur numérique brute). N'invente rien.
-   - RELEVÉ BANCAIRE : catégorise les transactions du mois et additionne par poste. Les encaissements ne sont PAS du CA.
-   - EXPORT DE PAIEMENTS : seulement les paiements réussis ; exclus échecs, en attente, remboursements.
-   - ANTI-DOUBLE-COMPTAGE : les mouvements internes (virements entre comptes, payouts PSP) vont dans "note", pas dans "values".
-4) Pour chaque valeur, indique OÙ tu l'as trouvée dans "provenance", en commençant par l'emplacement exact pour que le conseiller retrouve la pièce : « page N » pour un PDF (numéro de page du fichier, 1 = première page), « feuille X, ligne N » pour un tableur, « zone … » pour une capture d'écran ; puis le libellé lu (ex. « page 2, ligne « Total des ventes HT » »).
-
-POSTES POSSIBLES :
-${lines.map((l) => `- ${l.id} : ${l.label}${l.hint ? ` (${l.hint})` : ""}`).join("\n")}`;
-
 async function mapLimit<T, R>(arr: T[], limit: number, fn: (t: T) => Promise<R>): Promise<R[]> {
   const out: R[] = new Array(arr.length);
   let i = 0;
@@ -130,20 +110,6 @@ async function sha1(s: string): Promise<string> {
 }
 
 type FileRow = { id: string; client_id: string | null; original_name: string | null; storage_path: string | null; updated_at: string | null; doc_role?: string | null; doc_note?: string | null; detected?: DetectedSource | null };
-
-// Contexte transmis à la lecture par fichier : le playbook s'il existe, sinon le résumé et les faits du contexte
-// client (site web compris) — jamais les règles et corrections techniques stockées à côté, qui noyaient le reste.
-function contextText(d: Record<string, unknown> | null | undefined, establishment?: Record<string, unknown> | null): string {
-  const parts: string[] = [];
-  if (d?.playbook) parts.push(JSON.stringify(d.playbook));
-  else if (d) {
-    const pick: Record<string, unknown> = {};
-    for (const k of ["summary", "fields", "reading_rules", "site"]) if (d[k] != null) pick[k] = k === "site" ? { summary: (d.site as { summary?: unknown }).summary, facts: (d.site as { facts?: unknown }).facts } : d[k];
-    if (Object.keys(pick).length) parts.push(JSON.stringify(pick));
-  }
-  if (establishment && Object.keys(establishment).length) parts.push(`PARAMÈTRES DE L'ÉTABLISSEMENT (saisis par le conseiller) : ${JSON.stringify(establishment)}`);
-  return parts.join("\n").slice(0, 6000);
-}
 
 // Classement d'UN document par l'IA (bouton « Classer les fichiers ») quand ni le nom ni le contenu ne tranchent.
 const KIND_TOOL = {
@@ -588,8 +554,11 @@ Deno.serve(async (req) => {
       const missingLines = lines.filter((l) => merged.values[l.id] == null);
       const missingIds = missingLines.map((l) => l.id);
       const fileNotes = [...manualByName.entries()].filter(([, m]) => m.note).map(([n, m]) => `${n} : ${m.note}`).join(" | ");
-      const ctxText = [contextText(ctx?.data as Record<string, unknown> | null, sectorTable ? (costParams?.restaurant as Record<string, unknown> | undefined) : null),
+      const establishment = sectorTable ? (costParams?.restaurant as Record<string, unknown> | undefined) : null;
+      const ctxText = [contextText(ctx?.data as Record<string, unknown> | null, establishment),
         fileNotes ? `NOTES PAR FICHIER (contexte imposé) : ${fileNotes}` : ""].filter(Boolean).join("\n");
+      // Mémoire des lectures (C17) : seuls les paramètres qui changent la lecture d'une pièce entrent dans sa clé.
+      const keyParams = readingParams(ctx?.data as Record<string, unknown> | null, establishment);
       // Secteur avec table des sources : chaque document est lu pour les postes que SA nature peut renseigner (même déjà
       // lus ailleurs — c'est ce qui permet de recouper et de retenir la source qui fait foi). Les documents de
       // référence (bail, prévisionnel, contexte) ne sont pas lus comme des données du mois.
@@ -647,10 +616,18 @@ Deno.serve(async (req) => {
             // Restauration : en plus des postes, les repères qui servent à croiser les matières (coût théorique des
             // articles vendus, valeurs de stock, achats repris dans l'inventaire). Ils ne deviennent jamais des postes.
             const want = sectorTable ? [...catalogWant, ...materialAuxLines(known), ...salesAuxLines(known), ...chargesAuxLines(known)] : catalogWant;
-            const llmKey = await sha1(JSON.stringify({ v: 1, ids: want.map((l) => l.id), kind: known, ctx: ctxText, period, ...(sectorTable ? { facts: FACTS_VERSION } : {}) }));
-            const hit = cache.get(f.id)?.extract as LlmCache | null | undefined;
-            if (hit?.llm_key === llmKey && hit.llm && (!refreshSince || (hit.llm_at ?? "") >= refreshSince)) return hit.llm;
             const name = f.original_name ?? f.id;
+            const llmKey = await sha1(readingKeyText({ activity, lines: want, period, nature: natureFor(f), kind: known, params: keyParams,
+              piece: manualByName.get(name) ?? {}, facts: sectorTable ? FACTS_VERSION : null }));
+            const hit = cache.get(f.id)?.extract as LlmCache | null | undefined;
+            const fresh = !refreshSince || (hit?.llm_at ?? "") >= refreshSince;
+            if (hit?.llm && fresh && hit.llm_key === llmKey) return hit.llm;
+            // Lecture gardée sous l'ancienne clé (qui comprenait tout le contexte du dossier) et toujours valable : reprise
+            // et rangée sous la nouvelle clé, pour qu'une retouche du contexte ne la fasse plus relire.
+            if (hit?.llm && fresh && hit.llm_key === await sha1(JSON.stringify({ v: 1, ids: want.map((l) => l.id), kind: known, ctx: ctxText, period, ...(sectorTable ? { facts: FACTS_VERSION } : {}) }))) {
+              await admin.from("std_file_extracts").update({ extract: { ...hit, llm_key: llmKey } as LlmCache }).eq("file_id", f.id).eq("period", period).eq("fingerprint", fpOf(f));
+              return hit.llm;
+            }
             // Temps qu'il reste au passage : sous le minimum, la lecture attend le passage suivant (rien n'est perdu).
             const left = tStart + LLM_PHASE_END_MS - Date.now();
             if (left < LLM_MIN_START_MS) { deferred.push(name); return null; }
