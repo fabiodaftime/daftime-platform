@@ -26,9 +26,13 @@ on:
         description: "Slugs à déployer (séparés par des espaces)"
         required: true
 
-# Une exécution à la fois. Si GitHub annule une exécution en attente (fusions rapprochées), la suivante compare au
-# dernier déploiement réussi et reprend donc aussi les fonctions de l'exécution annulée.
-concurrency: { group: edge-functions, cancel-in-progress: false }
+# Un verrou par branche : le test d'une PR n'annule jamais un déploiement de main en attente (et une PR
+# relancée annule son propre test précédent). Sur main, une exécution à la fois ; si GitHub annule une
+# exécution en attente (fusions rapprochées), la suivante compare au dernier déploiement réussi et reprend
+# donc aussi les fonctions de l'exécution annulée.
+concurrency:
+  group: edge-functions-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
