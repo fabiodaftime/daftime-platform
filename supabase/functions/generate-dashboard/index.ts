@@ -10,6 +10,7 @@ import { feedbackGuidance, type FeedbackRow } from "../_shared/calls.ts";
 import { forbidClient, requireStaff } from "../_shared/guard.ts";
 import { callAnthropic, extractJson, MODELS } from "../_shared/anthropic.ts";
 import { insertVersion } from "../_shared/versioning.ts";
+import { busyMessage, engineTrace, generationFailure, standardizedMismatch, tokensOf, type AiCall } from "../_shared/generation.ts";
 import { renderDashboardWithFx, type DashPlan, type Metric, type Widget } from "../_shared/dashboardRender.ts";
 import { qualifyReading, reliabilityBrief, reportReliability } from "../_shared/reliability.ts";
 import type { AuditReview } from "../_shared/audit.ts";
@@ -378,6 +379,9 @@ Deno.serve(async (req) => {
       ? await admin.from("standardized_data").select("*").eq("id", body.standardized_data_id).maybeSingle()
       : await admin.from("standardized_data").select("*").eq("client_id", client_id).eq("period", period).eq("is_current", true).maybeSingle();
     if (!sd) return json({ error: "aucune donnée standardisée pour ce client/mois (lance d'abord standardize-data)" }, 404);
+    // C39 : des données fournies par identifiant doivent être celles de ce dossier et de ce mois.
+    const mismatch = standardizedMismatch(sd as { client_id?: string; period?: string }, client_id, period);
+    if (mismatch) return json({ error: mismatch.error }, mismatch.status);
 
     const { data: client } = await admin.from("clients")
       .select("name, currency, brand, dashboard_guidance, benchmarks, forced_widgets, cost_params, activity_types:activity_type_id(slug, config)").eq("id", client_id).maybeSingle();
@@ -533,6 +537,35 @@ Deno.serve(async (req) => {
     // Travail LOURD (2 passes IA + rendu + sauvegarde) — exécuté en TÂCHE DE FOND pour ne pas
     // dépasser le délai de la passerelle. La fonction répond tout de suite ; le cockpit recharge
     // dès que la nouvelle version apparaît en base.
+    // VERROU ET ÉTAT DE LA GÉNÉRATION : une seule génération à la fois par dossier et par mois (le verrou tombe seul au bout
+    // de 10 min). L'état (en cours, échouée avec sa cause, terminée) est écrit dans dashboard_generations, lu par le cockpit.
+    const engineVersion = ((sd.data as { meta?: { engine?: unknown } } | null)?.meta?.engine);
+    const { data: lock, error: lockErr } = await admin.rpc("start_dashboard_generation", {
+      _client_id: client_id, _period: period, _user_id: user.id, _standardized_data_id: sd.id,
+      _engine_version: typeof engineVersion === "string" ? engineVersion : null, _models: MODELS,
+    });
+    if (lockErr) return json({ error: `Suivi de la génération indisponible : ${lockErr.message}` }, 500);
+    const lk = lock as { ok?: boolean; id?: string; running?: { started_at: string; expires_at?: string } } | null;
+    if (!lk?.ok || !lk.id) return json({ error: lk?.running ? busyMessage(lk.running) : "Une génération de ce mois est déjà en cours.", running: lk?.running ?? null }, 409);
+    const generationId = lk.id;
+    const aiCalls: AiCall[] = [];
+    const finishGeneration = async (patch: Record<string, unknown>) => {
+      const { error } = await admin.from("dashboard_generations").update({ ...patch, ai_calls: aiCalls, finished_at: new Date().toISOString() }).eq("id", generationId);
+      if (error) console.error("dashboard_generations :", error.message);
+    };
+    // Appel IA tracé (passe, modèle, durée, jetons) : la trace est figée dans le rapport et dans l'état de la génération.
+    const ai = async (pass: string, opts: Parameters<typeof callAnthropic>[0]) => {
+      const t0 = Date.now();
+      try {
+        const r = await callAnthropic(opts);
+        aiCalls.push({ pass, model: opts.model, ok: true, ms: Date.now() - t0, ...tokensOf(r.usage) });
+        return r;
+      } catch (e) {
+        aiCalls.push({ pass, model: opts.model, ok: false, ms: Date.now() - t0 });
+        throw e;
+      }
+    };
+
     const produce = async () => {
       // Livrable à structure fixe : cascade CM (e-commerce) ou cascade restaurant (CA → matières → personnel → loyer).
       const restoReport = isRestaurantReport(rep);
@@ -563,7 +596,7 @@ Deno.serve(async (req) => {
           const ctrl = new AbortController(); const timer = setTimeout(() => ctrl.abort(), 30_000);
           let raw: string;
           try {
-            raw = (await callAnthropic({ model: MODELS.quality, max_tokens: 900, signal: ctrl.signal,
+            raw = (await ai("adaptation au dossier", { model: MODELS.quality, max_tokens: 900, signal: ctrl.signal,
               system: `${DOCTRINE}\nTu ADAPTES un rapport mensuel à structure fixe aux demandes d'un client. Tu choisis : (1) jusqu'à 5 indicateurs de tête (ids EXACTS de la liste), les plus demandés d'abord, en gardant ${restoReport ? "le résultat d'exploitation, le prime cost et la trésorerie" : "la marge après pub et la trésorerie"} si possible ; (2) les blocs optionnels utiles (ids EXACTS de la liste) ; (3) les demandes du client que les données ne permettent PAS encore de servir (demande courte + raison factuelle : donnée absente, source à brancher…). N'invente aucun id. Réponds UNIQUEMENT en JSON : {"kpis":["…"],"extras":["…"],"unmet":[{"demande":"…","raison":"…"}]}`,
               messages: [{ role: "user", content: `CONSIGNES DU CONSEILLER :\n${guidance.slice(0, 9000) || "—"}\n\nCONTEXTE DU DOSSIER :\n${ctxText || "—"}\n\nINDICATEURS DISPONIBLES (id — libellé) :\n${Object.entries(metrics).map(([id, m]) => `${id} — ${m.label}`).join("\n")}\n\nBLOCS OPTIONNELS DISPONIBLES :\n${extras.map((x) => `${x.id} — ${x.label}`).join("\n") || "aucun"}\n\nDÉJÀ PRÉSENT PAR DÉFAUT : ${voice.defaults}.` }] })).text;
           } finally { clearTimeout(timer); }
@@ -598,7 +631,7 @@ Deno.serve(async (req) => {
         const ctrl = new AbortController();
         const timer = setTimeout(() => ctrl.abort(), 80_000);
         let raw: string;
-        try { raw = (await callAnthropic({ model: MODELS.quality, system: PLAN_SYSTEM(activity), messages: composeMsg, max_tokens: 5000, temperature: 0.7, signal: ctrl.signal })).text; }
+        try { raw = (await ai("composition", { model: MODELS.quality, system: PLAN_SYSTEM(activity), messages: composeMsg, max_tokens: 5000, temperature: 0.7, signal: ctrl.signal })).text; }
         finally { clearTimeout(timer); }
         const parsed = extractJson<DashPlan>(raw);
         if (parsed && Array.isArray(parsed.pages) && parsed.pages.length) plan = parsed;
@@ -630,7 +663,7 @@ Deno.serve(async (req) => {
           const ctrl = new AbortController(); const timer = setTimeout(() => ctrl.abort(), 25_000);
           let raw: string;
           try {
-            raw = (await callAnthropic({ model: MODELS.fast, max_tokens: 800, signal: ctrl.signal,
+            raw = (await ai("3 points", { model: MODELS.fast, max_tokens: 800, signal: ctrl.signal,
               system: `${DOCTRINE}\nTu reformules les « 3 points du mois » d'un ${voice.advisor} : UNE ligne chacun (${restoReport ? "45" : "30"} mots max), tutoiement, direct, concret. Tu ne changes, n'ajoutes ni n'arrondis AUCUN chiffre (recopie-les à l'identique) et tu gardes l'ordre. Tu gardes le vocabulaire (${voice.keep}). Tu n'ajoutes AUCUNE recommandation ni conclusion absente du fait : c'est un constat, le conseiller recommandera. Réponds UNIQUEMENT en JSON : {"points":["…","…","…"]}`,
               messages: [{ role: "user", content: pointFacts.map((p, i) => `${i + 1}. ${p.text}`).join("\n") }] })).text;
           } finally { clearTimeout(timer); }
@@ -645,7 +678,7 @@ Deno.serve(async (req) => {
           const ctrl = new AbortController(); const timer = setTimeout(() => ctrl.abort(), 60_000);
           let raw: string;
           try {
-            raw = (await callAnthropic({ model: MODELS.quality, max_tokens: 1500, signal: ctrl.signal,
+            raw = (await ai("lectures", { model: MODELS.quality, max_tokens: 1500, signal: ctrl.signal,
               system: `${DOCTRINE}\nTu écris la LECTURE de chaque page d'un ${voice.report} (le rapport, ses graphes et « les 3 points du mois » existent déjà). Pour chaque page : 2 à 3 phrases, tutoiement, concret — le constat chiffré le plus important de la page, sa cause probable, et quoi regarder. N'invente AUCUN chiffre (uniquement ceux fournis), ne répète pas les 3 points mot pour mot. Si une rubrique FIABILITÉ DES CHIFFRES est fournie, applique ses règles. Réponds UNIQUEMENT en JSON : {"insights":[{"page":0,"text":"…","tone":"good|warn|info"}]}`,
               messages: [{ role: "user", content: `Client : ${client?.name ?? ""} — ${period}\nPAGES : ${readable.map((x) => `${x.i}. ${x.title}`).join(" · ")}\n\nCHIFFRES :\n${metricsText}${relBrief ? `\n\n${relBrief}` : ""}\n\nPONT D'ÉCARTS : ${bridgeText(mainBridge) || "—"}\nLES 3 POINTS : ${points.map((x) => x.text).join(" | ")}${cashForecast ? `\nTRÉSORERIE 13 SEMAINES : point bas ${fmtE(cashForecast.low.balance)} le ${cashForecast.low.date}${cashForecast.below_zero ? ` (sous zéro le ${cashForecast.below_zero})` : ""}` : ""}${guidance ? `\n\nCONSIGNES DU CONSEILLER (à respecter : angles, indicateurs et vocabulaire demandés) :\n${guidance.slice(0, 9000)}` : ""}${ctxText ? `\n\nCONTEXTE DU DOSSIER (enjeux, objectifs, points de vigilance — relie tes lectures à ces enjeux) :\n${ctxText}` : ""}${cashForecast?.oneoffs?.length ? `\nSORTIES PONCTUELLES NON RECONDUITES dans la projection : ${cashForecast.oneoffs.map((o) => `${o.counterparty} ${fmtE(o.amount)}`).join(", ")}` : ""}${paymentLevers ? `
 ARGENT AVANCÉ CE MOIS (fait) ET LEVIERS DE DÉCALAGE (hypothèse : +30 j de délai obtenus) : ${paymentLevers.items.map((i) => `${i.label} ${fmtE(i.monthly)} (${i.how} ; levier : ${i.lever})`).join(" ; ")} — gain total une fois ${fmtE(paymentLevers.total)}${paymentLevers.scenario ? `, point bas projeté ${fmtE(paymentLevers.scenario.low.balance)} le ${paymentLevers.scenario.low.date}` : ""}` : ""}${cashForecast?.plan ? `\nSCÉNARIO « ${cashForecast.plan.label} » : point bas ${fmtE(cashForecast.plan.low.balance)} le ${cashForecast.plan.low.date}` : ""}` }] })).text;
@@ -697,7 +730,9 @@ ARGENT AVANCÉ CE MOIS (fait) ET LEVIERS DE DÉCALAGE (hypothèse : +30 j de dé
         plan,
       );
       const clientData = { client: client?.name ?? "", period, currency: client?.currency ?? "EUR", activity, benchmarks: clientBench, sections, history, plan, theme, breakdowns, targets,
-        points, bridge: { vs_prev: bridgePrev, vs_avg3: bridgeAvg }, cash_forecast: cashForecast, payment_levers: paymentLevers, forecast, reliability, standard_plan: { pages: standardPages }, model: modelInfo, tailoring: { kpis: tailoring.kpis, extras: tailoring.extras } };
+        points, bridge: { vs_prev: bridgePrev, vs_avg3: bridgeAvg }, cash_forecast: cashForecast, payment_levers: paymentLevers, forecast, reliability, standard_plan: { pages: standardPages }, model: modelInfo, tailoring: { kpis: tailoring.kpis, extras: tailoring.extras },
+        // C40 : avec quel moteur, quelles données et quels modèles IA ce rapport a été fait.
+        engine: engineTrace({ sd, models: MODELS, aiCalls, generationId }) };
       const saved = await insertVersion(admin, "dashboards", { client_id, period }, {
         standardized_data_id: sd.id, html, data_json: clientData, status: "draft_ia", created_by: user.id,
       });
@@ -716,16 +751,23 @@ ARGENT AVANCÉ CE MOIS (fait) ET LEVIERS DE DÉCALAGE (hypothèse : +30 j de dé
       await admin.from("dashboard_status_history").insert({
         dashboard_id: saved.id, from_status: null, to_status: "draft_ia", changed_by: user.id, note: doctrinal ? "Généré (rapport doctrinal, textes IA)" : "Généré (composition IA + filets anti-vide/densité)",
       });
+      await finishGeneration({ status: "terminee", dashboard_id: saved.id, error: null });
       return saved;
     };
+    // Un échec laisse sa cause lisible en base (le cockpit l'affiche) : plus d'attente muette.
+    const run = () => produce().catch(async (e) => {
+      console.error("generate-dashboard (fond):", e);
+      await finishGeneration({ status: "echec", error: generationFailure(e) });
+      throw e;
+    });
 
     const ER = (globalThis as { EdgeRuntime?: { waitUntil?: (p: Promise<unknown>) => void } }).EdgeRuntime;
     if (ER && typeof ER.waitUntil === "function") {
-      ER.waitUntil(produce().catch((e) => console.error("generate-dashboard (fond):", e)));
-      return json({ status: "processing" });
+      ER.waitUntil(run().catch(() => undefined));
+      return json({ status: "processing", generation_id: generationId });
     }
-    const saved = await produce(); // fallback (dev local sans EdgeRuntime) : synchrone
-    return json({ ok: true, dashboard: saved });
+    const saved = await run(); // fallback (dev local sans EdgeRuntime) : synchrone
+    return json({ ok: true, dashboard: saved, generation_id: generationId });
   } catch (e) {
     console.error("generate-dashboard:", e);
     return json({ error: e instanceof Error ? e.message : String(e) }, 500);
