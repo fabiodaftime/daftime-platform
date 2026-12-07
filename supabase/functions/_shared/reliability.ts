@@ -144,7 +144,7 @@ export function qualifyReading(text: string, tone: string | undefined, rel: Reli
 
 // --- Pièces à demander au client -------------------------------------------------------------------------------------
 // Chaque montant fragile dit quelle pièce le justifierait. Le libellé et la note partent chez le client (liste des
-// données attendues, page de dépôt, relances) : vouvoiement, pas de tiret long, pas de vocabulaire d'audit.
+// données attendues, page de dépôt, relances) : tutoiement (comme toute la plateforme), pas de tiret long, pas de vocabulaire d'audit.
 
 export interface PieceAsk {
   key: string;
@@ -173,8 +173,8 @@ export function piecesToRequest(sdData: unknown, currency: string, review: Audit
   const of = /^[aeiouyhàâéèêîôû]/i.test(month) ? `d'${month}` : `de ${month}`; // « d'août », « de juillet »
   const text: Record<string, { label: string; note: string }> = {
     bank: { label: `Relevés bancaires de tous les comptes, du premier au dernier jour ${of}`, note: "Pour confirmer la trésorerie, aujourd'hui déclarée sans relevé complet." },
-    psp: { label: `Relevés des prestataires de paiement ${of} (Shopify Payments, PayPal, Stripe), avec les frais et les versements`, note: "Pour reprendre les frais réels et retrouver les versements sur vos comptes." },
-    cogs: { label: "Coût d'achat de chaque article vendu (export des produits avec leur coût, ou factures d'achat)", note: "Pour calculer vos marges sur les coûts réels plutôt que sur une estimation." },
+    psp: { label: `Relevés des prestataires de paiement ${of} (Shopify Payments, PayPal, Stripe), avec les frais et les versements`, note: "Pour reprendre les frais réels et retrouver les versements sur tes comptes." },
+    cogs: { label: "Coût d'achat de chaque article vendu (export des produits avec leur coût, ou factures d'achat)", note: "Pour calculer tes marges sur les coûts réels plutôt que sur une estimation." },
     inventory: { label: `Inventaire de fin de mois et factures fournisseurs ${of}`, note: "Pour calculer le coût matières réel plutôt qu'une estimation." },
     ads: { label: `Factures publicitaires ${of}${ads.length ? ` (${ads.join(", ")})` : ""}`, note: "Pour confirmer les dépenses publicitaires relevées sur les plateformes." },
   };

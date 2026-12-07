@@ -64,7 +64,7 @@ describe("données attendues", () => {
     expect(t).toContain("facultatif");
     expect(t).toContain("https://x.test/depot/abc");
     const m = reminderEmail({ ...input, n: 3 });
-    expect(m.subject).toBe("Dernier rappel : vos documents pour Le colvert");
+    expect(m.subject).toBe("Dernier rappel : tes documents pour Le colvert");
     expect(m.html).toContain("Inventaire &lt;fin&gt;");
     for (const s of [t, m.html, m.subject]) expect(s).not.toContain("—");
   });
