@@ -13,16 +13,25 @@ import { CURRENCIES } from '@/lib/currencies';
 
 type DashboardLayout = Database['public']['Enums']['dashboard_layout'];
 
+// Libellés génériques : les valeurs (stockées en base) gardent les anciens noms techniques, l'écran ne montre plus de
+// nom de société. Les tableaux sur mesure sont retirés du site (#119) : leurs types ne mènent plus qu'à la page « retiré ».
 const LAYOUT_OPTIONS: { value: DashboardLayout; label: string }[] = [
-  { value: 'cw_partners', label: 'CW Partners' },
-  { value: 'cwp_pl_2025', label: 'CWP P&L 2025 (accès séparé)' },
-  { value: 'bocuse', label: 'Bocuse' },
-  { value: 'nowmade', label: 'Nowmade (Investor Dashboard)' },
-  { value: 'prime_circle', label: 'Prime Circle Structuring' },
-  { value: 'prime_circle_agency', label: 'Prime Circle Agency' },
-  { value: 'digit', label: 'Digit - Prime Circle Group' },
-  { value: 'lle_education', label: 'LLE Education' },
-  { value: 'default', label: 'Default' },
+  { value: 'default', label: 'Standard' },
+  { value: 'cw_partners', label: 'Sur mesure · gestion (retiré)' },
+  { value: 'cwp_pl_2025', label: 'Sur mesure · compte de résultat annuel, accès séparé (retiré)' },
+  { value: 'bocuse', label: 'Sur mesure · restaurants (retiré)' },
+  { value: 'labarile', label: 'Sur mesure · suivi mensuel (retiré)' },
+  { value: 'richissime', label: 'Sur mesure · réel et prévisionnel (retiré)' },
+  { value: 'nowmade', label: 'Sur mesure · investisseurs (retiré)' },
+  { value: 'prime_circle_group', label: 'Sur mesure · groupe, consolidé (retiré)' },
+  { value: 'prime_circle', label: 'Sur mesure · groupe, filiale A (retiré)' },
+  { value: 'prime_circle_agency', label: 'Sur mesure · groupe, filiale B (retiré)' },
+  { value: 'digit', label: 'Sur mesure · groupe, filiale C (retiré)' },
+  { value: 'nexus_test', label: 'Sur mesure · holding, essai (retiré)' },
+  { value: 'hotel_x', label: 'Sur mesure · hôtellerie (retiré)' },
+  { value: 'skalis', label: 'Sur mesure · retraitement économique (retiré)' },
+  { value: 'ampfora', label: 'Sur mesure · autre (retiré)' },
+  { value: 'lle_education', label: 'Sur mesure · éducation (retiré)' },
 ];
 
 const CURRENCY_OPTIONS = CURRENCIES.map((c) => ({ value: c.code, label: c.label }));
@@ -175,7 +184,7 @@ export default function CompanyForm() {
                   id="name"
                   value={formData.name}
                   onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                  placeholder="Ex: CW Partners"
+                  placeholder="Ex. : Société Exemple"
                   required
                 />
               </div>
