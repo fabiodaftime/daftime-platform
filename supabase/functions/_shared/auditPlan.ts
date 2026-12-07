@@ -137,6 +137,72 @@ export const CONTROL_ROW: Record<string, string> = {
   bank_roll: "cash_end", cash: "cash_end",
 };
 
+/** Nature d'un recoupement : ce qu'il prouve vraiment.
+ *  croise : des sources indépendantes disent la même chose. interne : calcul refait à l'intérieur d'une même source
+ *  (la pièce se tient, mais rien d'autre ne la confirme). historique : face aux mois précédents. plausibilite : face
+ *  à une borne usuelle du métier, sans pièce en face. */
+export type CheckNature = "croise" | "interne" | "historique" | "plausibilite";
+/** what : ce que le contrôle compare. proves : ce qu'une concordance prouve, et ce qu'elle ne prouve pas. */
+export const NATURE_LABELS: Record<CheckNature, { label: string; hint: string; what: string; proves: string }> = {
+  croise: { label: "entre sources", hint: "Des sources indépendantes doivent dire la même chose : c'est le contrôle le plus fort.",
+    what: "Compare des sources indépendantes entre elles.", proves: "Des sources indépendantes disent la même chose." },
+  interne: { label: "cohérence d'une source", hint: "Calcul refait à l'intérieur d'une même source : il prouve qu'elle se tient, pas qu'une autre source la confirme.",
+    what: "Refait le calcul à l'intérieur d'une même source.", proves: "La source se tient ; aucune autre source ne la confirme." },
+  historique: { label: "face aux mois précédents", hint: "Comparé à ce qui a été lu les mois précédents : une variation s'explique, elle ne se corrige pas forcément.",
+    what: "Compare aux mois déjà lus.", proves: "Dans la lignée des mois précédents ; ce n'est pas une preuve par pièce." },
+  plausibilite: { label: "vraisemblance", hint: "Comparé à une borne usuelle du métier : aucune pièce en face, seulement un ordre de grandeur.",
+    what: "Compare à une borne usuelle du métier.", proves: "Ordre de grandeur plausible ; ce n'est pas une preuve par pièce." },
+};
+/** D'où vient chaque contrôle du moteur : sa nature, les familles de pièces qu'il lit (celles du mois sont retrouvées
+ *  par leur type) et les chiffres du mois qu'il met en jeu (à ouvrir pour agir sur un écart). */
+export const CONTROL_ORIGIN: Record<string, { nature: CheckNature; kinds: string[]; rows: string[] }> = {
+  // Ventes et encaissements
+  cash_in: { nature: "croise", kinds: ["pos", "bank"], rows: ["ca"] },
+  ca_sources: { nature: "croise", kinds: ["pos", "accounting", "bank"], rows: ["ca"] },
+  ticket: { nature: "historique", kinds: ["pos"], rows: ["covers", "ca"] },
+  sales_daily: { nature: "interne", kinds: ["pos", "pos_detail"], rows: ["ca", "gross_sales", "discounts", "comps", "service_charge"] },
+  sales_tenders: { nature: "interne", kinds: ["pos", "pos_detail"], rows: ["ca"] },
+  sales_cards: { nature: "croise", kinds: ["pos", "psp", "bank"], rows: ["payment_fees", "ca"] },
+  sales_cash: { nature: "croise", kinds: ["pos", "bank"], rows: ["ca"] },
+  sales_delivery: { nature: "croise", kinds: ["pos", "delivery", "bank"], rows: ["delivery_sales", "delivery_fees"] },
+  sales_reductions: { nature: "historique", kinds: ["pos"], rows: ["discounts", "comps"] },
+  psp_payouts: { nature: "croise", kinds: ["psp", "bank"], rows: ["payment_fees"] },
+  returns: { nature: "historique", kinds: [], rows: ["refunds", "gross_sales"] },
+  orders_3pl: { nature: "croise", kinds: [], rows: ["orders", "shipping_cost"] },
+  logistics: { nature: "croise", kinds: [], rows: ["shipping_cost", "orders"] },
+  vat: { nature: "croise", kinds: ["bank"], rows: ["ca"] },
+  // Achats, fournisseurs, stock
+  food_cost: { nature: "plausibilite", kinds: ["inventory", "purchases"], rows: ["food_cost", "ca"] },
+  materials_cross: { nature: "croise", kinds: ["pos_detail", "inventory", "purchases"], rows: ["food_cost"] },
+  purch_ledger: { nature: "interne", kinds: ["purchases"], rows: ["food_cost"] },
+  purch_bank: { nature: "croise", kinds: ["purchases", "bank"], rows: ["food_cost"] },
+  stock_count: { nature: "interne", kinds: ["inventory"], rows: ["food_cost"] },
+  cost_family: { nature: "croise", kinds: ["inventory", "purchases", "pos_detail"], rows: ["food_cost", "food_sales", "beverage_sales"] },
+  cogs_cov: { nature: "interne", kinds: [], rows: ["cogs"] },
+  // Personnel
+  payroll: { nature: "plausibilite", kinds: ["payroll"], rows: ["payroll", "ca"] },
+  pay_register: { nature: "interne", kinds: ["payroll"], rows: ["payroll"] },
+  pay_bank: { nature: "croise", kinds: ["payroll", "bank"], rows: ["payroll"] },
+  pay_total: { nature: "interne", kinds: ["payroll"], rows: ["payroll", "labor_hours"] },
+  // Charges fixes et frais généraux
+  rent: { nature: "historique", kinds: ["rent"], rows: ["rent"] },
+  rent_notice: { nature: "croise", kinds: ["rent", "bank"], rows: ["rent"] },
+  energy_bills: { nature: "croise", kinds: ["utilities", "bank"], rows: ["energy"] },
+  overheads: { nature: "interne", kinds: ["purchases"], rows: ["other_opex", "marketing"] },
+  fixed_debits: { nature: "historique", kinds: ["bank"], rows: [] },
+  // Trésorerie et banque
+  cash: { nature: "interne", kinds: ["bank"], rows: ["cash_start", "cash_end"] },
+  debits: { nature: "interne", kinds: ["bank"], rows: [] },
+  carte_flux: { nature: "interne", kinds: ["bank"], rows: [] },
+  bank_roll: { nature: "interne", kinds: ["bank"], rows: ["cash_start", "cash_end"] },
+  bank_transfers: { nature: "interne", kinds: ["bank"], rows: [] },
+  bank_receipts: { nature: "croise", kinds: ["bank", "pos"], rows: ["ca"] },
+  bank_unusual: { nature: "croise", kinds: ["bank", "purchases"], rows: [] },
+  // Revue d'ensemble
+  history: { nature: "historique", kinds: [], rows: [] },
+  cash_bridge: { nature: "croise", kinds: ["bank", "pos", "psp", "delivery", "purchases", "payroll"], rows: ["cash_end", "cash_start"] },
+};
+
 /** Couverture du mois par cycle : tests passés, en écart, non contrôlables, et tests non réalisés faute de pièce. */
 export function auditCoverage(controls: Control[], notCovered: NotCovered[] = [], conclusion?: AuditConclusion | null): AuditCoverage {
   const cycles = CYCLE_ORDER.map((cycle) => {

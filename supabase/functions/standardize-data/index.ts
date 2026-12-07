@@ -251,7 +251,7 @@ Deno.serve(async (req) => {
         const m = Number(patch.materiality);
         if (patch.materiality == null || !(m > 0)) delete month.materiality; else month.materiality = m;
       }
-      for (const part of ["posts", "analytics"] as const) {
+      for (const part of ["posts", "analytics", "checks"] as const) {
         const p = patch[part];
         if (!p || typeof p !== "object") continue;
         const cur2 = { ...((month[part] as Record<string, unknown>) ?? {}) };
