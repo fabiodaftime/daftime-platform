@@ -41,6 +41,52 @@ function checkStop(data: { stop_reason?: string; stop_details?: { category?: str
   if (data.stop_reason === "refusal") throw new Error(`Anthropic refus (${data.stop_details?.category ?? "sans catégorie"})`);
 }
 
+// ── REPRISE APRÈS SURCHARGE ET DÉLAI ──────────────────────────────────────────────────────────────
+// 429 (trop de requêtes), 529 (service surchargé), 500 / 503 (incident passager) : nouvel essai après le délai
+// « Retry-After » (ou 2 s puis 6 s), deux fois au plus, jamais au-delà du délai maximal de l'appel (`signal`).
+// Toute autre erreur (400, 401…) remonte tout de suite : réessayer ne la corrigerait pas.
+export const RETRY_STATUSES = new Set([429, 500, 503, 529]);
+export class AnthropicError extends Error {
+  constructor(public status: number, raw: string) { super(`Anthropic ${status}: ${raw.slice(0, 500)}`); }
+}
+/** Attente avant un nouvel essai : « Retry-After » en secondes s'il est donné, sinon 2 s puis 6 s ; 20 s au plus. */
+export function overloadDelay(header: string | null, attempt: number): number {
+  const s = Number(header);
+  return Math.min(20, isFinite(s) && s > 0 ? s : attempt === 0 ? 2 : 6) * 1000;
+}
+const sleep = (ms: number, signal?: AbortSignal) => new Promise<void>((ok, ko) => {
+  if (signal?.aborted) return ko(signal.reason ?? new DOMException("délai dépassé", "TimeoutError"));
+  const t = setTimeout(() => { signal?.removeEventListener("abort", stop); ok(); }, ms);
+  const stop = () => { clearTimeout(t); ko(signal!.reason ?? new DOMException("délai dépassé", "TimeoutError")); };
+  signal?.addEventListener("abort", stop, { once: true });
+});
+/** Appel de l'API Messages avec reprise après surcharge. Renvoie la réponse JSON. */
+export async function postMessages(body: Record<string, unknown>, signal?: AbortSignal, tries = 2): Promise<Record<string, unknown>> {
+  if (!ANTHROPIC_API_KEY) throw new Error("ANTHROPIC_API_KEY manquante — la définir via `supabase secrets set ANTHROPIC_API_KEY=...`");
+  for (let attempt = 0; ; attempt++) {
+    const resp = await fetch("https://api.anthropic.com/v1/messages", {
+      method: "POST",
+      headers: { "x-api-key": ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+      body: JSON.stringify(body),
+      signal,
+    });
+    const raw = await resp.text();
+    if (resp.ok) return JSON.parse(raw);
+    if (!RETRY_STATUSES.has(resp.status) || attempt >= tries) throw new AnthropicError(resp.status, raw);
+    console.warn(`Anthropic ${resp.status} : nouvel essai (${attempt + 1}/${tries})`);
+    await sleep(overloadDelay(resp.headers.get("retry-after"), attempt), signal);
+  }
+}
+/** Motif d'échec d'un appel, en mots simples : il est montré au conseiller (« fichiers non lus »). */
+export function aiFailureReason(e: unknown): string {
+  const name = (e as { name?: string } | null)?.name;
+  if (name === "TimeoutError" || name === "AbortError") return "délai dépassé";
+  if (e instanceof AnthropicError) return RETRY_STATUSES.has(e.status) ? "service de l'IA surchargé" : `erreur du service de l'IA (${e.status})`;
+  const msg = e instanceof Error ? e.message : String(e);
+  if (/refus/i.test(msg)) return "lecture refusée par l'IA";
+  return "erreur de lecture";
+}
+
 export interface AnthropicMessage {
   role: "user" | "assistant";
   content: string | unknown[]; // texte simple, ou blocs (image/document/text) pour le multimodal
@@ -55,32 +101,17 @@ export async function callAnthropic(opts: {
   effort?: Effort;
   signal?: AbortSignal;
 }): Promise<{ text: string; usage: unknown }> {
-  if (!ANTHROPIC_API_KEY) {
-    throw new Error("ANTHROPIC_API_KEY manquante — la définir via `supabase secrets set ANTHROPIC_API_KEY=...`");
-  }
-  const resp = await fetch("https://api.anthropic.com/v1/messages", {
-    method: "POST",
-    headers: {
-      "x-api-key": ANTHROPIC_API_KEY,
-      "anthropic-version": "2023-06-01",
-      "content-type": "application/json",
-    },
-    body: JSON.stringify({
-      model: opts.model,
-      ...modelParams(opts.model, opts.max_tokens ?? 4096, opts.effort),
-      // `temperature` n'est pas envoyé : refusé par les modèles récents. Paramètre conservé pour compat.
-      system: opts.system,
-      messages: opts.messages,
-    }),
-    signal: opts.signal,
-  });
-  const raw = await resp.text();
-  if (!resp.ok) throw new Error(`Anthropic ${resp.status}: ${raw}`);
-  const data = JSON.parse(raw);
+  const data = await postMessages({
+    model: opts.model,
+    ...modelParams(opts.model, opts.max_tokens ?? 4096, opts.effort),
+    // `temperature` n'est pas envoyé : refusé par les modèles récents. Paramètre conservé pour compat.
+    system: opts.system,
+    messages: opts.messages,
+  }, opts.signal) as { content?: unknown[]; usage?: unknown; stop_reason?: string };
   checkStop(data);
-  const text = (data.content ?? [])
-    .filter((b: { type: string }) => b.type === "text")
-    .map((b: { text: string }) => b.text)
+  const text = ((data.content ?? []) as { type: string; text: string }[])
+    .filter((b) => b.type === "text")
+    .map((b) => b.text)
     .join("");
   return { text, usage: data.usage };
 }
@@ -97,28 +128,19 @@ export async function callAnthropicTool<T = Record<string, unknown>>(opts: {
   effort?: Effort;
   signal?: AbortSignal;
 }): Promise<{ input: T | null; usage: unknown }> {
-  if (!ANTHROPIC_API_KEY) throw new Error("ANTHROPIC_API_KEY manquante");
   const forced = !refusesForcedTool(opts.model);
-  const resp = await fetch("https://api.anthropic.com/v1/messages", {
-    method: "POST",
-    headers: { "x-api-key": ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-    body: JSON.stringify({
-      model: opts.model,
-      ...modelParams(opts.model, opts.max_tokens ?? 1500, opts.effort),
-      system: forced ? opts.system : `${opts.system}\n\nRéponds UNIQUEMENT en appelant l'outil « ${opts.tool.name} » (un seul appel, aucun texte).`,
-      messages: opts.messages,
-      tools: [opts.tool],
-      tool_choice: forced ? { type: "tool", name: opts.tool.name } : { type: "auto" },
-    }),
-    signal: opts.signal,
-  });
-  const raw = await resp.text();
-  if (!resp.ok) throw new Error(`Anthropic ${resp.status}: ${raw}`);
-  const data = JSON.parse(raw);
+  const data = await postMessages({
+    model: opts.model,
+    ...modelParams(opts.model, opts.max_tokens ?? 1500, opts.effort),
+    system: forced ? opts.system : `${opts.system}\n\nRéponds UNIQUEMENT en appelant l'outil « ${opts.tool.name} » (un seul appel, aucun texte).`,
+    messages: opts.messages,
+    tools: [opts.tool],
+    tool_choice: forced ? { type: "tool", name: opts.tool.name } : { type: "auto" },
+  }, opts.signal) as { content?: { type: string; name?: string; input?: unknown; text?: string }[]; usage?: unknown; stop_reason?: string };
   checkStop(data);
-  const block = (data.content ?? []).find((b: { type: string; name?: string }) => b.type === "tool_use" && b.name === opts.tool.name);
+  const block = (data.content ?? []).find((b) => b.type === "tool_use" && b.name === opts.tool.name);
   if (block) return { input: (block.input ?? null) as T | null, usage: data.usage };
-  const text = (data.content ?? []).filter((b: { type: string }) => b.type === "text").map((b: { text: string }) => b.text).join("");
+  const text = (data.content ?? []).filter((b) => b.type === "text").map((b) => b.text ?? "").join("");
   try { return { input: extractJson<T>(text), usage: data.usage }; } catch { return { input: null, usage: data.usage }; }
 }
 
@@ -128,26 +150,17 @@ export async function callAnthropicTool<T = Record<string, unknown>>(opts: {
 export async function callAnthropicSearch(opts: {
   model: string; system: string; user: string; max_uses?: number; max_tokens?: number; signal?: AbortSignal;
 }): Promise<{ text: string; sources: { url: string; title: string }[]; usage: unknown }> {
-  if (!ANTHROPIC_API_KEY) throw new Error("ANTHROPIC_API_KEY manquante");
   const messages: AnthropicMessage[] = [{ role: "user", content: opts.user }];
   const sources = new Map<string, string>();
   let text = "", usage: unknown = null;
   for (let turn = 0; turn < 4; turn++) {
-    const resp = await fetch("https://api.anthropic.com/v1/messages", {
-      method: "POST",
-      headers: { "x-api-key": ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-      body: JSON.stringify({
-        model: opts.model,
-        ...modelParams(opts.model, opts.max_tokens ?? 4000),
-        system: opts.system,
-        messages,
-        tools: [{ type: "web_search_20260209", name: "web_search", max_uses: opts.max_uses ?? 4 }],
-      }),
-      signal: opts.signal,
-    });
-    const raw = await resp.text();
-    if (!resp.ok) throw new Error(`Anthropic ${resp.status}: ${raw}`);
-    const data = JSON.parse(raw);
+    const data = await postMessages({
+      model: opts.model,
+      ...modelParams(opts.model, opts.max_tokens ?? 4000),
+      system: opts.system,
+      messages,
+      tools: [{ type: "web_search_20260209", name: "web_search", max_uses: opts.max_uses ?? 4 }],
+    }, opts.signal) as { content?: unknown[]; usage?: unknown; stop_reason?: string };
     checkStop(data);
     usage = data.usage;
     for (const b of (data.content ?? []) as { type: string; text?: string; content?: unknown }[]) {
@@ -157,7 +170,7 @@ export async function callAnthropicSearch(opts: {
         for (const r of b.content as { type?: string; url?: string; title?: string }[]) if (r?.type === "web_search_result" && r.url) sources.set(r.url, r.title ?? r.url);
     }
     if (data.stop_reason !== "pause_turn") break;
-    messages.push({ role: "assistant", content: data.content });
+    messages.push({ role: "assistant", content: data.content ?? [] });
   }
   return { text, sources: [...sources].map(([url, title]) => ({ url, title })), usage };
 }

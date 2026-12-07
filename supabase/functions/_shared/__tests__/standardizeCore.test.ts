@@ -111,4 +111,13 @@ describe("finalisation et tri des absences", () => {
     const f = (out.data.flags as { id: string; label: string }[]).find((x) => x.id === "_skipped")!;
     expect(f.label).toBe("Fichiers non lus (2) — contenu introuvable : a.csv, b.csv.");
   });
+  it("une pièce dont la lecture par l'IA a échoué est nommée dans le mois, avec son motif (audit C15)", () => {
+    const m = mergeParsed([], new Map(), labelOf, "EUR");
+    const out = finalize({ tpl: TPL, activity: "ecommerce", currency: "EUR", period: AUG, entity: null, merged: m, llmExtracts: [], factor: { EUR: 1 }, fxSource: "test",
+      skipped: [{ name: "z.pdf", reason: "lecture par l'IA impossible (délai de 90 s dépassé)" }] });
+    expect((out.data.meta as { unread?: unknown }).unread).toEqual([{ file: "z.pdf", reason: "lecture par l'IA impossible (délai de 90 s dépassé)" }]);
+    const f = (out.data.flags as { id: string; severity: string; label: string }[]).find((x) => x.id === "_skipped")!;
+    expect(f.severity).toBe("warn");
+    expect(f.label).toContain("z.pdf");
+  });
 });

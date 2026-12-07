@@ -593,6 +593,8 @@ export function finalize(inp: FinalizeInput): { data: Record<string, unknown>; m
   data.meta = { ...(data.meta ?? {}), fx: { reporting: currency, source: inp.fxSource, factor: inp.factor },
     classification: m.kept.map((e) => ({ parser: e.parser, file: e.file, role: e.role, effRole: m.effRoleOf(e), revenueCandidate: e.revenueCandidate ?? null, note: e.note })),
     ...(table ? { documents: inp.llmExtracts.map((e) => ({ file: e.file, kind: e.kind ?? null, type: e.type, lines: Object.keys(e.values) })) } : {}),
+    // Pièces du mois restées sans lecture (contenu absent, lecture par l'IA impossible…) : le mois le dit, pièce par pièce.
+    ...(inp.skipped.length ? { unread: inp.skipped.map((d) => ({ file: d.name, reason: d.reason })) } : {}),
     sources_count: m.kept.length + inp.llmExtracts.length, period: inp.period, currency, entity: inp.entity, gaps,
     validation: { ok: blocking.length === 0, blocking }, ...(completeness ? { completeness } : {}) };
 

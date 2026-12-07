@@ -56,6 +56,8 @@ export function QualityCheck({ data, period, prevMonths, decisions, activity, fi
   const drifts = prevMonths[0] ? monthDrift(rows, prevRows, { ca: typeof ca === 'number' ? ca : null }) : [];
   const history = prevMonths.slice(0, 3).map((m) => ({ period: m.period, byId: new Map(rowsOf(m.data).map((r) => [r.id, r.value])) })).reverse();
   const documents = (data?.meta?.documents ?? []) as { file: string; kind?: string | null; lines?: string[] }[];
+  const unread = (data?.meta?.unread ?? []) as { file: string; reason: string }[];
+  const unreadOf = new Map(unread.map((u) => [u.file, u.reason]));
 
   const score = reliability?.score ?? null;
   const ready = qcVerdict(data).ready; // même verdict que le fil du mois du dossier
@@ -64,6 +66,7 @@ export function QualityCheck({ data, period, prevMonths, decisions, activity, fi
   if (gaps) todo.push(<span key="g">{gaps} contrôle{gaps > 1 ? 's' : ''} en écart (détail plus bas)</span>);
   if (score != null && score < 90) todo.push(<span key="s">fiabilité sous 90{reliability?.missing?.length ? <> : il manque {reliability.missing.join(', ')}</> : ''}</span>);
   if (blocking.length) todo.push(<span key="b">points bloquants : {blocking.join(' · ')}</span>);
+  if (unread.length) todo.push(<span key="u">{unread.length} pièce{unread.length > 1 ? 's' : ''} non lue{unread.length > 1 ? 's' : ''} : {unread.map((u) => `${u.file} (${u.reason})`).join(' · ')} — relance la lecture</span>);
 
   return (
     <div className="space-y-5">
@@ -180,7 +183,9 @@ export function QualityCheck({ data, period, prevMonths, decisions, activity, fi
               <div key={i} className="px-5 py-1.5 text-xs flex flex-wrap items-center gap-x-3 gap-y-1">
                 <span className="font-medium">{d.file}</span>
                 <span className={`px-1.5 py-0.5 rounded-full ${isDocKind(d.kind) && d.kind !== 'other' ? 'bg-primary/10 text-primary' : 'bg-warn/[0.07] text-warn'}`}>{isDocKind(d.kind) && d.kind !== 'other' ? KIND_LABELS[d.kind as DocKind] : 'Nature non déterminée'}</span>
-                <span className="text-muted-foreground">{d.lines?.length ? `${d.lines.length} poste${d.lines.length > 1 ? 's' : ''} : ${d.lines.join(', ')}` : 'aucun poste trouvé pour ce mois'}</span>
+                {unreadOf.has(d.file)
+                  ? <span className="text-warn">non lu : {unreadOf.get(d.file)}</span>
+                  : <span className="text-muted-foreground">{d.lines?.length ? `${d.lines.length} poste${d.lines.length > 1 ? 's' : ''} : ${d.lines.join(', ')}` : 'aucun poste trouvé pour ce mois'}</span>}
               </div>
             ))}
           </div>

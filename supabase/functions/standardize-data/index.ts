@@ -13,7 +13,7 @@
 
 import { corsHeaders, json } from "../_shared/cors.ts";
 import { forbidClient, requireStaff } from "../_shared/guard.ts";
-import { callAnthropic, callAnthropicTool, extractJson, MODELS, type AnthropicMessage } from "../_shared/anthropic.ts";
+import { aiFailureReason, callAnthropic, callAnthropicTool, extractJson, MODELS, type AnthropicMessage } from "../_shared/anthropic.ts";
 import { insertVersion, poorerStandardized } from "../_shared/versioning.ts";
 import { setKeys, writeContext } from "../_shared/contextWrite.ts";
 import { MISSING_CONTENT, readClientFiles, readOneFile, filesToContentBlocks, type FileItem } from "../_shared/readFiles.ts";
@@ -53,6 +53,15 @@ const ENGINE_VERSION = "2026-12-06.2"; // heures de service estimées (jours × 
 const PARSE_BUDGET_MS = 800;
 // Temps RÉEL par appel pour les téléchargements (limite edge ~150 s, agrégation + IA à garder derrière).
 const WALL_BUDGET_MS = 45_000;
+// LECTURE IA PAR PIÈCE, encadrée (audit de production C15, C16) : la fonction est coupée vers 150 s.
+//  - une lecture a au plus LLM_CALL_MAX_MS (journal du 7 déc. 2026 : 20 s en moyenne, 68 s au plus) ;
+//  - aucune lecture ne se termine après LLM_PHASE_END_MS (calcul du mois et enregistrement derrière) ;
+//  - une lecture qui n'a plus le temps de démarrer, ou coupée par la fin du passage, est reprise au passage suivant
+//    (réponse « partial », le front relance ; les lectures faites sont en cache) ;
+//  - une lecture qui échoue (délai plein, surcharge persistante, réponse vide) rejoint les « fichiers non lus ».
+const LLM_CALL_MAX_MS = 90_000;
+const LLM_PHASE_END_MS = 130_000;
+const LLM_MIN_START_MS = 30_000;
 
 // Repères métier par type d'activité (chemin générique, activités sans catalogue).
 const ACTIVITY_GUIDE: Record<string, string> = {
@@ -202,7 +211,8 @@ async function registerFacts(admin: Admin, client_id: string, period: string, pa
 type CacheRow = { file_id: string; fingerprint: string; status: "parsed" | "llm" | "skipped"; extract: ParsedExtract | null; reason: string | null };
 // Lecture par l'IA mise en cache sur la ligne « llm » du fichier : mêmes fichier, nature, postes demandés et
 // contexte → même lecture. Une décision prise dans l'Audit ne fait donc pas relire (ni bouger) les autres chiffres.
-type LlmCache = { llm_key?: string; llm?: FileExtract };
+// llm_at : date de la lecture (une relecture demandée en plusieurs passages garde celles déjà refaites).
+type LlmCache = { llm_key?: string; llm?: FileExtract; llm_at?: string };
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
@@ -216,6 +226,12 @@ Deno.serve(async (req) => {
     const client_id: string | undefined = body.client_id;
     const period: string | undefined = body.period;
     const filesPeriod: string = body.files_period ?? period;
+    // Relecture demandée (« Relire avec l'IA ») : les lectures IA faites depuis le début de cette relecture sont gardées,
+    // les autres refaites. Le début est l'heure du serveur au premier passage, renvoyée au front avec chaque réponse
+    // « partial » et repassée aux suivants (refresh_since).
+    const refreshSince: string | null = body.refresh !== true ? null
+      : typeof body.refresh_since === "string" && /^\d{4}-\d{2}-\d{2}T/.test(body.refresh_since) ? body.refresh_since : new Date(tStart).toISOString();
+    const partialOf = (o: Record<string, unknown>) => json({ ok: true, partial: true, ...o, ...(refreshSince ? { refresh_since: refreshSince } : {}) });
     if (!client_id || !period) return json({ error: "client_id et period (YYYY-MM-01) requis" }, 400);
     const forbidden = await forbidClient(guard, client_id); if (forbidden) return forbidden;
 
@@ -440,7 +456,7 @@ Deno.serve(async (req) => {
         cache.set(f.id, row);
       }
       if (pending.length || toPrepare.length) {
-        return json({ ok: true, partial: true, total: files.length, done: cache.size, pending, needs_preparation: toPrepare });
+        return partialOf({ total: files.length, done: cache.size, pending, needs_preparation: toPrepare });
       }
 
       // 3) AGRÉGATION déterministe + onboarding.
@@ -548,7 +564,7 @@ Deno.serve(async (req) => {
             // Nouvelles règles → le relevé doit être relu (empreinte bancaire changée) : on rend la main au front.
             if (split.auto.length) {
               const bankNames = files.filter((f) => isBank(cache.get(f.id)?.extract)).map((f) => f.original_name ?? f.id);
-              return json({ ok: true, partial: true, total: files.length, done: files.length - bankNames.length, pending: bankNames,
+              return partialOf({ total: files.length, done: files.length - bankNames.length, pending: bankNames,
                 step: `Débits qualifiés par l'IA : ${split.auto.length}`, auto_rules: split.auto.length });
             }
           }
@@ -622,6 +638,8 @@ Deno.serve(async (req) => {
         },
       });
       type ToolOut = { source_type?: string; doc_kind?: string; currency?: string; period_covered?: string; fields?: { id: string; value: number | null; provenance: string }[] };
+      const deferred: string[] = [];                          // reprises au passage suivant (temps du passage écoulé)
+      const aiFailed: { name: string; reason: string }[] = []; // lecture impossible : signalées comme fichiers non lus
       const llmExtracts: FileExtract[] = (readable.length && (sectorTable || missingIds.length))
         ? (await mapLimit(readable, 3, async (f) => {
             const catalogWant = linesFor(f); const known = kindOf(f);
@@ -631,22 +649,31 @@ Deno.serve(async (req) => {
             const want = sectorTable ? [...catalogWant, ...materialAuxLines(known), ...salesAuxLines(known), ...chargesAuxLines(known)] : catalogWant;
             const llmKey = await sha1(JSON.stringify({ v: 1, ids: want.map((l) => l.id), kind: known, ctx: ctxText, period, ...(sectorTable ? { facts: FACTS_VERSION } : {}) }));
             const hit = cache.get(f.id)?.extract as LlmCache | null | undefined;
-            if (body.refresh !== true && hit?.llm_key === llmKey && hit.llm) return hit.llm;
+            if (hit?.llm_key === llmKey && hit.llm && (!refreshSince || (hit.llm_at ?? "") >= refreshSince)) return hit.llm;
+            const name = f.original_name ?? f.id;
+            // Temps qu'il reste au passage : sous le minimum, la lecture attend le passage suivant (rien n'est perdu).
+            const left = tStart + LLM_PHASE_END_MS - Date.now();
+            if (left < LLM_MIN_START_MS) { deferred.push(name); return null; }
+            const cap = Math.min(LLM_CALL_MAX_MS, left);
             const r = await readOneFile(admin, f, { allowEdgeXlsx: false });
-            if ("kind" in r || r.item.kind === "skipped") return null;
+            // Pièce introuvable ou illisible au moment de la lecture : dite, jamais tue.
+            if ("kind" in r) { aiFailed.push({ name, reason: r.reason }); return null; }
+            if (r.item.kind === "skipped") { aiFailed.push({ name, reason: r.item.reason }); return null; }
             const doc: FileItem = r.item;
             // Pièce en tableau : ses lignes (jours de vente, terminal, plateformes) sont lues ici, sans IA, et gardées
-            // pour le programme d'audit. Si l'IA ne répond pas ou ne retient rien, la pièce reste lue pour l'audit
-            // (rien n'est alors mis en cache : la lecture par l'IA sera retentée la fois suivante).
+            // pour le programme d'audit. Si l'IA ne répond pas, la pièce reste lue pour l'audit mais rejoint les fichiers
+            // non lus (rien n'est alors mis en cache : la lecture par l'IA sera retentée la fois suivante).
             const factsOf = (k: DocKind | null) => (sectorTable && doc.kind === "text" ? pieceFacts(k, doc.content) : null);
             const factsOnly = (): FileExtract | null => { const facts = factsOf(known);
               return facts ? { file: doc.name, type: "other", values: {}, sources: {}, ...(known ? { kind: known } : {}), facts } : null; };
+            const failed = (reason: string) => { aiFailed.push({ name, reason: `lecture par l'IA impossible (${reason})` }); return factsOnly(); };
             const content: unknown[] = [...filesToContentBlocks([doc]), { type: "text", text: `Classe ce fichier et renseigne UNIQUEMENT les postes présents pour ${period.slice(0, 7)}, via l'outil.` }];
             try {
               const askKind = !!sectorTable && (!known || known === "other");
               const { input } = await callAnthropicTool<ToolOut>({ model: MODELS.fast, system: PERFILE_SYSTEM(activity, want, ctxText, period, natureFor(f)),
-                messages: [{ role: "user", content } as AnthropicMessage], tool: extractTool(want.map((l) => l.id), askKind), max_tokens: sectorTable ? 3000 : 1500 });
-              if (!input) return factsOnly();
+                messages: [{ role: "user", content } as AnthropicMessage], tool: extractTool(want.map((l) => l.id), askKind), max_tokens: sectorTable ? 3000 : 1500,
+                signal: AbortSignal.timeout(cap) });
+              if (!input) return failed("réponse vide");
               const values: Record<string, number> = {}; const sources: Record<string, string> = {};
               for (const x of input.fields ?? []) {
                 if (typeof x.value === "number" && isFinite(x.value) && x.provenance && x.provenance.trim())
@@ -664,11 +691,23 @@ Deno.serve(async (req) => {
               }
               const facts = factsOf(kind ?? null);
               const ex = { file: doc.name, type: (input.source_type ?? "other") as FileExtract["type"], currency: input.currency, values, sources, ...(kind ? { kind } : {}), ...(facts ? { facts } : {}) } as FileExtract;
-              await admin.from("std_file_extracts").update({ extract: { llm_key: llmKey, llm: ex } as LlmCache }).eq("file_id", f.id).eq("period", period).eq("fingerprint", fpOf(f));
+              await admin.from("std_file_extracts").update({ extract: { llm_key: llmKey, llm: ex, llm_at: new Date().toISOString() } as LlmCache }).eq("file_id", f.id).eq("period", period).eq("fingerprint", fpOf(f));
               return ex;
-            } catch (e) { console.warn("lecture par fichier :", doc.name, e instanceof Error ? e.message : String(e)); return factsOnly(); }
+            } catch (e) {
+              const reason = aiFailureReason(e);
+              console.warn("lecture par fichier :", doc.name, reason, e instanceof Error ? e.message : String(e));
+              // Coupée par la fin du passage (et non par le délai maximal d'une lecture) : reprise au passage suivant.
+              if (reason === "délai dépassé" && cap < LLM_CALL_MAX_MS) { deferred.push(name); return null; }
+              return failed(reason === "délai dépassé" ? `délai de ${LLM_CALL_MAX_MS / 1000} s dépassé` : reason);
+            }
           })).filter((x): x is FileExtract => !!x)
         : [];
+      // Lectures renvoyées au passage suivant : rien n'est calculé ni enregistré, le front relance (lectures faites en cache).
+      if (deferred.length) {
+        return partialOf({ total: files.length, done: files.length - deferred.length, pending: deferred,
+          step: `Lecture par l'IA : ${deferred.length} pièce${deferred.length > 1 ? "s" : ""} restante${deferred.length > 1 ? "s" : ""}` });
+      }
+      skipped.push(...aiFailed);
 
       // 5) FINALISATION (calcul, contrôles, tri des absences) et 6) CONTRÔLES CROISÉS : _shared/monthCore.ts, sans IA ni base,
       // rejoué tel quel par les cas de test restauration. Comparés au mois précédent standardisé.
@@ -796,7 +835,9 @@ Deno.serve(async (req) => {
       const ctxBlock = { type: "text", text: `CONTEXTE CLIENT:\n${JSON.stringify(ctx?.data ?? {}, null, 2)}\n\nFICHIERS DU MOIS (${docs.length}) :` };
       const fileBlocks = docs.length ? filesToContentBlocks(docs) : [{ type: "text", text: "(aucun fichier déposé pour ce mois)" }];
       const content: unknown[] = [ctxBlock, ...fileBlocks, { type: "text", text: "Produis maintenant le JSON standardisé selon les règles." }];
-      const res = await callAnthropic({ model: MODELS.fast, system: SYSTEM(activity, guide), messages: [{ role: "user", content } as AnthropicMessage], max_tokens: 8000 });
+      // Délai maximal sous la coupure de la fonction : une réponse d'erreur claire plutôt qu'une coupure muette.
+      const res = await callAnthropic({ model: MODELS.fast, system: SYSTEM(activity, guide), messages: [{ role: "user", content } as AnthropicMessage], max_tokens: 8000,
+        signal: AbortSignal.timeout(Math.max(LLM_MIN_START_MS, tStart + LLM_PHASE_END_MS - Date.now())) });
       usage = res.usage;
       const parsed = extractJson<{ data?: unknown; missing_items?: unknown[] }>(res.text);
       dataToSave = parsed.data ?? {};
