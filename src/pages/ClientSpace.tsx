@@ -23,7 +23,6 @@ import { ConnectorsPanel } from '@/components/generic/ConnectorsPanel';
 import { AppLoading } from '@/components/layout/AppLoading';
 import { CountUp, GrowBar, Item, PageFade, Reveal, Shimmer, Stagger, motion } from '@/components/motion';
 import { currentPeriod, shiftPeriod, periodLabel, logActivity } from '@/lib/genericApi';
-import { legacyDashboardRoute } from '@/lib/staff';
 import { ADVISOR } from '@/lib/config';
 
 const BUCKET = 'client-files';
@@ -261,7 +260,6 @@ export default function ClientSpace() {
   const isStaff = (roles ?? []).some((r: { role: string }) => STAFF_ROLES.includes(r.role));
   const navigate = useNavigate();
   const location = useLocation();
-  const [, setLegacyRedirecting] = useState(false);
 
   // ?tab=connexions : retour d'une connexion faite hors de la page (caisse Foodics).
   const [tab, setTab] = useState<TabKey>(() => (new URLSearchParams(window.location.search).get('tab') === 'connexions' ? 'connexions' : 'accueil'));
@@ -303,15 +301,10 @@ export default function ClientSpace() {
 
   const loadClient = useCallback(async () => {
     const { data, error: clientErr } = await supabase.from('clients' as any)
-      .select('id, name, currency, logo_url, legacy_company_id, activity_types:activity_type_id(slug, config), advisor:advisor_id(name, email, whatsapp, photo_url, booking_url)')
+      .select('id, name, currency, logo_url, activity_types:activity_type_id(slug, config), advisor:advisor_id(name, email, whatsapp, photo_url, booking_url)')
       .eq('id', id).maybeSingle();
-    const legacyId = (data as { legacy_company_id?: string | null } | null)?.legacy_company_id;
-    if (legacyId) {
-      setLegacyRedirecting(true);
-      const { data: co } = await supabase.from('companies').select('layout_type').eq('id', legacyId).maybeSingle();
-      navigate(legacyDashboardRoute((co as { layout_type?: string } | null)?.layout_type, legacyId), { replace: true });
-      return;
-    }
+    // Les anciens tableaux de bord sur mesure ont été retirés du site (7 déc. 2026) : un dossier rattaché à une ancienne
+    // société s'ouvre comme les autres, au lieu de renvoyer vers une page qui n'existe plus.
     // Sans ce repli, un dossier introuvable (ou une erreur réseau) laissait l'écran de chargement tourner sans fin.
     if (clientErr || !data) { setClientMissing(true); return; }
     setClient(data);
