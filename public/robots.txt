@@ -1,14 +1,20 @@
-User-agent: Googlebot
-Allow: /
-
-User-agent: Bingbot
-Allow: /
-
-User-agent: Twitterbot
-Allow: /
-
-User-agent: facebookexternalhit
-Allow: /
+# Daftime Advisory — seules les pages publiques sont à explorer et indexer :
+# landings, pages légales, dépôt de documents (et ce qu'il faut pour les afficher : scripts, images de partage).
+# Tout le reste (connexion, espace équipe, espace client, anciens tableaux) n'est pas à indexer.
+# La règle la plus précise l'emporte : chaque « Allow » ci-dessous passe devant « Disallow: / ».
 
 User-agent: *
-Allow: /
+Allow: /portugal
+Allow: /hong-kong
+Allow: /restauration
+Allow: /consultation-ecommerce
+Allow: /ecommerce
+Allow: /mentions-legales
+Allow: /confidentialite
+Allow: /depot/
+Allow: /assets/
+Allow: /og-
+Allow: /favicon
+Allow: /logos/
+Allow: /consultation/
+Disallow: /
