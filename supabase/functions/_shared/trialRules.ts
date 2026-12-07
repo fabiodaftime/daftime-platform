@@ -68,10 +68,18 @@ export function leadEmails(lead: LeadLike): string[] {
   return [...new Set([lead.email, ...(lead.alt_emails ?? [])].filter(Boolean).map((e) => String(e).trim().toLowerCase()))];
 }
 
-/** Nom de fichier sûr pour un chemin de stockage (pas de dossier caché dans le nom). */
+/**
+ * Nom de fichier sûr pour un chemin de stockage : pas de dossier caché dans le nom, et seulement les caractères que le
+ * stockage Supabase accepte dans une clé (lettres et chiffres ASCII, espace et ! - . * ' ( ) & $ @ = ; : + ,).
+ * Les accents sont retirés (« Relevé » → « Releve ») : une clé accentuée est refusée (« Invalid key ») et l'envoi échouait.
+ * Le nom d'origine reste lisible ailleurs (files.original_name).
+ */
 export function safeFileName(name: string): string {
-  // eslint-disable-next-line no-control-regex -- caractères de contrôle retirés du nom de fichier
-  const n = name.replace(/[\\/]+/g, "-").replace(/[\u0000-\u001f]/g, "").trim();
+  const n = name.normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    // eslint-disable-next-line no-control-regex -- caractères de contrôle retirés du nom de fichier
+    .replace(/[\\/]+/g, "-").replace(/[\u0000-\u001f]/g, "")
+    .replace(/[^\w!\-.*'() &$@=;:+,]/g, "-")
+    .trim();
   return n.replace(/^\.+/, "") || "document";
 }
 

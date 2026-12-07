@@ -49,5 +49,8 @@ describe("dossier essai : règles", () => {
     expect(freeSlug("", [])).toBe("prospect");
     expect(safeFileName("../ventes/octobre.xlsx")).toBe("-ventes-octobre.xlsx");
     expect(safeFileName("..")).toBe("document");
+    expect(safeFileName("Relevé d’octobre (2).PDF")).toBe("Releve d-octobre (2).PDF");
+    expect(safeFileName("IMG_0001.HEIC")).toBe("IMG_0001.HEIC");
+    expect(safeFileName("caisse 香港.xlsx")).toBe("caisse --.xlsx");
   });
 });

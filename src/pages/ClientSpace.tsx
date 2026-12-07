@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button';
 import {
   ChevronLeft, ChevronRight, UploadCloud, Activity, FileText, Clock, LayoutDashboard, FolderOpen,
   MessageCircle, Send, FileBarChart2, ArrowRight, ArrowUpRight, Mail, Phone, Sunrise, Waypoints, Sparkles, CheckCircle2, Eye, PlugZap,
+  AlertCircle, Circle, MinusCircle, XCircle,
 } from 'lucide-react';
 import { FlowMapView } from '@/components/flows/FlowMapView';
 import type { FlowMap } from '../../supabase/functions/_shared/flowMap';
@@ -24,9 +25,16 @@ import { ConnectorsPanel } from '@/components/generic/ConnectorsPanel';
 import { AppLoading } from '@/components/layout/AppLoading';
 import { CountUp, GrowBar, Item, PageFade, Reveal, Shimmer, Stagger, motion } from '@/components/motion';
 import { currentPeriod, shiftPeriod, periodLabel, logActivity } from '@/lib/genericApi';
+import { freeFileName, isMissing, type DocStatus } from '../../supabase/functions/_shared/docRequests';
+import { safeFileName } from '../../supabase/functions/_shared/trialRules';
 import { ADVISOR } from '@/lib/config';
 
 const BUCKET = 'client-files';
+// Pièces demandées au dossier (phase 59), lisibles par le client depuis la phase 66, avec leur état.
+type DocReq = { id: string; grp: string | null; label: string; note: string | null; required: boolean; status: DocStatus; redo_reason: string | null };
+// Un fichier déjà envoyé : colonnes choisies une à une (la note interne de l'équipe, doc_note, n'est pas lue ici).
+type SentFile = { id: string; original_name: string | null; storage_path: string | null; created_at: string | null; doc_role: string | null };
+type UploadResult = { name: string; stored?: string; ok: boolean };
 const STAFF_ROLES = ['admin', 'manager', 'collaborateur', 'super_admin'];
 
 type TabKey = 'accueil' | 'quotidien' | 'dashboard' | 'flux' | 'documents' | 'connexions' | 'assistant' | 'activity';
@@ -268,7 +276,9 @@ export default function ClientSpace() {
   const [docPeriod, setDocPeriod] = useState(shiftPeriod(currentPeriod(), -1));
   const [dash, setDash] = useState<any>(null);
   const [dashLoaded, setDashLoaded] = useState(false);
-  const [files, setFiles] = useState<any[]>([]);
+  const [files, setFiles] = useState<SentFile[]>([]);
+  const [docReqs, setDocReqs] = useState<DocReq[]>([]);
+  const [results, setResults] = useState<UploadResult[]>([]);
   const [activity, setActivity] = useState<any[]>([]);
   const [hasDaily, setHasDaily] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -315,7 +325,10 @@ export default function ClientSpace() {
     setAvailablePeriods(periods); setPeriodsLoaded(true);
     if (periods.length) {
       setPeriod((p) => (periods.includes(p) ? p : periods[0]));
-      setDocPeriod(shiftPeriod(periods[0], 1));
+      // Mois des pièces à déposer : celui qui suit le dernier rapport, mais jamais le mois en cours ni un mois à venir
+      // (un rapport publié pour le mois en cours faisait proposer le mois suivant).
+      const next = shiftPeriod(periods[0], 1), lastClosed = shiftPeriod(currentPeriod(), -1);
+      setDocPeriod(next < lastClosed ? next : lastClosed);
       let seen: string | null = null;
       try { seen = localStorage.getItem(`daftime_lastseen_${id}`); } catch { /* stockage indisponible */ }
       setHasNew(seen !== periods[0]);
@@ -335,9 +348,16 @@ export default function ClientSpace() {
   }, [id, period]);
 
   const loadFiles = useCallback(async () => {
-    const { data } = await supabase.from('files' as any).select('*').eq('client_id', id).eq('period', docPeriod).order('created_at', { ascending: false });
-    setFiles((data as any[]) ?? []);
+    const { data } = await supabase.from('files' as any).select('id, original_name, storage_path, created_at, doc_role')
+      .eq('client_id', id).eq('period', docPeriod).order('created_at', { ascending: false });
+    setFiles(((data as unknown as SentFile[] | null) ?? []));
   }, [id, docPeriod]);
+
+  const loadDocReqs = useCallback(async () => {
+    const { data } = await supabase.from('client_doc_requests' as any).select('id, grp, label, note, required, status, redo_reason')
+      .eq('client_id', id).order('position').order('created_at');
+    setDocReqs(((data as unknown as DocReq[] | null) ?? []));
+  }, [id]);
 
   const loadActivity = useCallback(async () => {
     const { data } = await supabase.from('activity_log' as any).select('*').eq('client_id', id).order('created_at', { ascending: false }).limit(20);
@@ -366,6 +386,7 @@ export default function ClientSpace() {
   useEffect(() => { loadClient(); loadAvailable(); loadActivity(); loadTrend(); loadFlowMap(); loadDaily(); }, [loadClient, loadAvailable, loadActivity, loadTrend, loadFlowMap, loadDaily]);
   useEffect(() => { loadDashboard(); }, [loadDashboard]);
   useEffect(() => { loadFiles(); }, [loadFiles]);
+  useEffect(() => { loadDocReqs(); }, [loadDocReqs]);
 
   useEffect(() => {
     const latest = availablePeriods[0];
@@ -375,23 +396,42 @@ export default function ClientSpace() {
     }
   }, [tab, period, availablePeriods, id]);
 
-  const upload = async (fileList: FileList) => {
-    setBusy(true); setError(null); setSent(false);
-    try {
-      for (const f of Array.from(fileList)) {
-        const path = `${id}/${docPeriod}/${f.name}`;
-        const up = await supabase.storage.from(BUCKET).upload(path, f, { upsert: true, contentType: f.type || undefined });
-        if (up.error) throw up.error;
+  // Envoi fichier par fichier : un échec n'arrête pas les suivants, et chaque fichier dit s'il est passé.
+  // Un nom déjà pris dans le mois (deuxième « IMG_0001.jpg ») reçoit « (2) » : le stockage refuse d'écraser un fichier.
+  // `forReq` : dépôt fait depuis une pièce demandée, qui passe alors « reçue ».
+  const upload = async (fileList: FileList, forReq?: DocReq) => {
+    setBusy(true); setError(null); setSent(false); setResults([]);
+    const out: UploadResult[] = [];
+    const taken = new Set(files.map((f) => String(f.storage_path ?? '').split('/').pop() ?? '').filter(Boolean));
+    for (const f of Array.from(fileList)) {
+      let stored = freeFileName(safeFileName(f.name), taken);
+      let ok = false;
+      for (let attempt = 0; attempt < 4 && !ok; attempt++) {
+        const path = `${id}/${docPeriod}/${stored}`;
+        const up = await supabase.storage.from(BUCKET).upload(path, f, { upsert: false, contentType: f.type || undefined });
+        if (up.error) {
+          // Déjà pris (envoi d'un autre appareil entre-temps) : nom suivant ; toute autre erreur : on passe au fichier suivant.
+          if (/exist|duplicate|409/i.test(`${up.error.message} ${(up.error as { statusCode?: string }).statusCode ?? ''}`)) { taken.add(stored); stored = freeFileName(safeFileName(f.name), taken); continue; }
+          console.error('upload', f.name, up.error);
+          break;
+        }
         const ins = await supabase.from('files' as any).insert({ client_id: id, period: docPeriod, original_name: f.name, storage_path: path, status: 'uploaded', uploaded_by: user?.id ?? null });
-        if (ins.error) throw ins.error; // sinon « Envoyé » s'affichait alors que ton conseiller ne voit pas le fichier
-        await logActivity(id!, 'file_uploaded', { entity_type: 'file', metadata: { name: f.name, period: docPeriod } });
+        if (ins.error) { console.error('upload files', f.name, ins.error); break; } // sinon le fichier serait invisible pour ton conseiller
+        taken.add(stored); ok = true;
+        await logActivity(id!, 'file_uploaded', { entity_type: 'file', metadata: { name: f.name, period: docPeriod, ...(forReq ? { request: forReq.label } : {}) } });
       }
-      await Promise.all([loadFiles(), loadActivity()]);
-      setSent(true);
-    } catch (e) {
-      console.error('upload', e);
-      setError(`L'envoi n'est pas passé. Réessaie, ou envoie le fichier directement à ${client?.advisor?.name ?? ADVISOR.name}.`);
-    } finally { setBusy(false); }
+      out.push({ name: f.name, stored: ok && stored !== safeFileName(f.name) ? stored : undefined, ok });
+    }
+    if (forReq && out.some((r) => r.ok)) {
+      const { error: markErr } = await supabase.rpc('client_mark_doc_received' as never, { _request_id: forReq.id } as never);
+      if (markErr) console.error('client_mark_doc_received', markErr);
+    }
+    await Promise.all([loadFiles(), loadActivity(), loadDocReqs()]);
+    setResults(out);
+    const failed = out.filter((r) => !r.ok).length;
+    if (failed) setError(`${failed === out.length ? (out.length > 1 ? "Aucun fichier n'est passé" : "Le fichier n'est pas passé") : `${failed} fichier${failed > 1 ? 's ne sont' : " n'est"} pas passé${failed > 1 ? 's' : ''}`}. Réessaie, ou envoie-${failed > 1 ? 'les' : 'le'} directement à ${client?.advisor?.name ?? ADVISOR.name}.`);
+    else setSent(true);
+    setBusy(false);
   };
 
   const dj = dash?.data_json;
@@ -463,6 +503,10 @@ export default function ClientSpace() {
   // Pièces du mois à déposer (catalogue du secteur) : un restaurant n'a pas de boutique en ligne à brancher.
   const sectorDocs = isResto ? (((client as any)?.activity_types?.config?.documents ?? []) as unknown[]).filter((d): d is string => typeof d === 'string') : [];
   const noReportYet = periodsLoaded && availablePeriods.length === 0;
+  // Pièces demandées au dossier (hors « pas disponible ») : remplacent la liste générique du secteur quand il y en a.
+  const askedDocs = docReqs.filter((r) => r.status !== 'non_dispo');
+  const askedMissing = askedDocs.filter(isMissing);
+  const showChecklist = askedDocs.length > 0 || sectorDocs.length > 0;
   const hero = kpis[0], rest = kpis.slice(1);
   // Accueil : la tendance dès deux mois publiés, et la cascade du mois affiché à côté (seule s'il n'y a qu'un mois).
   const hasTrend = series.filter((x) => x.values.ca != null).length >= 2;
@@ -700,7 +744,7 @@ export default function ClientSpace() {
                 </select>
               </label>
             </Head>
-            <div className={`grid gap-5 items-start xl:grid-cols-2 ${sectorDocs.length > 0 ? 'min-[1900px]:grid-cols-3' : 'max-w-[1800px]'}`}>
+            <div className={`grid gap-5 items-start xl:grid-cols-2 ${showChecklist ? 'min-[1900px]:grid-cols-3' : 'max-w-[1800px]'}`}>
               <section className="surface p-5 sm:p-6 min-w-0">
                 <span className="eyebrow">Déposer</span>
                 <h2 className="font-semibold mt-1">Tes fichiers de {periodLabel(docPeriod).toLowerCase()}</h2>
@@ -713,10 +757,49 @@ export default function ClientSpace() {
                     <span className="text-xs text-muted-foreground">PDF, Excel, export de caisse, photo : tous les formats passent. Plusieurs fichiers à la fois, c'est possible.</span>
                   </span>
                 </label>
-                {sent && <motion.div initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} className="mt-3 text-sm text-[hsl(var(--good))] inline-flex items-center gap-1.5"><CheckCircle2 className="w-4 h-4" /> Envoyé à {advisorName}.</motion.div>}
+                {results.length > 0 && (
+                  <ul className="mt-3 space-y-1 text-sm" aria-live="polite">
+                    {results.map((r, i) => (
+                      <li key={`${r.name}-${i}`} className={`flex items-start gap-1.5 ${r.ok ? 'text-[hsl(var(--good))]' : 'text-destructive'}`}>
+                        {r.ok ? <CheckCircle2 className="w-4 h-4 mt-0.5 shrink-0" /> : <XCircle className="w-4 h-4 mt-0.5 shrink-0" />}
+                        <span className="min-w-0 break-words">{r.name}{r.ok ? (r.stored ? ` : envoyé sous le nom « ${r.stored} »` : ' : envoyé') : " : pas passé"}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {sent && <motion.div initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} className="mt-2 text-sm text-[hsl(var(--good))] inline-flex items-center gap-1.5"><CheckCircle2 className="w-4 h-4" /> {results.length > 1 ? 'Tout est' : 'C\'est'} bien arrivé chez {advisorName}.</motion.div>}
               </section>
 
-              {sectorDocs.length > 0 && (
+              {askedDocs.length > 0 ? (
+                <section className="surface p-5 sm:p-6 min-w-0">
+                  <span className="eyebrow">Ce qu'on attend de toi</span>
+                  <h2 className="font-semibold mt-1">{askedMissing.length ? `${askedMissing.length} pièce${askedMissing.length > 1 ? 's' : ''} à envoyer` : 'Tout est arrivé, merci'}</h2>
+                  <ul className="mt-4 space-y-2">
+                    {askedDocs.map((r) => (
+                      <li key={r.id} className={`flex items-start gap-2.5 text-sm rounded-lg border px-3 py-2.5 ${r.status === 'a_refaire' ? 'border-rose-200 bg-rose-50/60' : 'bg-background'}`}>
+                        {r.status === 'recu' ? <CheckCircle2 className="w-4 h-4 mt-0.5 shrink-0 text-[hsl(var(--good))]" aria-hidden />
+                          : r.status === 'a_refaire' ? <AlertCircle className="w-4 h-4 mt-0.5 shrink-0 text-rose-600" aria-hidden />
+                          : <Circle className="w-4 h-4 mt-0.5 shrink-0 text-muted-foreground/60" aria-hidden />}
+                        <span className="min-w-0 flex-1">
+                          <span className={r.status === 'recu' ? 'text-muted-foreground' : 'font-medium'}>{r.label}</span>
+                          {!r.required && isMissing(r) && <span className="text-muted-foreground"> (si tu l'as)</span>}
+                          <span className="block text-xs text-muted-foreground">
+                            {r.status === 'recu' ? 'Reçue' : r.status === 'a_refaire' ? <span className="text-rose-700">À renvoyer{r.redo_reason ? ` : ${r.redo_reason}` : ''}</span> : (r.note || (r.required ? 'Attendue' : 'Facultative'))}
+                          </span>
+                        </span>
+                        {isMissing(r) && (
+                          <label className={`shrink-0 inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-medium cursor-pointer hover:bg-muted ${busy ? 'opacity-50 pointer-events-none' : ''}`}>
+                            <input type="file" multiple disabled={busy} className="sr-only" aria-label={`Envoyer ${r.label}`}
+                              onChange={(e) => { if (e.target.files?.length) upload(e.target.files, r); e.currentTarget.value = ''; }} />
+                            <UploadCloud className="w-3.5 h-3.5" aria-hidden /> Envoyer
+                          </label>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="text-xs text-muted-foreground mt-3">Le bouton « Envoyer » d'une pièce la coche dès qu'elle est partie. Un doute sur ce qu'il faut ? Écris à {advisorName}.</p>
+                </section>
+              ) : sectorDocs.length > 0 && (
                 <section className="surface p-5 sm:p-6 min-w-0">
                   <span className="eyebrow">Chaque mois</span>
                   <h2 className="font-semibold mt-1">Les pièces dont on a besoin</h2>
@@ -731,15 +814,18 @@ export default function ClientSpace() {
                 </section>
               )}
 
-              <section className={`surface p-5 sm:p-6 min-w-0 ${sectorDocs.length > 0 ? 'xl:col-span-2 min-[1900px]:col-span-1' : ''}`}>
+              <section className={`surface p-5 sm:p-6 min-w-0 ${showChecklist ? 'xl:col-span-2 min-[1900px]:col-span-1' : ''}`}>
                 <span className="eyebrow">Déjà envoyés</span>
                 <h2 className="font-semibold mt-1">{files.length > 0 ? `${files.length} fichier${files.length > 1 ? 's' : ''} pour ${periodLabel(docPeriod).toLowerCase()}` : `Rien pour ${periodLabel(docPeriod).toLowerCase()}, pour l'instant`}</h2>
                 {files.length > 0 ? (
                   <ul className="mt-4 divide-y rounded-lg border">
                     {files.map((f) => (
                       <li key={f.id} className="text-sm flex items-center gap-2.5 px-3 py-2.5">
-                        <CheckCircle2 className="w-4 h-4 shrink-0 text-[hsl(var(--good))]" />
+                        {f.doc_role === 'ignore'
+                          ? <MinusCircle className="w-4 h-4 shrink-0 text-muted-foreground" aria-label="Reçu, pas retenu" />
+                          : <CheckCircle2 className="w-4 h-4 shrink-0 text-[hsl(var(--good))]" aria-label="Reçu" />}
                         <span className="truncate flex-1 min-w-0">{f.original_name}</span>
+                        {f.doc_role === 'ignore' && <span className="text-xs text-muted-foreground shrink-0">pas retenu pour le rapport</span>}
                         {f.created_at && <span className="text-xs text-muted-foreground font-mono shrink-0">{new Date(f.created_at).toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' })}</span>}
                       </li>
                     ))}

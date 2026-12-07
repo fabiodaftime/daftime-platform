@@ -13,7 +13,7 @@ const suggestions = () => supabase.from('client_doc_suggestions' as any);
 
 export type { DocStatus };
 /** Une donnée attendue telle que lue en base (avec sa provenance une fois reçue). */
-export type DocRequest = BaseRequest & { position: number; received_at: string | null; received_via: 'lien' | 'equipe' | 'auto' | null };
+export type DocRequest = BaseRequest & { position: number; received_at: string | null; received_via: 'lien' | 'espace' | 'equipe' | 'auto' | null };
 export type UploadLink = {
   client_id: string; token: string; created_at: string; revoked_at: string | null; last_upload_at: string | null;
   contact_name: string | null; contact_email: string | null; contact_phone: string | null;
@@ -21,11 +21,11 @@ export type UploadLink = {
 };
 export type LeadContact = { id: string; name: string | null; email: string | null; phone: string | null; alt_emails?: string[] | null };
 
-export const STATUS_LABEL: Record<DocStatus, string> = { attendu: 'Attendu', recu: 'Reçu', non_dispo: 'Pas disponible' };
+export const STATUS_LABEL: Record<DocStatus, string> = { attendu: 'Attendu', recu: 'Reçu', a_refaire: 'À refaire', non_dispo: 'Pas disponible' };
 export const depotUrl = (token: string) => `${window.location.origin}/depot/${token}`;
 
 export async function loadRequests(clientId: string): Promise<DocRequest[]> {
-  const { data, error } = await requests().select('id, grp, label, note, required, status, kinds, received_at, received_via, position')
+  const { data, error } = await requests().select('id, grp, label, note, required, status, kinds, received_at, received_via, position, redo_reason')
     .eq('client_id', clientId).order('position').order('created_at');
   if (error) throw error;
   return (data as any[]) ?? [];
@@ -66,7 +66,7 @@ export async function addAsks(clientId: string, asks: { label: string; note: str
   const { error } = await requests().insert(fresh.map((a) => ({ client_id: clientId, label: a.label, note: a.note, required: true, status: 'attendu', position: position++, grp: ASK_GROUP, kinds: [] })));
   if (error) throw error;
 }
-export async function updateRequest(id: string, patch: Partial<Pick<DocRequest, 'status' | 'required' | 'label' | 'note' | 'received_via'>>): Promise<void> {
+export async function updateRequest(id: string, patch: Partial<Pick<DocRequest, 'status' | 'required' | 'label' | 'note' | 'received_via' | 'redo_reason'>>): Promise<void> {
   const { error } = await requests().update(patch).eq('id', id);
   if (error) throw error;
 }

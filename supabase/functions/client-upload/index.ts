@@ -5,14 +5,14 @@
 // choisi ici (dossier/mois/nom), sans écrasement.
 //
 // Body { action: 'info', token }
-//   → { ok, name, items: [{ id, grp, label, note, required, status }] }
+//   → { ok, name, items: [{ id, grp, label, note, required, status, redo_reason }] }   (status a_refaire : phase 66)
 // Body { action: 'start', token, files: [{ name, size, type, item_id? }] }
 //   → { ok, uploads: [{ index, url, path }] }
 // Body { action: 'complete', token, files: [{ path, name, item_id? }] }
 //   → { ok, received }        fichiers inscrits au dossier ; l'élément choisi passe « reçu »
 
 import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
-import { extOf, freeFileName, postponeAfterUpload, UPLOAD_EXTENSIONS, UPLOAD_MAX_BYTES, UPLOAD_MAX_FILES } from "../_shared/docRequests.ts";
+import { extOf, freeFileName, postponeAfterUpload, RECEIVABLE, UPLOAD_EXTENSIONS, UPLOAD_MAX_BYTES, UPLOAD_MAX_FILES } from "../_shared/docRequests.ts";
 import { safeFileName, trialPeriod } from "../_shared/trialRules.ts";
 
 const BUCKET = "client-files";
@@ -47,7 +47,7 @@ Deno.serve(async (req) => {
     const period = trialPeriod();
 
     if (body.action === "info") {
-      const { data: items } = await admin.from("client_doc_requests").select("id, grp, label, note, required, status")
+      const { data: items } = await admin.from("client_doc_requests").select("id, grp, label, note, required, status, redo_reason")
         .eq("client_id", client_id).order("position").order("created_at");
       return json({ ok: true, name: link.clients?.name ?? "", items: items ?? [] });
     }
@@ -102,7 +102,7 @@ Deno.serve(async (req) => {
         if (item && itemIds.has(item)) ticked.add(item);
       }
       if (ticked.size) {
-        await admin.from("client_doc_requests").update({ status: "recu", received_via: "lien" }).in("id", [...ticked]).eq("status", "attendu");
+        await admin.from("client_doc_requests").update({ status: "recu", received_via: "lien", redo_reason: null }).in("id", [...ticked]).in("status", RECEIVABLE);
       }
       if (received) {
         await admin.from("client_upload_links").update({

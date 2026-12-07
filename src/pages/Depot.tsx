@@ -5,14 +5,14 @@
 // Visuel v2 (charte) : même barre du haut que la plateforme, colonne calée à gauche.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
-import { CheckCircle2, Circle, FileUp, Loader2, X } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Circle, FileUp, Loader2, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import daftimeLogo from '@/assets/daftime-logo-trans.png';
 import { useV2Theme } from '@/components/layout/theme';
-import { UPLOAD_EXTENSIONS, UPLOAD_MAX_BYTES, UPLOAD_MAX_FILES, extOf } from '../../supabase/functions/_shared/docRequests';
+import { UPLOAD_EXTENSIONS, UPLOAD_MAX_BYTES, UPLOAD_MAX_FILES, extOf, isMissing, type DocStatus } from '../../supabase/functions/_shared/docRequests';
 
 const FN_URL = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/client-upload`;
-type Item = { id: string; grp: string | null; label: string; note: string | null; required: boolean; status: 'attendu' | 'recu' | 'non_dispo' };
+type Item = { id: string; grp: string | null; label: string; note: string | null; required: boolean; status: DocStatus; redo_reason?: string | null };
 type Pending = { file: File; item: string; progress: number; state: 'attente' | 'envoi' | 'ok' | 'erreur' };
 
 async function call<T>(body: unknown): Promise<T & { error?: string }> {
@@ -101,9 +101,9 @@ export default function Depot() {
     setSending(false);
   };
 
-  const missing = (items ?? []).filter((i) => i.status === 'attendu');
+  const missing = (items ?? []).filter(isMissing);
   const required = (items ?? []).filter((i) => i.required);
-  const requiredDone = required.filter((i) => i.status !== 'attendu').length;
+  const requiredDone = required.filter((i) => !isMissing(i)).length;
 
   return (
     <div className="v2 min-h-screen">
@@ -140,10 +140,13 @@ export default function Depot() {
                 <ul className="space-y-2">
                   {items.filter((i) => i.status !== 'non_dispo').map((i) => (
                     <li key={i.id} className="flex items-start gap-2.5 text-sm">
-                      {i.status === 'recu' ? <CheckCircle2 className="w-4 h-4 mt-0.5 shrink-0 text-[hsl(var(--good))]" /> : <Circle className="w-4 h-4 mt-0.5 shrink-0 text-muted-foreground/60" />}
+                      {i.status === 'recu' ? <CheckCircle2 className="w-4 h-4 mt-0.5 shrink-0 text-[hsl(var(--good))]" />
+                        : i.status === 'a_refaire' ? <AlertCircle className="w-4 h-4 mt-0.5 shrink-0 text-rose-600" />
+                        : <Circle className="w-4 h-4 mt-0.5 shrink-0 text-muted-foreground/60" />}
                       <span className={i.status === 'recu' ? 'text-muted-foreground line-through decoration-muted-foreground/40' : ''}>
                         <span className="font-medium">{i.label}</span>{!i.required && i.status === 'attendu' && <span className="text-muted-foreground"> (si tu l'as)</span>}
-                        {i.note && i.status === 'attendu' && <span className="block text-xs text-muted-foreground">{i.note}</span>}
+                        {i.status === 'a_refaire' && <span className="block text-xs text-rose-700">À renvoyer{i.redo_reason ? ` : ${i.redo_reason}` : ''}</span>}
+                        {i.note && isMissing(i) && <span className="block text-xs text-muted-foreground">{i.note}</span>}
                       </span>
                     </li>
                   ))}
