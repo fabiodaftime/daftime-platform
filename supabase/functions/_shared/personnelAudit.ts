@@ -106,6 +106,10 @@ export function personnelAudit(inp: PersonnelAuditInput): { controls: Control[];
       let found = sum2(debits.filter((d) => d.used).map((d) => d.amount));
       if (found === 0) for (const c of casual) { const d = debits.find((x) => !x.used && Math.abs(x.amount - c.amount) < 0.5 && Math.abs(Date.parse(x.date) - Date.parse(c.date)) <= 3 * 86400000); if (d) { d.used = true; found += d.amount; } }
       if (agrees(found, casualTot, 0.01, t)) parts.push(`extras ${money(casualTot)} retrouvés en banque (${casual.length} paiement${casual.length > 1 ? "s" : ""})`);
+      // Aucun paiement d'extra retrouvé, ni par son libellé ni par son montant (C32) : payés en espèces ou depuis un autre
+      // compte, le test ne conclut pas ; il ne compte pas tout le montant en écart.
+      else if (found === 0) { notes.push(`Extras ${money(casualTot)} au registre : aucun paiement retrouvé en banque, ni par son libellé ni par son montant (espèces ou autre compte). Ce test ne conclut pas pour eux`);
+        miss("Extras payés retrouvés en banque", "les justificatifs de paiement des extras (reçus signés en espèces, ou relevé du compte qui les paie)"); }
       else { gap += found - casualTot; issues.push(`Extras : ${money(casualTot)} au registre, ${money(found)} en banque (${signed(found - casualTot)})`);
         actions.push(found < casualTot ? "Extras payés en espèces ou depuis un autre compte : demande le justificatif de paiement." : "Des extras sont payés sans figurer au registre : demande les feuilles d'heures."); }
     }
@@ -127,8 +131,13 @@ export function personnelAudit(inp: PersonnelAuditInput): { controls: Control[];
       else if (B > 0 && small(B, expected)) parts.unshift(`Salaires nets ${money(expected)} payés en banque à ${money(Math.abs(B - expected))} près (${n} virement${n > 1 ? "s" : ""})`);
       else if (before == null && B > 0 && Math.abs(B - net) <= net * 0.15) { parts.unshift(`Virements de salaires ${money(B)} pour ${money(net)} de net au registre`); carry.netPayDue = net;
         notes.push("Le montant payé ressemble à la paie du mois précédent : à confirmer avec son registre"); }
+      // Aucun virement de salaires retrouvé, ni par son libellé ni par son montant (C32) : compte absent des relevés ou
+      // paiement groupé. Le test ne conclut pas ; il ne compte pas tout le net en écart, ni une dette de salaires supposée.
+      else if (B === 0) { notes.push(`Aucun virement de salaires retrouvé en banque, ni par son libellé ni par son montant (${money(expected)} attendus) : compte qui paie les salaires absent des relevés, ou paiement groupé. Ce test ne conclut pas`);
+        actions.push("Demande le relevé du compte qui paie les salaires, ou l'avis de virement groupé de la paie.");
+        miss("Salaires nets payés en banque", "le relevé du compte qui paie les salaires (ou l'avis de virement de la paie)"); carry.netPayDue = undefined; }
       else { gap += B - net - (before ?? 0); carry.netPayDue = Math.max(0, sum2([net, before ?? 0, -B]));
-        issues.push(B === 0 ? `Aucun virement de salaires retrouvé en banque (${money(net)} de net au registre)` : `Virements de salaires ${money(B)} pour ${money(net + (before ?? 0))} attendus (${signed(B - net - (before ?? 0))})`);
+        issues.push(`Virements de salaires ${money(B)} pour ${money(net + (before ?? 0))} attendus (${signed(B - net - (before ?? 0))})`);
         actions.push(B < net ? "Salaires payés le mois suivant, en espèces ou depuis un autre compte : demande la preuve de paiement." : "Des salaires sont payés au-delà du registre : avance, prime ou personne absente du registre."); }
       // Virements individuels vers des personnes absentes du registre (seulement si le registre donne les noms).
       const named = staff.filter((r) => r.name), tokens = new Set(named.flatMap((r) => plain(r.name!).split(/[^a-z]+/).filter((w) => w.length >= 3)));

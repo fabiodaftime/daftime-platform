@@ -112,11 +112,18 @@ describe("cycle personnel — registre abîmé", () => {
 });
 
 describe("cycle personnel — banque", () => {
-  it("aucun virement de salaires", () => {
+  it("aucun virement de salaires retrouvé : le test ne conclut pas, sans écart du net total ni dette supposée (C32)", () => {
     const r = run((w) => { w.moves = w.moves.filter((m) => !/PAYROLL/.test(m[2])); });
     const c = r.get("pay_bank")!;
-    expect(c.status).toBe("ecart"); expect(c.detail).toContain(`Aucun virement de salaires retrouvé en banque (${NET} HKD de net au registre)`); expect(c.gap).toBe(-NET);
-    expect(r.carry.netPayDue).toBe(NET);
+    expect(c.detail).toContain(`Aucun virement de salaires retrouvé en banque, ni par son libellé ni par son montant (${NET} HKD attendus)`);
+    expect(c.gap).toBeUndefined();
+    expect(r.carry.netPayDue).toBeUndefined();
+    expect(r.notCovered).toContainEqual({ cycle: "personnel", test: "Salaires nets payés en banque", missing: "le relevé du compte qui paie les salaires (ou l'avis de virement de la paie)" });
+  });
+  it("un virement de salaires plus petit que le registre reste un écart", () => {
+    const r = run((w) => { const i = w.moves.findIndex((m) => /PAYROLL/.test(m[2]) && !/MPF|CONTRIB/i.test(m[2])); w.moves[i] = [w.moves[i][0], w.moves[i][1] + 10000, w.moves[i][2], w.moves[i][3]]; });
+    const c = r.get("pay_bank")!;
+    expect(c.status).toBe("ecart"); expect(c.gap).toBe(-10000);
   });
   it("des salaires payés au-delà du registre", () => {
     const c = run((w) => { w.moves.push(["2026-03-27", -5000, "AUTOPAY OUT PAYROLL - SALARIES (1 PAYEE) MAR26", "current"]); }).get("pay_bank")!;

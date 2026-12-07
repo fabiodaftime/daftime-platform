@@ -77,6 +77,25 @@ const CASH_DEPOSIT = /cash dep|depot|versement esp|remise esp|especes|\bcdm\b|ca
 const CARD_SETTLEMENT = /merchant|settlement|acquir|\bcards?\b|\bcartes?\b|\bcb\b|telecollecte|stripe|adyen|worldline|sumup|zettle|square|global payments|payme|octopus|alipay|wechat|e-?wallet|network international|checkout|telr|payfort|mamo|viva wallet|mypos|edenred|swile/;
 const NOT_A_SETTLEMENT = /rental|location|charges|\bfees?\b|frais|payout|refund|rembours/;
 const platformKey = (name: string) => nrm(name).split(/[^a-z0-9]+/).find((w) => w.length >= 4) ?? nrm(name).trim();
+type Credit = { date: string; amount: number; label: string; raw: string };
+/** Versements attendus retrouvés en banque à leur MONTANT quand leur libellé n'est pas reconnu (audit C32) : un versement
+ *  par jour de versement (somme des nets du jour), au même montant à 0,2 % près et à 3 jours près. Chaque crédit ne
+ *  sert qu'une fois. Rien de retrouvé : le test ne conclut pas (« non couvert »), il n'invente pas un écart du total. */
+function byAmount(rows: { day: string; net: number }[], pool: Credit[], used: Set<Credit>): Credit[] {
+  const out: Credit[] = [];
+  const take = (day: string, net: number) => {
+    if (!(net > 0)) return false;
+    const c = pool.find((x) => !used.has(x) && Math.abs(x.amount - net) <= Math.max(1, net * 0.002) && Math.abs(Date.parse(x.date) - Date.parse(day)) <= 3 * 86400000);
+    if (c) { used.add(c); out.push(c); }
+    return !!c;
+  };
+  const perDay = new Map<string, { day: string; net: number }[]>();
+  for (const r of rows) if (r.day) perDay.set(r.day, [...(perDay.get(r.day) ?? []), r]);
+  // Un versement par jour (somme des nets), sinon un par ligne (un versement par réseau de cartes, par exemple).
+  for (const [day, rs] of perDay) if (!take(day, rs.reduce((a, r) => a + r.net, 0)) && rs.length > 1) for (const r of rs) take(day, r.net);
+  return out;
+}
+const quoteLabel = (cs: Credit[]) => `« ${cs[0].raw.trim().slice(0, 60)} »${cs.length > 1 ? ` (${cs.length} versements)` : ""}`;
 const ASSERT = { exact: ["exactitude"], full: ["exhaustivite", "exactitude"], real: ["existence", "periode"] } as const;
 
 export function salesAudit(inp: SalesAuditInput): { controls: Control[]; notCovered: NotCovered[]; carry: AuditCarry } {
@@ -98,7 +117,9 @@ export function salesAudit(inp: SalesAuditInput): { controls: Control[]; notCove
   const psp: PspRow[] = inp.pieces.flatMap((p) => p.facts.psp?.rows ?? []).filter((r) => inMonth(r.date));
   const pspOther = sum(inp.pieces.map((p) => p.facts.psp?.otherFees ?? 0));
   const deliv: DeliveryRow[] = inp.pieces.flatMap((p) => p.facts.delivery ?? []).filter((r) => inMonth(r.date));
-  const credits = inp.moves.filter((m) => m[1] > 0 && inMonth(m[0])).map((m) => ({ amount: m[1], label: nrm(m[2]) }));
+  const credits: Credit[] = inp.moves.filter((m) => m[1] > 0 && inMonth(m[0])).map((m) => ({ date: m[0], amount: m[1], label: nrm(m[2]), raw: m[2] }));
+  // Crédits déjà rattachés à un versement (carte, plateforme) retrouvé à son montant : ils ne servent qu'une fois.
+  const usedCredits = new Set<Credit>();
   const ca = typeof v.ca === "number" ? v.ca : null;
   const dayTotal = (d: DayFacts) => d.total ?? (d.net != null ? d.net + (d.service ?? 0) : undefined);
   const dayDelivery = (d: DayFacts) => sum(Object.values(d.delivery ?? {}));
@@ -203,13 +224,26 @@ export function salesAudit(inp: SalesAuditInput): { controls: Control[]; notCove
     const dated = sold.some((r) => r.settle);
     const due = sum(sold.filter((r) => inMonth(r.settle ?? r.date)).map((r) => r.net)), transit = sum(sold.filter((r) => after(r.settle)).map((r) => r.net));
     if (dated) carry.pspTransit = transit;
+    const notes: string[] = [];
     if (!inp.hasBank) miss("Versements du terminal retrouvés en banque", "les relevés bancaires du mois");
     else {
       const names = new Set(deliv.map((r) => platformKey(r.platform)));
-      const B = sum(credits.filter((c) => CARD_SETTLEMENT.test(c.label) && !NOT_A_SETTLEMENT.test(c.label) && !CASH_DEPOSIT.test(c.label) && ![...names].some((k) => c.label.includes(k))).map((c) => c.amount));
+      let B = sum(credits.filter((c) => CARD_SETTLEMENT.test(c.label) && !NOT_A_SETTLEMENT.test(c.label) && !CASH_DEPOSIT.test(c.label) && ![...names].some((k) => c.label.includes(k))).map((c) => c.amount));
       const tail = transit > 0 ? `, ${money(transit)} en transit à la fin du mois` : "";
-      if (B === 0) { gap += -due; issues.push(`Aucun versement du terminal retrouvé sur les relevés (${money(due)} attendus)`);
-        actions.push("Le compte qui reçoit les versements du terminal n'est pas dans les relevés déposés, ou ses libellés ne sont pas reconnus."); }
+      // Aucun libellé de terminal reconnu (C32) : les versements se cherchent à leur montant ; sinon le test ne conclut pas.
+      const expected = due + (prevCarry?.pspTransit ?? 0);
+      if (B === 0 && expected > 0) {
+        const hits = byAmount(sold.filter((r) => inMonth(r.settle ?? r.date)).map((r) => ({ day: r.settle ?? r.date, net: r.net })),
+          credits.filter((c) => !CASH_DEPOSIT.test(c.label) && ![...names].some((k) => c.label.includes(k))), usedCredits);
+        B = sum(hits.map((c) => c.amount));
+        if (hits.length) parts.push(`versements retrouvés à leur montant, sous un libellé que le moteur ne reconnaît pas (${quoteLabel(hits)})`);
+      }
+      if (B === 0 && expected > 0) {
+        miss("Versements du terminal retrouvés en banque", "le relevé du compte qui reçoit les versements du terminal de paiement");
+        notes.push(`Aucun versement du terminal retrouvé sur les relevés, ni par son libellé ni par son montant (${money(expected)} attendus) : le compte qui les reçoit manque aux pièces, ou ils sont regroupés autrement. Ce test ne conclut pas`);
+        actions.push("Dépose le relevé du compte qui reçoit les versements du terminal, ou fais confirmer comment ils arrivent en banque.");
+      }
+      else if (B === 0) { /* rien d'attendu ce mois-ci, rien en banque */ }
       else if (prevCarry?.pspTransit != null) {
         const want = due + prevCarry.pspTransit;
         if (agrees(B, want, 0.005, t)) parts.push(`versements en banque ${money(B)} = ${money(due)} du mois + ${money(prevCarry.pspTransit)} du mois précédent${tail}`);
@@ -222,7 +256,7 @@ export function salesAudit(inp: SalesAuditInput): { controls: Control[]; notCove
           actions.push(extra < 0 ? "Un versement du terminal manque en banque : retenue de l'acquéreur, litige, ou compte de réception absent des relevés." : "Versements bien au-dessus des ventes du mois : autre terminal, ou encaissement classé à tort comme versement du terminal."); }
       }
     }
-    emit("sales_cards", "Cartes : caisse, terminal, banque", ASSERT.real, parts, issues, actions, gap);
+    emit("sales_cards", "Cartes : caisse, terminal, banque", ASSERT.real, parts, issues, actions, gap, notes);
   }
 
   // 4) Espèces : ce qui est vendu en espèces doit finir en banque.
@@ -251,7 +285,7 @@ export function salesAudit(inp: SalesAuditInput): { controls: Control[]; notCove
   if (!deliv.length) { if ((v.delivery_sales ?? 0) > 0) miss("Livraison : caisse, plateformes, versements en banque", "le relevé des plateformes de livraison (ventes, commission, versements)"); }
   else {
     const keys = [...new Set(deliv.map((r) => platformKey(r.platform)))], issues: string[] = [], actions: string[] = [], parts: string[] = [];
-    let gap = 0; const transitOut: Record<string, number> = {};
+    let gap = 0; const transitOut: Record<string, number> = {}; const notes: string[] = [], unseen: string[] = [];
     const F = sum(deliv.map((r) => r.fee));
     for (const k of keys) {
       const rows = deliv.filter((r) => platformKey(r.platform) === k), name = rows[0].platform, g = sum(rows.map((r) => r.gross)), f = sum(rows.map((r) => r.fee));
@@ -268,8 +302,22 @@ export function salesAudit(inp: SalesAuditInput): { controls: Control[]; notCove
         const due = sum(rows.filter((r) => inMonth(r.payout)).map((r) => r.net)), transit = sum(rows.filter((r) => after(r.payout)).map((r) => r.net));
         transitOut[k] = transit;
         if (inp.hasBank) {
-          const B = sum(credits.filter((c) => c.label.includes(k)).map((c) => c.amount)), cin = prevCarry?.deliveryTransit?.[k];
-          if (B === 0 && due > 0) { gap += -due; issues.push(`${name} : aucun versement retrouvé en banque (${money(due)} attendus)`); actions.push("Le compte qui reçoit les versements de la plateforme n'est pas dans les relevés déposés."); }
+          let B = sum(credits.filter((c) => c.label.includes(k)).map((c) => c.amount));
+          const cin = prevCarry?.deliveryTransit?.[k];
+          // Libellé de la plateforme absent des relevés (C32) : ses versements se cherchent à leur montant ; sinon, non couvert.
+          const expected = due + (cin ?? 0);
+          if (B === 0 && expected > 0) {
+            const hits = byAmount(rows.filter((r) => inMonth(r.payout)).map((r) => ({ day: r.payout!, net: r.net })),
+              credits.filter((c) => !CASH_DEPOSIT.test(c.label) && !(CARD_SETTLEMENT.test(c.label) && !NOT_A_SETTLEMENT.test(c.label)) && !keys.some((o) => o !== k && c.label.includes(o))), usedCredits);
+            B = sum(hits.map((c) => c.amount));
+            if (hits.length) parts.push(`${name} : versements retrouvés à leur montant, sous un libellé que le moteur ne reconnaît pas (${quoteLabel(hits)})`);
+          }
+          if (B === 0 && expected > 0) {
+            unseen.push(name);
+            miss(`Versements de ${name} retrouvés en banque`, `le relevé du compte qui reçoit les versements de ${name}`);
+            notes.push(`${name} : aucun versement retrouvé sur les relevés, ni par son nom ni par son montant (${money(expected)} attendus). Ce test ne conclut pas`);
+            actions.push(`Dépose le relevé du compte qui reçoit les versements de ${name}, ou fais confirmer comment ils arrivent en banque.`);
+          }
           else if (cin != null) { if (!agrees(B, due + cin, 0.005, t)) { gap += B - due - cin; issues.push(`${name} : versements en banque ${money(B)} pour ${money(due + cin)} attendus (${signed(B - due - cin)})`); actions.push("Versement retenu ou ajusté par la plateforme : rapproche le relevé de versement de la banque."); } }
           else { const extra = B - due; if (extra < -Math.max(due * 0.005, 1) || extra > Math.max(transit * 3, g / 2)) { gap += extra; issues.push(`${name} : versements en banque ${money(B)} pour ${money(due)} attendus sur les commandes du mois (${signed(extra)})`); actions.push("Versement retenu ou ajusté par la plateforme : rapproche le relevé de versement de la banque."); } }
         }
@@ -282,9 +330,9 @@ export function salesAudit(inp: SalesAuditInput): { controls: Control[]; notCove
     if (typeof v.delivery_fees === "number" && !agrees(v.delivery_fees, F, 0.01, t)) { issues.push(`Commissions de livraison retenues ${money(v.delivery_fees)}, relevés des plateformes ${money(F)}`); actions.push("Retiens les commissions des relevés des plateformes dans Données, vue Vérifier."); }
     if (Object.keys(transitOut).length) carry.deliveryTransit = transitOut;
     const tr = sum(Object.values(transitOut));
-    if (inp.hasBank && Object.keys(transitOut).length && !issues.length) parts.push(`versements retrouvés en banque${tr > 0 ? `, ${money(tr)} en transit à la fin du mois` : ""}`);
+    if (inp.hasBank && Object.keys(transitOut).length > unseen.length && !issues.length) parts.push(`${unseen.length ? "autres versements" : "versements"} retrouvés en banque${tr > 0 ? `, ${money(tr)} en transit à la fin du mois` : ""}`);
     if (!inp.hasBank) miss("Versements des plateformes retrouvés en banque", "les relevés bancaires du mois");
-    emit("sales_delivery", "Livraison : caisse, plateformes, banque", ASSERT.real, parts, issues, actions, gap);
+    emit("sales_delivery", "Livraison : caisse, plateformes, banque", ASSERT.real, parts, issues, actions, gap, notes);
   }
 
   // 6) Remises, offerts et annulations : niveau du mois, et jours qui sortent de l'habitude.

@@ -97,7 +97,21 @@ describe("cycle achats : tout concorde", () => {
     const r = run(world((w) => { w.moves.push(["2026-03-04", -28000, "FPS TO CAVE & TERROIR WINES (HK) LTD", "current"]); }), { carry });
     expect(ctl(r, "purch_bank").status).toBe("ok");
     // Les frais bancaires n'ont pas le nom du fournisseur dans leur libellé : retrouvés par le montant et la date.
-    expect(ctl(run(world((w) => { w.moves = w.moves.filter((m) => !/SERVICE/.test(m[2])); })), "purch_bank").detail).toContain("Harbour Commercial Bank (1100 HKD notés payés, 0 HKD en banque)");
+    // Retirés des relevés, ils ne se retrouvent ni par le nom ni par le montant : le test ne conclut pas pour ces
+    // fournisseurs (C32), au lieu de compter tout leur montant en écart.
+    const gone = run(world((w) => { w.moves = w.moves.filter((m) => !/SERVICE/.test(m[2])); }));
+    const c = ctl(gone, "purch_bank");
+    expect(c.status).toBe("ok");
+    expect(c.gap).toBeUndefined();
+    expect(c.detail).toContain("Paiements non retrouvés en banque, ni par le nom du fournisseur ni au montant d'une facture : BrightClean Services (9500 HKD) ; Harbour Commercial Bank (1100 HKD)");
+    expect(gone.notCovered).toContainEqual({ cycle: "achats", test: "Fournisseurs : paiements retrouvés en banque (BrightClean Services ; Harbour Commercial Bank)",
+      missing: "les preuves de paiement des fournisseurs (ou le relevé du compte qui les paie)" });
+  });
+  it("un paiement retrouvé mais plus petit que les factures notées payées reste un écart", () => {
+    const r = run(world((w) => { const i = w.moves.findIndex((m) => /SERVICE/.test(m[2]) && m[1] < -5000); w.moves[i] = [w.moves[i][0], w.moves[i][1] + 2000, w.moves[i][2], w.moves[i][3]]; }));
+    const c = ctl(r, "purch_bank");
+    expect(c.status).toBe("ecart");
+    expect(c.detail).toContain("Factures notées payées non retrouvées en banque");
   });
   it("sans le mois précédent : ce qui est payé en plus est annoncé comme des factures antérieures, sans écart", () => {
     const r = run(world((w) => { w.moves.push(["2026-03-04", -28000, "FPS TO CAVE & TERROIR WINES (HK) LTD", "current"]); }), { carry: null });
