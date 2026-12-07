@@ -28,6 +28,7 @@ import { leverScenario, paymentLevers, type PaymentLevers } from "../_shared/pay
 import { sectorOf } from "../_shared/sector.ts";
 import { mergeParsed, type AdsSpend, type CostParams } from "../_shared/standardizeCore.ts";
 import { auditMonth, completeMerged, finalizeMonth, previousPeriod } from "../_shared/monthCore.ts";
+import { MONTH_TARGET, engineValue, loadDecisions, markStaleDecisions, num, overridesFrom, recordDecisions, reviewFrom, rowOf, type MonthDecision } from "../_shared/decisions.ts";
 import { diffSummary, referenceDiff } from "../_shared/referenceDiff.ts";
 import type { Control } from "../_shared/controls.ts";
 import { sanitizeFlowMap, type FlowMap } from "../_shared/flowMap.ts";
@@ -226,54 +227,59 @@ Deno.serve(async (req) => {
     const { data: ctx } = await admin
       .from("contexts").select("data").eq("client_id", client_id).eq("is_current", true).maybeSingle();
 
-    // MODE « AUDIT » (Contrôle qualité › Audit approfondi) : ce que l'équipe note pour le mois, rangé dans la fiche de
-    // contexte (une version) : seuil de signification, revue de chaque poste, explication des ratios hors repère, avis.
-    // Une valeur null efface la note. Rien n'est relu : l'audit ne change aucun chiffre et ne bloque pas l'envoi. Placé avant
-    // la lecture des fichiers : il n'en a pas besoin.
+    // Qui décide (tranche un chiffre, revoit un poste, explique un écart) : repris dans le journal des décisions.
+    const author = async () => {
+      const { data: prof } = await admin.from("profiles").select("full_name, email").eq("id", user.id).maybeSingle();
+      return String((prof as { full_name?: string | null } | null)?.full_name || ((prof as { email?: string | null } | null)?.email ?? "").split("@")[0] || "").slice(0, 80) || null;
+    };
+    // Chiffres du mois tels qu'ils sont en base : la valeur jugée par une décision se lit ici quand l'écran ne la donne pas.
+    const currentMonth = async () => (await admin.from("standardized_data").select("data").eq("client_id", client_id).eq("period", period).eq("is_current", true).maybeSingle()).data?.data ?? null;
+
+    // MODE « AUDIT » (Contrôle qualité › Audit approfondi) : ce que l'équipe note pour le mois : seuil de signification,
+    // revue de chaque poste, explication des ratios hors repère et des écarts, avis. Une ligne par décision dans
+    // month_decisions, avec la valeur jugée (decisions.ts) ; une valeur null retire la note. Rien n'est relu : l'audit ne
+    // change aucun chiffre et ne bloque pas l'envoi. Placé avant la lecture des fichiers : il n'en a pas besoin.
     if (body.mode === "audit") {
       const patch = (body.patch ?? {}) as Record<string, unknown>;
-      const { data: prof } = await admin.from("profiles").select("full_name, email").eq("id", user.id).maybeSingle();
-      const by = String((prof as { full_name?: string | null } | null)?.full_name || ((prof as { email?: string | null } | null)?.email ?? "").split("@")[0] || "").slice(0, 80) || undefined;
-      const at = new Date().toISOString();
+      const base = { period, author_id: user.id, author_name: await author(), origin: "ecran" as const };
       const txt = (x: unknown) => String(x ?? "").trim().slice(0, 1000);
       const key = (x: string) => /^[a-z0-9_]{1,64}$/.test(x);
-      const cur = { ...((ctx?.data as Record<string, unknown>) ?? {}) } as Record<string, unknown> & { audit_reviews?: Record<string, Record<string, unknown>> };
-      const all = { ...(cur.audit_reviews ?? {}) };
-      const month = { ...(all[period] ?? {}) } as Record<string, unknown>;
+      const rows: Omit<MonthDecision, "client_id">[] = [];
       if ("materiality" in patch) {
         const m = Number(patch.materiality);
-        if (patch.materiality == null || !(m > 0)) delete month.materiality; else month.materiality = m;
+        rows.push(patch.materiality == null || !(m > 0)
+          ? { ...base, scope: "materiality", target: MONTH_TARGET, kind: "retrait" }
+          : { ...base, scope: "materiality", target: MONTH_TARGET, kind: "seuil", value: m });
       }
+      let sdNow: unknown;
       for (const part of ["posts", "analytics", "checks"] as const) {
         const p = patch[part];
         if (!p || typeof p !== "object") continue;
-        const cur2 = { ...((month[part] as Record<string, unknown>) ?? {}) };
+        const scope = part === "posts" ? "post" as const : part === "analytics" ? "analytic" as const : "check" as const;
         for (const [id, val] of Object.entries(p as Record<string, unknown>)) {
           if (!key(id)) continue;
-          if (val == null) { delete cur2[id]; continue; }
+          if (val == null) { rows.push({ ...base, scope, target: id, kind: "retrait" }); continue; }
           const o = val as Record<string, unknown>;
           if (part === "posts") {
             if (o.status !== "ok" && o.status !== "reserve") return json({ error: "revue de poste : statut ok ou reserve" }, 400);
-            cur2[id] = { status: o.status, ...(txt(o.note) ? { note: txt(o.note) } : {}), ...(by ? { by } : {}), at };
-          } else {
-            if (!txt(o.note)) { delete cur2[id]; continue; }
-            cur2[id] = { note: txt(o.note), ...(by ? { by } : {}), at };
-          }
+            if (num(o.value) == null && sdNow === undefined) sdNow = await currentMonth();
+            rows.push({ ...base, scope, target: id, kind: o.status === "ok" ? "chiffre_justifie" : "reserve", status: o.status,
+              value: num(o.value) ?? num(rowOf(sdNow, id)?.value), note: txt(o.note) || null });
+          } else if (!txt(o.note)) rows.push({ ...base, scope, target: id, kind: "retrait" });
+          else rows.push({ ...base, scope, target: id, kind: part === "analytics" ? "ratio_explique" : "ecart_explique", value: num(o.value), note: txt(o.note) });
         }
-        if (Object.keys(cur2).length) month[part] = cur2; else delete month[part];
       }
       if ("conclusion" in patch) {
         const c = patch.conclusion as Record<string, unknown> | null;
-        if (!c) delete month.conclusion;
+        if (!c) rows.push({ ...base, scope: "conclusion", target: MONTH_TARGET, kind: "retrait" });
         else {
           if (!["sans_reserve", "avec_reserves", "defavorable", "impossible"].includes(String(c.opinion))) return json({ error: "avis inconnu" }, 400);
-          month.conclusion = { opinion: c.opinion, ...(txt(c.note) ? { note: txt(c.note) } : {}), ...(by ? { by } : {}), at };
+          rows.push({ ...base, scope: "conclusion", target: MONTH_TARGET, kind: "avis", status: String(c.opinion), note: txt(c.note) || null });
         }
       }
-      if (Object.keys(month).length) all[period] = month; else delete all[period];
-      cur.audit_reviews = all;
-      await insertVersion(admin, "contexts", { client_id }, { data: cur, created_by: user.id });
-      return json({ ok: true, review: month });
+      await recordDecisions(admin, client_id, rows);
+      const review = reviewFrom(await loadDecisions(admin, client_id, [period]), period);
+      return json({ ok: true, review: review ?? {}, recorded: rows.length });
     }
 
     const { data: filesRaw } = await admin
@@ -300,31 +306,29 @@ Deno.serve(async (req) => {
     };
 
     // MODE « TRANCHER » (Données › Vérifier : choix entre les valeurs des pièces, confirmation, ou « Enregistrer mes corrections ») : le conseiller fixe la
-    // valeur d'un ou plusieurs postes pour ce mois, ou revient au choix automatique (value absente). Écrit la correction
-    // durable du contexte (une seule version pour tout le lot) ; le front relance ensuite la standardisation, qui garde
-    // contrôles, traces et origines.
+    // valeur d'un ou plusieurs postes pour ce mois, ou revient au choix automatique (value absente). Une ligne par poste
+    // dans month_decisions (auteur, date, valeur) ; le front relance ensuite la standardisation, qui garde contrôles,
+    // traces et origines.
     if (body.mode === "decide") {
       const raw: { id?: unknown; value?: unknown; source?: unknown }[] = Array.isArray(body.decisions)
         ? body.decisions.slice(0, 200) : [{ id: body.id, value: body.value, source: body.source }];
       const known = new Set(tpl ? inputLines(tpl).map((l) => l.id) : []);
       const bad = raw.map((d) => String(d.id ?? "")).filter((lid) => !known.has(lid));
       if (!raw.length || bad.length) return json({ error: `poste inconnu : ${bad.join(", ") || "aucun"}` }, 400);
-      const cur = { ...((ctx?.data as Record<string, unknown>) ?? {}) } as Record<string, unknown> & { value_overrides?: Record<string, Record<string, { value: number; source: string; by?: string; at?: string }>> };
-      const vo = { ...(cur.value_overrides ?? {}) }; const month = { ...(vo[period] ?? {}) };
-      // Qui a tranché, et quand : repris dans le journal des décisions de la page « Contrôle qualité ».
-      const { data: prof } = await admin.from("profiles").select("full_name, email").eq("id", user.id).maybeSingle();
-      const by = String((prof as { full_name?: string | null } | null)?.full_name || ((prof as { email?: string | null } | null)?.email ?? "").split("@")[0] || "").slice(0, 80) || undefined;
-      const at = new Date().toISOString();
-      for (const d of raw) {
+      // Une ligne par décision (month_decisions), avec la valeur retenue et celle que le moteur retenait seul à cet instant :
+      // si une nouvelle pièce change cette dernière, le chiffre revient « à vérifier ». Sans valeur : retour au choix automatique.
+      const base = { period, author_id: user.id, author_name: await author(), origin: "ecran" as const };
+      const sdNow = await currentMonth();
+      const rows: Omit<MonthDecision, "client_id">[] = raw.map((d) => {
         const lineId = String(d.id);
-        if (typeof d.value === "number" && isFinite(d.value)) month[lineId] = { value: d.value, source: String(d.source ?? "choix du conseiller").slice(0, 240), ...(by ? { by } : {}), at };
-        else delete month[lineId];
-      }
-      if (Object.keys(month).length) vo[period] = month; else delete vo[period];
-      cur.value_overrides = vo;
-      await insertVersion(admin, "contexts", { client_id }, { data: cur, created_by: user.id });
-      const one = String(raw[0].id);
-      return json({ ok: true, decided: one, value: month[one]?.value ?? null, count: raw.length });
+        return typeof d.value === "number" && isFinite(d.value)
+          ? { ...base, scope: "value" as const, target: lineId, kind: "trancher" as const, value: d.value,
+              seen_value: engineValue(rowOf(sdNow, lineId)), note: String(d.source ?? "choix du conseiller").slice(0, 240) }
+          : { ...base, scope: "value" as const, target: lineId, kind: "retrait" as const };
+      });
+      await recordDecisions(admin, client_id, rows);
+      const first = rows[0];
+      return json({ ok: true, decided: first.target, value: first.kind === "trancher" ? first.value : null, count: rows.length });
     }
 
     // MODE « RATIOS » (onglet Personnalisation) : les ratios propres au dossier, rangés dans la fiche de contexte (une
@@ -550,7 +554,11 @@ Deno.serve(async (req) => {
       if (iaRules.length) merged.flags.push({ id: "_ia_rules", severity: "info",
         label: `Débits qualifiés automatiquement par l'IA (hypothèse, à vérifier dans « Contreparties ») : ${iaRules.slice(0, 8).map((r) => `${r.label ?? r.match} → ${CP_CATEGORY_LABELS[r.category as CpCategory] ?? r.category}${r.confidence ? ` (${Math.round(r.confidence * 100)} %)` : ""}`).join(" · ")}${iaRules.length > 8 ? ` · +${iaRules.length - 8}` : ""}.` });
       // Compléments déterministes de la fusion (coûts, frais, stock, corrections du conseiller, trésorerie) : _shared/monthCore.ts.
-      completeMerged(merged, { costParams, currency, period, ctx: ctxData });
+      // Chiffres tranchés par l'équipe (month_decisions) pour ce mois et le précédent (trésorerie de début) : ils
+      // remplacent la copie figée de la fiche de contexte. Une lecture impossible arrête tout : sans elles, le mois
+      // sortirait faux sans le dire.
+      const overrides = overridesFrom(await loadDecisions(admin, client_id, [period, previousPeriod(period)]));
+      completeMerged(merged, { costParams, currency, period, ctx: { ...ctxData, value_overrides: overrides } });
       const prevP = previousPeriod(period);
 
       // 4) IA DE SECOURS : fichiers non reconnus, postes encore manquants, MOIS CIBLE explicite.
@@ -766,6 +774,8 @@ Deno.serve(async (req) => {
       dataToSave = { ...out.data, controls: controlsOut, reliability, ...(coverage ? { audit_coverage: coverage } : {}), ...(auditCarry ? { audit_carry: auditCarry } : {}), ...(cashForecast ? { cash_forecast: cashForecast } : {}), ...(paymentLv ? { payment_levers: paymentLv } : {}), meta: { ...(out.data.meta as Record<string, unknown>), engine: ENGINE_VERSION, files_period: filesPeriod, registry_check: registryCheck,
         ...(merged.cogsMissingProducts?.length ? { cogs_missing_products: merged.cogsMissingProducts.slice(0, 60) } : {}),
         ...(bankAccounts.length ? { bank_accounts: bankAccounts } : {}) } };
+      // Chiffres tranchés dont le moteur, seul, ne retient plus la même valeur qu'au moment de la décision : « à revoir ».
+      markStaleDecisions(dataToSave, overrides[period]);
       missing = out.missing;
       usage = { parsers: merged.kept.length, llm: llmExtracts.length, files: files.length };
     } else {

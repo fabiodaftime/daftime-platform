@@ -9,7 +9,7 @@ import { isDecided, monthDrift, needsCheck, qcVerdict } from '../../../supabase/
 import { KIND_LABELS, isDocKind, type DocKind } from '../../../supabase/functions/_shared/docKinds';
 import type { FileLite } from '../../../supabase/functions/_shared/provenance';
 
-type Row = { id: string; label: string; value: number | string | null; unit?: string; derived?: boolean; confidence?: string; source?: string; auto?: number };
+type Row = { id: string; label: string; value: number | string | null; unit?: string; derived?: boolean; confidence?: string; source?: string; auto?: number; decision_stale?: { seen: number; now: number } };
 const rowsOf = (data: any): Row[] => ((data?.sections ?? []) as any[]).flatMap((s) => (s.rows ?? []) as Row[]);
 const nf = (n: number, d = 0) => n.toLocaleString('fr-FR', { maximumFractionDigits: d });
 const fmt = (v: unknown, unit?: string) => {
@@ -158,6 +158,7 @@ export function QualityCheck({ data, period, prevMonths, decisions, activity, fi
                     <span className="font-medium min-w-[160px]">{r.label}</span>
                     <span className="num">{fmt(r.value, r.unit)}</span>
                     {changed && <span className="text-xs text-muted-foreground num">moteur : {fmt(r.auto, r.unit)}</span>}
+                    {r.decision_stale && <span className="text-xs px-1.5 py-0.5 rounded bg-warn/[0.07] text-warn" title={`Le moteur retenait ${fmt(r.decision_stale.seen, r.unit)} au moment de la décision ; les pièces ont changé depuis`}>à revoir</span>}
                     <span className="text-xs text-muted-foreground flex-1 min-w-[200px]">{decisionReason(m?.source ?? r.source)}{m?.by || m?.at ? <> · {m?.by ?? ''}{m?.at ? ` le ${dateFr(m.at)}` : ''}</> : null}</span>
                     <button type="button" onClick={() => onOpenRow(r.id)} className="text-xs text-primary hover:underline">Voir</button>
                     <button type="button" disabled={busy} onClick={() => onRevert(r.id)} className="text-xs inline-flex items-center gap-1 text-muted-foreground hover:text-foreground disabled:opacity-50">

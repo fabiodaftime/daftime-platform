@@ -1,9 +1,10 @@
 // FIABILITÉ DES CHIFFRES DANS LE RAPPORT — module PUR. Les montants du mois qui ne reposent pas sur une pièce
 // rapprochée (estimés, saisis à la main, sans pièce) et qui pèsent plus que le seuil de travail de l'audit sont
 // signalés au lecteur : une marque sur le chiffre, une note en pied de page. Même règle que la réserve
-// automatique de l'audit ; une revue qui justifie le chiffre (« Chiffre justifié ») lève aussi la marque.
+// automatique de l'audit ; une revue qui justifie le chiffre (« Chiffre justifié ») lève aussi la marque, tant que le
+// chiffre n'a pas changé depuis la revue (décisions du mois, decisions.ts).
 
-import { isWeakFigure, materialityOf, proofOf, type AuditReview, type Proof, type Row } from "./audit.ts";
+import { isWeakFigure, materialityOf, proofOf, validPost, type AuditReview, type Proof, type Row } from "./audit.ts";
 import { estimateRange, rangeSwingPct } from "./estimateRange.ts";
 import { CONTROL_ROW } from "./auditPlan.ts";
 
@@ -49,7 +50,8 @@ export function reportReliability(sdData: unknown, currency: string, review?: Au
   const ca = rows.find((r) => r.id === "ca" && r.unit === currency)?.value;
   const revenue = typeof ca === "number" ? ca : null;
   const figures: FragileFigure[] = rows
-    .filter((r) => !r.derived && isWeakFigure(r, currency, m.performance) && review?.posts?.[r.id]?.status !== "ok")
+    // « Chiffre justifié » lève la marque, tant qu'il porte sur le chiffre d'aujourd'hui (sinon : à revoir).
+    .filter((r) => !r.derived && isWeakFigure(r, currency, m.performance) && validPost(review, r.id, r.value)?.status !== "ok")
     .map((r) => {
       const proof = proofOf(r) as WeakProof;
       const rg = proof === "estime" ? estimateRange(r, d.flags) : null;
@@ -68,7 +70,7 @@ export function reportReliability(sdData: unknown, currency: string, review?: Au
   }
   for (const [id, g] of byRow) {
     const r = rows.find((x) => x.id === id);
-    if (!r || typeof r.value !== "number" || review?.posts?.[id]?.status === "ok") continue;
+    if (!r || typeof r.value !== "number" || validPost(review, id, r.value)?.status === "ok") continue;
     const why = `un contrôle du mois relève un écart de ${Math.round(g).toLocaleString("fr-FR")} ${currency} qui reste à éclaircir`;
     const known = figures.find((f) => f.id === id);
     if (known) known.why = `${known.why} ; ${why}`;

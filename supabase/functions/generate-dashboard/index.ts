@@ -13,7 +13,7 @@ import { insertVersion } from "../_shared/versioning.ts";
 import { busyMessage, engineTrace, generationFailure, standardizedMismatch, tokensOf, type AiCall } from "../_shared/generation.ts";
 import { renderDashboardWithFx, type DashPlan, type Metric, type Widget } from "../_shared/dashboardRender.ts";
 import { qualifyReading, reliabilityBrief, reportReliability } from "../_shared/reliability.ts";
-import type { AuditReview } from "../_shared/audit.ts";
+import { loadDecisions, reviewFrom } from "../_shared/decisions.ts";
 import { assess } from "../_shared/benchmarks.ts";
 import type { Bridge } from "../_shared/marginBridge.ts";
 import { prepareReport } from "../_shared/reportData.ts";
@@ -444,8 +444,9 @@ Deno.serve(async (req) => {
     // d'audit qui justifie le chiffre lève la marque. Sans rien à signaler, le rapport sort comme avant.
     let reliability: ReturnType<typeof reportReliability> = null;
     try {
-      const reviews = ((ctxRow?.data as { audit_reviews?: Record<string, AuditReview> } | null)?.audit_reviews) ?? {};
-      reliability = reportReliability(sd.data, (client as { currency?: string } | null)?.currency ?? "EUR", reviews[period!] ?? reviews[String(period).slice(0, 7)] ?? null);
+      // Revues du mois : journal des décisions (month_decisions). Une revue dont le chiffre a changé depuis ne lève plus la marque.
+      const review = reviewFrom(await loadDecisions(admin, client_id, [period!]), period!);
+      reliability = reportReliability(sd.data, (client as { currency?: string } | null)?.currency ?? "EUR", review);
     } catch (e) { console.warn("fiabilité des chiffres ignorée", e instanceof Error ? e.message : String(e)); }
     const relBrief = reliabilityBrief(reliability); // consigne pour les textes de l'IA : mêmes montants que les marques du rapport
     const series = history.series;
