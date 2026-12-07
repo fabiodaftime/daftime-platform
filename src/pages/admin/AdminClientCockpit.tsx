@@ -700,7 +700,12 @@ export default function AdminClientCockpit() {
     // Génération refusée (mois non validé, données absentes, génération du même mois déjà en cours, lancée ailleurs) ou
     // appel en échec : rien ne tourne de notre fait, le bouton redevient cliquable et la raison s'affiche.
     try { res = await invokeFn<{ dashboard?: any; status?: string; generation_id?: string }>('generate-dashboard', { client_id: id, period }); }
-    catch (e) { clearBg(); setGenActive(false); throw e; }
+    catch (e) {
+      // Refus parce qu'une génération du mois tourne déjà (autre onglet, autre personne) : son marqueur de reprise reste.
+      if (!/déjà en cours/.test(e instanceof Error ? e.message : String(e))) clearBg();
+      setGenActive(false);
+      throw e;
+    }
     if (res?.status === 'processing') {
       // tâche de fond : on suit son état jusqu'au bout (marqueur conservé pour reprise au retour).
       setNotice({ kind: 'running', text: 'Génération du dashboard en cours en arrière-plan (≈ 1 min) — tu peux quitter la page.' });
