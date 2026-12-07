@@ -52,6 +52,7 @@ import { brandIsSet, fullSiteUrl, sameSite, siteFollowUp, type SiteSide } from '
 import { invokeFn, currentPeriod, shiftPeriod, periodLabel, periodFromParam, productionPeriod, DASHBOARD_STATUSES, STATUS_LABELS, logActivity, deleteClient } from '@/lib/genericApi';
 import { CLIENT_CATEGORIES } from '@/lib/staff';
 import { extractTextFromFile } from '@/lib/extractText';
+import { generationView, GENERATION_TTL_MIN, type GenerationRow } from '../../../supabase/functions/_shared/generation';
 
 const BUCKET = 'client-files';
 // Période couverte par un fichier : « 31/07 → 20/08/26 » ou « janv. → août 2026 » pour les exports mensuels.
@@ -485,26 +486,30 @@ export default function AdminClientCockpit() {
   const markBg = (op: string) => { const k = bgKey(); if (k) localStorage.setItem(k, JSON.stringify({ op, at: Date.now() })); };
   const clearBg = () => { const k = bgKey(); if (k) localStorage.removeItem(k); };
 
-  // Suivi actif d'une génération lancée en tâche de fond (la fonction répond « processing » puis
-  // écrit la nouvelle version quand elle a fini). On recharge dès qu'elle apparaît.
-  const pollGenerate = (since: number) => {
+  // Suivi actif d'une génération lancée en tâche de fond : la fonction écrit son état dans dashboard_generations (en
+  // cours, échouée avec sa cause, terminée). On le relit jusqu'au bout : la cause d'un échec s'affiche telle quelle.
+  const pollGenerate = (since: number, generationId?: string | null) => {
     const key = bgKey();
+    const end = (notice: { kind: 'success' | 'error'; text: string }) => {
+      if (key) localStorage.removeItem(key);
+      setGenActive(false);
+      setNotice(notice);
+      if (notice.kind === 'success') window.setTimeout(() => setNotice((n) => (n?.kind === 'success' ? null : n)), 6000);
+    };
     const iv = window.setInterval(async () => {
-      const { data } = await supabase.from('dashboards' as any).select('created_at')
-        .eq('client_id', id).eq('period', period).eq('is_current', true)
-        .order('created_at', { ascending: false }).limit(1).maybeSingle();
-      if (data && new Date((data as any).created_at).getTime() > since - 3000) {
-        clearInterval(iv);
-        if (key) localStorage.removeItem(key);
-        setGenActive(false);
-        await loadDashboard();
-        setNotice({ kind: 'success', text: 'Génération du dashboard terminée.' });
-        window.setTimeout(() => setNotice((n) => (n?.kind === 'success' ? null : n)), 4000);
-      } else if (Date.now() - since > 4 * 60 * 1000) {
-        clearInterval(iv);
-        setGenActive(false);
-        setNotice({ kind: 'error', text: 'La génération prend anormalement longtemps — réessayez, ou consultez les logs de la fonction.' });
+      const cols = 'id, status, error, started_at, expires_at, finished_at, dashboard_id, ai_calls';
+      const { data } = generationId
+        ? await supabase.from('dashboard_generations' as any).select(cols).eq('id', generationId).maybeSingle()
+        : await supabase.from('dashboard_generations' as any).select(cols).eq('client_id', id).eq('period', period)
+            .gte('started_at', new Date(since - 2 * 60 * 1000).toISOString()).order('started_at', { ascending: false }).limit(1).maybeSingle();
+      if (!data) {
+        if (Date.now() - since > GENERATION_TTL_MIN * 60 * 1000) { clearInterval(iv); end({ kind: 'error', text: 'La génération n\'a laissé aucune trace : relance-la.' }); }
+        return;
       }
+      const view = generationView(data as unknown as GenerationRow);
+      if (view.state === 'done') { clearInterval(iv); await loadDashboard(); end({ kind: 'success', text: view.text }); }
+      else if (view.state === 'failed') { clearInterval(iv); end({ kind: 'error', text: view.text }); }
+      else setNotice({ kind: 'running', text: view.text });
     }, 4000);
   };
 
@@ -688,14 +693,15 @@ export default function AdminClientCockpit() {
     markBg('generate');
     setGenActive(true);
     const since = Date.now();
-    let res: { dashboard?: any; status?: string } | null = null;
-    // Génération refusée (mois non validé, données absentes) ou appel en échec : rien ne tourne, le bouton redevient cliquable.
-    try { res = await invokeFn<{ dashboard?: any; status?: string }>('generate-dashboard', { client_id: id, period }); }
+    let res: { dashboard?: any; status?: string; generation_id?: string } | null = null;
+    // Génération refusée (mois non validé, données absentes, génération du même mois déjà en cours, lancée ailleurs) ou
+    // appel en échec : rien ne tourne de notre fait, le bouton redevient cliquable et la raison s'affiche.
+    try { res = await invokeFn<{ dashboard?: any; status?: string; generation_id?: string }>('generate-dashboard', { client_id: id, period }); }
     catch (e) { clearBg(); setGenActive(false); throw e; }
     if (res?.status === 'processing') {
-      // tâche de fond : on suit jusqu'à l'apparition de la nouvelle version (marqueur conservé pour reprise au retour).
-      setNotice({ kind: 'running', text: 'Génération du dashboard en cours en arrière-plan (≈ 1 min) — vous pouvez quitter la page.' });
-      pollGenerate(since);
+      // tâche de fond : on suit son état jusqu'au bout (marqueur conservé pour reprise au retour).
+      setNotice({ kind: 'running', text: 'Génération du dashboard en cours en arrière-plan (≈ 1 min) — tu peux quitter la page.' });
+      pollGenerate(since, res.generation_id);
       return KEEP_NOTICE; // sinon « terminé » s'affichait alors que la génération tournait encore
     }
     // chemin synchrone (dev local)
