@@ -57,6 +57,15 @@ Chaque fichier porte un horodatage `AAAAMMJJHHMMSS_nom.sql`, et elles se rejouen
 | 43 | `20260928232916_phase43_cohorts_60d.sql` |
 | 44 | `20260930142212_phase44_client_invitations.sql` |
 
+**Doublons du 7 déc.** : quatre migrations arrivées le même jour se partageaient deux horodatages (`20261207180000` et `20261207183000`), ce que l'outil Supabase refuse. Deux ont été décalées pour suivre l'ordre dans lequel la prod les a appliquées (13:53 → 13:57) :
+
+| Avant | Après |
+|---|---|
+| `20261207183000_connecteurs_ecritures_atomiques.sql` | `20261207183100_connecteurs_ecritures_atomiques.sql` |
+| `20261207180000_phase66_pieces_client_a_refaire.sql` | `20261207183200_phase66_pieces_client_a_refaire.sql` |
+
+Pour une nouvelle migration : prendre l'heure réelle (`date -u +%Y%m%d%H%M%S`), pas une heure ronde, et relancer `npx vitest run supabase/functions/_shared/__tests__/migrationNames.test.ts`.
+
 **Aucune n'est rejouée en prod :**
 - Rien n'applique les migrations automatiquement : ni la CI, ni Vercel, ni le workflow des fonctions. On les applique à la main (outil MCP `apply_migration`), une par une.
 - L'historique de la prod (`supabase_migrations.schema_migrations`, relevé le 7 déc. 2026, 92 lignes) ne contient pas les phases 35 à 45 : elles ont été passées à la main, hors de l'outil. Il ne suit pas non plus les horodatages des fichiers. Par exemple, la phase 30 est enregistrée en `20260812210121` alors que le fichier porte `20260812120000`, et la phase 46 en `20261202230433` contre `20261203120000`.
