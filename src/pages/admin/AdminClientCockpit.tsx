@@ -6,7 +6,7 @@ import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
 import { Button } from '@/components/ui/button';
-import { Sigma, Globe, Search, FileUp, Wand2, LayoutDashboard, BookOpen, Palette, Trash2, Eye, Loader2, Check, CheckCircle2, AlertCircle, ArrowRight, Home, Activity, ChevronLeft, ChevronRight, SlidersHorizontal, Waypoints, KeyRound, CalendarRange, CalendarClock, ListOrdered, MessageSquare, LayoutTemplate, PlugZap, Mic, ShieldCheck, PencilLine, FileQuestion } from 'lucide-react';
+import { Sigma, Globe, Search, FileUp, Wand2, LayoutDashboard, BookOpen, Palette, Trash2, Eye, Loader2, Check, CheckCircle2, AlertCircle, ArrowRight, Home, Activity, ChevronLeft, ChevronRight, SlidersHorizontal, Waypoints, KeyRound, CalendarRange, CalendarClock, ListOrdered, MessageSquare, LayoutTemplate, PlugZap, Mic, ShieldCheck, PencilLine, FileQuestion, Settings } from 'lucide-react';
 import { FlowMapPanel } from '@/components/flows/FlowMapPanel';
 import { RestaurantSetupPanel } from '@/components/generic/RestaurantSetupPanel';
 import { ShopOnboardingPanel } from '@/components/generic/ShopOnboardingPanel';
@@ -49,7 +49,10 @@ import { ClientAccessPanel } from '@/components/generic/ClientAccessPanel';
 import { ReportLayoutPanel } from '@/components/generic/ReportLayoutPanel';
 import { ClientRatiosPanel } from '@/components/generic/ClientRatiosPanel';
 import { brandIsSet, fullSiteUrl, sameSite, siteFollowUp, type SiteSide } from '@/lib/siteLink';
-import { invokeFn, currentPeriod, shiftPeriod, periodLabel, periodFromParam, productionPeriod, DASHBOARD_STATUSES, STATUS_LABELS, logActivity, deleteClient } from '@/lib/genericApi';
+import { usePageTitle } from '@/components/layout/RouteTitle';
+import { ClientSettingsPanel } from '@/components/admin/ClientSettingsPanel';
+import { lastStaffList } from '@/components/layout/useStaffNav';
+import { invokeFn, currentPeriod, shiftPeriod, periodLabel, periodFromParam, productionPeriod, DASHBOARD_STATUSES, STATUS_LABELS, logActivity } from '@/lib/genericApi';
 import { CLIENT_CATEGORIES } from '@/lib/staff';
 import { extractTextFromFile } from '@/lib/extractText';
 
@@ -203,8 +206,8 @@ export default function AdminClientCockpit() {
   // Onglet actif stocké dans l'URL (?tab=…) : le bouton « retour » du navigateur restaure
   // l'onglet où l'on était (ex. Audit) au lieu de repartir sur Home.
   const [searchParams, setSearchParams] = useSearchParams();
-  const tab = (searchParams.get('tab') ?? 'home') as 'home' | 'data' | 'audit' | 'context' | 'calls' | 'flows' | 'custom' | 'forecast' | 'dashboard' | 'shop' | 'sources' | 'access';
-  const setTab = (t: 'home' | 'data' | 'audit' | 'context' | 'calls' | 'flows' | 'custom' | 'forecast' | 'dashboard' | 'shop' | 'sources' | 'access') =>
+  const tab = (searchParams.get('tab') ?? 'home') as 'home' | 'data' | 'audit' | 'context' | 'calls' | 'flows' | 'custom' | 'forecast' | 'dashboard' | 'shop' | 'sources' | 'access' | 'settings';
+  const setTab = (t: 'home' | 'data' | 'audit' | 'context' | 'calls' | 'flows' | 'custom' | 'forecast' | 'dashboard' | 'shop' | 'sources' | 'access' | 'settings') =>
     setSearchParams((prev) => { const p = new URLSearchParams(prev); p.set('tab', t); return p; }, { replace: true });
 
   // Libellés lisibles des opérations (pour le bandeau d'état).
@@ -762,12 +765,6 @@ export default function AdminClientCockpit() {
       : 'Dossier passé en production.';
   });
 
-  const removeClient = async () => {
-    if (!confirm(`Supprimer définitivement « ${client.name} » et tout son contenu ? Action irréversible.`)) return;
-    try { await deleteClient(id!); navigate('/admin/clients'); }
-    catch (e) { setError(e instanceof Error ? e.message : String(e)); }
-  };
-
   const docCats = DOC_CATEGORIES[client?.activity_types?.slug as string] ?? DOC_CATEGORIES.default;
   const isResto = ['restaurant', 'restauration'].includes(client?.activity_types?.slug as string);
   // Paramètres shop (SKU, logistique, stock…) : propres au e-commerce. Autres activités : seulement la trésorerie.
@@ -804,7 +801,7 @@ export default function AdminClientCockpit() {
         <p className="font-medium">Aucun type d'activité sur ce dossier</p>
         <p className="text-muted-foreground mt-0.5">La lecture n'utilise alors ni les sources connectées (banques, caisse, logiciel comptable) ni la structure du secteur : elle lit seulement les pièces déposées, sans modèle. Choisis l'activité du dossier avant de lancer la lecture.</p>
       </div>
-      <Button size="sm" variant="outline" className="shrink-0" onClick={() => navigate(`/admin/clients/${id}/settings`)}>Choisir l'activité</Button>
+      <Button size="sm" variant="outline" className="shrink-0" onClick={() => setTab('settings')}>Choisir l'activité</Button>
     </div>
   ) : null;
   const sectorRows = useMemo(() => sectorCoverage(activitySlug, monthKinds(pieces)), [activitySlug, pieces]);
@@ -966,6 +963,7 @@ export default function AdminClientCockpit() {
       : activitySlug ? [{ key: 'shop', label: 'Paramètres', short: 'Param.', icon: SlidersHorizontal, group: 'Dossier' }] : []) as ShellNavItem[],
     { key: 'sources', label: 'Connecteurs', short: 'Sources', icon: PlugZap, group: 'Dossier' },
     { key: 'access', label: 'Accès client', short: 'Accès', icon: KeyRound, group: 'Dossier' },
+    { key: 'settings', label: 'Réglages du dossier', short: 'Réglages', icon: Settings, group: 'Dossier' },
   ];
   const findRow = (id: string) => { for (const sec of editData?.sections ?? []) { const r = (sec.rows ?? []).find((x: any) => x.id === id); if (r) return r; } return null; };
   const homeKpis = ['ca', 'ebitda', 'resultat_net', 'cash_end'].map(findRow).filter(Boolean) as any[];
@@ -984,10 +982,12 @@ export default function AdminClientCockpit() {
   const docH = useFitHeight(docRef, { enabled: tab === 'data' && dataView === 'review' && !!sd && isTemplate, minWidth: 1280, stickyTop: STICK_TOP, min: 420 });
 
   if (!client && clientMissing) return (
-    <StaffShell title="Dossier" maxWidth="max-w-3xl" onBack={() => navigate(sessionStorage.getItem('staff:lastList') ?? '/?view=clients')}>
+    <StaffShell title="Dossier" maxWidth="max-w-3xl" onBack={() => navigate(lastStaffList('/?view=clients'))}>
       <div className="surface px-5 py-4 text-sm">{clientMissing}</div>
     </StaffShell>
   );
+  // Titre d'onglet : nom du dossier et vue ouverte (plusieurs dossiers ouverts en onglets restent lisibles).
+  usePageTitle(client?.name, tab === 'home' ? null : shellNav.find((n) => n.key === tab)?.label);
   if (!client) return <AppLoading nav />;
 
   // Données disponibles pour les graphiques obligatoires : celles du mois STANDARDISÉ (dispo avant toute
@@ -1034,19 +1034,14 @@ export default function AdminClientCockpit() {
       nav={shellNav}
       active={tab}
       onNav={(k) => setTab(k as typeof tab)}
-      // Retour = accueil, jamais « page précédente » : venant de l'aperçu client, l'historique renvoyait à la vue
-      // client, dont « Retour au dossier » ramenait ici (boucle sans sortie).
-      onBack={() => navigate(sessionStorage.getItem('staff:lastList') ?? '/')}
+      // Retour = la dernière liste de l'équipe ouverte (Portefeuille, Production…), jamais « page précédente » :
+      // venant de l'aperçu client, l'historique renvoyait à la vue client, dont « Retour au dossier » ramenait ici.
+      onBack={() => navigate(lastStaffList())}
       actions={
         <>
           <Button variant="ghost" size="sm" onClick={() => navigate(`/client/${id}`, { state: { fromCockpit: true } })} className="text-primary-foreground hover:bg-white/10">
             <Eye className="w-4 h-4 mr-1" /> Aperçu
           </Button>
-          {isSuperAdmin && (
-            <Button variant="ghost" size="icon" onClick={removeClient} className="text-primary-foreground hover:bg-white/10" title="Supprimer le client">
-              <Trash2 className="w-4 h-4" />
-            </Button>
-          )}
           {/* Choix du mois : visible aussi sur téléphone (rangée d'actions sous la barre du haut). */}
           <div className="flex items-center gap-1.5">
             <Button variant="ghost" size="icon" onClick={() => setPeriod(shiftPeriod(period, -1))} aria-label="Mois précédent" className="text-primary-foreground hover:bg-white/10 h-8 w-8">
@@ -1856,6 +1851,11 @@ export default function AdminClientCockpit() {
           </div>
         )}
 
+        {tab === 'settings' && (
+          <ClientSettingsPanel clientId={id!} canDelete={isSuperAdmin}
+            onSaved={() => { loadClient(); }}
+            onDeleted={() => navigate(lastStaffList())} />
+        )}
         {tab === 'access' && (
           <div className="space-y-5 max-w-5xl">
             <TabHead title="Accès client"
