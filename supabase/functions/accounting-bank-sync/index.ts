@@ -18,7 +18,8 @@ import {
   xeroPaymentRows, xeroTransferRows, zohoBalance, zohoBankRows, pickOrg, type Org, nangoError,
 } from "../_shared/accountingBank.ts";
 import { monthRanges, pnlFacts, pnlSkeleton, qboPnl, qboPnlCurrency, sameEveryMonth, xeroPnl, zohoPnl, type PnlMonth } from "../_shared/accountingPnl.ts";
-import { ratesToReporting } from "../_shared/fx.ts";
+import { monthFactors } from "../_shared/fx.ts";
+import { clientTimeZone, localDate, monthStartLocal, type ZoneClient } from "../_shared/clientZone.ts";
 import { mergeBankAnchors, replaceBankTransactions, replaceFacts } from "../_shared/connectorWrites.ts";
 
 const NANGO_API_URL = Deno.env.get("NANGO_API_URL") ?? "https://api.nango.dev";
@@ -193,19 +194,10 @@ async function accountingPnl(src: PnlSource, label: string, admin: any, client_i
     const cur = (await src.currency()).toUpperCase();
     const { data: client } = await admin.from("clients").select("currency").eq("id", client_id).maybeSingle();
     const reporting = String((client as { currency?: string } | null)?.currency ?? "EUR").toUpperCase();
-    // Taux du mois pour les mois récents ; au-delà de la fenêtre publiée (90 jours), le plus ancien taux connu sert
-    // pour tous les mois antérieurs : inutile de le redemander à chaque mois.
-    const factor: Record<string, number> = {};
-    const old = new Date(Date.now() - 100 * 86400000).toISOString().slice(0, 10);
-    let oldFactor: number | null = null;
-    if (cur && cur !== reporting) for (const period of Object.keys(byMonth).sort().reverse()) {
-      if (period < old && oldFactor != null) { factor[period] = oldFactor; continue; }
-      const f = (await ratesToReporting(period, reporting)).factor[cur];
-      if (!f) return { months: [], warning: `${label} : pas de taux de change ${cur} → ${reporting}, ventes non enregistrées.` };
-      factor[period] = f;
-      if (period < old) oldFactor = f;
-    }
-    const facts = pnlFacts(byMonth, { client_id, source, doc: src.doc, factorOf: (p) => factor[p] ?? 1 });
+    // Taux BCE de CHAQUE mois (historique complet) ; sans taux fiable, le compte de résultat n'est pas enregistré.
+    const fx = await monthFactors(Object.keys(byMonth), cur, reporting);
+    if (fx.problem) return { months: [], warning: `${label} : ${fx.problem.charAt(0).toLowerCase()}${fx.problem.slice(1)}` };
+    const facts = pnlFacts(byMonth, { client_id, source, doc: src.doc, factorOf: fx.factorOf });
     // Remplacement « tout ou rien » : une écriture corrigée ou supprimée dans la comptabilité disparaît aussi ici.
     await replaceFacts(admin, { client_id, source, from: replaceAll ? null : `${from.slice(0, 7)}-01`, rows: facts });
     return { months: [...new Set(facts.filter((x) => x.concept === "ca").map((x) => x.period))].sort() };
@@ -243,9 +235,12 @@ Deno.serve(async (req) => {
     const { admin } = guard; adminRef = admin;
     if (!client_id) return json({ error: "client_id requis" }, 400);
     if (!NANGO_SECRET_KEY) return json({ error: "NANGO_SECRET_KEY manquant côté serveur." }, 500);
+    // Fenêtre en mois et jours LOCAUX du dossier (13 mois d'historique + le mois en cours).
     const now = new Date();
-    const from: string = body.from ?? new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 13, 1)).toISOString().slice(0, 10);
-    const to = now.toISOString().slice(0, 10);
+    const { data: zc } = await admin.from("clients").select("currency, location, timezone").eq("id", client_id).maybeSingle();
+    const tz = clientTimeZone(zc as ZoneClient);
+    const from: string = typeof body.from === "string" && /^\d{4}-\d{2}/.test(body.from) ? `${body.from.slice(0, 7)}-01` : monthStartLocal(now, tz, 13);
+    const to = localDate(now, tz);
 
     const { data: conn } = await admin.from("src_connections").select("id, nango_connection_id, external_account_id")
       .eq("client_id", client_id).eq("provider", provider).eq("status", "active").maybeSingle();

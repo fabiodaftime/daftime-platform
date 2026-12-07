@@ -13,6 +13,7 @@
 //    pour la réserve de paiement (source_type PAYMENT_RESERVE).
 
 import type { AccBalance, AccTx } from "./accountingBank.ts";
+import { localDay, monthStartLocal } from "./clientZone.ts";
 
 export type AirwallexEnv = "production" | "sandbox";
 export const AIRWALLEX_SOURCE = "airwallex_api";
@@ -33,12 +34,12 @@ export function airwallexAuthorizeUrl(authorize: string, p: { clientId: string; 
   return `${authorize}?${q}`;
 }
 
-// Début de la lecture : premier jour du mois, 13 mois avant (comme Lean, de quoi comparer à l'an dernier).
-export const airwallexSince = (now: Date) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 13, 1)).toISOString().slice(0, 10);
+// Début de la lecture : premier jour du mois LOCAL du dossier, 13 mois avant (comme Lean, de quoi comparer à l'an dernier).
+export const airwallexSince = (now: Date, tz = "UTC") => monthStartLocal(now, tz, 13);
 
 // Reprise d'une lecture : 14 jours avant la dernière lue (mouvements comptabilisés en retard), jamais avant le début.
-export function airwallexFrom(now: Date, through: string | null | undefined): string {
-  const start = airwallexSince(now);
+export function airwallexFrom(now: Date, through: string | null | undefined, tz = "UTC"): string {
+  const start = airwallexSince(now, tz);
   if (!through || !/^\d{4}-\d{2}-\d{2}$/.test(through)) return start;
   const back = new Date(Date.parse(`${through}T00:00:00Z`) - 14 * 86400000).toISOString().slice(0, 10);
   return back > start ? back : start;
@@ -70,8 +71,9 @@ export const airwallexAccountLabel = (currency: string) => `Airwallex ${currency
 const HOLDS = new Set(["PAYMENT_RESERVE_HOLD", "PAYMENT_RESERVE_RELEASE", "HOLD", "HOLD_RELEASE", "ISSUING_AUTHORISATION_HOLD", "ISSUING_AUTHORISATION_RELEASE"]);
 export const isHold = (it: Obj) => HOLDS.has(String(it.transaction_type ?? "").toUpperCase());
 
-// Date Airwallex « 2026-04-01T03:52:34+0000 » → « 2026-04-01 » (date UTC telle que donnée).
-export const postedDate = (v: unknown) => { const s = str(v).slice(0, 10); return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : ""; };
+// Date Airwallex « 2026-03-31T18:52:34+0000 » → jour LOCAL du dossier (« 2026-04-01 » à Hong Kong) : un mouvement
+// de 2 h du matin le 1er, heure locale, appartient au 1er, pas au dernier jour du mois précédent (heure UTC).
+export const postedDate = (v: unknown, tz = "UTC") => localDay(str(v), tz);
 
 // Montant du point de vue du compte, avant contrôle par les soldes.
 const rawAmount = (it: Obj) => { const a = num(it.amount); return String(it.source_type ?? "").toUpperCase() === "PAYMENT_RESERVE" ? -a : a; };
@@ -111,12 +113,12 @@ export function checkWithBalances(items: Obj[]): SignCheck {
 
 // Lignes de l'historique → mouvements signés (+ entrée, − sortie), une ligne par mouvement (frais à part quand
 // les soldes montrent qu'ils sont prélevés en plus du montant).
-export function airwallexTxRows(items: Obj[], accountId: string, check: Pick<SignCheck, "invert" | "feeOnTop"> = { invert: false, feeOnTop: false }): AccTx[] {
+export function airwallexTxRows(items: Obj[], accountId: string, check: Pick<SignCheck, "invert" | "feeOnTop"> = { invert: false, feeOnTop: false }, tz = "UTC"): AccTx[] {
   const out: AccTx[] = [];
   for (const it of items) {
     if (isHold(it)) continue;
     const a = rawAmount(it); if (!isFinite(a) || a === 0) continue;
-    const date = postedDate(it.posted_at); if (!date) continue;
+    const date = postedDate(it.posted_at, tz); if (!date) continue;
     const cur = str(it.currency).toUpperCase(); if (!cur) continue;
     const amount = check.invert ? -a : a;
     const kind = str(it.transaction_type).replace(/_/g, " ").toLowerCase();

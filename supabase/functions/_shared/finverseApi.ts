@@ -9,6 +9,7 @@ import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.45.0
 import { counterparty } from "./parsers.ts";
 import { uniqueKeys, type AccBalance } from "./accountingBank.ts";
 import { mergeBankAnchors, replaceBankTransactions } from "./connectorWrites.ts";
+import { clientTimeZone, localDate, type ZoneClient } from "./clientZone.ts";
 import {
   accountBalance, accountLabel, checkWithRunningBalance, FINVERSE_API, FINVERSE_PAGE, FINVERSE_SOURCE, finverseSince, finverseTxRows,
   institutionName, loginState, readableAccounts,
@@ -145,7 +146,10 @@ export async function readLogin(admin: SupabaseClient, conn: Conn): Promise<Read
   const clientId = conn.client_id, loginId = conn.external_account_id;
   const meta: Meta = { ...(conn.meta ?? {}) };
   const empty = { transactions: 0, accounts: [] as string[], months: [] as string[], warnings: [] as string[] };
-  const now = new Date(); const from = finverseSince(now), today = now.toISOString().slice(0, 10);
+  // Jours et mois LOCAUX du dossier.
+  const { data: zc } = await admin.from("clients").select("currency, location, timezone").eq("id", clientId).maybeSingle();
+  const tz = clientTimeZone(zc as ZoneClient);
+  const now = new Date(); const from = finverseSince(now, tz), today = localDate(now, tz);
 
   const li = await data(admin, conn, "/login_identity");
   const bank = meta.bank_name || institutionName(li.institution);
@@ -181,7 +185,7 @@ export async function readLogin(admin: SupabaseClient, conn: Conn): Promise<Read
   const warnings: string[] = [];
   if (check.verdict !== "unclear") meta.invert = check.invert;
   else if (meta.invert === undefined) warnings.push("sens des montants non confirmé par les soldes : à vérifier sur un relevé");
-  const txs = uniqueKeys(finverseTxRows(raw, labels, loginId, from, !!meta.invert));
+  const txs = uniqueKeys(finverseTxRows(raw, labels, loginId, from, !!meta.invert, tz));
 
   // Remplacement « tout ou rien » de la période lue pour cette banque reliée.
   const rows = txs.map((t) => ({ client_id: clientId, source: FINVERSE_SOURCE, account: t.account, tx_date: t.date, amount: t.amount, currency: t.currency,

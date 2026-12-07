@@ -14,6 +14,7 @@ import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.45.0
 import { counterparty } from "./parsers.ts";
 import { uniqueKeys } from "./accountingBank.ts";
 import { mergeBankAnchors, replaceBankTransactions } from "./connectorWrites.ts";
+import { clientTimeZone, dayBefore, localDate, type ZoneClient } from "./clientZone.ts";
 import {
   AIRWALLEX_API_VERSION, parseSecret, AIRWALLEX_SOURCE, airwallexBalances, airwallexFrom, airwallexHosts, airwallexTxRows, airwallexWindows,
   checkWithBalances, isRevokedGrant, type AirwallexEnv,
@@ -36,7 +37,7 @@ export class AirwallexError extends Error { constructor(public status: number, m
 
 export type Grant = { access_token: string; refresh_token: string; refresh_expires_at: string | null; account_id: string; org_id: string; scope: string };
 export type Meta = { mode?: "oauth" | "api_key"; account_id?: string; org_id?: string; scope?: string; refresh_expires_at?: string | null; accounts?: { id: string; label: string }[]; invert?: boolean; fee_on_top?: boolean };
-export type Conn = { id: string; client_id: string; external_account_id: string; meta: Meta | null; sync_cursor: { through?: string; lock_until?: string | null } | null };
+export type Conn = { id: string; client_id: string; external_account_id: string; meta: Meta | null; sync_cursor: { through?: string; tz?: string; lock_until?: string | null } | null };
 
 // Échange au point d'entrée OAuth (code reçu au retour, ou renouvellement).
 async function tokenRequest(params: Record<string, string>): Promise<Grant> {
@@ -139,9 +140,14 @@ export type ReadResult = { ok: boolean; busy?: boolean; revoked?: boolean; trans
 // première fois), remplace la période lue, met à jour les soldes de référence de chaque devise.
 export async function readAirwallex(admin: SupabaseClient, conn: Conn): Promise<ReadResult> {
   const empty = { transactions: 0, accounts: [], months: [], warnings: [] };
+  // Jours et mois LOCAUX du dossier. Fuseau changé depuis la dernière lecture (ou jamais noté) : tout est relu, pour
+  // que l'historique entier soit daté de la même façon.
+  const { data: zc } = await admin.from("clients").select("currency, location, timezone").eq("id", conn.client_id).maybeSingle();
+  const tz = clientTimeZone(zc as ZoneClient);
   if (!(await lock(admin, conn))) return { ok: false, busy: true, ...empty };
   const clientId = conn.client_id, accountId = conn.external_account_id;
   const through = conn.sync_cursor?.through ?? null;
+  const resume = conn.sync_cursor?.tz === tz ? through : null;
   let done = false;
   try {
     let token = await freshAccessToken(admin, conn);
@@ -149,12 +155,14 @@ export async function readAirwallex(admin: SupabaseClient, conn: Conn): Promise<
       try { return await get(token, path, q); }
       catch (e) { if (!(e instanceof AirwallexError) || e.status !== 401) throw e; token = await freshAccessToken(admin, conn); return await get(token, path, q); }
     };
-    const now = new Date(); const today = now.toISOString().slice(0, 10);
-    const from = airwallexFrom(now, through);
+    const now = new Date(); const today = localDate(now, tz);
+    const from = airwallexFrom(now, resume, tz);
     const tomorrow = new Date(Date.parse(`${today}T00:00:00Z`) + 86400000).toISOString().slice(0, 10);
 
+    // Airwallex compte en UTC : on demande depuis la veille pour avoir les premières heures du jour local, puis on ne
+    // garde que les jours locaux de la période.
     const items: Obj[] = [];
-    for (const w of airwallexWindows(from, tomorrow)) {
+    for (const w of airwallexWindows(dayBefore(from), tomorrow)) {
       let page: string | null = null;
       for (let n = 0; n < 200; n++) {
         const r = await call("/api/v1/balances/history", { ...w, page_size: "2000", ...(page ? { page } : {}) });
@@ -170,7 +178,7 @@ export async function readAirwallex(admin: SupabaseClient, conn: Conn): Promise<
     const warnings: string[] = [];
     if (check.verdict !== "unclear") { meta.invert = check.invert; meta.fee_on_top = check.feeOnTop; }
     else if (check.checked >= 3 && meta.invert === undefined) warnings.push("sens des montants non confirmé par les soldes : à vérifier sur un relevé Airwallex");
-    const txs = uniqueKeys(airwallexTxRows(items, accountId, { invert: !!meta.invert, feeOnTop: !!meta.fee_on_top }));
+    const txs = uniqueKeys(airwallexTxRows(items, accountId, { invert: !!meta.invert, feeOnTop: !!meta.fee_on_top }, tz).filter((t) => t.date >= from));
 
     let balances: ReturnType<typeof airwallexBalances> = [];
     try {
@@ -193,7 +201,7 @@ export async function readAirwallex(admin: SupabaseClient, conn: Conn): Promise<
       anchors: balances.map((b) => ({ account: b.account, date: b.date, balance: b.balance, source: AIRWALLEX_SOURCE })) });
 
     await admin.from("src_connections").update({ status: "active", last_synced_at: new Date().toISOString(),
-      last_error: warnings.length ? warnings.join(" ; ").slice(0, 500) : null, meta: { ...meta, refresh_expires_at: conn.meta?.refresh_expires_at ?? meta.refresh_expires_at, accounts }, sync_cursor: { through: today, lock_until: null } }).eq("id", conn.id);
+      last_error: warnings.length ? warnings.join(" ; ").slice(0, 500) : null, meta: { ...meta, refresh_expires_at: conn.meta?.refresh_expires_at ?? meta.refresh_expires_at, accounts }, sync_cursor: { through: today, tz, lock_until: null } }).eq("id", conn.id);
     done = true;
     return { ok: true, transactions: rows.length, accounts: accounts.map((a) => a.label), warnings,
       months: [...new Set(rows.map((r) => r.tx_date.slice(0, 7)))].sort().map((m) => `${m}-01`) };
@@ -202,7 +210,7 @@ export async function readAirwallex(admin: SupabaseClient, conn: Conn): Promise<
     throw e;
   } finally {
     // Verrou levé quoi qu'il arrive (le point de reprise ne bouge pas si la lecture a échoué).
-    if (!done) await admin.from("src_connections").update({ sync_cursor: { ...(through ? { through } : {}), lock_until: null }, meta: conn.meta }).eq("id", conn.id);
+    if (!done) await admin.from("src_connections").update({ sync_cursor: { ...(through ? { through } : {}), ...(conn.sync_cursor?.tz ? { tz: conn.sync_cursor.tz } : {}), lock_until: null }, meta: conn.meta }).eq("id", conn.id);
   }
 }
 

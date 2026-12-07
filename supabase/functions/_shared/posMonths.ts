@@ -2,7 +2,7 @@
 // → registre de faits (std_facts). Commun aux deux synchros (auparavant recopié dans chacune).
 // Lance une erreur si un taux de change manque ou si la base refuse : l'appelant garde alors les mois « en attente »
 // dans son curseur, et l'erreur reste affichée jusqu'à un recalcul réussi.
-import { ratesToReporting } from "./fx.ts";
+import { monthFactors } from "./fx.ts";
 import { aggregatePosSales, posFacts } from "./posFacts.ts";
 import { replaceFacts } from "./connectorWrites.ts";
 
@@ -10,19 +10,15 @@ type Admin = any; // client Supabase (service role)
 const SALE_COLS = "business_date, status, order_type, net_sales, discount, service_charge, tax, total, party_size";
 
 export async function recalcPosMonths(admin: Admin, o: { client_id: string; source: string; doc: string; months: string[]; currency: string | null }):
-  Promise<{ facts: number; currency: string; factor: number }> {
+  Promise<{ facts: number; currency: string; factors: Record<string, number> }> {
   const months = [...new Set(o.months)].sort();
   const { data: client } = await admin.from("clients").select("currency").eq("id", o.client_id).maybeSingle();
   const reporting = String((client as { currency?: string } | null)?.currency ?? "EUR").toUpperCase();
   const currency = String(o.currency ?? reporting).toUpperCase();
-  if (!months.length) return { facts: 0, currency, factor: 1 };
-  let factor = 1;
-  if (currency !== reporting) {
-    const fx = await ratesToReporting(months[months.length - 1], reporting);
-    const f = fx.factor[currency];
-    if (!f) throw new Error(`Pas de taux de change ${currency} → ${reporting} : chiffres non enregistrés.`);
-    factor = f;
-  }
+  if (!months.length) return { facts: 0, currency, factors: {} };
+  // Taux de CHAQUE mois recalculé ; sans taux fiable (BCE injoignable), erreur : les mois restent « en attente ».
+  const fx = await monthFactors(months, currency, reporting);
+  if (fx.problem) throw new Error(fx.problem);
   const end = new Date(`${months[months.length - 1]}T00:00:00Z`); end.setUTCMonth(end.getUTCMonth() + 1);
   const stored: Parameters<typeof aggregatePosSales>[0] = [];
   for (let off = 0; ; off += 1000) {
@@ -35,9 +31,9 @@ export async function recalcPosMonths(admin: Admin, o: { client_id: string; sour
   }
   const wanted = new Set(months);
   const byMonth = Object.fromEntries(Object.entries(aggregatePosSales(stored)).filter(([p]) => wanted.has(p)));
-  const rows = posFacts(byMonth, { client_id: o.client_id, source: o.source, doc: o.doc, factor });
+  const rows = posFacts(byMonth, { client_id: o.client_id, source: o.source, doc: o.doc, factor: fx.factorOf });
   // Remplacement « tout ou rien » des mois recalculés : une valeur revenue à zéro (livraison, service, couverts…) perd
   // son ancien montant, et un mois qui n'a plus aucune vente (tout annulé) perd ses anciens chiffres.
   await replaceFacts(admin, { client_id: o.client_id, source: o.source, periods: months, rows });
-  return { facts: rows.length, currency, factor };
+  return { facts: rows.length, currency, factors: fx.factors };
 }

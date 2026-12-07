@@ -17,12 +17,14 @@ export const emptyMonth = (): MonthSales => ({ net_sales: 0, net_sales_with_tax:
 export const r2 = (x: number) => Math.round(x * 100) / 100;
 export const roundMonth = (m: MonthSales) => { for (const k of Object.keys(m) as (keyof MonthSales)[]) m[k] = r2(m[k]); return m; };
 
-// factor : conversion de la devise de la caisse vers la devise de reporting du dossier (1 si identiques).
-export function posFacts(byMonth: Record<string, MonthSales>, ctx: { client_id: string; source: string; doc: string; factor?: number }): Fact[] {
-  const f = ctx.factor ?? 1;
+// factor : conversion de la devise de la caisse vers la devise de reporting du dossier (1 si identiques) — un
+// nombre, ou le taux de CHAQUE mois (fonction période → facteur).
+export type Factor = number | ((period: string) => number);
+export const factorFor = (f: Factor | undefined, period: string) => (typeof f === "function" ? f(period) : f ?? 1);
+export function posFacts(byMonth: Record<string, MonthSales>, ctx: { client_id: string; source: string; doc: string; factor?: Factor }): Fact[] {
   const out: Fact[] = [];
   const push = (period: string, concept: string, amount: number, money = true) => out.push({
-    client_id: ctx.client_id, period, concept, amount: money ? r2(amount * f) : amount, source: ctx.source, source_doc: ctx.doc,
+    client_id: ctx.client_id, period, concept, amount: money ? r2(amount * factorFor(ctx.factor, period)) : amount, source: ctx.source, source_doc: ctx.doc,
     role: "revenue", exclusive: true, priority: 110, file_id: null, basis: "engagement",
     dedup_key: `${ctx.client_id}|${ctx.source}|${ctx.doc}|${concept}|${period}` });
   for (const [period, m] of Object.entries(byMonth)) {

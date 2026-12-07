@@ -7,14 +7,14 @@
 import { corsHeaders, json } from "../_shared/cors.ts";
 import { forbidClient, requireStaff } from "../_shared/guard.ts";
 import { parseSalesTable, salesQuery, salesToFacts, type TableData } from "../_shared/shopifyql.ts";
-import { ratesToReporting } from "../_shared/fx.ts";
+import { monthFactors } from "../_shared/fx.ts";
+import { clientTimeZone, monthStartLocal, type ZoneClient } from "../_shared/clientZone.ts";
 import { replaceFacts } from "../_shared/connectorWrites.ts";
 
 const NANGO_API_URL = Deno.env.get("NANGO_API_URL") ?? "https://api.nango.dev";
 const NANGO_SECRET_KEY = Deno.env.get("NANGO_SECRET_KEY") ?? "";
 const API_VERSIONS = ["2026-07", "2026-04", "2026-01", "2025-10"]; // shopifyqlQuery : 2025-10 minimum
 
-const monthStart = (d: Date) => new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1)).toISOString().slice(0, 10);
 
 async function nangoGraphql(connectionId: string, query: string, variables: Record<string, unknown>) {
   let last = "";
@@ -45,16 +45,18 @@ Deno.serve(async (req) => {
     if (!client_id) return json({ error: "client_id requis" }, 400);
     const forbidden = await forbidClient(guard, client_id); if (forbidden) return forbidden;
     const now = new Date();
-    // Mois en cours inclus (le mois qui se construit sert aussi, ex. vue quotidienne) ; 13 mois d'historique.
-    const to: string = body.to ?? monthStart(now);
+    const { data: client } = await admin.from("clients").select("currency, location, timezone").eq("id", client_id).maybeSingle();
+    // Mois en cours inclus (le mois qui se construit sert aussi, ex. vue quotidienne) ; 13 mois d'historique. Mois
+    // LOCAUX du dossier, pas ceux de l'horloge UTC du serveur.
+    const to: string = typeof body.to === "string" && /^\d{4}-\d{2}/.test(body.to) ? `${body.to.slice(0, 7)}-01`
+      : monthStartLocal(now, clientTimeZone(client as ZoneClient));
     // Toujours des mois entiers : chaque mois lu est remplacé en entier.
     const from: string = typeof body.from === "string" && /^\d{4}-\d{2}/.test(body.from) ? `${body.from.slice(0, 7)}-01`
-      : monthStart(new Date(Date.UTC(Number(to.slice(0, 4)), Number(to.slice(5, 7)) - 13, 1)));
+      : new Date(Date.UTC(Number(to.slice(0, 4)), Number(to.slice(5, 7)) - 13, 1)).toISOString().slice(0, 10);
 
     const { data: conn } = await admin.from("src_connections").select("id, nango_connection_id, external_account_id")
       .eq("client_id", client_id).eq("provider", "shopify").eq("status", "active").maybeSingle();
     if (!conn?.nango_connection_id) return json({ error: "Aucune boutique Shopify connectée pour ce client." }, 404);
-    const { data: client } = await admin.from("clients").select("currency").eq("id", client_id).maybeSingle();
 
     const q = `query($q: String!) { shopifyqlQuery(query: $q) { tableData { columns { name dataType } rows } parseErrors } shop { myshopifyDomain currencyCode } }`;
     const { version, body: res } = await nangoGraphql(conn.nango_connection_id, q, { q: salesQuery(from, to) });
@@ -69,16 +71,22 @@ Deno.serve(async (req) => {
     const shop: string = res.data?.shop?.myshopifyDomain ?? conn.external_account_id ?? "boutique";
     const byMonth = parseSalesTable(sq.tableData as TableData);
 
-    // Devise de la boutique ≠ devise de reporting du client → conversion (taux BCE du dernier mois).
-    const shopCur: string = res.data?.shop?.currencyCode ?? "EUR", reporting: string = (client as { currency?: string } | null)?.currency ?? "EUR";
-    let factor = 1;
-    if (shopCur !== reporting) { const fx = await ratesToReporting(to, reporting); factor = fx.factor[shopCur] ?? 1; }
+    // Devise de la boutique ≠ devise de reporting du client → conversion au taux BCE de CHAQUE mois. Devise inconnue
+    // ou taux indisponible : rien n'est écrit (jamais un taux de 1 ni l'euro supposés), l'erreur reste affichée.
+    const shopCur = String(res.data?.shop?.currencyCode ?? "").toUpperCase();
+    const reporting = String((client as { currency?: string } | null)?.currency ?? "EUR").toUpperCase();
+    const fx = shopCur ? await monthFactors(Object.keys(byMonth), shopCur, reporting) : null;
+    const problem = !shopCur ? "Devise de la boutique non renvoyée par Shopify : chiffres non enregistrés." : fx?.problem;
+    if (problem || !fx) {
+      await admin.from("src_connections").update({ last_error: (problem ?? "").slice(0, 500) }).eq("id", conn.id);
+      return json({ ok: false, error: problem }, 409);
+    }
 
-    const facts = salesToFacts(byMonth, { client_id, shop, factor });
+    const facts = salesToFacts(byMonth, { client_id, shop, factor: fx.factorOf });
     // Remplacement « tout ou rien » des mois lus : un chiffre revenu à zéro ou retiré chez Shopify disparaît aussi ici.
     await replaceFacts(admin, { client_id, source: "shopify_api", from, rows: facts });
     await admin.from("src_connections").update({ last_synced_at: new Date().toISOString(), last_error: null, external_account_id: shop }).eq("id", conn.id);
-    return json({ ok: true, shop, api_version: version, months: Object.keys(byMonth).sort(), facts: facts.length, currency: shopCur, factor });
+    return json({ ok: true, shop, api_version: version, months: Object.keys(byMonth).sort(), facts: facts.length, currency: shopCur, factors: fx.factors });
   } catch (e) {
     console.error("shopify-sync:", e);
     return json({ error: e instanceof Error ? e.message : String(e) }, 500);

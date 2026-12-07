@@ -9,6 +9,7 @@
 // preferDirectBank dans registry.ts).
 
 import type { AccBalance, AccTx } from "./accountingBank.ts";
+import { localDay, monthStartLocal } from "./clientZone.ts";
 
 export type LeanEnv = "production" | "sandbox";
 export const LEAN_SOURCE = "lean_api";
@@ -22,7 +23,7 @@ export function leanHosts(env: LeanEnv, over: { api?: string; auth?: string } = 
 }
 
 // Début de la lecture : premier jour du mois, 13 mois avant (Lean ne donne qu'un an d'historique en open finance).
-export const leanSince = (now: Date) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 13, 1)).toISOString().slice(0, 10);
+export const leanSince = (now: Date, tz = "UTC") => monthStartLocal(now, tz, 13);
 
 type Obj = Record<string, unknown>;
 const num = (v: unknown): number => { const n = typeof v === "number" ? v : Number(String(v ?? "").replace(/,/g, "")); return isFinite(n) ? n : NaN; };
@@ -53,7 +54,8 @@ export const readableAccount = (acc: Obj) => !["DELETED", "DISABLED", "UNSUPPORT
 
 // Mouvements Lean → mouvements signés (+ entrée, − sortie). Seuls les mouvements comptabilisés (BOOKED) : un
 // mouvement en attente change encore (montant, identifiant) et reviendra comptabilisé.
-export function leanTxRows(txs: Obj[], account: string, accountId: string): AccTx[] {
+// Date : jour de comptabilisation de la banque ; un horodatage est ramené au jour LOCAL du dossier.
+export function leanTxRows(txs: Obj[], account: string, accountId: string, tz = "UTC"): AccTx[] {
   const out: AccTx[] = [];
   for (const t of txs) {
     const st = String(t.status ?? "BOOKED").toUpperCase();
@@ -61,7 +63,7 @@ export function leanTxRows(txs: Obj[], account: string, accountId: string): AccT
     const amt = obj(t.amount); const a = Math.abs(num(amt.amount));
     if (!isFinite(a) || a === 0) continue;
     const sign = String(t.credit_debit_indicator ?? "").toUpperCase() === "DEBIT" ? -1 : 1;
-    const date = str(t.booking_date_time).slice(0, 10) || str(t.value_date_time).slice(0, 10);
+    const date = localDay(t.booking_date_time, tz) || localDay(t.value_date_time, tz);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
     const info = str(t.transaction_information), merchant = str(obj(t.merchant_details).merchant_name);
     const other = sign < 0 ? str(obj(t.creditor_account).name) : str(obj(t.debtor_account).name);

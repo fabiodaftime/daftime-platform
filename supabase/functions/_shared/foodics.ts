@@ -11,7 +11,8 @@
 // Types de commande : 1 sur place, 2 à emporter, 3 livraison, 4 drive.
 
 import type { Fact } from "./registry.ts";
-import { emptyMonth, posFacts, roundMonth, type MonthSales } from "./posFacts.ts";
+import { localDate, monthStartLocal } from "./clientZone.ts";
+import { emptyMonth, posFacts, roundMonth, type Factor, type MonthSales } from "./posFacts.ts";
 export type { MonthSales } from "./posFacts.ts";
 
 export type FoodicsEnv = "production" | "sandbox";
@@ -65,22 +66,22 @@ export function aggregateByMonth(rows: ReportRow[]): Record<string, MonthSales> 
 }
 
 // Mois → faits du registre (source « foodics_api »), voir posFacts.
-export const foodicsFacts = (byMonth: Record<string, MonthSales>, ctx: { client_id: string; business: string; factor?: number }): Fact[] =>
+export const foodicsFacts = (byMonth: Record<string, MonthSales>, ctx: { client_id: string; business: string; factor?: Factor }): Fact[] =>
   posFacts(byMonth, { client_id: ctx.client_id, source: FOODICS_SOURCE, doc: `foodics:${ctx.business}`, factor: ctx.factor });
 
 // Fenêtre de lecture : première synchro = mois en cours + 13 mois ; ensuite tout ce qui s'est passé depuis le début du
 // mois de la dernière synchro RÉUSSIE, et au moins les 3 derniers mois (corrections tardives en caisse), jamais plus
 // de 13 mois. Un dossier resté longtemps sans synchro rattrape ainsi les mois du milieu.
-export function foodicsWindow(now: Date, lastSynced: string | null | undefined, from?: string | null): { from: string; to: string } {
-  const to = now.toISOString().slice(0, 10);
+export function foodicsWindow(now: Date, lastSynced: string | null | undefined, from?: string | null, tz = "UTC"): { from: string; to: string } {
+  // Jours et mois LOCAUX du restaurant (le rapport Foodics compte en journées d'exploitation locales).
+  const to = localDate(now, tz);
   // Date de départ imposée : ramenée au 1er du mois (un mois est toujours lu et remplacé en entier).
   if (from && /^\d{4}-\d{2}-\d{2}$/.test(from)) return { from: `${from.slice(0, 7)}-01`, to };
-  const monthStart = (y: number, m: number) => new Date(Date.UTC(y, m, 1)).toISOString().slice(0, 10);
-  const oldest = monthStart(now.getUTCFullYear(), now.getUTCMonth() - 13);
+  const oldest = monthStartLocal(now, tz, 13);
   const last = lastSynced ? new Date(lastSynced) : null;
   if (!last || isNaN(last.getTime())) return { from: oldest, to };
-  const recent = monthStart(now.getUTCFullYear(), now.getUTCMonth() - 2);
-  const sinceLast = monthStart(last.getUTCFullYear(), last.getUTCMonth());
+  const recent = monthStartLocal(now, tz, 2);
+  const sinceLast = monthStartLocal(last, tz, 0);
   const start = sinceLast < recent ? sinceLast : recent;
   return { from: start < oldest ? oldest : start, to };
 }

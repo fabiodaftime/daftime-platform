@@ -6,6 +6,7 @@ import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.45.0
 import { counterparty } from "./parsers.ts";
 import { uniqueKeys, type AccBalance, type AccTx } from "./accountingBank.ts";
 import { mergeBankAnchors, replaceBankTransactions } from "./connectorWrites.ts";
+import { clientTimeZone, localDate, type ZoneClient } from "./clientZone.ts";
 import { accountLabel, bankName, entityState, LEAN_SOURCE, leanHosts, leanSince, leanTxRows, pickBalance, readableAccount, type LeanEnv } from "./lean.ts";
 
 export const LEAN_ENV: LeanEnv = Deno.env.get("LEAN_ENV") === "sandbox" ? "sandbox" : "production";
@@ -129,7 +130,10 @@ export async function readEntity(admin: SupabaseClient, conn: { id: string; clie
   const entityId = conn.external_account_id, clientId = conn.client_id;
   const meta: Meta = { ...(conn.meta ?? {}) };
   const bank = bankName(meta.bank_name, meta.bank_identifier);
-  const now = new Date(); const from = leanSince(now), to = now.toISOString().slice(0, 10);
+  // Jours et mois LOCAUX du dossier.
+  const { data: zc } = await admin.from("clients").select("currency, location, timezone").eq("id", clientId).maybeSingle();
+  const tz = clientTimeZone(zc as ZoneClient);
+  const now = new Date(); const from = leanSince(now, tz), to = localDate(now, tz);
   const stop = async (r: Partial<ReadResult>, patch: Obj) => {
     await admin.from("src_connections").update(patch).eq("id", conn.id);
     return { ok: false, transactions: 0, accounts: [], months: [], warnings: [], ...r } as ReadResult;
@@ -157,7 +161,7 @@ export async function readEntity(admin: SupabaseClient, conn: { id: string; clie
     } catch (e) { warnings.push(`solde ${label} non lu (${e instanceof Error ? e.message.slice(0, 100) : e})`); }
     const t = await pages(`/data/v2/accounts/${id}/transactions`, "transactions", { entity_id: entityId, start_date: from, end_date: to });
     const tb = await verdict(t.status, t.detail); if (tb) return tb;
-    txs.push(...leanTxRows(t.items, label, id));
+    txs.push(...leanTxRows(t.items, label, id, tz));
   }
 
   // Remplacement « tout ou rien » de la période, compte par compte (clé = identifiant Lean du compte, même si son libellé change).
