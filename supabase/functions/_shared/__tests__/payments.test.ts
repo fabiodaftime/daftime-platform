@@ -44,7 +44,7 @@ describe("paiement Stripe d'un dossier essai", () => {
     expect(m).toContain("Bonjour Guillaume,");
     expect(m).toContain("1 500 USD HT de mise en place, puis 300 USD HT par mois");
     const w = welcomeEmail({ firstName: "Guillaume", establishment: "Le <Colvert>", link: "https://x.test/bienvenue?invite=a&b" });
-    expect(w.subject).toBe("Bienvenue chez Daftime : votre accès au tableau de bord de Le <Colvert>");
+    expect(w.subject).toBe("Bienvenue chez Daftime : ton accès au tableau de bord de Le <Colvert>");
     expect(w.html).toContain("Le &lt;Colvert&gt;");
     expect(w.html).toContain("invite=a&amp;b");
     expect(w.text).toContain("valable 7 jours");

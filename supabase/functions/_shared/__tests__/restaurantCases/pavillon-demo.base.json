@@ -1,0 +1,1342 @@
+{
+ "case": "Le Pavillon Démo",
+ "captured": "2026-12-07",
+ "about": "Instantané de la base (SELECT seulement) : pièces retenues par mois (doublons écartés comme le fait l'edge), lectures IA en cache (std_file_extracts.extract.llm), paramètres du dossier. Le texte des pièces en tableau est dans pavillon-demo.texts.json (généré depuis la simulation, capture-texts.mjs).",
+ "currency": "HKD",
+ "activity": "restaurant",
+ "entity": "Le Pavillon Démo",
+ "cost_params": {
+  "restaurant": {
+   "rent": 232000,
+   "seats": 60,
+   "custom": [],
+   "concept": "bistrot français",
+   "services": "déjeuner + diner",
+   "headcount": 20,
+   "open_days_per_week": 6,
+   "service_charge_pct": 10,
+   "service_hours_per_day": 7
+  },
+  "bank_anchors": []
+ },
+ "context": {
+  "custom_ratios": [],
+  "value_overrides": {
+   "2026-09-01": {
+    "food_cost": {
+     "value": 441000,
+     "source": "choix du moteur confirmé à la vérification"
+    },
+    "beverage_cost": {
+     "value": 90000,
+     "source": "choix du moteur confirmé à la vérification"
+    },
+    "service_hours": {
+     "value": 182,
+     "source": "estimation confirmée à la vérification"
+    }
+   },
+   "2026-11-01": {
+    "food_cost": {
+     "value": 452000,
+     "source": "choix du moteur confirmé à la vérification"
+    },
+    "beverage_cost": {
+     "value": 91000,
+     "source": "choix du moteur confirmé à la vérification"
+    },
+    "service_hours": {
+     "value": 179,
+     "source": "22 nov. : privatisation, service du soir seulement (4 h au lieu de 7 h)"
+    }
+   }
+  },
+  "dashboard_tailoring": {
+   "2026-08-01": {
+    "kpis": [
+     "cash_end",
+     "ebitda",
+     "prime_cost_rate",
+     "food_cost_rate",
+     "discount_rate"
+    ],
+    "extras": []
+   },
+   "2026-09-01": {
+    "kpis": [
+     "cash_end",
+     "ebitda",
+     "food_cost_rate",
+     "prime_cost_rate",
+     "covers_per_day"
+    ],
+    "extras": []
+   },
+   "2026-10-01": {
+    "kpis": [
+     "cash_end",
+     "ebitda",
+     "prime_cost_rate",
+     "food_cost_rate",
+     "discount_rate"
+    ],
+    "extras": []
+   },
+   "2026-11-01": {
+    "kpis": [
+     "cash_end",
+     "ebitda",
+     "food_cost_rate",
+     "prime_cost_rate",
+     "discount_rate"
+    ],
+    "extras": []
+   }
+  }
+ },
+ "global_counterparties": [
+  {
+   "match": "xero",
+   "category": "tools"
+  }
+ ],
+ "flow_map": {
+  "summary": "Ton argent vient surtout des clients en salle (cartes, Octopus, AlipayHK/WeChat Pay, espèces), plus la livraison via Foodpanda et Keeta. Il arrive sur ton compte courant Harbour Commercial Bank, et une partie part chaque mois sur ton compte d'épargne. Il ressort pour les fournisseurs (nourriture et boissons), l'équipe, le loyer, l'énergie, le prêt travaux et les impôts.",
+  "entities": [
+   {
+    "id": "pavillon",
+    "kind": "société",
+    "name": "PAVILLON DEMO LIMITED",
+    "role": "Exploite le bistrot et bar à vin Le Pavillon à Sheung Wan (60 places).",
+    "country": "Hong Kong"
+   }
+  ],
+  "accounts": [
+   {
+    "id": "courant",
+    "bank": "Harbour Commercial Bank",
+    "kind": "banque",
+    "name": "Compte courant 000-123456-001",
+    "role": "Compte principal : encaissements et paiements du restaurant",
+    "entity": "pavillon",
+    "in_treasury": true
+   },
+   {
+    "id": "epargne",
+    "bank": "Harbour Commercial Bank",
+    "kind": "banque",
+    "name": "Compte d'épargne 000-123456-002",
+    "role": "Réserve alimentée chaque mois depuis le compte courant",
+    "entity": "pavillon",
+    "in_treasury": true
+   }
+  ],
+  "inflows": [
+   {
+    "note": "Sur place = environ 89 % du chiffre, à emporter = environ 3 %. Le délai de versement est à confirmer.",
+    "delay": "inconnu",
+    "source": "Clients sur place et à emporter",
+    "account": "courant",
+    "channel": "Cartes bancaires (1,8 % de frais)",
+    "certainty": "confirmé"
+   },
+   {
+    "delay": "inconnu",
+    "source": "Clients sur place et à emporter",
+    "account": "courant",
+    "channel": "Octopus (1 % de frais)",
+    "certainty": "confirmé"
+   },
+   {
+    "delay": "inconnu",
+    "source": "Clients sur place et à emporter",
+    "account": "courant",
+    "channel": "AlipayHK / WeChat Pay (1,5 % de frais)",
+    "certainty": "confirmé"
+   },
+   {
+    "delay": "Déposées en banque le lundi",
+    "source": "Clients sur place et à emporter",
+    "account": "courant",
+    "channel": "Espèces",
+    "certainty": "confirmé"
+   },
+   {
+    "note": "Versé après déduction de la commission. La promo de novembre 2026 a doublé les ventes sur Foodpanda.",
+    "delay": "inconnu",
+    "source": "Clients livraison",
+    "account": "courant",
+    "channel": "Foodpanda (commission 30 %)",
+    "certainty": "confirmé"
+   },
+   {
+    "note": "Versé après déduction de la commission.",
+    "delay": "inconnu",
+    "source": "Clients livraison",
+    "account": "courant",
+    "channel": "Keeta (commission 25 %)",
+    "certainty": "confirmé"
+   }
+  ],
+  "outflows": [
+   {
+    "note": "Les boissons représentent environ un quart des ventes. Avoir du poissonnier en novembre 2026.",
+    "payee": "Fournisseurs nourriture et boissons (dont poissonnier)",
+    "terms": "inconnu",
+    "rhythm": "inconnu",
+    "account": "courant",
+    "category": "stock",
+    "certainty": "confirmé"
+   },
+   {
+    "note": "20 temps pleins + extras, soit 22 équivalents temps plein. 13e mois fin janvier 2027 : 443 000 HKD avec MPF.",
+    "payee": "Équipe (salaires, heures sup, extras, MPF, mutuelle)",
+    "terms": "inconnu",
+    "rhythm": "chaque mois",
+    "account": "courant",
+    "category": "équipe",
+    "certainty": "confirmé"
+   },
+   {
+    "note": "195 000 + 27 000 + 10 000 HKD. Révision au 1er avril 2027 (hausse d'environ 8 %) + complément de dépôt de garantie de 46 800 HKD.",
+    "payee": "Bailleur (loyer + charges d'immeuble + rates)",
+    "terms": "prélèvement",
+    "rhythm": "prélevé le 1er de chaque mois",
+    "account": "courant",
+    "category": "autre",
+    "certainty": "confirmé",
+    "amount_month": 232000
+   },
+   {
+    "payee": "Énergie (électricité, gaz, eau)",
+    "terms": "prélèvement",
+    "rhythm": "prélevée le mois suivant la conso",
+    "account": "courant",
+    "category": "autre",
+    "certainty": "confirmé"
+   },
+   {
+    "payee": "Banque (prêt travaux)",
+    "terms": "prélèvement",
+    "rhythm": "le 25 de chaque mois",
+    "account": "courant",
+    "category": "financement",
+    "certainty": "confirmé",
+    "amount_month": 42000
+   },
+   {
+    "note": "186 000 HKD début janvier 2027.",
+    "payee": "Fisc de Hong Kong (impôt sur les bénéfices)",
+    "terms": "échéance fixe",
+    "rhythm": "une fois par an",
+    "account": "courant",
+    "category": "impôts & taxes",
+    "certainty": "confirmé"
+   },
+   {
+    "note": "Renouvellement de 12 400 HKD en janvier 2027.",
+    "payee": "Licences",
+    "terms": "échéance fixe",
+    "rhythm": "une fois par an",
+    "account": "courant",
+    "category": "impôts & taxes",
+    "certainty": "confirmé"
+   },
+   {
+    "note": "Achat de matériel de 85 000 HKD en octobre 2026.",
+    "payee": "Fournisseur du four mixte",
+    "terms": "inconnu",
+    "rhythm": "ponctuel",
+    "account": "courant",
+    "category": "autre",
+    "certainty": "confirmé"
+   },
+   {
+    "payee": "Actionnaires (dividendes)",
+    "terms": "inconnu",
+    "rhythm": "inconnu",
+    "account": "courant",
+    "category": "financement",
+    "certainty": "confirmé"
+   }
+  ],
+  "interco": [
+   {
+    "to": "pavillon",
+    "from": "pavillon",
+    "amount": "30 000 HKD le 5 de chaque mois",
+    "nature": "Virement du compte courant vers le compte d'épargne",
+    "treatment": "Mouvement interne, ce n'est pas une dépense. Ta trésorerie totale ne bouge pas."
+   }
+  ],
+  "open_questions": [],
+  "generated_at": "2026-12-04T07:29:07.213Z"
+ },
+ "forecast_monthly": {
+  "ca": 1408500,
+  "rent": 232000,
+  "covers": 3590,
+  "energy": 38000,
+  "payroll": 455900,
+  "food_cost": 388500,
+  "marketing": 15100,
+  "other_opex": 60000,
+  "payment_fees": 11800,
+  "delivery_fees": 25600
+ },
+ "forecast_months": [
+  "2025-10-01",
+  "2027-09-01"
+ ],
+ "cash_events": [
+  {
+   "id": "ab1d1dc6-5310-422f-873f-fa0b323da632",
+   "label": "Décoration et marketing de Noël",
+   "amount": 18000,
+   "direction": "out",
+   "first_date": "2026-12-14",
+   "every_months": 0,
+   "until_date": null,
+   "spread_months": 0,
+   "note": "Décoration de salle et campagne des fêtes"
+  },
+  {
+   "id": "8b88b64f-d8f3-4ce4-bf57-99e7a12fd9bc",
+   "label": "Fête du personnel",
+   "amount": 12000,
+   "direction": "out",
+   "first_date": "2026-12-21",
+   "every_months": 0,
+   "until_date": null,
+   "spread_months": 0,
+   "note": "Dîner de fin d'année de l'équipe"
+  },
+  {
+   "id": "1e12bff8-893b-495f-9e04-7e36c919bd23",
+   "label": "Échéance du prêt travaux (TL-0098231)",
+   "amount": 42000,
+   "direction": "out",
+   "first_date": "2026-12-25",
+   "every_months": 1,
+   "until_date": null,
+   "spread_months": 0,
+   "note": "Prêt rénovation : 42 000 par mois le 25 (capital et intérêts), capital restant 1 241 309 fin novembre"
+  },
+  {
+   "id": "b3b17db1-5bc3-4fc6-9c61-1b4a8299dc4b",
+   "label": "Profits tax (solde 2025/26 et 1er acompte 2026/27)",
+   "amount": 186000,
+   "direction": "out",
+   "first_date": "2027-01-04",
+   "every_months": 0,
+   "until_date": null,
+   "spread_months": 0,
+   "note": "Avis d'imposition IRD : solde de l'exercice et premier acompte provisionnel"
+  },
+  {
+   "id": "315e83ae-7819-4624-b6fd-c32013bdce2e",
+   "label": "Renouvellement des licences",
+   "amount": 12400,
+   "direction": "out",
+   "first_date": "2027-01-11",
+   "every_months": 0,
+   "until_date": null,
+   "spread_months": 0,
+   "note": "Licence restaurant et licence alcool"
+  },
+  {
+   "id": "ae3fe667-84f0-4f62-992c-94525cc54bd2",
+   "label": "Double paie (13e mois) avant le Nouvel An chinois",
+   "amount": 443000,
+   "direction": "out",
+   "first_date": "2027-01-25",
+   "every_months": 0,
+   "until_date": null,
+   "spread_months": 0,
+   "note": "13e mois de l'équipe, MPF compris, versé avant le Nouvel An chinois"
+  },
+  {
+   "id": "0fe94150-b089-4f73-b3bf-68f43aea49bb",
+   "label": "Nettoyage de la hotte et contrôle incendie",
+   "amount": 14000,
+   "direction": "out",
+   "first_date": "2027-02-15",
+   "every_months": 0,
+   "until_date": null,
+   "spread_months": 0,
+   "note": "Entretien annuel obligatoire"
+  },
+  {
+   "id": "54470aa9-ef26-4fb6-93b5-c89f2f5de979",
+   "label": "Complément de dépôt de garantie (révision du loyer)",
+   "amount": 46800,
+   "direction": "out",
+   "first_date": "2027-04-01",
+   "every_months": 0,
+   "until_date": null,
+   "spread_months": 0,
+   "note": "Révision du bail au 1er avril 2027 : loyer porté à environ 247 600 par mois (+15 600), dépôt complété de 3 mois d'écart"
+  }
+ ],
+ "months": {
+  "2026-08-01": [
+   {
+    "name": "01_POS_Z-report_2026-08.pdf",
+    "role": "revenue",
+    "llm": {
+     "kind": "pos",
+     "type": "sales_export",
+     "currency": "HKD",
+     "values": {
+      "ca": 1365000,
+      "comps": 18000,
+      "seats": 60,
+      "covers": 3480,
+      "discounts": 27000,
+      "open_days": 26,
+      "food_sales": 927150,
+      "gross_sales": 1297910,
+      "beverage_sales": 325760,
+      "delivery_sales": 92000,
+      "service_charge": 112090
+     },
+     "sources": {
+      "ca": "page 1, section 1 « TOTAL REVENUE (net sales + service charge) » (net 1,252,910 + service charge 112,090)",
+      "comps": "page 1, section 1 « Less: complimentary items & voids (18,000.00) »",
+      "seats": "page 1, en-tête « Seats: 60 »",
+      "covers": "page 1, section 2 « Covers served (dine-in) » colonne Total (midi 1567 + soir 1913)",
+      "discounts": "page 1, section 1 « Less: discounts & promotions (27,000.00) »",
+      "open_days": "page 1, en-tête « Trading days: 26 »",
+      "food_sales": "page 1, section 4 « Food » (net sales, hors service charge)",
+      "gross_sales": "page 1, section 1 « Gross sales (menu price, before discounts) »",
+      "beverage_sales": "page 1, section 4 « Beverage » (net sales, hors service charge)",
+      "delivery_sales": "page 1, section 5 « Delivery - Foodpanda 36,000 + Keeta 56,000 » (avant commission); = section 3 « Delivery platforms » 92,000",
+      "service_charge": "page 1, section 1 « Service charge 10% (dine-in only) - retained by the house »"
+     }
+    }
+   },
+   {
+    "name": "02_POS_daily-sales_2026-08.csv",
+    "llm": {
+     "kind": "pos_detail",
+     "type": "sales_export",
+     "currency": "HKD",
+     "values": {
+      "ca": 1365000,
+      "comps": 18000,
+      "covers": 3480,
+      "discounts": 27000,
+      "open_days": 26,
+      "food_sales": 927512,
+      "gross_sales": 1297910,
+      "beverage_sales": 325398,
+      "delivery_sales": 90467,
+      "service_charge": 112090
+     },
+     "sources": {
+      "ca": "colonne « Total Revenue » (Net Sales 1 252 910 + Service Charge 112 090), somme des 26 lignes",
+      "comps": "colonne « Comps & Voids », somme des 26 lignes",
+      "covers": "colonne « Covers Total », somme des 26 lignes",
+      "discounts": "colonne « Discounts », somme des 26 lignes",
+      "open_days": "nombre de lignes datées du mois (lundi à samedi, aucun dimanche)",
+      "food_sales": "colonne « Food Net Sales », somme des 26 lignes",
+      "gross_sales": "colonne « Gross Sales », somme des 26 lignes du mois (2026-08-01 à 2026-08-31)",
+      "beverage_sales": "colonne « Beverage Net Sales », somme des 26 lignes (Net Sales − Food)",
+      "delivery_sales": "colonnes « Delivery Foodpanda » (36 000) + « Delivery Keeta » (54 467), somme des 26 lignes",
+      "service_charge": "colonne « Service Charge », somme des 26 lignes"
+     }
+    }
+   },
+   {
+    "name": "03_POS_item-sales_2026-08.csv",
+    "role": "revenue",
+    "llm": {
+     "kind": "pos_detail",
+     "type": "sales_export",
+     "currency": "HKD",
+     "values": {
+      "food_sales": 927150,
+      "beverage_sales": 325760
+     },
+     "sources": {
+      "food_sales": "Fichier CSV, somme des lignes Department = Food (colonne Net Sales (HKD)), 19 lignes, cohérent avec la colonne % of Department ; période déduite du nom de fichier 2026-08.",
+      "beverage_sales": "Fichier CSV, somme des lignes Department = Beverage (colonne Net Sales (HKD)), 11 lignes, cohérent avec la colonne % of Department ; période déduite du nom de fichier 2026-08."
+     }
+    }
+   },
+   {
+    "name": "04_Bank-statement_current-account_2026-08.csv"
+   },
+   {
+    "name": "05_Bank-statement_savings-account_2026-08.csv"
+   },
+   {
+    "name": "06_Card-terminal_settlement-report_2026-08.csv",
+    "llm": {
+     "kind": "psp",
+     "type": "other",
+     "currency": "HKD",
+     "values": {
+      "payment_fees": 20500
+     },
+     "sources": {
+      "payment_fees": "ligne « TOTAL », colonne MDR Fee (HKD) = 20 500,00 (commissions MDR par transaction Visa/Mastercard/UnionPay, Octopus, AlipayHK/WeChat Pay + ligne « Terminal rental & other acquirer charges (monthly) » 602,79). Montant brut réglé 1 177 993 non pris en compte (pas du CA)."
+     }
+    }
+   },
+   {
+    "name": "07_Delivery-platforms_statement_2026-08.csv",
+    "llm": {
+     "kind": "delivery",
+     "type": "other",
+     "currency": "HKD",
+     "values": {
+      "delivery_fees": 24800,
+      "delivery_sales": 92000
+     },
+     "sources": {
+      "delivery_fees": "lignes « TOTAL Foodpanda » (10 800,00) + « TOTAL Keeta » (14 000,00), colonne Commission & Fees (HKD)",
+      "delivery_sales": "lignes « TOTAL Foodpanda » (36 000,00) + « TOTAL Keeta » (56 000,00), colonne Gross Food Sales (HKD) — ventes brutes avant commission, commandes du 2026-08-01 au 2026-08-31"
+     }
+    }
+   },
+   {
+    "name": "08_Purchases-and-overheads_ledger_2026-08.xlsx",
+    "llm": {
+     "kind": "purchases",
+     "type": "other",
+     "currency": "HKD",
+     "values": {
+      "food_cost": 422000,
+      "marketing": 15000,
+      "other_opex": 60000,
+      "beverage_cost": 86000
+     },
+     "sources": {
+      "food_cost": "Feuille « Food & beverage purchases », ligne « TOTAL PURCHASES (goods received in the month) » = 422 000 HKD (Food 336 000 + Beverage 86 000). Ce sont des ACHATS du mois (marchandises reçues), pas des consommations corrigées de l'inventaire ; aucun avoir dans le fichier.",
+      "marketing": "Feuille « Overheads », ligne « Marketing » = 15 000 HKD (Studio Lanterne PR & Social 12 000 + TableLink Reservations 3 000).",
+      "other_opex": "Feuille « Overheads », ligne « Other operating expenses » = 60 000 HKD (nettoyage, linge, maintenance, logiciel, assurance, honoraires, licence, consommables, déchets, télécom, frais bancaires 1 100). Total overheads 75 000 moins marketing 15 000.",
+      "beverage_cost": "Feuille « Food & beverage purchases », ligne « Beverage purchases » = 86 000 HKD (achats de boissons : Cave & Terroir Wines, Kowloon Beverage Supply). Achats du mois, pas de variation de stock."
+     }
+    }
+   },
+   {
+    "name": "09_Payroll-register_2026-08.xlsx",
+    "llm": {
+     "kind": "payroll",
+     "type": "payroll",
+     "currency": "HKD",
+     "values": {
+      "payroll": 470000,
+      "headcount": 22,
+      "labor_hours": 4350
+     },
+     "sources": {
+      "payroll": "feuille « Staff cost summary », ligne « TOTAL STAFF COST OF THE MONTH » (salaires 408000 + heures sup 4200 + extras/temps partiel 31990 + MPF employeur 19810 + mutuelle/avantages 6000)",
+      "headcount": "feuille « Staff cost summary », ligne « Headcount (full-time equivalent, incl. casual) »",
+      "labor_hours": "feuille « Staff cost summary », ligne « Total hours worked (full-time + casual) » (3858 h temps plein + 492 h extras)"
+     }
+    }
+   },
+   {
+    "name": "10_Rent_debit-note_2026-08.pdf",
+    "llm": {
+     "kind": "rent",
+     "type": "invoice",
+     "currency": "HKD",
+     "values": {
+      "rent": 232000
+     },
+     "sources": {
+      "rent": "page 1, ligne « TOTAL DUE » (loyer 195,000 + management fee & climatisation 27,000 + government rates 10,000), période 01 Aug 2026 - 31 Aug 2026, debit note SWP-202608-017"
+     }
+    }
+   },
+   {
+    "name": "11_Utilities_bills-summary_2026-08.pdf",
+    "llm": {
+     "kind": "utilities",
+     "type": "invoice",
+     "currency": "HKD",
+     "values": {
+      "energy": 41000
+     },
+     "sources": {
+      "energy": "page 1, ligne « TOTAL UTILITIES FOR THE MONTH » = 41,000.00 HKD (électricité CLP 26,500 + gaz Towngas 11,300 + eau WSD 3,200), consommation du 01 Aug au 31 Aug 2026, factures émises et prélevées en septembre 2026"
+     }
+    }
+   },
+   {
+    "name": "12_Inventory-count_2026-08-31.xlsx",
+    "llm": {
+     "kind": "inventory",
+     "type": "other",
+     "currency": "HKD",
+     "values": {
+      "food_cost": 418000,
+      "beverage_cost": 84000
+     },
+     "sources": {
+      "food_cost": "feuille Stock movement, ligne « = COST OF GOODS CONSUMED », colonne Total (stock début 170 000 + achats 422 000 − stock fin 174 000), août 2026",
+      "beverage_cost": "feuille Stock movement, ligne « = COST OF GOODS CONSUMED », colonne Beverage (110 000 + 86 000 − 112 000), août 2026"
+     }
+    }
+   },
+   {
+    "name": "Budget-and-cash-plan_FY2026-27.xlsx"
+   },
+   {
+    "name": "Loan-schedule_TL-0098231.csv"
+   },
+   {
+    "name": "Restaurant-fact-sheet.pdf"
+   },
+   {
+    "name": "Tenancy-agreement_key-terms.pdf"
+   }
+  ],
+  "2026-09-01": [
+   {
+    "name": "01_POS_Z-report_2026-09.pdf",
+    "kind": "pos",
+    "llm": {
+     "kind": "pos",
+     "type": "sales_export",
+     "currency": "HKD",
+     "values": {
+      "ca": 1452000,
+      "comps": 19000,
+      "seats": 60,
+      "covers": 3700,
+      "discounts": 29000,
+      "open_days": 26,
+      "food_sales": 986086,
+      "gross_sales": 1380546,
+      "beverage_sales": 346460,
+      "delivery_sales": 96000,
+      "service_charge": 119454
+     },
+     "sources": {
+      "ca": "page 1, section 1, ligne « TOTAL REVENUE (net sales + service charge) »",
+      "comps": "page 1, section 1, ligne « Less: complimentary items & voids » (19,000.00)",
+      "seats": "page 1, en-tête « Seats: 60 »",
+      "covers": "page 1, section 2, « Covers served (dine-in) » total 3700 (déjeuner 1703 + dîner 1997)",
+      "discounts": "page 1, section 1, ligne « Less: discounts & promotions » (29,000.00)",
+      "open_days": "page 1, en-tête « Trading days: 26 »",
+      "food_sales": "page 1, section 4, ligne « Food » (net sales, hors service charge)",
+      "gross_sales": "page 1, section 1, ligne « Gross sales (menu price, before discounts) »",
+      "beverage_sales": "page 1, section 4, ligne « Beverage » (net sales, hors service charge)",
+      "delivery_sales": "page 1, section 5, Foodpanda 38,000 + Keeta 58,000 (avant commission) ; section 3 « Delivery platforms » 96,000",
+      "service_charge": "page 1, section 1, ligne « Service charge 10% (dine-in only) - retained by the house »"
+     }
+    }
+   },
+   {
+    "name": "02_POS_daily-sales_2026-09.csv",
+    "kind": "pos_detail",
+    "llm": {
+     "kind": "pos_detail",
+     "type": "sales_export",
+     "currency": "HKD",
+     "values": {},
+     "sources": {}
+    }
+   },
+   {
+    "name": "03_POS_item-sales_2026-09.csv",
+    "kind": "pos_detail",
+    "llm": {
+     "kind": "pos_detail",
+     "type": "sales_export",
+     "currency": "HKD",
+     "values": {
+      "food_sales": 986086,
+      "beverage_sales": 346460
+     },
+     "sources": {
+      "food_sales": "Fichier 03_POS_item-sales_2026-09.csv, somme de la colonne « Net Sales (HKD) » pour les 19 lignes Department = Food (Formule déjeuner 2 plats … Assiette de fromages).",
+      "beverage_sales": "Fichier 03_POS_item-sales_2026-09.csv, somme de la colonne « Net Sales (HKD) » pour les 11 lignes Department = Beverage (Bordeaux au verre … Eau minérale)."
+     }
+    }
+   },
+   {
+    "name": "04_Bank-statement_current-account_2026-09.csv",
+    "kind": "bank"
+   },
+   {
+    "name": "05_Bank-statement_savings-account_2026-09.csv",
+    "kind": "bank"
+   },
+   {
+    "name": "06_Card-terminal_settlement-report_2026-09.csv",
+    "kind": "psp",
+    "llm": {
+     "kind": "psp",
+     "type": "other",
+     "currency": "HKD",
+     "values": {
+      "payment_fees": 21800
+     },
+     "sources": {
+      "payment_fees": "ligne « TOTAL », colonne MDR Fee (HKD) = 21 800,00 (commissions MDR par transaction cartes/Octopus/AlipayHK-WeChat + ligne « Terminal rental & other acquirer charges (monthly) » 605,38), période 2026-09-01 → 2026-09-30"
+     }
+    }
+   },
+   {
+    "name": "07_Delivery-platforms_statement_2026-09.csv",
+    "kind": "delivery",
+    "llm": {
+     "kind": "delivery",
+     "type": "other",
+     "currency": "HKD",
+     "values": {
+      "delivery_fees": 25900,
+      "delivery_sales": 96000
+     },
+     "sources": {
+      "delivery_fees": "lignes « TOTAL Foodpanda » (11 400,00) + « TOTAL Keeta » (14 500,00), colonne Commission & Fees (HKD), en bas du fichier CSV",
+      "delivery_sales": "lignes « TOTAL Foodpanda » (38 000,00) + « TOTAL Keeta » (58 000,00), colonne Gross Food Sales (HKD), en bas du fichier CSV ; commandes du 2026-09-01 au 2026-09-30"
+     }
+    }
+   },
+   {
+    "name": "08_Purchases-and-overheads_ledger_2026-09.xlsx",
+    "kind": "purchases",
+    "llm": {
+     "kind": "purchases",
+     "type": "other",
+     "currency": "HKD",
+     "values": {
+      "food_cost": 454000,
+      "marketing": 15000,
+      "other_opex": 60000,
+      "beverage_cost": 99000
+     },
+     "sources": {
+      "food_cost": "feuille « Food & beverage purchases », ligne « TOTAL PURCHASES (goods received in the month) » = 454 000 HKD (nourriture 355 000 + boissons 99 000). ATTENTION : ce sont des ACHATS du mois (marchandises reçues), pas les matières consommées ; aucune variation de stock n'est appliquée (inventaire de fin de mois non présent dans ce fichier). Aucun avoir.",
+      "marketing": "feuille « Overheads », ligne « Marketing » = 15 000 HKD (Studio Lanterne PR & Social 12 000 + TableLink Reservations 3 000, factures SEP26).",
+      "other_opex": "feuille « Overheads », ligne « Other operating expenses » = 60 000 HKD (nettoyage, linge, maintenance, logiciel, assurance, honoraires, licence, consommables, déchets, télécom, frais bancaires 1 100 ; somme des lignes vérifiée).",
+      "beverage_cost": "feuille « Food & beverage purchases », ligne « Beverage purchases » = 99 000 HKD (achats boissons du mois : Cave & Terroir Wines + Kowloon Beverage Supply). Ce sont des ACHATS, pas une consommation après variation de stock."
+     }
+    }
+   },
+   {
+    "name": "09_Payroll-register_2026-09.xlsx",
+    "kind": "payroll",
+    "llm": {
+     "kind": "payroll",
+     "type": "payroll",
+     "currency": "HKD",
+     "values": {
+      "payroll": 472000,
+      "headcount": 22,
+      "labor_hours": 4350
+     },
+     "sources": {
+      "payroll": "feuille « Staff cost summary », ligne « TOTAL STAFF COST OF THE MONTH » (salaires 408000 + heures sup 5200 + extras 32939 + MPF employeur 19861 + mutuelle/avantages 6000)",
+      "headcount": "feuille « Staff cost summary », ligne « Headcount (full-time equivalent, incl. casual) »",
+      "labor_hours": "feuille « Staff cost summary », ligne « Total hours worked (full-time + casual) » (3844 h temps plein + 506 h extras)"
+     }
+    }
+   },
+   {
+    "name": "10_Rent_debit-note_2026-09.pdf",
+    "kind": "rent",
+    "llm": {
+     "kind": "rent",
+     "type": "invoice",
+     "currency": "HKD",
+     "values": {
+      "rent": 232000
+     },
+     "sources": {
+      "rent": "page 1, tableau « Charges for the month », ligne « TOTAL DUE » 232,000.00 HKD (loyer 195,000 + management fee & air-conditioning 27,000 + government rates 10,000), période 01 Sep 2026 - 30 Sep 2026, debit note SWP-202609-017"
+     }
+    }
+   },
+   {
+    "name": "11_Utilities_bills-summary_2026-09.pdf",
+    "kind": "utilities",
+    "llm": {
+     "kind": "utilities",
+     "type": "invoice",
+     "currency": "HKD",
+     "values": {
+      "energy": 36000
+     },
+     "sources": {
+      "energy": "page 1, ligne « TOTAL UTILITIES FOR THE MONTH » 36,000.00 HKD (électricité CLP 21,900 + gaz Towngas 11,000 + eau WSD 3,100), période de consommation 01-30 Sep 2026, factures émises en octobre 2026"
+     }
+    }
+   },
+   {
+    "name": "12_Inventory-count_2026-09-30.xlsx",
+    "kind": "inventory",
+    "llm": {
+     "kind": "inventory",
+     "type": "other",
+     "currency": "HKD",
+     "values": {
+      "food_cost": 441000,
+      "beverage_cost": 90000
+     },
+     "sources": {
+      "food_cost": "feuille Stock movement, ligne 6 « = COST OF GOODS CONSUMED », colonne Total (stock début 174 000 + achats 454 000 − stock fin 187 000), nourriture + boissons, sept 2026",
+      "beverage_cost": "feuille Stock movement, ligne 6 « = COST OF GOODS CONSUMED », colonne Beverage (112 000 + 99 000 − 121 000), sept 2026"
+     }
+    }
+   }
+  ],
+  "2026-10-01": [
+   {
+    "name": "01_POS_Z-report_2026-10.pdf",
+    "kind": "pos",
+    "llm": {
+     "kind": "pos",
+     "type": "sales_export",
+     "currency": "HKD",
+     "values": {
+      "ca": 1540000,
+      "comps": 20000,
+      "seats": 60,
+      "covers": 3900,
+      "discounts": 30000,
+      "open_days": 27,
+      "food_sales": 1045752,
+      "gross_sales": 1463182,
+      "beverage_sales": 367430,
+      "delivery_sales": 100000,
+      "service_charge": 126818
+     },
+     "sources": {
+      "ca": "page 1, section 1 « TOTAL REVENUE (net sales + service charge) »",
+      "comps": "page 1, section 1 « Less: complimentary items & voids » (20,000.00)",
+      "seats": "page 1, en-tête « Seats: 60 »",
+      "covers": "page 1, section 2 « Covers served (dine-in) » colonne Total",
+      "discounts": "page 1, section 1 « Less: discounts & promotions » (30,000.00)",
+      "open_days": "page 1, en-tête « Trading days: 27 »",
+      "food_sales": "page 1, section 4 « Food » (net sales, hors service charge)",
+      "gross_sales": "page 1, section 1 « Gross sales (menu price, before discounts) »",
+      "beverage_sales": "page 1, section 4 « Beverage » (net sales, hors service charge)",
+      "delivery_sales": "page 1, section 5 « Delivery - Foodpanda (before commission) » 40,000 + « Delivery - Keeta (before commission) » 60,000 ; section 3 « Delivery platforms » 100,000",
+      "service_charge": "page 1, section 1 « Service charge 10% (dine-in only) - retained by the house »"
+     }
+    }
+   },
+   {
+    "name": "02_POS_daily-sales_2026-10.csv",
+    "kind": "pos_detail",
+    "llm": {
+     "kind": "pos_detail",
+     "type": "sales_export",
+     "currency": "HKD",
+     "values": {
+      "ca": 1540000,
+      "comps": 20000,
+      "covers": 3900,
+      "discounts": 30000,
+      "open_days": 27,
+      "food_sales": 1045752,
+      "gross_sales": 1463182,
+      "service_hours": 189,
+      "beverage_sales": 367430,
+      "delivery_sales": 100000,
+      "service_charge": 126818
+     },
+     "sources": {
+      "ca": "Somme de la colonne « Total Revenue » (Net Sales 1 413 182 + Service Charge 126 818), 27 lignes d'octobre 2026",
+      "comps": "Somme de la colonne « Comps & Voids », 27 lignes d'octobre 2026",
+      "covers": "Somme de la colonne « Covers Total », 27 lignes d'octobre 2026",
+      "discounts": "Somme de la colonne « Discounts », 27 lignes d'octobre 2026",
+      "open_days": "Nombre de lignes datées d'octobre 2026 (lundi-samedi, aucun dimanche)",
+      "food_sales": "Somme de la colonne « Food Net Sales », 27 lignes d'octobre 2026",
+      "gross_sales": "Somme de la colonne « Gross Sales », 27 lignes du 2026-10-01 au 2026-10-31 (dimanches fermés)",
+      "service_hours": "27 jours d'ouverture × 7 h de service par jour (paramètre établissement) ; non présent dans le fichier",
+      "beverage_sales": "Somme de la colonne « Beverage Net Sales », 27 lignes d'octobre 2026",
+      "delivery_sales": "Somme des colonnes « Delivery Foodpanda » (40 000) + « Delivery Keeta » (60 000), 27 lignes d'octobre 2026",
+      "service_charge": "Somme de la colonne « Service Charge », 27 lignes d'octobre 2026"
+     }
+    }
+   },
+   {
+    "name": "03_POS_item-sales_2026-10.csv",
+    "kind": "pos_detail",
+    "llm": {
+     "kind": "pos_detail",
+     "type": "sales_export",
+     "currency": "HKD",
+     "values": {
+      "food_sales": 1045752,
+      "beverage_sales": 367430
+     },
+     "sources": {
+      "food_sales": "Fichier CSV 03_POS_item-sales_2026-10, somme de la colonne « Net Sales (HKD) » des 19 lignes Department=Food (contrôle : 113812/1045752 = 10,9 % cohérent avec % of Department).",
+      "beverage_sales": "Fichier CSV 03_POS_item-sales_2026-10, somme de la colonne « Net Sales (HKD) » des 11 lignes Department=Beverage (contrôle : 54395/367430 = 14,8 % cohérent avec % of Department)."
+     }
+    }
+   },
+   {
+    "name": "04_Bank-statement_current-account_2026-10.csv",
+    "kind": "bank"
+   },
+   {
+    "name": "05_Bank-statement_savings-account_2026-10.csv",
+    "kind": "bank"
+   },
+   {
+    "name": "06_Card-terminal_settlement-report_2026-10.csv",
+    "kind": "psp",
+    "llm": {
+     "kind": "psp",
+     "type": "other",
+     "currency": "HKD",
+     "values": {
+      "payment_fees": 23100
+     },
+     "sources": {
+      "payment_fees": "ligne « TOTAL », colonne MDR Fee (HKD) = 23100.00 (inclut les commissions MDR par transaction du 2026-10-01 au 2026-10-31 et la ligne « Terminal rental & other acquirer charges (monthly) » de 592.50)"
+     }
+    }
+   },
+   {
+    "name": "07_Delivery-platforms_statement_2026-10.csv",
+    "kind": "delivery",
+    "llm": {
+     "kind": "delivery",
+     "type": "other",
+     "currency": "HKD",
+     "values": {
+      "delivery_fees": 27000,
+      "delivery_sales": 100000
+     },
+     "sources": {
+      "delivery_fees": "lignes « TOTAL Foodpanda » (12 000,00) + « TOTAL Keeta » (15 000,00), colonne Commission & Fees (HKD), en fin de fichier ; commandes du 2026-10-01 au 2026-10-31",
+      "delivery_sales": "lignes « TOTAL Foodpanda » (40 000,00) + « TOTAL Keeta » (60 000,00), colonne Gross Food Sales (HKD), en fin de fichier ; commandes du 2026-10-01 au 2026-10-31"
+     }
+    }
+   },
+   {
+    "name": "08_Purchases-and-overheads_ledger_2026-10.xlsx",
+    "kind": "purchases",
+    "llm": {
+     "kind": "purchases",
+     "type": "other",
+     "currency": "HKD",
+     "values": {
+      "food_cost": 457000,
+      "marketing": 15000,
+      "other_opex": 60000,
+      "beverage_cost": 93000
+     },
+     "sources": {
+      "food_cost": "Feuille « Food & beverage purchases », ligne « TOTAL PURCHASES (goods received in the month) » = 457 000 HKD (nourriture 364 000 + boissons 93 000). ATTENTION : ce sont des ACHATS du mois (grand livre d'achats), pas des consommations corrigées de la variation de stock ; aucun avoir dans ce fichier.",
+      "marketing": "Feuille « Overheads », ligne total « Marketing » = 15 000 HKD (Studio Lanterne PR & Social 12 000 + TableLink Reservations 3 000).",
+      "other_opex": "Feuille « Overheads », ligne « Other operating expenses » = 60 000 HKD (nettoyage, linge, maintenance, logiciel, assurance, honoraires, licence, consommables, déchets, télécom, frais bancaires). Four mixte 85 000 HKD (feuille Fixed assets) exclu car immobilisation.",
+      "beverage_cost": "Feuille « Food & beverage purchases », ligne « Beverage purchases » = 93 000 HKD (achats de boissons : vins, bières, alcools, softs, café ; somme des lignes catégorie Beverage). Achats du mois, pas consommation."
+     }
+    }
+   },
+   {
+    "name": "09_Payroll-register_2026-10.xlsx",
+    "kind": "payroll",
+    "llm": {
+     "kind": "payroll",
+     "type": "payroll",
+     "currency": "HKD",
+     "values": {
+      "payroll": 474000,
+      "headcount": 22,
+      "labor_hours": 4350
+     },
+     "sources": {
+      "payroll": "feuille « Staff cost summary », ligne « TOTAL STAFF COST OF THE MONTH » (salaires 408000 + heures sup 6700 + extras 33365 + MPF employeur 19935 + mutuelle/avantages 6000)",
+      "headcount": "feuille « Staff cost summary », ligne « Headcount (full-time equivalent, incl. casual) »",
+      "labor_hours": "feuille « Staff cost summary », ligne « Total hours worked (full-time + casual) » (3836 h temps plein + 514 h extras)"
+     }
+    }
+   },
+   {
+    "name": "10_Rent_debit-note_2026-10.pdf",
+    "kind": "rent",
+    "llm": {
+     "kind": "rent",
+     "type": "invoice",
+     "currency": "HKD",
+     "values": {
+      "rent": 232000
+     },
+     "sources": {
+      "rent": "page 1, ligne « TOTAL DUE » 232,000.00 HKD (loyer 195,000 + management fee & air-conditioning 27,000 + government rates 10,000), période 01 Oct 2026 - 31 Oct 2026"
+     }
+    }
+   },
+   {
+    "name": "11_Utilities_bills-summary_2026-10.pdf",
+    "kind": "utilities",
+    "llm": {
+     "kind": "utilities",
+     "type": "invoice",
+     "currency": "HKD",
+     "values": {
+      "energy": 36000
+     },
+     "sources": {
+      "energy": "page 1, ligne « TOTAL UTILITIES FOR THE MONTH » = 36,000.00 HKD (électricité 21,900 + gaz 11,000 + eau 3,100), consommation 01 Oct 2026 - 31 Oct 2026, factures émises en novembre"
+     }
+    }
+   },
+   {
+    "name": "12_Inventory-count_2026-10-31.xlsx",
+    "kind": "inventory",
+    "llm": {
+     "kind": "inventory",
+     "type": "other",
+     "currency": "HKD",
+     "values": {
+      "food_cost": 462000,
+      "beverage_cost": 96000
+     },
+     "sources": {
+      "food_cost": "feuille Stock movement, ligne « = COST OF GOODS CONSUMED », colonne Total (stock début 187 000 + achats 457 000 − stock fin 182 000), nourriture + boissons, octobre 2026",
+      "beverage_cost": "feuille Stock movement, ligne « = COST OF GOODS CONSUMED », colonne Beverage (121 000 + 93 000 − 118 000), octobre 2026"
+     }
+    }
+   }
+  ],
+  "2026-11-01": [
+   {
+    "name": "01_POS_Z-report_2026-11.pdf",
+    "kind": "pos",
+    "llm": {
+     "kind": "pos",
+     "type": "sales_export",
+     "currency": "HKD",
+     "values": {
+      "ca": 1460000,
+      "comps": 22000,
+      "seats": 60,
+      "covers": 3640,
+      "discounts": 38000,
+      "open_days": 26,
+      "food_sales": 993212,
+      "gross_sales": 1402182,
+      "beverage_sales": 348970,
+      "delivery_sales": 120000,
+      "service_charge": 117818
+     },
+     "sources": {
+      "ca": "page 1, section 1 « TOTAL REVENUE (net sales + service charge) »",
+      "comps": "page 1, section 1 « Less: complimentary items & voids (22,000.00) »",
+      "seats": "page 1, en-tête « Seats: 60 »",
+      "covers": "page 1, section 2 « Covers served (dine-in) » colonne Total",
+      "discounts": "page 1, section 1 « Less: discounts & promotions (38,000.00) »",
+      "open_days": "page 1, en-tête « Trading days: 26 »",
+      "food_sales": "page 1, section 4 « Food » (net sales hors service charge)",
+      "gross_sales": "page 1, section 1 « Gross sales (menu price, before discounts) »",
+      "beverage_sales": "page 1, section 4 « Beverage » (net sales hors service charge)",
+      "delivery_sales": "page 1, section 5 « Delivery - Foodpanda 72,000 + Keeta 48,000 (before commission) »",
+      "service_charge": "page 1, section 1 « Service charge 10% (dine-in only) - retained by the house »"
+     }
+    }
+   },
+   {
+    "name": "02_POS_daily-sales_2026-11.csv",
+    "kind": "pos_detail",
+    "llm": {
+     "kind": "pos_detail",
+     "type": "sales_export",
+     "currency": "HKD",
+     "values": {
+      "ca": 1460000,
+      "comps": 22000,
+      "covers": 3640,
+      "discounts": 38000,
+      "open_days": 26,
+      "food_sales": 993212,
+      "gross_sales": 1402182,
+      "beverage_sales": 348970,
+      "delivery_sales": 120000,
+      "service_charge": 117818
+     },
+     "sources": {
+      "ca": "Colonne « Total Revenue » (Net Sales 1 342 182 + Service Charge 117 818), somme des 26 lignes ; service charge conservé par la maison = CA",
+      "comps": "Colonne « Comps & Voids », somme des 26 lignes",
+      "covers": "Colonne « Covers Total », somme des 26 lignes",
+      "discounts": "Colonne « Discounts », somme des 26 lignes",
+      "open_days": "26 lignes de dates dans le fichier (lundi-samedi + dimanche 22 privatisation ; aucune ligne pour les autres dimanches)",
+      "food_sales": "Colonne « Food Net Sales », somme des 26 lignes",
+      "gross_sales": "Colonne « Gross Sales », somme des 26 lignes journalières (2026-11-02 à 2026-11-30)",
+      "beverage_sales": "Colonne « Beverage Net Sales », somme des 26 lignes (Food + Beverage = Net Sales 1 342 182)",
+      "delivery_sales": "Colonnes « Delivery Foodpanda » (72 000) + « Delivery Keeta » (48 000), somme des 26 lignes",
+      "service_charge": "Colonne « Service Charge », somme des 26 lignes"
+     }
+    }
+   },
+   {
+    "name": "03_POS_item-sales_2026-11.csv",
+    "kind": "pos_detail",
+    "llm": {
+     "kind": "pos_detail",
+     "type": "sales_export",
+     "currency": "HKD",
+     "values": {
+      "food_sales": 993212,
+      "beverage_sales": 348970
+     },
+     "sources": {
+      "food_sales": "Fichier 03_POS_item-sales_2026-11.csv : somme des 18 lignes Department=Food, colonne Net Sales (HKD).",
+      "beverage_sales": "Fichier 03_POS_item-sales_2026-11.csv : somme des 11 lignes Department=Beverage, colonne Net Sales (HKD)."
+     }
+    }
+   },
+   {
+    "name": "04_Bank-statement_current-account_2026-11.csv",
+    "kind": "bank"
+   },
+   {
+    "name": "05_Bank-statement_savings-account_2026-11.csv",
+    "kind": "bank"
+   },
+   {
+    "name": "06_Card-terminal_settlement-report_2026-11.csv",
+    "kind": "psp",
+    "llm": {
+     "kind": "psp",
+     "type": "other",
+     "currency": "HKD",
+     "values": {
+      "payment_fees": 21900
+     },
+     "sources": {
+      "payment_fees": "ligne « TOTAL », colonne MDR Fee (HKD) = 21900.00 (inclut les commissions MDR par transaction + ligne « Terminal rental & other acquirer charges (monthly) » 955.55, 2026-11-30)"
+     }
+    }
+   },
+   {
+    "name": "07_Delivery-platforms_statement_2026-11.csv",
+    "kind": "delivery",
+    "llm": {
+     "kind": "delivery",
+     "type": "other",
+     "currency": "HKD",
+     "values": {
+      "delivery_fees": 33600,
+      "delivery_sales": 120000
+     },
+     "sources": {
+      "delivery_fees": "lignes « TOTAL Foodpanda » (21 600,00) + « TOTAL Keeta » (12 000,00), colonne Commission & Fees (HKD), commandes du 2026-11-02 au 2026-11-30",
+      "delivery_sales": "lignes « TOTAL Foodpanda » (72 000,00) + « TOTAL Keeta » (48 000,00), colonne Gross Food Sales (HKD), commandes du 2026-11-02 au 2026-11-30"
+     }
+    }
+   },
+   {
+    "name": "08_Purchases-and-overheads_ledger_2026-11.xlsx",
+    "kind": "purchases",
+    "llm": {
+     "kind": "purchases",
+     "type": "other",
+     "currency": "HKD",
+     "values": {
+      "food_cost": 472500,
+      "marketing": 15000,
+      "other_opex": 62000,
+      "beverage_cost": 104000
+     },
+     "sources": {
+      "food_cost": "Feuille « Food & beverage purchases », ligne « TOTAL PURCHASES (goods received in the month) » = 472 500 HKD. ACHATS du mois (nourriture 368 500 + boissons 104 000), avoir poissonnier de -3 200 déjà déduit ; ce ne sont pas les matières consommées (pas de variation de stock).",
+      "marketing": "Feuille « Overheads », ligne « Marketing » = 15 000 HKD (Studio Lanterne PR & Social 12 000 + TableLink Reservations 3 000).",
+      "other_opex": "Feuille « Overheads », ligne « Other operating expenses » = 62 000 HKD (nettoyage, linge, maintenance, logiciel, assurance, honoraires, licence, consommables, déchets, télécom, frais bancaires 1 100). Somme des lignes vérifiée.",
+      "beverage_cost": "Feuille « Food & beverage purchases », ligne « Beverage purchases » = 104 000 HKD (ACHATS de boissons du mois : Kowloon Beverage Supply + Cave & Terroir Wines)."
+     }
+    }
+   },
+   {
+    "name": "09_Payroll-register_2026-11.xlsx",
+    "kind": "payroll",
+    "llm": {
+     "kind": "payroll",
+     "type": "payroll",
+     "currency": "HKD",
+     "values": {
+      "payroll": 482000,
+      "headcount": 22,
+      "labor_hours": 4300
+     },
+     "sources": {
+      "payroll": "feuille « Staff cost summary », ligne « TOTAL STAFF COST OF THE MONTH » (salaires 408000 + heures sup 8200 + extras 39788 + MPF employeur 20012 + mutuelle/avantages 6000)",
+      "headcount": "feuille « Staff cost summary », ligne « Headcount (full-time equivalent, incl. casual) »",
+      "labor_hours": "feuille « Staff cost summary », ligne « Total hours worked (full-time + casual) » (3688 h temps plein + 612 h extras, cohérent avec feuilles Payroll register et Casual labour)"
+     }
+    }
+   },
+   {
+    "name": "10_Rent_debit-note_2026-11.pdf",
+    "kind": "rent",
+    "llm": {
+     "kind": "rent",
+     "type": "invoice",
+     "currency": "HKD",
+     "values": {
+      "rent": 232000
+     },
+     "sources": {
+      "rent": "page 1, ligne « TOTAL DUE » 232,000.00 HKD (loyer 195,000 + management fee & air-conditioning 27,000 + government rates 10,000), période 01 Nov 2026 - 30 Nov 2026, debit note SWP-202611-017"
+     }
+    }
+   },
+   {
+    "name": "11_Utilities_bills-summary_2026-11.pdf",
+    "kind": "utilities",
+    "llm": {
+     "kind": "utilities",
+     "type": "invoice",
+     "currency": "HKD",
+     "values": {
+      "energy": 38000
+     },
+     "sources": {
+      "energy": "page 1, ligne « TOTAL UTILITIES FOR THE MONTH » = 38,000.00 HKD (électricité CLP 22,600 + gaz Towngas 12,200 + eau WSD 3,200), consommation du 01 au 30 Nov 2026, factures émises et prélevées en décembre"
+     }
+    }
+   },
+   {
+    "name": "12_Inventory-count_2026-11-30.xlsx",
+    "kind": "inventory",
+    "llm": {
+     "kind": "inventory",
+     "type": "other",
+     "currency": "HKD",
+     "values": {
+      "_wastage": 4332,
+      "food_cost": 452000,
+      "_stock_open": 182000,
+      "_staff_meals": 7581,
+      "_stock_close": 202500,
+      "beverage_cost": 91000,
+      "_purchases_inv": 472500
+     },
+     "sources": {
+      "_wastage": "feuille Stock movement, ligne « of which recorded wastage & spoilage (memo) », colonne Food/Total",
+      "food_cost": "feuille Stock movement, ligne « = COST OF GOODS CONSUMED », colonne Total (nourriture 361 000 + boissons 91 000)",
+      "_stock_open": "feuille Stock movement, ligne « Opening stock (31 Oct 2026) », colonne Total",
+      "_staff_meals": "feuille Stock movement, ligne « of which staff meals (memo) », colonne Food/Total",
+      "_stock_close": "feuille Stock movement, ligne « - Closing stock (30 Nov 2026) », colonne Total (également feuille Stock count, ligne « TOTAL STOCK AT COST »)",
+      "beverage_cost": "feuille Stock movement, ligne « = COST OF GOODS CONSUMED », colonne Beverage",
+      "_purchases_inv": "feuille Stock movement, ligne « + Purchases received in the month (net of credit notes) », colonne Total"
+     }
+    }
+   }
+  ]
+ },
+ "expected": {
+  "2026-08-01": {
+   "gross_sales": 1297910,
+   "discounts": 27000,
+   "comps": 18000,
+   "ca": 1365000,
+   "service_charge": 112090,
+   "food_sales": 927150,
+   "beverage_sales": 325760,
+   "delivery_sales": 92000,
+   "food_cost": 418000,
+   "beverage_cost": 84000,
+   "payroll": 470000,
+   "delivery_fees": 24800,
+   "payment_fees": 20500,
+   "energy": 41000,
+   "marketing": 15000,
+   "other_opex": 60000,
+   "rent": 232000,
+   "covers": 3480,
+   "open_days": 26,
+   "seats": 60,
+   "service_hours": 182,
+   "labor_hours": 4350,
+   "headcount": 22,
+   "cash_start": 655000,
+   "cash_end": 749552.33
+  },
+  "2026-09-01": {
+   "gross_sales": 1380546,
+   "discounts": 29000,
+   "comps": 19000,
+   "ca": 1452000,
+   "service_charge": 119454,
+   "food_sales": 986086,
+   "beverage_sales": 346460,
+   "delivery_sales": 96000,
+   "food_cost": 441000,
+   "beverage_cost": 90000,
+   "payroll": 472000,
+   "delivery_fees": 25900,
+   "payment_fees": 21800,
+   "energy": 36000,
+   "marketing": 15000,
+   "other_opex": 60000,
+   "rent": 232000,
+   "covers": 3700,
+   "open_days": 26,
+   "seats": 60,
+   "service_hours": 182,
+   "labor_hours": 4350,
+   "headcount": 22,
+   "cash_start": 749552.33,
+   "cash_end": 794620.02
+  },
+  "2026-10-01": {
+   "gross_sales": 1463182,
+   "discounts": 30000,
+   "comps": 20000,
+   "ca": 1540000,
+   "service_charge": 126818,
+   "food_sales": 1045752,
+   "beverage_sales": 367430,
+   "delivery_sales": 100000,
+   "food_cost": 462000,
+   "beverage_cost": 96000,
+   "payroll": 474000,
+   "delivery_fees": 27000,
+   "payment_fees": 23100,
+   "energy": 36000,
+   "marketing": 15000,
+   "other_opex": 60000,
+   "rent": 232000,
+   "covers": 3900,
+   "open_days": 27,
+   "seats": 60,
+   "service_hours": 189,
+   "labor_hours": 4350,
+   "headcount": 22,
+   "cash_start": 794620.02,
+   "cash_end": 792901.92
+  },
+  "2026-11-01": {
+   "gross_sales": 1402182,
+   "discounts": 38000,
+   "comps": 22000,
+   "ca": 1460000,
+   "service_charge": 117818,
+   "food_sales": 993212,
+   "beverage_sales": 348970,
+   "delivery_sales": 120000,
+   "food_cost": 452000,
+   "beverage_cost": 91000,
+   "payroll": 482000,
+   "delivery_fees": 33600,
+   "payment_fees": 21900,
+   "energy": 38000,
+   "marketing": 15000,
+   "other_opex": 62000,
+   "rent": 232000,
+   "covers": 3640,
+   "open_days": 26,
+   "seats": 60,
+   "service_hours": 179,
+   "labor_hours": 4300,
+   "headcount": 22,
+   "cash_start": 792901.92,
+   "cash_end": 946239.39
+  }
+ },
+ "expected_about": "Valeurs attendues des postes, mois par mois (simulation, _attendus/verite.json). Le test les compare au rejeu ; les écarts connus sont listés dans le test avec leur raison."
+}

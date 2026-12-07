@@ -18,6 +18,9 @@ import { LabarileDonutChart } from '@/components/dashboard/labarile/LabarileChar
 import { LabarileActual2026Chart } from '@/components/dashboard/labarile/LabarileActual2026Chart';
 import { LabarileGradients } from '@/components/dashboard/labarile/LabarileChartPrimitives';
 import { useLabarileMonthly } from '@/components/dashboard/labarile/useLabarileMonthly';
+import { loadLegacyFonts } from '@/lib/legacyFonts';
+
+loadLegacyFonts(); // polices propres à cet ancien rapport
 
 interface Company {
   id: string;

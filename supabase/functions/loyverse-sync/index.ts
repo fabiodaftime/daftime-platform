@@ -10,7 +10,8 @@
 
 import { corsHeaders, json } from "../_shared/cors.ts";
 import { requireDossierAccess } from "../_shared/guard.ts";
-import { businessDate, pendingMonths, type PosSaleRow } from "../_shared/posFacts.ts";
+import { clientTimeZone, dayBefore, monthStartLocal, type ZoneClient } from "../_shared/clientZone.ts";
+import { businessDate, chosenSites, mergeMonthChecks, pendingMonths, type PosSaleRow } from "../_shared/posFacts.ts";
 import { recalcPosMonths } from "../_shared/posMonths.ts";
 import { checkReceipt, LOYVERSE_DAY_START, LOYVERSE_SOURCE, nextCursor, receiptsQuery, receiptToRow, timeZoneFor, type LoyverseCursor, type Receipt } from "../_shared/loyverse.ts";
 import { LoyverseError, loyverseGet, loyverseMerchant } from "../_shared/loyverseApi.ts";
@@ -36,11 +37,15 @@ Deno.serve(async (req) => {
 
     // Compte relu à chaque synchro : nom, pays (fuseau), devise et magasins peuvent changer.
     const m = await loyverseMerchant(String(token));
-    await admin.from("src_connections").update({ meta: { business_name: m.name, country: m.country, currency: m.currency, stores: m.stores } }).eq("id", conn.id);
-    const timeZone = timeZoneFor(m.country);
+    // Fusion : ce qui est gardé d'une synchro à l'autre sur la connexion (contrôle des tickets, choix de sites) reste.
+    const meta: Record<string, unknown> = { ...((conn.meta as Record<string, unknown> | null) ?? {}), business_name: m.name, country: m.country, currency: m.currency, stores: m.stores };
+    await admin.from("src_connections").update({ meta }).eq("id", conn.id);
+    // Fuseau : celui fixé au dossier, sinon celui du pays du compte Loyverse, sinon celui du pays du dossier.
+    const { data: client } = await admin.from("clients").select("currency, location, timezone").eq("id", client_id).maybeSingle();
+    const timeZone = clientTimeZone(client as ZoneClient, timeZoneFor(m.country, ""));
     const account: string = conn.external_account_id;
     const now = new Date();
-    const oldest = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 13, 1)).toISOString().slice(0, 10);
+    const oldest = monthStartLocal(now, timeZone, 13);
 
     let cur: LoyverseCursor = (conn.sync_cursor as LoyverseCursor | null) ?? {};
     const pendingBefore = cur.pending;
@@ -50,7 +55,7 @@ Deno.serve(async (req) => {
     while (more && Date.now() - t0 < BUDGET_MS) {
       if (!cur.page && !cur.pass_started) cur = { ...cur, pass_started: new Date(Date.now() - 5 * 60_000).toISOString() };
       let res: Record<string, unknown>;
-      try { res = await loyverseGet(String(token), "/receipts", receiptsQuery(cur, oldest)); }
+      try { res = await loyverseGet(String(token), "/receipts", receiptsQuery(cur, dayBefore(oldest))); }
       catch (e) {
         // Curseur de page périmé : on reprend la passe depuis le début (l'upsert dédoublonne).
         if (e instanceof LoyverseError && e.status === 400 && /cursor/i.test(e.message) && cur.page) { cur = { since: cur.since ?? null, page: null, pass_started: null }; continue; }
@@ -80,10 +85,14 @@ Deno.serve(async (req) => {
 
     // Mois touchés et mois en attente → recalcul depuis les reçus rangés (un reçu modifié a remplacé l'ancien).
     const months = pendingMonths(pendingBefore, touched, oldest);
-    const { facts, currency, factor } = await recalcPosMonths(admin, { client_id, source: LOYVERSE_SOURCE, doc: `loyverse:${account}`, months, currency: m.currency ?? null });
-    // Recalcul réussi : plus rien en attente, l'erreur éventuelle d'une synchro précédente peut s'effacer.
-    await admin.from("src_connections").update({ sync_cursor: { ...cur, pending: [] }, last_synced_at: new Date().toISOString(), last_error: null }).eq("id", conn.id);
-    return json({ ok: true, more, read, months, facts, currency, factor, checks, time_zone: timeZone, today: businessDate(Date.now(), timeZone, LOYVERSE_DAY_START), org: m.name });
+    // Magasins retenus (tous par défaut) : seuls leurs reçus comptent dans les mois du dossier.
+    const sites = chosenSites(meta.sites, m.stores);
+    const { facts, currency, factors, checks: monthly } = await recalcPosMonths(admin, { client_id, source: LOYVERSE_SOURCE, doc: `loyverse:${account}`, months, currency: m.currency ?? null, sites });
+    // Recalcul réussi : plus rien en attente, l'erreur éventuelle d'une synchro précédente peut s'effacer ; le contrôle
+    // des reçus de chaque mois recalculé est gardé sur la connexion (affiché dans l'onglet Connecteurs).
+    await admin.from("src_connections").update({ sync_cursor: { ...cur, pending: [] }, last_synced_at: new Date().toISOString(), last_error: null,
+      meta: { ...meta, read_checks: mergeMonthChecks(meta.read_checks, months, monthly, oldest) } }).eq("id", conn.id);
+    return json({ ok: true, more, read, months, facts, currency, factors, checks, sites, time_zone: timeZone, today: businessDate(Date.now(), timeZone, LOYVERSE_DAY_START), org: m.name });
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     console.error("loyverse-sync:", msg);

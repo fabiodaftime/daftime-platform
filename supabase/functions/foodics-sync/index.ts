@@ -8,7 +8,9 @@
 
 import { corsHeaders, json } from "../_shared/cors.ts";
 import { requireDossierAccess } from "../_shared/guard.ts";
-import { ratesToReporting } from "../_shared/fx.ts";
+import { monthFactors } from "../_shared/fx.ts";
+import { clientTimeZone } from "../_shared/clientZone.ts";
+import { fetchRetry } from "../_shared/httpRetry.ts";
 import { replaceFacts } from "../_shared/connectorWrites.ts";
 import { aggregateByMonth, FOODICS_SOURCE, foodicsFacts, foodicsHosts, foodicsWindow, type FoodicsEnv, type ReportRow } from "../_shared/foodics.ts";
 
@@ -20,23 +22,17 @@ class FoodicsError extends Error { constructor(public status: number, msg: strin
 // Appel Foodics avec respect de la limite (429 → attente Retry-After, 20 s au plus, deux fois).
 type FoodicsJson = { data?: unknown; meta?: { last_page?: number }; business_currency?: string };
 async function foodics(url: string, token: string, init: { method?: string; body?: unknown } = {}): Promise<FoodicsJson> {
-  for (let attempt = 0; ; attempt++) {
-    const r = await fetch(url, {
-      method: init.method ?? "GET",
-      headers: { Authorization: `Bearer ${token}`, Accept: "application/json", "Content-Type": "application/json" },
-      ...(init.body ? { body: JSON.stringify(init.body) } : {}),
-    });
-    if (r.status === 429 && attempt < 2) {
-      const wait = Math.min(20, Number(r.headers.get("retry-after")) || 5);
-      await new Promise((ok) => setTimeout(ok, wait * 1000)); continue;
-    }
-    const text = await r.text();
-    if (!r.ok) {
-      let msg = text.slice(0, 300); try { msg = JSON.parse(text)?.message ?? msg; } catch { /* texte brut */ }
-      throw new FoodicsError(r.status, `Foodics ${r.status} : ${msg}`);
-    }
-    return text ? JSON.parse(text) : {};
+  const r = await fetchRetry(url, {
+    method: init.method ?? "GET",
+    headers: { Authorization: `Bearer ${token}`, Accept: "application/json", "Content-Type": "application/json" },
+    ...(init.body ? { body: JSON.stringify(init.body) } : {}),
+  });
+  const text = await r.text();
+  if (!r.ok) {
+    let msg = text.slice(0, 300); try { msg = JSON.parse(text)?.message ?? msg; } catch { /* texte brut */ }
+    throw new FoodicsError(r.status, `Foodics ${r.status} : ${msg}`);
   }
+  return text ? JSON.parse(text) : {};
 }
 
 Deno.serve(async (req) => {
@@ -48,7 +44,7 @@ Deno.serve(async (req) => {
   const { admin } = guard;
   const client_id: string = body.client_id;
   try {
-    const { data: conn } = await admin.from("src_connections").select("id, external_account_id, last_synced_at")
+    const { data: conn } = await admin.from("src_connections").select("id, external_account_id, last_synced_at, meta")
       .eq("client_id", client_id).eq("provider", "foodics").eq("status", "active").order("updated_at", { ascending: false }).limit(1).maybeSingle();
     if (!conn) return json({ error: "Aucune caisse Foodics connectée pour ce dossier." }, 404);
     connId = conn.id;
@@ -56,15 +52,27 @@ Deno.serve(async (req) => {
     if (te || !token) return json({ error: "Jeton Foodics introuvable : reconnecte la caisse." }, 409);
 
     const hosts = foodicsHosts(ENV);
-    const { data: client } = await admin.from("clients").select("currency").eq("id", client_id).maybeSingle();
+    const { data: client } = await admin.from("clients").select("currency, location, timezone").eq("id", client_id).maybeSingle();
     const reporting: string = (client as { currency?: string } | null)?.currency ?? "EUR";
+    const timeZone = clientTimeZone(client as { currency?: string; location?: string; timezone?: string } | null);
     // Devise de l'établissement (réglages Foodics) ; à défaut, celle du dossier.
     let currency = reporting;
     try { const s = await foodics(`${hosts.api}/v5/settings`, token as string); currency = String((s.data as { business_currency?: string } | undefined)?.business_currency ?? s.business_currency ?? reporting).toUpperCase(); }
     catch (e) { console.warn("foodics settings :", e instanceof Error ? e.message : String(e)); }
 
-    const win = foodicsWindow(new Date(), conn.last_synced_at, body.from);
+    // Branches du compte (affichées sur la connexion) : le rapport de ventes Foodics les additionne toutes, faute de
+    // filtre par branche ; un groupe de plusieurs branches est dit tel quel à l'équipe (constat C9).
+    let branches: { id: string; name: string }[] | null = null;
+    try {
+      const b = await foodics(`${hosts.api}/v5/branches`, token as string);
+      branches = (Array.isArray(b.data) ? b.data as Record<string, unknown>[] : [])
+        .map((x) => ({ id: String(x.id ?? ""), name: String(x.name ?? x.reference ?? "").trim() || "branche" })).filter((x) => x.id);
+    } catch (e) { console.warn("foodics branches :", e instanceof Error ? e.message : String(e)); }
+
+    const win = foodicsWindow(new Date(), conn.last_synced_at, body.from, timeZone);
     const rows: ReportRow[] = [];
+    // Plafond de pages atteint : lecture incomplète, rien n'est remplacé (un mois tronqué effacerait de vrais chiffres).
+    let complete = false;
     for (let page = 1; page <= MAX_PAGES; page++) {
       const res = await foodics(`${hosts.reports}/v2/sales-by-order-type`, token as string, {
         method: "POST", body: { date: `${win.from} - ${win.to}`, group_by: "day_date", page, per_page: PER_PAGE },
@@ -72,25 +80,22 @@ Deno.serve(async (req) => {
       const data: ReportRow[] = Array.isArray(res.data) ? (res.data as ReportRow[]) : [];
       rows.push(...data);
       const last = Number(res.meta?.last_page);
-      if (data.length < PER_PAGE || (last && page >= last)) break;
+      if (data.length < PER_PAGE || (last && page >= last)) { complete = true; break; }
     }
+    if (!complete) throw new Error(`Foodics : plus de ${(MAX_PAGES * PER_PAGE).toLocaleString("fr-FR")} lignes de ventes du ${win.from} au ${win.to}, lecture incomplète : rien n'a été remplacé. Relance avec une date de départ plus récente.`);
     const byMonth = aggregateByMonth(rows);
 
-    let factor = 1;
-    if (currency !== reporting) {
-      const months = Object.keys(byMonth).sort();
-      const fx = await ratesToReporting(months[months.length - 1] ?? win.to, reporting);
-      const f = fx.factor[currency];
-      if (!f) throw new Error(`Pas de taux de change ${currency} → ${reporting} : chiffres non enregistrés.`);
-      factor = f;
-    }
-    const facts = foodicsFacts(byMonth, { client_id, business: conn.external_account_id ?? "foodics", factor });
+    // Taux de CHAQUE mois (jamais celui du dernier mois pour toute la période) ; sans taux fiable, rien n'est écrit.
+    const fx = await monthFactors(Object.keys(byMonth), currency, reporting);
+    if (fx.problem) throw new Error(fx.problem);
+    const facts = foodicsFacts(byMonth, { client_id, business: conn.external_account_id ?? "foodics", factor: fx.factorOf });
     // Remplacement « tout ou rien » des mois lus : une valeur revenue à zéro (livraison, couverts…) ou un mois sans
     // activité perd ses anciens chiffres.
     await replaceFacts(admin, { client_id, source: FOODICS_SOURCE, from: win.from, rows: facts });
-    await admin.from("src_connections").update({ last_synced_at: new Date().toISOString(), last_error: null }).eq("id", conn.id);
+    const meta = (conn.meta as Record<string, unknown> | null) ?? {};
+    await admin.from("src_connections").update({ last_synced_at: new Date().toISOString(), last_error: null, ...(branches ? { meta: { ...meta, branches } } : {}) }).eq("id", conn.id);
     const months = [...new Set(facts.map((f) => f.period))].sort();
-    return json({ ok: true, months, facts: facts.length, rows: rows.length, currency, factor, from: win.from, to: win.to });
+    return json({ ok: true, months, facts: facts.length, rows: rows.length, branches, currency, factors: fx.factors, time_zone: timeZone, from: win.from, to: win.to });
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     console.error("foodics-sync:", msg);

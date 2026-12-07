@@ -56,6 +56,7 @@ import { invokeFn, currentPeriod, shiftPeriod, periodLabel, periodFromParam, pro
 import { CLIENT_CATEGORIES } from '@/lib/staff';
 import { extractTextFromFile } from '@/lib/extractText';
 import { generationView, GENERATION_TTL_MIN, type GenerationRow } from '../../../supabase/functions/_shared/generation';
+import { askConfirm } from '@/components/common/ConfirmDialog';
 
 const BUCKET = 'client-files';
 // Période couverte par un fichier : « 31/07 → 20/08/26 » ou « janv. → août 2026 » pour les exports mensuels.
@@ -459,8 +460,8 @@ export default function AdminClientCockpit() {
     await loadFiles();
   });
 
-  const deleteFile = (f: any) => {
-    if (!window.confirm(`Supprimer « ${f.original_name ?? 'cette pièce'} » du dossier ? La pièce sera effacée et ne comptera plus dans la lecture du mois.`)) return;
+  const deleteFile = async (f: any) => {
+    if (!(await askConfirm({ title: `Supprimer « ${f.original_name ?? 'cette pièce'} » du dossier ?`, description: 'La pièce est effacée et ne compte plus dans la lecture du mois.', confirmLabel: 'Supprimer la pièce', danger: true }))) return;
     return run('files', async () => {
       // La fiche d'abord : si elle est refusée, la pièce reste entière (avant, l'objet était effacé quand même).
       // L'objet n'est effacé que si AUCUNE autre ligne ne le référence (anciens doublons).
@@ -538,7 +539,7 @@ export default function AdminClientCockpit() {
   }, [id, period, files.length, filesOrigin]);
   // Les pièces dont le mois est lu : les siennes, sinon celles prêtées par le mois d'origine.
   const pieces = useMemo<any[]>(() => (files.length ? files : lent?.files ?? []), [files, lent]);
-  // Sources connectées actives (Connecteurs) : le moteur les lit à chaque lecture, même sans pièce déposée.
+  // Sources connectées actives (Connexions) : le moteur les lit à chaque lecture, même sans pièce déposée.
   const [liveSources, setLiveSources] = useState<string[]>([]);
   useEffect(() => {
     if (!id) return;
@@ -677,7 +678,7 @@ export default function AdminClientCockpit() {
     const v = sd?.data?.meta?.validation;
     if (v && v.ok === false) throw new Error(`Validation impossible, il reste des points bloquants : ${(v.blocking ?? []).join(' · ')}`);
     const gaps = ((sd?.data?.controls ?? []) as { label: string; status: string }[]).filter((c) => c.status === 'ecart');
-    if (gaps.length && !window.confirm(`Contrôles en écart : ${gaps.map((c) => c.label).join(', ')}.\n\nValider quand même ? (l'écart doit être expliqué ou corrigé)`)) return KEEP_NOTICE;
+    if (gaps.length && !(await askConfirm({ title: 'Valider le mois malgré des contrôles en écart ?', description: <><p>En écart : {gaps.map((c) => c.label).join(', ')}.</p><p>L’écart doit être expliqué ou corrigé.</p></>, confirmLabel: 'Valider quand même' }))) return KEEP_NOTICE;
     const validated = { ...(sd.data ?? editData), meta: { ...(editData?.meta ?? {}), validated: true, validated_at: new Date().toISOString() } };
     const { data: last } = await supabase.from('standardized_data' as any).select('version').eq('client_id', id).eq('period', period).order('version', { ascending: false }).limit(1).maybeSingle();
     const version = (((last as any)?.version) ?? 0) + 1;
@@ -767,7 +768,7 @@ export default function AdminClientCockpit() {
 
   // Dossier essai (phase 58) : le prospect signe → le dossier passe en production, et son lead en « gagné ».
   const markSigned = () => run('essai', async () => {
-    if (!confirm(`${client.name} a signé ? Le dossier passe en production (suivi mensuel) et le prospect en « gagné ».`)) return;
+    if (!(await askConfirm({ title: `${client.name} a signé ?`, description: 'Le dossier passe en production (suivi mensuel) et le prospect en « gagné ».', confirmLabel: 'Oui, il a signé' }))) return;
     const { data: ld, error: lErr } = await supabase.from('leads' as any).select('id, stage').eq('client_id', id);
     if (lErr) throw lErr;
     const leadFails: string[] = [];
@@ -816,8 +817,8 @@ export default function AdminClientCockpit() {
   // Sans type d'activité, pas de structure sectorielle : la lecture ignore les sources connectées (banques, caisses,
   // logiciel comptable) et fait une lecture libre des seules pièces. On le dit avant que l'équipe lance la lecture.
   const noActivity = client && !activitySlug ? (
-    <div className="surface border-amber-300 bg-amber-50 dark:bg-amber-950/30 p-4 mb-4 flex flex-wrap items-start gap-3">
-      <AlertCircle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+    <div className="surface border-warn/40 bg-warn/[0.07] p-4 mb-4 flex flex-wrap items-start gap-3">
+      <AlertCircle className="w-5 h-5 text-warn shrink-0 mt-0.5" />
       <div className="flex-1 min-w-[220px] text-sm">
         <p className="font-medium">Aucun type d'activité sur ce dossier</p>
         <p className="text-muted-foreground mt-0.5">La lecture n'utilise alors ni les sources connectées (banques, caisse, logiciel comptable) ni la structure du secteur : elle lit seulement les pièces déposées, sans modèle. Choisis l'activité du dossier avant de lancer la lecture.</p>
@@ -977,7 +978,7 @@ export default function AdminClientCockpit() {
     { key: 'home', label: 'Accueil', icon: Home },
     { key: 'data', label: 'Données', icon: Wand2, group: 'Production du mois', done: dataDone, badge: !!nextStep && tabOfStep(nextStep.key) === 'data' },
     { key: 'audit', label: 'Contrôle qualité', short: 'Contrôle', icon: ShieldCheck, group: 'Production du mois', done: threadStep('qc')?.state === 'done' },
-    { key: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, group: 'Production du mois', done: published, badge: !!nextStep && tabOfStep(nextStep.key) === 'dashboard' },
+    { key: 'dashboard', label: 'Rapport', icon: LayoutDashboard, group: 'Production du mois', done: published, badge: !!nextStep && tabOfStep(nextStep.key) === 'dashboard' },
     { key: 'context', label: 'Contexte', icon: BookOpen, group: 'Dossier' },
     { key: 'calls', label: 'Calls', icon: Mic, group: 'Dossier' },
     { key: 'flows', label: 'Flux', icon: Waypoints, group: 'Dossier' },
@@ -986,7 +987,7 @@ export default function AdminClientCockpit() {
     ...(isResto ? [{ key: 'shop', label: 'Établissement', short: 'Salle', icon: SlidersHorizontal, group: 'Dossier' }]
       : isEcom ? [{ key: 'shop', label: 'Paramètres shop', short: 'Shop', icon: SlidersHorizontal, group: 'Dossier' }]
       : activitySlug ? [{ key: 'shop', label: 'Paramètres', short: 'Param.', icon: SlidersHorizontal, group: 'Dossier' }] : []) as ShellNavItem[],
-    { key: 'sources', label: 'Connecteurs', short: 'Sources', icon: PlugZap, group: 'Dossier' },
+    { key: 'sources', label: 'Connexions', short: 'Connexions', icon: PlugZap, group: 'Dossier' },
     { key: 'access', label: 'Accès client', short: 'Accès', icon: KeyRound, group: 'Dossier' },
     { key: 'settings', label: 'Réglages du dossier', short: 'Réglages', icon: Settings, group: 'Dossier' },
   ];
@@ -1095,7 +1096,7 @@ export default function AdminClientCockpit() {
               <span className="font-medium">{client.category === 'essai' ? 'Dossier essai' : 'Prospect perdu'}</span>
               <span className="text-muted-foreground">
                 {client.category === 'essai'
-                  ? ' : dashboard test d\'un prospect, ouvert à toute l\'équipe et hors du suivi mensuel. Ses fichiers et ses calls arrivent ici seuls.'
+                  ? ' : rapport d\'essai d\'un prospect, ouvert à toute l\'équipe et hors du suivi mensuel. Ses fichiers et ses calls arrivent ici seuls.'
                   : ' : ce dossier essai ne compte plus nulle part. Il redevient un essai si le prospect est rouvert dans le suivi commercial.'}
               </span>
             </div>
@@ -1127,7 +1128,7 @@ export default function AdminClientCockpit() {
                 <li key={s.key} className="flex items-center gap-1">
                   {i > 0 && <span className="hidden 2xl:block w-3 h-px bg-border" aria-hidden />}
                   <button onClick={() => goStep(s)} title={`${s.detail}${s.optional ? ' Étape consultative.' : ''}`} aria-current={cur ? 'step' : undefined}
-                    className={`flex items-center gap-1.5 px-1.5 sm:pr-2.5 py-1 rounded-full text-[13px] transition-colors ${cur ? 'bg-primary/10 text-primary font-medium' : s.state === 'done' ? 'text-[hsl(var(--good))] hover:bg-muted' : s.state === 'warn' || s.state === 'blocked' ? 'text-amber-800 hover:bg-muted' : 'text-muted-foreground hover:bg-muted'}`}>
+                    className={`flex items-center gap-1.5 px-1.5 sm:pr-2.5 py-1 rounded-full text-[13px] transition-colors ${cur ? 'bg-primary/10 text-primary font-medium' : s.state === 'done' ? 'text-[hsl(var(--good))] hover:bg-muted' : s.state === 'warn' || s.state === 'blocked' ? 'text-warn hover:bg-muted' : 'text-muted-foreground hover:bg-muted'}`}>
                     <StepDot state={s.state} n={i + 1} strong={cur} small />
                     {/* Téléphone : seule l'étape en cours garde son libellé, les autres restent des pastilles. */}
                     <span className={cur ? '' : 'hidden sm:inline'}>{s.title}</span>
@@ -1149,8 +1150,8 @@ export default function AdminClientCockpit() {
             // sinon il remonte par-dessus le bandeau marine et devient illisible au scroll.
             'sticky top-[4.5rem] z-10 rounded-lg px-4 py-3 text-sm flex items-center gap-2 shadow-sm border ' +
             (notice.kind === 'running' ? 'bg-white text-primary border-primary/30'
-              : notice.kind === 'success' ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-              : 'bg-red-50 text-destructive border-destructive/40')
+              : notice.kind === 'success' ? 'bg-good/[0.07] text-good border-good/30'
+              : 'bg-bad/[0.07] text-destructive border-destructive/40')
           }>
             {notice.kind === 'running' ? <Loader2 className="w-4 h-4 animate-spin shrink-0" />
               : notice.kind === 'success' ? <CheckCircle2 className="w-4 h-4 shrink-0" />
@@ -1195,7 +1196,7 @@ export default function AdminClientCockpit() {
                         <StepDot state={s.state} n={i + 1} strong={cur} />
                         <div className="flex-1 min-w-[180px]">
                           <div className={`text-sm ${cur ? 'font-semibold' : 'font-medium'}`}>{s.title}{s.optional && <span className="ml-1.5 text-xs font-normal text-muted-foreground">consultatif</span>}</div>
-                          <div className={`text-xs ${s.state === 'warn' || s.state === 'blocked' ? 'text-amber-800' : 'text-muted-foreground'}`}>{s.detail}</div>
+                          <div className={`text-xs ${s.state === 'warn' || s.state === 'blocked' ? 'text-warn' : 'text-muted-foreground'}`}>{s.detail}</div>
                         </div>
                         <Button size="sm" variant={cur ? 'default' : 'ghost'} onClick={() => goStep(s, cur)} disabled={cur && s.key === 'report' && (genActive || !!busy)}>
                           {cur ? <>{s.cta}<ArrowRight className="w-3.5 h-3.5 ml-1.5" /></> : 'Ouvrir'}
@@ -1212,7 +1213,7 @@ export default function AdminClientCockpit() {
                     ['Pièces manquantes', missing.length ? `${missing.length} à traiter` : 'aucune', missing.length ? 'warn' : 'ok', 'data'],
                     ['Contexte client', currentContext?.data ? 'renseigné' : 'à renseigner', currentContext?.data ? 'ok' : 'todo', 'context'],
                     ['Charte graphique', charteSet ? 'définie' : 'à définir', charteSet ? 'ok' : 'todo', 'custom'],
-                    ['Consignes dashboard', guidanceText.trim() ? 'renseignées' : 'à ajouter', guidanceText.trim() ? 'ok' : 'todo', 'custom'],
+                    ['Consignes du rapport', guidanceText.trim() ? 'renseignées' : 'à ajouter', guidanceText.trim() ? 'ok' : 'todo', 'custom'],
                     ['Rapport du mois', dash ? (STATUS_LABELS[dash.status] ?? dash.status) : 'pas encore généré', published ? 'ok' : 'plain', 'dashboard'],
                     ['Accès du client', 'gérer les invitations', 'plain', 'access'],
                   ] as [string, string, 'ok' | 'warn' | 'todo' | 'plain', Tab][]).map(([label, value, tone, to]) => (
@@ -1263,7 +1264,7 @@ export default function AdminClientCockpit() {
                     </div>
                     {lentFrom ? (
                       <div>
-                        <div className="mb-3 rounded-md bg-amber-50 border border-amber-200 px-3 py-2.5 text-sm text-amber-900">
+                        <div className="mb-3 rounded-md bg-warn/[0.07] border border-warn/30 px-3 py-2.5 text-sm text-warn">
                           <p className="font-medium">Ce mois est lu depuis les {pieces.length} pièce{pieces.length > 1 ? 's' : ''} déposée{pieces.length > 1 ? 's' : ''} sur {periodLabel(lentFrom)}.</p>
                           <p className="text-xs mt-1">Un export qui couvre plusieurs mois se dépose une seule fois. Pour changer la nature d'une pièce ou en retirer une, ouvre {periodLabel(lentFrom)}. Si tu déposes une pièce ici, ce mois ne sera plus lu que depuis les pièces déposées ici.</p>
                           <Button size="sm" variant="outline" className="mt-2 bg-white" onClick={() => setPeriod(lentFrom)}>Ouvrir {periodLabel(lentFrom)}</Button>
@@ -1313,9 +1314,9 @@ export default function AdminClientCockpit() {
                                     <div className="flex items-center gap-2 min-w-0">
                                       <span className={`truncate ${f.doc_role === 'ignore' ? 'line-through text-muted-foreground' : 'font-medium'}`} title={f.original_name}>{f.original_name}</span>
                                       {f.detected && (f.detected.label || f.detected.from) && (
-                                        <span className={`ml-auto shrink-0 inline-flex items-center gap-1.5 text-[11px] whitespace-nowrap ${f.detected.recognized ? 'text-muted-foreground' : 'text-amber-700'}`}
+                                        <span className={`ml-auto shrink-0 inline-flex items-center gap-1.5 text-[11px] whitespace-nowrap ${f.detected.recognized ? 'text-muted-foreground' : 'text-warn'}`}
                                           title={`${f.detected.label ?? ''} : ${f.detected.recognized ? 'lu par un lecteur dédié (chiffres exacts)' : 'format non reconnu, lu par l\'IA de secours (à vérifier)'}`}>
-                                          <span className={`w-1.5 h-1.5 rounded-full ${f.detected.recognized ? 'bg-emerald-500' : 'bg-amber-500'}`} />
+                                          <span className={`w-1.5 h-1.5 rounded-full ${f.detected.recognized ? 'bg-good' : 'bg-warn'}`} />
                                           {hasKinds ? '' : `${f.detected.label} · `}{f.detected.from ? fmtRange(f.detected.from, f.detected.to) : f.detected.label}
                                         </span>
                                       )}
@@ -1355,7 +1356,7 @@ export default function AdminClientCockpit() {
                   <aside className="surface p-5 min-w-0 xl:sticky xl:top-20">
                     <h2 className="font-semibold mb-1">Ce qui manque</h2>
                     {(() => { const waiting = docReqs.filter((r) => r.required && (r.status === 'attendu' || r.status === 'a_refaire')); return waiting.length > 0 && (
-                      <div className="mb-3 rounded-md bg-amber-50 border border-amber-200 px-3 py-2 text-xs text-amber-900">
+                      <div className="mb-3 rounded-md bg-warn/[0.07] border border-warn/30 px-3 py-2 text-xs text-warn">
                         <b>Demandé au client, pas encore reçu :</b> {waiting.map((r) => r.label).join(', ')}.
                       </div>
                     ); })()}
@@ -1465,7 +1466,7 @@ export default function AdminClientCockpit() {
                       <div className="inline-flex rounded-lg border p-0.5 text-sm" role="tablist" aria-label="Filtre des chiffres">
                         {checkIds.size > 0 && (
                           <button type="button" role="tab" aria-selected={figFilter === 'check'} onClick={() => setFigFilter('check')}
-                            className={`px-3 py-1 rounded-md ${figFilter === 'check' ? 'bg-amber-100 text-amber-900 font-medium' : 'text-muted-foreground hover:text-foreground'}`}>
+                            className={`px-3 py-1 rounded-md ${figFilter === 'check' ? 'bg-warn/15 text-warn font-medium' : 'text-muted-foreground hover:text-foreground'}`}>
                             À vérifier ({checkIds.size})
                           </button>
                         )}
@@ -1476,7 +1477,7 @@ export default function AdminClientCockpit() {
                       </div>
                     </div>
                     {sd?.data?.meta?.validation?.ok === false && (
-                      <p className="mb-3 text-xs rounded-md border border-red-200 bg-red-50 text-red-800 px-3 py-2">
+                      <p className="mb-3 text-xs rounded-md border border-bad/30 bg-bad/[0.07] text-bad px-3 py-2">
                         Validation bloquée tant que ces points ne sont pas réglés : {(sd.data.meta.validation.blocking ?? []).join(' · ')}
                       </p>)}
                     <StandardizedReview data={editData} onInputChange={setInputValue} files={pieces}
@@ -1520,11 +1521,11 @@ export default function AdminClientCockpit() {
               <div className="sticky bottom-0 z-20 surface px-4 py-3 flex items-center gap-x-4 gap-y-2 flex-wrap shadow-[0_-6px_16px_-8px_rgba(0,0,0,0.15)]">
                 <span className="text-sm text-muted-foreground mr-auto">
                   <b className="text-foreground num">{reviewRows.filter((r: any) => !r.derived && !needsCheck(r)).length}</b> chiffres sûrs
-                  {' · '}<b className={liveToCheck ? 'text-amber-700 num' : 'text-foreground num'}>{liveToCheck}</b> à vérifier
+                  {' · '}<b className={liveToCheck ? 'text-warn num' : 'text-foreground num'}>{liveToCheck}</b> à vérifier
                   {missingEssential > 0 && <> · <button type="button" className="text-destructive underline" onClick={() => setDataView('pieces')}>{missingEssential} pièce{missingEssential > 1 ? 's' : ''} essentielle{missingEssential > 1 ? 's' : ''} manquante{missingEssential > 1 ? 's' : ''}</button></>}
                 </span>
                 {isTemplate && pendingEdits.length > 0 && <>
-                  <span className="text-xs text-amber-800" title={pendingEdits.map((e) => e.label).join(', ')}>{pendingEdits.length} correction{pendingEdits.length > 1 ? 's' : ''} non enregistrée{pendingEdits.length > 1 ? 's' : ''}</span>
+                  <span className="text-xs text-warn" title={pendingEdits.map((e) => e.label).join(', ')}>{pendingEdits.length} correction{pendingEdits.length > 1 ? 's' : ''} non enregistrée{pendingEdits.length > 1 ? 's' : ''}</span>
                   <input value={correctionNote} onChange={(e) => setCorrectionNote(e.target.value)} maxLength={200}
                     placeholder="Pourquoi ? (ex. facture Jebsen oubliée)" title="Motif gardé avec la correction, visible dans l'origine du chiffre"
                     className="h-8 w-56 bg-background border rounded-md px-2 text-xs outline-none focus:ring-2 focus:ring-primary/30" />
@@ -1532,7 +1533,7 @@ export default function AdminClientCockpit() {
                     {busy === 'save-corrections' ? <><Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />Enregistrement…</> : 'Enregistrer mes corrections'}
                   </Button>
                 </>}
-                {validated && <span className="text-xs inline-flex items-center gap-1 px-2 py-1 rounded-full bg-emerald-100 text-emerald-700"><Check className="w-3 h-3" />Validé</span>}
+                {validated && <span className="text-xs inline-flex items-center gap-1 px-2 py-1 rounded-full bg-good/15 text-good"><Check className="w-3 h-3" />Validé</span>}
                 <Button size="sm" variant="ghost" onClick={() => setTab('audit')} title="Fiabilité, contrôles croisés, variations et décisions du mois, avant d'envoyer au client">
                   <ShieldCheck className="w-3.5 h-3.5 mr-1.5" />Contrôle qualité
                 </Button>
@@ -1565,8 +1566,8 @@ export default function AdminClientCockpit() {
               ))}
             </div>
             {pieceAsks.length > 0 && (
-              <div className="mb-4 rounded-lg border border-amber-200 bg-amber-50/60 px-4 py-3 text-sm flex items-center gap-x-4 gap-y-2 flex-wrap">
-                <FileQuestion className="w-4 h-4 text-amber-600 shrink-0" />
+              <div className="mb-4 rounded-lg border border-warn/30 bg-warn/[0.04] px-4 py-3 text-sm flex items-center gap-x-4 gap-y-2 flex-wrap">
+                <FileQuestion className="w-4 h-4 text-warn shrink-0" />
                 <p className="min-w-[200px] flex-1">
                   <b>{pieceAsks.length} pièce{pieceAsks.length > 1 ? 's' : ''} du client</b> justifierai{pieceAsks.length > 1 ? 'ent' : 't'} les chiffres fragiles {/^[aeiouyhàâéèêîôû]/i.test(periodLabel(period)) ? "d'" : 'de '}{periodLabel(period)}
                   <span className="text-muted-foreground"> (estimés, déclarés ou sans pièce).</span>
@@ -1784,7 +1785,7 @@ export default function AdminClientCockpit() {
 
         {tab === 'dashboard' && (
           <>
-            <TabHead title="Dashboard"
+            <TabHead title="Rapport"
               hint="Génère le rapport, relis-le, ajuste-le avec l'assistant, puis publie-le : le client ne le voit qu'une fois publié.">
               {dash && (
                 <label className="flex items-center gap-2 text-sm text-muted-foreground">Statut
@@ -1880,7 +1881,7 @@ export default function AdminClientCockpit() {
 
         {tab === 'sources' && (
           <div className="space-y-5">
-            <TabHead title="Connecteurs"
+            <TabHead title="Connexions"
               hint="Les sources du client branchées en direct, en lecture seule, rangées par famille. Chaque carte a son guide : qui fait quoi, côté cabinet et côté client. Une source synchronisée remplace l'export correspondant ; relance ensuite la lecture du mois dans Données." />
             <Section icon={<PlugZap className="w-4 h-4" />} title="Sources connectées">
               <ConnectorsPanel clientId={id!} />
@@ -1922,7 +1923,7 @@ function TailoringNote({ note }: { note?: { extras?: string[]; kpis?: string[]; 
     <details className="mb-3 rounded-md border bg-muted/30 px-3 py-2 text-sm">
       <summary className="cursor-pointer font-medium">
         Adapté au dossier{note.source === 'ia' ? '' : ' (mots-clés)'} : {note.extras?.length ? note.extras.map((x) => EXTRA_LABELS[x] ?? x).join(' · ') : 'aucun bloc ajouté'}
-        {unmet.length > 0 && <span className="text-amber-700"> — {unmet.length} demande{unmet.length > 1 ? 's' : ''} non servie{unmet.length > 1 ? 's' : ''}</span>}
+        {unmet.length > 0 && <span className="text-warn"> — {unmet.length} demande{unmet.length > 1 ? 's' : ''} non servie{unmet.length > 1 ? 's' : ''}</span>}
       </summary>
       {unmet.length > 0 && (
         <ul className="mt-2 space-y-1 text-xs text-muted-foreground">

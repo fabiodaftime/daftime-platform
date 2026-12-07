@@ -13,13 +13,14 @@
 // courants des mouvements), la durée des jetons.
 
 import type { AccBalance, AccTx } from "./accountingBank.ts";
+import { localDay, monthStartLocal } from "./clientZone.ts";
 
 export const FINVERSE_SOURCE = "finverse_api";
 export const FINVERSE_API = "https://api.prod.finverse.net";
 export const FINVERSE_PAGE = 1000;
 
 // Début de la lecture : premier jour du mois, 13 mois avant (comme Lean et Airwallex).
-export const finverseSince = (now: Date) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 13, 1)).toISOString().slice(0, 10);
+export const finverseSince = (now: Date, tz = "UTC") => monthStartLocal(now, tz, 13);
 
 type Obj = Record<string, unknown>;
 const num = (v: unknown): number => { if (v === null || v === undefined || v === "") return NaN; const n = typeof v === "number" ? v : Number(String(v).replace(/,/g, "")); return isFinite(n) ? n : NaN; };
@@ -92,14 +93,15 @@ export function checkWithRunningBalance(txs: Obj[]): SignCheck {
 
 // Mouvements Finverse → mouvements signés (+ entrée, − sortie). Seuls les mouvements comptabilisés (pas en
 // attente : ils changent encore et reviendront comptabilisés), de la période lue.
-export function finverseTxRows(txs: Obj[], labels: Map<string, string>, loginIdentityId: string, from: string, invert = false): AccTx[] {
+// Date : jour de comptabilisation de la banque (posted_date) ; à défaut, l'heure du mouvement ramenée au jour LOCAL du dossier.
+export function finverseTxRows(txs: Obj[], labels: Map<string, string>, loginIdentityId: string, from: string, invert = false, tz = "UTC"): AccTx[] {
   const out: AccTx[] = [];
   for (const t of txs) {
     if (t.is_pending === true) continue;
     const account = labels.get(str(t.account_id)); if (!account) continue;      // compte non lu (fermé, parent…)
     const amt = obj(t.amount); const a = num(amt.value);
     if (!isFinite(a) || a === 0) continue;
-    const date = str(t.posted_date).slice(0, 10) || str(t.transaction_time).slice(0, 10);
+    const date = localDay(t.posted_date, tz) || localDay(t.transaction_time, tz);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date < from) continue;
     const desc = str(t.description), merchant = str(t.merchant_name);
     const label = [desc, merchant && !desc.toUpperCase().includes(merchant.toUpperCase()) ? merchant : ""].filter(Boolean).join(" · ")

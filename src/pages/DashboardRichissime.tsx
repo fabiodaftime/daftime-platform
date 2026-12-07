@@ -28,6 +28,9 @@ import {
   NAV_ITEMS, PAGE_TITLES, SCENARIOS, Q4_TABLE_DATA, PRODUCTS_TABLE_DATA,
   KPI_TABLE_DATA, ALERTS, ACTIONS, OBJECTIVES, VARIANCE_DATA, INSIGHTS
 } from '@/components/dashboard/richissime/RichissimeData';
+import { loadLegacyFonts } from '@/lib/legacyFonts';
+
+loadLegacyFonts(); // polices propres à cet ancien rapport
 
 interface Company { id: string; name: string; logo_url: string | null; layout_type: string; currency: string; }
 

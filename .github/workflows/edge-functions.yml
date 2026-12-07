@@ -1,21 +1,43 @@
 name: Edge functions (moteur)
 
-# Tests du moteur à chaque changement, puis déploiement des fonctions PLATFORM-ONLY touchées.
-# Backend partagé avec la prod Lovable : liste blanche + verify_jwt figés dans scripts/deploy-edge-functions.mjs.
-# Sans le secret SUPABASE_ACCESS_TOKEN, le déploiement est simplement ignoré.
+# Tests du moteur et compilation de toutes les fonctions à chaque changement, puis déploiement des fonctions
+# PLATFORM-ONLY touchées depuis le DERNIER DÉPLOIEMENT RÉUSSI (pas seulement depuis le commit précédent).
+# Backend partagé avec la prod Lovable : liste blanche + verify_jwt figés dans scripts/deploy-edge-functions.mjs,
+# recopiés dans supabase/config.toml (vérifié). Sans le secret SUPABASE_ACCESS_TOKEN, le déploiement est ignoré.
 on:
   push:
     branches: [main]
-    paths: ["supabase/functions/**", "scripts/deploy-edge-functions.mjs", ".github/workflows/edge-functions.yml"]
+    paths:
+      - "supabase/functions/**"
+      - "supabase/config.toml"
+      - "scripts/deploy-edge-functions.mjs"
+      - "scripts/check-edge-functions.mjs"
+      - ".github/workflows/edge-functions.yml"
   pull_request:
-    paths: ["supabase/functions/**"]
+    paths:
+      - "supabase/functions/**"
+      - "supabase/config.toml"
+      - "scripts/deploy-edge-functions.mjs"
+      - "scripts/check-edge-functions.mjs"
+      - ".github/workflows/edge-functions.yml"
   workflow_dispatch:
     inputs:
       functions:
         description: "Slugs à déployer (séparés par des espaces)"
         required: true
 
-concurrency: { group: edge-functions, cancel-in-progress: false }
+# Un verrou par branche : le test d'une PR n'annule jamais un déploiement de main en attente (et une PR
+# relancée annule son propre test précédent). Sur main, une exécution à la fois ; GitHub ne garde qu'une
+# exécution en attente et annule la précédente (fusions rapprochées, ou lancement manuel arrivé derrière un
+# push). La suivante, push ou manuelle, compare au dernier déploiement réussi par push et reprend donc aussi
+# les fonctions de l'exécution annulée.
+concurrency:
+  group: edge-functions-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+  actions: read # retrouver le dernier déploiement réussi
 
 jobs:
   test:
@@ -25,8 +47,11 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: '20', cache: 'npm' }
       - run: npm ci
-      - name: Tests du moteur (parsers, fusion, Excel)
+      # Comprend les cas de test restauration rejoués sans IA ni base (Le Pavillon Démo, Dar Zefira).
+      - name: Tests du moteur (parsers, fusion, contrôles, audit, rapport, cas restauration)
         run: npx vitest run supabase/functions/_shared
+      - name: Compilation de toutes les fonctions (noms non déclarés, accord avec config.toml)
+        run: node scripts/deploy-edge-functions.mjs --check
 
   deploy:
     needs: test
@@ -38,10 +63,44 @@ jobs:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
       - uses: actions/setup-node@v4
-        with: { node-version: '20' }
-      - name: Déployer les fonctions modifiées
+        with: { node-version: '20', cache: 'npm' }
+      - run: npm ci # esbuild et typescript : chaque fonction est recompilée juste avant son envoi
+      # Pas sur un lancement manuel d'une autre branche : seules les fonctions demandées partent alors.
+      - name: Retrouver le dernier déploiement réussi
+        id: base
+        if: github.event_name == 'push' || github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          base=""
+          for sha in $(gh run list --repo "$GITHUB_REPOSITORY" --workflow edge-functions.yml --branch main --event push \
+                         --status success --limit 30 --json headSha --jq '.[].headSha'); do
+            if git merge-base --is-ancestor "$sha" HEAD 2>/dev/null; then base="$sha"; break; fi
+          done
+          if [ -z "$base" ] && [ -n "$BEFORE" ]; then
+            base="$BEFORE"
+            echo "::warning title=Déploiement::Aucun déploiement réussi retrouvé : comparaison au commit précédent ($base)."
+          elif [ -z "$base" ]; then
+            echo "::warning title=Déploiement::Aucun déploiement réussi retrouvé : seules les fonctions demandées partent."
+          fi
+          echo "Base de comparaison : $base (dernier déploiement réussi)"
+          echo "sha=$base" >> "$GITHUB_OUTPUT"
+      - name: Déployer les fonctions modifiées depuis le dernier déploiement réussi
         if: github.event_name == 'push'
-        run: node scripts/deploy-edge-functions.mjs --changed ${{ github.event.before }}
-      - name: Déployer les fonctions demandées
+        env:
+          BASE: ${{ steps.base.outputs.sha }}
+        run: node scripts/deploy-edge-functions.mjs --changed "$BASE"
+      # Lancement manuel : les fonctions demandées, plus celles modifiées depuis le dernier déploiement réussi
+      # par push (un push mis en attente puis annulé par ce lancement n'est ainsi jamais perdu).
+      - name: Déployer les fonctions demandées (et celles en attente de déploiement)
         if: github.event_name == 'workflow_dispatch'
-        run: node scripts/deploy-edge-functions.mjs ${{ github.event.inputs.functions }}
+        env:
+          BASE: ${{ steps.base.outputs.sha }}
+          FUNCTIONS: ${{ github.event.inputs.functions }}
+        run: |
+          if [ -n "$BASE" ]; then
+            node scripts/deploy-edge-functions.mjs --changed "$BASE" $FUNCTIONS
+          else
+            node scripts/deploy-edge-functions.mjs $FUNCTIONS
+          fi

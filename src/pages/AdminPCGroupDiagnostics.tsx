@@ -8,6 +8,9 @@ import { Input } from '@/components/ui/input';
 import { PCGroupValidationPanel } from '@/components/dashboard/pcgroup/PCGroupValidationPanel';
 import { usePCGroupConfig } from '@/components/dashboard/pcgroup/config/usePCGroupConfig';
 import { DEFAULT_TOLERANCE_USD } from '@/components/dashboard/pcgroup/pcGroupValidator';
+import { loadLegacyFonts } from '@/lib/legacyFonts';
+
+loadLegacyFonts(); // polices propres à cet ancien rapport
 
 const STORAGE_KEY = 'pcgroup-diagnostics-settings';
 

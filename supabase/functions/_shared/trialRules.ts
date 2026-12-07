@@ -90,3 +90,84 @@ export function freeSlug(base: string, taken: Iterable<string>): string {
   if (!used.has(b)) return b;
   for (let i = 2; ; i++) if (!used.has(`${b}-${i}`)) return `${b}-${i}`;
 }
+
+// ─── Mois d'une pièce déposée par le lien du client (constat C11 de l'audit du 7 déc. 2026) ───────────────────────
+// Le mois suit la pièce : le choix du client s'il en a fait un, sinon les dates du fichier (CSV, TXT : lues au dépôt),
+// sinon le nom du fichier, sinon — rien ne le dit — le dernier mois clos, signalé « à vérifier » à l'équipe.
+// Admis : du mois en cours à 36 mois en arrière (un nom ou une date hors de cette plage ne compte pas).
+
+export type MonthSource = "choix" | "contenu" | "nom" | "défaut";
+const pad2 = (n: number) => String(n).padStart(2, "0");
+const ymKey = (y: number, m: number) => `${y}-${pad2(m)}-01`;
+const MOIS_FR = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
+export const monthLabelFr = (p: string) => `${MOIS_FR[Number(p.slice(5, 7)) - 1] ?? "?"} ${p.slice(0, 4)}`;
+
+/** Mois admis pour une pièce (« YYYY-MM » ou « YYYY-MM-01 ») : du mois en cours à 36 mois en arrière. */
+export function acceptedMonth(p: unknown, now = new Date()): string | null {
+  if (typeof p !== "string" || !/^\d{4}-(0[1-9]|1[0-2])(-01)?$/.test(p.trim())) return null;
+  const v = `${p.trim().slice(0, 7)}-01`;
+  const max = ymKey(now.getUTCFullYear(), now.getUTCMonth() + 1);
+  const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 36, 1));
+  const min = ymKey(d.getUTCFullYear(), d.getUTCMonth() + 1);
+  return v >= min && v <= max ? v : null;
+}
+
+// Noms de mois (français, anglais ; abrégés seulement suivis d'une année, pour ne pas lire « mar » dans un mot).
+const MONTH_WORDS: [RegExp, number][] = [
+  ["janvier|january|janv|jan", 1], ["fevrier|february|fevr|fev|feb", 2], ["mars|march|mar", 3], ["avril|april|avr|apr", 4],
+  ["mai|may", 5], ["juin|june|jun", 6], ["juillet|july|juil|jul", 7], ["aout|august|aug", 8],
+  ["septembre|september|sept|sep", 9], ["octobre|october|oct", 10], ["novembre|november|nov", 11], ["decembre|december|dec", 12],
+].map(([w, m]) => [new RegExp(`(?<![a-z])(?:${w})(?![a-z])`, "g"), m as number]);
+const FULL_NAMES = /(?<![a-z])(janvier|january|fevrier|february|mars|march|avril|april|mai|may|juin|june|juillet|july|aout|august|septembre|september|octobre|october|novembre|november|decembre|december)(?![a-z])/g;
+const FULL_MONTH: Record<string, number> = { janvier: 1, january: 1, fevrier: 2, february: 2, mars: 3, march: 3, avril: 4, april: 4, mai: 5, may: 5, juin: 6, june: 6,
+  juillet: 7, july: 7, aout: 8, august: 8, septembre: 9, september: 9, octobre: 10, october: 10, novembre: 11, november: 11, decembre: 12, december: 12 };
+
+/** Mois que donne le nom d'un fichier (le plus récent s'il en donne plusieurs : export sur plusieurs mois) ; null sinon. */
+export function nameMonth(name: string | null | undefined, now = new Date()): string | null {
+  const n = fold(name).replace(/\.[a-z0-9]{2,5}$/, "");
+  const found: string[] = [];
+  const add = (y: number, m: number) => { const p = acceptedMonth(ymKey(y, m), now); if (p) found.push(p); };
+  // 2026-10, 2026_10, 202610, 2026-10-15, 20261015
+  for (const x of n.matchAll(/(?<!\d)(20\d{2})[-_. ]?(0[1-9]|1[0-2])(?:[-_. ]?(?:0[1-9]|[12]\d|3[01]))?(?!\d)/g)) add(Number(x[1]), Number(x[2]));
+  // 10-2026, 10.2026, 15-10-2026, 15/10/2026 (jour d'abord)
+  for (const x of n.matchAll(/(?<!\d)(0?[1-9]|1[0-2])[-_. ](20\d{2})(?!\d)/g)) add(Number(x[2]), Number(x[1]));
+  // octobre 2026, oct-26, oct2026, 2026 octobre
+  for (const [re, m] of MONTH_WORDS) {
+    for (const x of n.matchAll(new RegExp(`${re.source}[-_. ']*(20\\d{2}|\\d{2})(?!\\d)`, "g"))) add(x[1].length === 2 ? 2000 + Number(x[1]) : Number(x[1]), m);
+    for (const x of n.matchAll(new RegExp(`(?<!\\d)(20\\d{2})[-_. ]*${re.source}`, "g"))) add(Number(x[1]), m);
+  }
+  if (found.length) return found.sort().pop()!;
+  // Mois en toutes lettres sans année (« Relevé octobre ») : le plus récent mois de ce nom, au plus le mois en cours.
+  const bare = [...n.matchAll(FULL_NAMES)].map((x) => FULL_MONTH[x[1]]);
+  if (!bare.length) return null;
+  const m = Math.max(...bare), y = now.getUTCFullYear() - (m > now.getUTCMonth() + 1 ? 1 : 0);
+  return acceptedMonth(ymKey(y, m), now);
+}
+
+/**
+ * Mois que donnent les dates écrites dans un fichier texte (CSV, TXT) : celui qui en porte au moins 60 %, sinon le plus
+ * récent (export sur plusieurs mois). Au moins 3 dates admises ; null sinon. Dates JJ/MM/AAAA par défaut (Europe,
+ * Émirats, Hong Kong) ; MM/JJ/AAAA reconnu quand le jour dépasse 12.
+ */
+export function contentMonth(text: string | null | undefined, now = new Date()): string | null {
+  const t = (text ?? "").slice(0, 2_000_000);
+  const count = new Map<string, number>(); let total = 0;
+  const add = (y: number, m: number) => { const p = acceptedMonth(ymKey(y, m), now); if (p) { count.set(p, (count.get(p) ?? 0) + 1); total++; } };
+  for (const x of t.matchAll(/(?<!\d)(20\d{2})[-/.](0[1-9]|1[0-2])[-/.](0[1-9]|[12]\d|3[01])(?!\d)/g)) add(Number(x[1]), Number(x[2]));
+  for (const x of t.matchAll(/(?<![\d/.-])(\d{1,2})[/.-](\d{1,2})[/.-](20\d{2}|\d{2})(?![\d/.-]*\d)/g)) {
+    const a = Number(x[1]), b = Number(x[2]), y = x[3].length === 2 ? 2000 + Number(x[3]) : Number(x[3]);
+    const [d, m] = a > 12 ? [a, b] : b > 12 ? [b, a] : [a, b];
+    if (d >= 1 && d <= 31 && m >= 1 && m <= 12) add(y, m);
+  }
+  if (total < 3) return null;
+  const ranked = [...count.entries()].sort((p, q) => q[1] - p[1] || q[0].localeCompare(p[0]));
+  return ranked[0][1] >= 0.6 * total ? ranked[0][0] : [...count.keys()].sort().pop()!;
+}
+
+/** Mois d'une pièce au dépôt (avant lecture du contenu) : choix du client, sinon nom du fichier, sinon dernier mois clos. */
+export function pieceMonth(name: string | null | undefined, chosen: unknown, now = new Date()): { period: string; by: MonthSource } {
+  const c = acceptedMonth(chosen, now);
+  if (c) return { period: c, by: "choix" };
+  const n = nameMonth(name, now);
+  return n ? { period: n, by: "nom" } : { period: trialPeriod(now), by: "défaut" };
+}

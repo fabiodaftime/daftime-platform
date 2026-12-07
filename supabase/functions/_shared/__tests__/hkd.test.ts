@@ -2,13 +2,13 @@
 // Dollar de Hong Kong de bout en bout : taux (BCE puis repli par la parité USD), lecture des montants « HK$ »,
 // affichage et bascule de devise du rapport.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { convert, PEG_USD_HKD, ratesToReporting } from "../fx.ts";
+import { clearEcbCache, convert, PEG_USD_HKD, ratesToReporting } from "../fx.ts";
 import { toNum } from "../parsers.ts";
 import { fxPairOf, renderDashboard } from "../dashboardRender.ts";
 
 const ECB = `<Cube><Cube time="2026-11-27"><Cube currency="USD" rate="1.0800"/><Cube currency="GBP" rate="0.8500"/><Cube currency="HKD" rate="8.4000"/></Cube></Cube>`;
 const stubFetch = (ok: boolean) => vi.stubGlobal("fetch", vi.fn(async () => (ok ? new Response(ECB, { status: 200 }) : new Response("", { status: 503 }))));
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => { vi.unstubAllGlobals(); clearEcbCache(); }); // fichiers BCE gardés en mémoire : un test = une réponse
 
 describe("taux vers un dossier en HKD", () => {
   it("BCE disponible : euros, dollars et dirhams convertis en HKD", async () => {

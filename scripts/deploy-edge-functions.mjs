@@ -1,18 +1,26 @@
 #!/usr/bin/env node
 // Déploie les edge functions PLATFORM-ONLY via l'API Management Supabase (la CLI n'est pas requise).
 //   node scripts/deploy-edge-functions.mjs --changed <base-sha>   → seulement celles touchées depuis <base-sha>
+//   node scripts/deploy-edge-functions.mjs --changed <base-sha> a b → celles touchées depuis <base-sha>, plus a et b
 //   node scripts/deploy-edge-functions.mjs standardize-data chat-standardize
-//   ajouter --dry pour lister sans déployer.
+//   node scripts/deploy-edge-functions.mjs --check       → contrôles seuls (toutes les fonctions), sans rien déployer
+//   ajouter --dry pour lister (et compiler) sans déployer.
 // Env : SUPABASE_ACCESS_TOKEN (PAT), SUPABASE_PROJECT_REF (défaut : projet partagé).
+// La CI passe en <base-sha> le dernier commit DÉPLOYÉ AVEC SUCCÈS (et non le commit précédent) : une exécution annulée
+// ou en échec ne fait donc jamais sauter une fonction, la suivante la reprend.
 //
 // Garde-fous (backend PARTAGÉ avec la prod Lovable) :
 //  - liste blanche explicite ; `sync-gsheet-to-inputs` (seule fonction commune avec Lovable) exclue ;
-//  - verify_jwt figé par fonction (= config en prod) → un déploiement ne change jamais l'auth ;
+//  - verify_jwt figé par fonction (= config en prod) → un déploiement ne change jamais l'auth ; supabase/config.toml porte
+//    les mêmes réglages (vérifié ici) pour qu'un déploiement à la main avec la CLI Supabase ne les change pas non plus ;
 //  - une modif de _shared redéploie les fonctions qui l'importent (dépendances suivies transitivement) ;
+//  - AVANT tout envoi, chaque fonction à déployer est compilée et ses noms non déclarés cherchés : une seule en échec
+//    et rien n'est déployé (scripts/check-edge-functions.mjs) ;
 //  - chaque fonction déployée est appelée ensuite : un worker qui ne démarre pas fait échouer le job.
 import { execSync } from "node:child_process";
 import { readFileSync, readdirSync, existsSync } from "node:fs";
 import path from "node:path";
+import { compileProblems, configProblems } from "./check-edge-functions.mjs";
 
 const REF = process.env.SUPABASE_PROJECT_REF || "emsixhbnlvnhpfleecln";
 const PAT = process.env.SUPABASE_ACCESS_TOKEN;
@@ -52,6 +60,25 @@ const args = process.argv.slice(2);
 const dry = args.includes("--dry");
 const ci = args.indexOf("--changed");
 
+// Accord liste blanche ↔ supabase/config.toml ↔ dossiers de fonctions : vérifié à chaque appel.
+const cfgIssues = configProblems(ROOT, PLATFORM, FORBIDDEN);
+if (cfgIssues.length) {
+  console.error(`REFUS : liste blanche et supabase/config.toml en désaccord :\n  - ${cfgIssues.join("\n  - ")}`);
+  process.exit(1);
+}
+const compileOrExit = async (list) => {
+  const fails = await compileProblems(ROOT, list);
+  if (fails.length) {
+    console.error(`REFUS : ${fails.length} fonction(s) cassée(s), rien n'est déployé :\n  - ${fails.map((f) => `${f.slug} : ${f.why}`).join("\n  - ")}`);
+    process.exit(1);
+  }
+  console.log(`Compilation et noms déclarés : ${list.length} fonction(s) OK.`);
+};
+if (args.includes("--check")) {
+  await compileOrExit(Object.keys(PLATFORM).filter((s) => existsSync(path.join(FN_DIR, s, "index.ts"))));
+  process.exit(0);
+}
+
 const importsOf = (file) => {
   const src = readFileSync(file, "utf8");
   return [...src.matchAll(/from\s+["'](\.{1,2}\/[^"']+\.ts)["']/g)].map((m) => path.resolve(path.dirname(file), m[1]));
@@ -73,9 +100,16 @@ if (ci >= 0) {
   let changed = [];
   try {
     changed = execSync(`git diff --name-only ${base} HEAD -- supabase/functions`, { cwd: ROOT, encoding: "utf8" }).split("\n").filter(Boolean);
-  } catch { console.log(`Base ${base} introuvable (premier push ?) → rien à déployer automatiquement.`); process.exit(0); }
+  } catch {
+    // Jamais silencieux : une base introuvable ferait sauter des fonctions sans que personne ne le voie.
+    console.error(`Base ${base} introuvable dans l'historique : impossible de savoir quoi déployer. Relance avec la liste des fonctions (workflow_dispatch).`);
+    process.exit(1);
+  }
   const abs = new Set(changed.map((f) => path.resolve(ROOT, f)));
-  slugs = Object.keys(PLATFORM).filter((s) => existsSync(path.join(FN_DIR, s, "index.ts")) && [...depsOf(s)].some((f) => abs.has(f)));
+  const touched = Object.keys(PLATFORM).filter((s) => existsSync(path.join(FN_DIR, s, "index.ts")) && [...depsOf(s)].some((f) => abs.has(f)));
+  // Noms donnés en plus de --changed (lancement manuel) : ajoutés aux fonctions touchées, jamais à leur place.
+  const asked = args.filter((a, i) => !a.startsWith("--") && i !== ci + 1);
+  slugs = [...new Set([...touched, ...asked])];
   console.log(`Fichiers modifiés : ${changed.length} → fonctions à déployer : ${slugs.join(", ") || "aucune"}`);
 } else {
   slugs = args.filter((a) => !a.startsWith("--"));
@@ -85,6 +119,7 @@ for (const s of slugs) {
   if (!(s in PLATFORM)) { console.error(`REFUS : ${s} n'est pas dans la liste blanche platform-only.`); process.exit(1); }
 }
 if (!slugs.length) process.exit(0);
+await compileOrExit(slugs);
 if (dry) { console.log("--dry : aucun déploiement."); process.exit(0); }
 if (!PAT) { console.log("SUPABASE_ACCESS_TOKEN absent → déploiement ignoré."); process.exit(0); }
 

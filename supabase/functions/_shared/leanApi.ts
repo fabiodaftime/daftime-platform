@@ -6,6 +6,8 @@ import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.45.0
 import { counterparty } from "./parsers.ts";
 import { uniqueKeys, type AccBalance, type AccTx } from "./accountingBank.ts";
 import { mergeBankAnchors, replaceBankTransactions } from "./connectorWrites.ts";
+import { clientTimeZone, localDate, type ZoneClient } from "./clientZone.ts";
+import { fetchRetry } from "./httpRetry.ts";
 import { accountLabel, bankName, entityState, LEAN_SOURCE, leanHosts, leanSince, leanTxRows, pickBalance, readableAccount, type LeanEnv } from "./lean.ts";
 
 export const LEAN_ENV: LeanEnv = Deno.env.get("LEAN_ENV") === "sandbox" ? "sandbox" : "production";
@@ -45,7 +47,7 @@ export const customerToken = async (customerId: string) => (await mint(`customer
 // Appel authentifié. Les erreurs de Lean gardent leur corps (status CONSENT_EXPIRED, RECONNECT_REQUIRED…).
 export async function lean(path: string, init: { method?: string; body?: unknown } = {}): Promise<Obj> {
   for (let attempt = 0; ; attempt++) {
-    const r = await fetch(`${HOSTS.api}${path}`, {
+    const r = await fetchRetry(`${HOSTS.api}${path}`, {
       method: init.method ?? "GET",
       headers: { Authorization: `Bearer ${await apiToken()}`, Accept: "application/json", ...(init.body !== undefined ? { "Content-Type": "application/json" } : {}) },
       body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
@@ -116,9 +118,10 @@ async function pages(path: string, key: string, query: Record<string, string>): 
     const data = (r.data ?? {}) as Obj;
     items.push(...((Array.isArray(data[key]) ? data[key] : []) as Obj[]));
     const pg = (data.page ?? {}) as Obj;
-    if (Number(pg.total_pages ?? 1) <= page + 1) break;
+    if (Number(pg.total_pages ?? 1) <= page + 1) return { items, status: "OK", detail: {} };
   }
-  return { items, status: "OK", detail: {} };
+  // Plafond atteint : lecture incomplète, rien n'est remplacé (des mouvements réels seraient effacés).
+  throw new Error(`Lean : plus de 20 000 lignes (${key}), lecture incomplète : rien n'a été remplacé.`);
 }
 
 export type ReadResult = { ok: boolean; pending?: boolean; reconnect?: boolean; revoked?: boolean; transactions: number; accounts: string[]; months: string[]; warnings: string[] };
@@ -129,7 +132,10 @@ export async function readEntity(admin: SupabaseClient, conn: { id: string; clie
   const entityId = conn.external_account_id, clientId = conn.client_id;
   const meta: Meta = { ...(conn.meta ?? {}) };
   const bank = bankName(meta.bank_name, meta.bank_identifier);
-  const now = new Date(); const from = leanSince(now), to = now.toISOString().slice(0, 10);
+  // Jours et mois LOCAUX du dossier.
+  const { data: zc } = await admin.from("clients").select("currency, location, timezone").eq("id", clientId).maybeSingle();
+  const tz = clientTimeZone(zc as ZoneClient);
+  const now = new Date(); const from = leanSince(now, tz), to = localDate(now, tz);
   const stop = async (r: Partial<ReadResult>, patch: Obj) => {
     await admin.from("src_connections").update(patch).eq("id", conn.id);
     return { ok: false, transactions: 0, accounts: [], months: [], warnings: [], ...r } as ReadResult;
@@ -157,7 +163,7 @@ export async function readEntity(admin: SupabaseClient, conn: { id: string; clie
     } catch (e) { warnings.push(`solde ${label} non lu (${e instanceof Error ? e.message.slice(0, 100) : e})`); }
     const t = await pages(`/data/v2/accounts/${id}/transactions`, "transactions", { entity_id: entityId, start_date: from, end_date: to });
     const tb = await verdict(t.status, t.detail); if (tb) return tb;
-    txs.push(...leanTxRows(t.items, label, id));
+    txs.push(...leanTxRows(t.items, label, id, tz));
   }
 
   // Remplacement « tout ou rien » de la période, compte par compte (clé = identifiant Lean du compte, même si son libellé change).

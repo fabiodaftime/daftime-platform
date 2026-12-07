@@ -18,7 +18,9 @@ import {
   xeroPaymentRows, xeroTransferRows, zohoBalance, zohoBankRows, pickOrg, type Org, nangoError,
 } from "../_shared/accountingBank.ts";
 import { monthRanges, pnlFacts, pnlSkeleton, qboPnl, qboPnlCurrency, sameEveryMonth, xeroPnl, zohoPnl, type PnlMonth } from "../_shared/accountingPnl.ts";
-import { ratesToReporting } from "../_shared/fx.ts";
+import { monthFactors } from "../_shared/fx.ts";
+import { clientTimeZone, localDate, monthStartLocal, type ZoneClient } from "../_shared/clientZone.ts";
+import { fetchRetry } from "../_shared/httpRetry.ts";
 import { mergeBankAnchors, replaceBankTransactions, replaceFacts } from "../_shared/connectorWrites.ts";
 
 const NANGO_API_URL = Deno.env.get("NANGO_API_URL") ?? "https://api.nango.dev";
@@ -38,14 +40,11 @@ function nango(connectionId: string, configKey: string, label: string): Get {
   return async (path, headers = {}) => {
     const h: Record<string, string> = { Authorization: `Bearer ${NANGO_SECRET_KEY}`, "Connection-Id": connectionId, "Provider-Config-Key": configKey };
     for (const [k, v] of Object.entries(headers)) h[`Nango-Proxy-${k}`] = v;
-    for (let attempt = 0; attempt < 4; attempt++) {
-      const r = await fetch(`${NANGO_API_URL}/proxy${path}`, { headers: h });
-      if (r.status === 429 && attempt < 3) { await new Promise((ok) => setTimeout(ok, Math.min(Number(r.headers.get("retry-after") ?? 5), 20) * 1000)); continue; }
-      const t = await r.text();
-      if (!r.ok) throw Object.assign(new Error(`${label} ${r.status} : ${t.slice(0, 300)}`), { status: r.status });
-      return t ? JSON.parse(t) : {};
-    }
-    throw new Error(`${label} : trop de requêtes, réessaie dans une minute.`);
+    const r = await fetchRetry(`${NANGO_API_URL}/proxy${path}`, { headers: h }, { tries: 3 });
+    if (r.status === 429) { await r.body?.cancel(); throw Object.assign(new Error(`${label} : trop de requêtes, réessaie dans une minute.`), { status: 429 }); }
+    const t = await r.text();
+    if (!r.ok) throw Object.assign(new Error(`${label} ${r.status} : ${t.slice(0, 300)}`), { status: r.status });
+    return t ? JSON.parse(t) : {};
   };
 }
 async function connectionConfig(connectionId: string, configKey: string): Promise<Record<string, any>> {
@@ -75,9 +74,10 @@ async function xero(get: Get, cfg: Record<string, any>, from: string, to: string
     for (let page = 1; page <= 200; page++) {
       const res = await get(`${path}${path.includes("?") ? "&" : "?"}page=${page}`, H);
       const items = res[key] ?? []; all.push(...items);
-      if (items.length < 100) break;
+      if (items.length < 100) return all;
     }
-    return all;
+    // Plafond atteint : lecture incomplète, rien n'est remplacé (des mouvements réels seraient effacés).
+    throw new Error(`Xero : plus de 20 000 ${key === "Payments" ? "paiements" : "écritures bancaires"} depuis le ${from}, lecture incomplète : rien n'a été remplacé. Relance avec une date de départ plus récente.`);
   };
   const warnings: string[] = [];
   const txs: AccTx[] = [
@@ -123,12 +123,15 @@ async function zohoBooks(get: Get, cfg: Record<string, any>, from: string, to: s
   const txs: AccTx[] = []; const balances: AccBalance[] = [];
   for (const a of accs) {
     const list: any[] = [];
+    let complete = false;
     for (let page = 1; page <= 300; page++) {
       const res = await get(`/books/v3/banktransactions?organization_id=${oid}&account_id=${encodeURIComponent(a.account_id)}`
         + `&date_start=${from}&date_end=${to}&filter_by=Status.All&sort_column=date&page=${page}&per_page=200`);
       list.push(...(res.banktransactions ?? []));
-      if (!res.page_context?.has_more_page) break;
+      if (!res.page_context?.has_more_page) { complete = true; break; }
     }
+    // Plafond atteint : lecture incomplète, rien n'est remplacé (des mouvements réels seraient effacés).
+    if (!complete) throw new Error(`Zoho Books : plus de 60 000 mouvements sur ${a.account_name} depuis le ${from}, lecture incomplète : rien n'a été remplacé. Relance avec une date de départ plus récente.`);
     const acc = { name: String(a.account_name), currency: a.currency_code ?? null };
     txs.push(...zohoBankRows(list, acc));
     balances.push({ account: acc.name, balance: zohoBalance(a), currency: acc.currency });
@@ -193,19 +196,10 @@ async function accountingPnl(src: PnlSource, label: string, admin: any, client_i
     const cur = (await src.currency()).toUpperCase();
     const { data: client } = await admin.from("clients").select("currency").eq("id", client_id).maybeSingle();
     const reporting = String((client as { currency?: string } | null)?.currency ?? "EUR").toUpperCase();
-    // Taux du mois pour les mois récents ; au-delà de la fenêtre publiée (90 jours), le plus ancien taux connu sert
-    // pour tous les mois antérieurs : inutile de le redemander à chaque mois.
-    const factor: Record<string, number> = {};
-    const old = new Date(Date.now() - 100 * 86400000).toISOString().slice(0, 10);
-    let oldFactor: number | null = null;
-    if (cur && cur !== reporting) for (const period of Object.keys(byMonth).sort().reverse()) {
-      if (period < old && oldFactor != null) { factor[period] = oldFactor; continue; }
-      const f = (await ratesToReporting(period, reporting)).factor[cur];
-      if (!f) return { months: [], warning: `${label} : pas de taux de change ${cur} → ${reporting}, ventes non enregistrées.` };
-      factor[period] = f;
-      if (period < old) oldFactor = f;
-    }
-    const facts = pnlFacts(byMonth, { client_id, source, doc: src.doc, factorOf: (p) => factor[p] ?? 1 });
+    // Taux BCE de CHAQUE mois (historique complet) ; sans taux fiable, le compte de résultat n'est pas enregistré.
+    const fx = await monthFactors(Object.keys(byMonth), cur, reporting);
+    if (fx.problem) return { months: [], warning: `${label} : ${fx.problem.charAt(0).toLowerCase()}${fx.problem.slice(1)}` };
+    const facts = pnlFacts(byMonth, { client_id, source, doc: src.doc, factorOf: fx.factorOf });
     // Remplacement « tout ou rien » : une écriture corrigée ou supprimée dans la comptabilité disparaît aussi ici.
     await replaceFacts(admin, { client_id, source, from: replaceAll ? null : `${from.slice(0, 7)}-01`, rows: facts });
     return { months: [...new Set(facts.filter((x) => x.concept === "ca").map((x) => x.period))].sort() };
@@ -243,9 +237,12 @@ Deno.serve(async (req) => {
     const { admin } = guard; adminRef = admin;
     if (!client_id) return json({ error: "client_id requis" }, 400);
     if (!NANGO_SECRET_KEY) return json({ error: "NANGO_SECRET_KEY manquant côté serveur." }, 500);
+    // Fenêtre en mois et jours LOCAUX du dossier (13 mois d'historique + le mois en cours).
     const now = new Date();
-    const from: string = body.from ?? new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 13, 1)).toISOString().slice(0, 10);
-    const to = now.toISOString().slice(0, 10);
+    const { data: zc } = await admin.from("clients").select("currency, location, timezone").eq("id", client_id).maybeSingle();
+    const tz = clientTimeZone(zc as ZoneClient);
+    const from: string = typeof body.from === "string" && /^\d{4}-\d{2}/.test(body.from) ? `${body.from.slice(0, 7)}-01` : monthStartLocal(now, tz, 13);
+    const to = localDate(now, tz);
 
     const { data: conn } = await admin.from("src_connections").select("id, nango_connection_id, external_account_id")
       .eq("client_id", client_id).eq("provider", provider).eq("status", "active").maybeSingle();

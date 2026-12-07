@@ -17,12 +17,14 @@ export const emptyMonth = (): MonthSales => ({ net_sales: 0, net_sales_with_tax:
 export const r2 = (x: number) => Math.round(x * 100) / 100;
 export const roundMonth = (m: MonthSales) => { for (const k of Object.keys(m) as (keyof MonthSales)[]) m[k] = r2(m[k]); return m; };
 
-// factor : conversion de la devise de la caisse vers la devise de reporting du dossier (1 si identiques).
-export function posFacts(byMonth: Record<string, MonthSales>, ctx: { client_id: string; source: string; doc: string; factor?: number }): Fact[] {
-  const f = ctx.factor ?? 1;
+// factor : conversion de la devise de la caisse vers la devise de reporting du dossier (1 si identiques) — un
+// nombre, ou le taux de CHAQUE mois (fonction période → facteur).
+export type Factor = number | ((period: string) => number);
+export const factorFor = (f: Factor | undefined, period: string) => (typeof f === "function" ? f(period) : f ?? 1);
+export function posFacts(byMonth: Record<string, MonthSales>, ctx: { client_id: string; source: string; doc: string; factor?: Factor }): Fact[] {
   const out: Fact[] = [];
   const push = (period: string, concept: string, amount: number, money = true) => out.push({
-    client_id: ctx.client_id, period, concept, amount: money ? r2(amount * f) : amount, source: ctx.source, source_doc: ctx.doc,
+    client_id: ctx.client_id, period, concept, amount: money ? r2(amount * factorFor(ctx.factor, period)) : amount, source: ctx.source, source_doc: ctx.doc,
     role: "revenue", exclusive: true, priority: 110, file_id: null, basis: "engagement",
     dedup_key: `${ctx.client_id}|${ctx.source}|${ctx.doc}|${concept}|${period}` });
   for (const [period, m] of Object.entries(byMonth)) {
@@ -48,6 +50,11 @@ export type PosSaleRow = {
   client_id: string; source: string; account: string; sale_id: string; version: number | null; business_date: string;
   order_type: string | null; status: string; net_sales: number; discount: number; service_charge: number; tax: number;
   tips: number; total: number; party_size: number | null;
+  // Contrôle de lecture du ticket (cohérence d'une pièce) : « ok », « tips » (total = CA net + taxes + pourboires),
+  // « ecart » (les montants du ticket ne se recoupent pas) ou « sans_lignes » (Loyverse : reçu sans détail).
+  read_check?: string | null;
+  // Site (magasin) du ticket quand la caisse en gère plusieurs sous un même compte (Loyverse : store_id).
+  site?: string | null;
 };
 
 // Journée d'exploitation d'un instant, dans le fuseau du restaurant.
@@ -101,4 +108,43 @@ export function pendingMonths(prev: unknown, touched: Iterable<string>, oldest: 
   const floor = `${oldest.slice(0, 7)}-01`;
   const kept = Array.isArray(prev) ? prev.filter((p): p is string => typeof p === "string" && /^\d{4}-\d{2}-01$/.test(p)) : [];
   return [...new Set([...kept, ...touched])].filter((p) => p >= floor).sort();
+}
+
+// Contrôle de lecture des tickets, MOIS par MOIS (constat C10) — cohérence d'une pièce : pour chaque ticket vendu ou
+// remboursé, son total doit se recouper avec le CA net + taxes (+ arrondi, + pourboires). Un ticket qui ne se recoupe
+// pas signale une formule de CA net à revoir pour ce type de ticket : le CA net du mois est alors « à confirmer ».
+// Seuls les tickets lus depuis l'ajout du contrôle (read_check renseigné) comptent ; les annulés n'entrent pas au CA.
+export type MonthCheck = { lus: number; ecarts: number; sans_lignes: number; exemples: string[] };
+export function monthChecks(rows: { business_date: string; status: string; sale_id: string; read_check?: string | null }[]): Record<string, MonthCheck> {
+  const out: Record<string, MonthCheck> = {};
+  for (const r of rows) {
+    if (!r.read_check) continue;
+    const st = String(r.status).toUpperCase();
+    if (st !== "REFUND" && !SOLD.has(st)) continue;
+    const m = out[`${String(r.business_date).slice(0, 7)}-01`] ??= { lus: 0, ecarts: 0, sans_lignes: 0, exemples: [] };
+    m.lus++;
+    if (r.read_check === "ecart") { m.ecarts++; if (m.exemples.length < 5) m.exemples.push(String(r.sale_id)); }
+    else if (r.read_check === "sans_lignes") m.sans_lignes++;
+  }
+  return out;
+}
+
+// Contrôles gardés sur la connexion (src_connections.meta.read_checks) : les mois recalculés remplacent les anciens,
+// un mois sorti de la fenêtre gardée est oublié. Un mois recalculé sans ticket contrôlé disparaît.
+export function mergeMonthChecks(prev: unknown, months: string[], fresh: Record<string, MonthCheck>, oldest: string): Record<string, MonthCheck> {
+  const floor = `${oldest.slice(0, 7)}-01`, redone = new Set(months);
+  const kept = prev && typeof prev === "object" ? Object.entries(prev as Record<string, MonthCheck>) : [];
+  const out: Record<string, MonthCheck> = {};
+  for (const [p, c] of kept) if (/^\d{4}-\d{2}-01$/.test(p) && p >= floor && !redone.has(p) && c && typeof c === "object") out[p] = c;
+  for (const [p, c] of Object.entries(fresh)) if (redone.has(p) && p >= floor) out[p] = c;
+  return Object.fromEntries(Object.entries(out).sort(([a], [b]) => a.localeCompare(b)));
+}
+
+// Sites retenus d'une connexion (src_connections.meta.sites) : null = tous (par défaut). Seuls les identifiants encore
+// connus du compte (meta.stores) comptent ; une liste vide ou devenue sans objet revient à « tous ».
+export function chosenSites(sites: unknown, known: { id: string }[] | null | undefined): string[] | null {
+  if (!Array.isArray(sites)) return null;
+  const ids = new Set((known ?? []).map((k) => String(k.id)));
+  const kept = [...new Set(sites.map(String))].filter((s) => ids.has(s));
+  return kept.length && kept.length < ids.size ? kept.sort() : null;
 }

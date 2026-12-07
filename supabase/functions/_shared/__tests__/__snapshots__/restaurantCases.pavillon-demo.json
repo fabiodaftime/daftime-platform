@@ -1,0 +1,901 @@
+[
+ {
+  "period": "2026-08-01",
+  "lues_sans_ia": [
+   "04_Bank-statement_current-account_2026-08.csv",
+   "05_Bank-statement_savings-account_2026-08.csv"
+  ],
+  "valeurs": {
+   "beverage_cost": 84000,
+   "beverage_cost_rate": 25.79,
+   "beverage_sales": 325760,
+   "beverage_share": 23.87,
+   "breakeven_ca": 1238294.33,
+   "breakeven_covers_day": 121.42,
+   "ca": 1365000,
+   "ca_par_employe": 62045.45,
+   "ca_par_heure": 313.79,
+   "ca_par_jour": 52500,
+   "cash_end": 749552.33,
+   "cash_start": 655000,
+   "cash_variation": 94552.33,
+   "comps": 18000,
+   "covers": 3480,
+   "covers_per_day": 133.85,
+   "delivery_fee_rate": 26.96,
+   "delivery_fees": 24800,
+   "delivery_margin": 39027.11,
+   "delivery_sales": 92000,
+   "delivery_share": 6.74,
+   "discount_rate": 3.47,
+   "discounts": 27000,
+   "ebitda": 83700,
+   "energy": 41000,
+   "fixed_costs": 818000,
+   "food_cost": 418000,
+   "food_cost_per_cover": 120.11,
+   "food_cost_rate": 30.62,
+   "food_sales": 927150,
+   "gross_sales": 1297910,
+   "headcount": 22,
+   "kitchen_cost_rate": 36.02,
+   "labor_hours": 4350,
+   "marge_avant_loyer": 315700,
+   "marge_brute": 947000,
+   "marge_ebitda": 6.13,
+   "marge_par_couvert": 272.13,
+   "marge_personnel": 477000,
+   "marketing": 15000,
+   "open_days": 26,
+   "other_opex": 60000,
+   "payment_fees": 20500,
+   "payroll": 470000,
+   "payroll_per_cover": 135.06,
+   "payroll_rate": 34.43,
+   "prime_cost": 888000,
+   "prime_cost_rate": 65.05,
+   "rent": 232000,
+   "rent_rate": 17,
+   "revpash": 116.58,
+   "safety_margin": 9.28,
+   "seat_turnover": 2.23,
+   "seats": 60,
+   "service_charge": 112090,
+   "service_hours": 182,
+   "taux_marge_brute": 69.38,
+   "ticket_moyen": 365.8,
+   "variable_costs": 463300
+  },
+  "origine": {
+   "gross_sales": "01_POS_Z-report_2026-08.pdf (page 1, section 1 « Gross sales (menu price, before discounts) ») (corroboré par 1 autre(s) source(s))",
+   "discounts": "01_POS_Z-report_2026-08.pdf (page 1, section 1 « Less: discounts & promotions (27,000.00) ») (corroboré par 1 autre(s) source(s))",
+   "comps": "01_POS_Z-report_2026-08.pdf (page 1, section 1 « Less: complimentary items & voids (18,000.00) ») (corroboré par 1 autre(s) source(s))",
+   "ca": "01_POS_Z-report_2026-08.pdf (page 1, section 1 « TOTAL REVENUE (net sales + service charge) » (net 1,252,910 + service charge 112,090)) (corroboré par 1 autre(s) source(s))",
+   "service_charge": "01_POS_Z-report_2026-08.pdf (page 1, section 1 « Service charge 10% (dine-in only) - retained by the house ») (corroboré par 1 autre(s) source(s))",
+   "food_sales": "01_POS_Z-report_2026-08.pdf (page 1, section 4 « Food » (net sales, hors service charge)) (corroboré par 2 autre(s) source(s))",
+   "beverage_sales": "01_POS_Z-report_2026-08.pdf (page 1, section 4 « Beverage » (net sales, hors service charge)) (corroboré par 2 autre(s) source(s))",
+   "delivery_sales": "01_POS_Z-report_2026-08.pdf (page 1, section 5 « Delivery - Foodpanda 36,000 + Keeta 56,000 » (avant commission); = section 3 « Delivery platforms » 92,000) (corroboré par 2 autre(s) source(s))",
+   "food_cost": "12_Inventory-count_2026-08-31.xlsx (feuille Stock movement, ligne « = COST OF GOODS CONSUMED », colonne Total (stock début 170 000 + achats 422 000 − stock fin 174 000), août 2026) (corroboré par 1 autre(s) source(s))",
+   "beverage_cost": "12_Inventory-count_2026-08-31.xlsx (feuille Stock movement, ligne « = COST OF GOODS CONSUMED », colonne Beverage (110 000 + 86 000 − 112 000), août 2026) — retenu (source qui fait foi)",
+   "payroll": "09_Payroll-register_2026-08.xlsx (feuille « Staff cost summary », ligne « TOTAL STAFF COST OF THE MONTH » (salaires 408000 + heures sup 4200 + extras/temps partiel 31990 + MPF employeur 19810 + mutuelle/avantages 6000))",
+   "delivery_fees": "07_Delivery-platforms_statement_2026-08.csv (lignes « TOTAL Foodpanda » (10 800,00) + « TOTAL Keeta » (14 000,00), colonne Commission & Fees (HKD))",
+   "payment_fees": "06_Card-terminal_settlement-report_2026-08.csv (ligne « TOTAL », colonne MDR Fee (HKD) = 20 500,00 (commissions MDR par transaction Visa/Mastercard/UnionPay, Octopus, AlipayHK/WeChat Pay + ligne « Terminal rental & other acquirer charges (monthly) » 602,79). Montant brut réglé 1 177 993 non pris en compte (pas du CA).)",
+   "energy": "11_Utilities_bills-summary_2026-08.pdf (page 1, ligne « TOTAL UTILITIES FOR THE MONTH » = 41,000.00 HKD (électricité CLP 26,500 + gaz Towngas 11,300 + eau WSD 3,200), consommation du 01 Aug au 31 Aug 2026, factures émises et prélevées en septembre 2026)",
+   "marketing": "08_Purchases-and-overheads_ledger_2026-08.xlsx (Feuille « Overheads », ligne « Marketing » = 15 000 HKD (Studio Lanterne PR & Social 12 000 + TableLink Reservations 3 000).)",
+   "other_opex": "08_Purchases-and-overheads_ledger_2026-08.xlsx (Feuille « Overheads », ligne « Other operating expenses » = 60 000 HKD (nettoyage, linge, maintenance, logiciel, assurance, honoraires, licence, consommables, déchets, télécom, frais bancaires 1 100). Total overheads 75 000 moins marketing 15 000.)",
+   "rent": "10_Rent_debit-note_2026-08.pdf (page 1, ligne « TOTAL DUE » (loyer 195,000 + management fee & climatisation 27,000 + government rates 10,000), période 01 Aug 2026 - 31 Aug 2026, debit note SWP-202608-017)",
+   "covers": "01_POS_Z-report_2026-08.pdf (page 1, section 2 « Covers served (dine-in) » colonne Total (midi 1567 + soir 1913)) (corroboré par 1 autre(s) source(s))",
+   "open_days": "01_POS_Z-report_2026-08.pdf (page 1, en-tête « Trading days: 26 ») (corroboré par 1 autre(s) source(s))",
+   "seats": "01_POS_Z-report_2026-08.pdf (page 1, en-tête « Seats: 60 »)",
+   "service_hours": "jours d'ouverture du mois (26) × 7 h de service par jour (paramètres de l'établissement (saisis à l'onboarding))",
+   "labor_hours": "09_Payroll-register_2026-08.xlsx (feuille « Staff cost summary », ligne « Total hours worked (full-time + casual) » (3858 h temps plein + 492 h extras))",
+   "headcount": "09_Payroll-register_2026-08.xlsx (feuille « Staff cost summary », ligne « Headcount (full-time equivalent, incl. casual) »)",
+   "cash_start": "« Opening balance » du relevé (000-123456-001)",
+   "cash_end": "dernier solde du mois, colonne « Balance (HKD) » (000-123456-001)"
+  },
+  "arbitrage": {
+   "gross_sales": [
+    "✓ 01_POS_Z-report_2026-08.pdf 1297910",
+    "· 02_POS_daily-sales_2026-08.csv 1297910"
+   ],
+   "discounts": [
+    "✓ 01_POS_Z-report_2026-08.pdf 27000",
+    "· 02_POS_daily-sales_2026-08.csv 27000"
+   ],
+   "comps": [
+    "✓ 01_POS_Z-report_2026-08.pdf 18000",
+    "· 02_POS_daily-sales_2026-08.csv 18000"
+   ],
+   "ca": [
+    "✓ 01_POS_Z-report_2026-08.pdf 1365000",
+    "· 02_POS_daily-sales_2026-08.csv 1365000"
+   ],
+   "service_charge": [
+    "✓ 01_POS_Z-report_2026-08.pdf 112090",
+    "· 02_POS_daily-sales_2026-08.csv 112090"
+   ],
+   "food_sales": [
+    "✓ 01_POS_Z-report_2026-08.pdf 927150",
+    "· 02_POS_daily-sales_2026-08.csv 927512",
+    "· 03_POS_item-sales_2026-08.csv 927150"
+   ],
+   "beverage_sales": [
+    "✓ 01_POS_Z-report_2026-08.pdf 325760",
+    "· 02_POS_daily-sales_2026-08.csv 325398",
+    "· 03_POS_item-sales_2026-08.csv 325760"
+   ],
+   "delivery_sales": [
+    "✓ 01_POS_Z-report_2026-08.pdf 92000",
+    "· 07_Delivery-platforms_statement_2026-08.csv 92000",
+    "· 02_POS_daily-sales_2026-08.csv 90467"
+   ],
+   "food_cost": [
+    "✓ 12_Inventory-count_2026-08-31.xlsx 418000",
+    "· 08_Purchases-and-overheads_ledger_2026-08.xlsx 422000"
+   ],
+   "beverage_cost": [
+    "✓ 12_Inventory-count_2026-08-31.xlsx 84000",
+    "· 08_Purchases-and-overheads_ledger_2026-08.xlsx 86000"
+   ],
+   "covers": [
+    "✓ 01_POS_Z-report_2026-08.pdf 3480",
+    "· 02_POS_daily-sales_2026-08.csv 3480"
+   ],
+   "open_days": [
+    "✓ 01_POS_Z-report_2026-08.pdf 26",
+    "· 02_POS_daily-sales_2026-08.csv 26"
+   ]
+  },
+  "absents": [],
+  "bloquants": [],
+  "alertes": [
+   "info _fx",
+   "info _classif",
+   "info _note_bank_debit_credit_0",
+   "info _note_bank_debit_credit_1",
+   "info _reference",
+   "info beverage_cost",
+   "info _completeness"
+  ],
+  "controles": [
+   "ok tresorerie cash",
+   "ok ventes cash_in",
+   "ok achats food_cost",
+   "ok personnel payroll",
+   "non_controlable ventes ticket",
+   "non_controlable charges rent",
+   "ok tresorerie debits",
+   "non_controlable ensemble history",
+   "ok achats materials_cross",
+   "ok ventes sales_daily",
+   "ok ventes sales_tenders",
+   "ok ventes sales_cards",
+   "ok ventes sales_cash",
+   "ok ventes sales_delivery",
+   "ok ventes sales_reductions",
+   "ok achats purch_ledger",
+   "ok achats purch_bank",
+   "ok achats stock_count",
+   "ok achats cost_family",
+   "ok personnel pay_register",
+   "ok personnel pay_bank",
+   "ok personnel pay_total",
+   "ok charges rent_notice",
+   "ok charges energy_bills",
+   "ok charges overheads",
+   "ok charges fixed_debits",
+   "ok tresorerie bank_roll",
+   "ok tresorerie bank_transfers",
+   "ok tresorerie bank_receipts",
+   "ok tresorerie bank_unusual"
+  ],
+  "non_couverts": [
+   "tresorerie Solde de début de chaque compte = solde de fin du mois précédent : les relevés du mois précédent",
+   "ensemble Passage du résultat à la variation de trésorerie : le mois précédent lu avec ses pièces : encaissements en attente, dettes fournisseurs, stock, paie à verser"
+  ],
+  "fiabilite": {
+   "score": 98,
+   "completeness": 1,
+   "controls": 0.98,
+   "classified": 1,
+   "missing": []
+  },
+  "couverture": {
+   "cycles": [
+    "ventes ok 7 · écart 0 · non contrôlable 1 · non couvert 0",
+    "achats ok 6 · écart 0 · non contrôlable 0 · non couvert 0",
+    "personnel ok 4 · écart 0 · non contrôlable 0 · non couvert 0",
+    "charges ok 4 · écart 0 · non contrôlable 1 · non couvert 0",
+    "tresorerie ok 6 · écart 0 · non contrôlable 0 · non couvert 1",
+    "ensemble ok 0 · écart 0 · non contrôlable 1 · non couvert 1"
+   ],
+   "conclusion": "sans_ecart — Aucun écart relevé"
+  },
+  "rapport": {
+   "trois_points": [
+    "[gagne · warn] Ton restaurant dégage 83 700 HKD de résultat d'exploitation (6,1 % du CA). Sur 100 de CA, 30,6 partent en matières, 34,4 en personnel (prime cost : 65,1 %) et 17 en loyer.",
+    "[point_mort · warn] Il te faut 122 couverts par jour pour couvrir tes charges ; tu en fais 134 : marge de sécurité de 9,3 %, trop mince pour absorber un mois creux.",
+    "[tresorerie · good] Ta projection à 13 semaines, estimée depuis ta comptabilité, reste solide : point bas 546 536 HKD le 01/09. Échéances fixes retenues : 687 900 HKD par mois (Personnel (fin de mois), Loyer & charges d'occupation (le 1er))."
+   ],
+   "tresorerie": {
+    "point_bas": {
+     "date": "2026-09-01",
+     "balance": 546536
+    },
+    "source": "books"
+   },
+   "plan": [
+    "Le mois : points « Les 3 points du mois », kpi_row, waterfall « Du CA net à ton résultat d'exploitation », share",
+    "Compte de résultat : pnl « Compte de résultat du mois », ranking « Tes charges, de la plus lourde à la plus légère »",
+    "Salle & ventes : kpi_row, donut « Nourriture et boissons », kpi_row « Mix et remises »",
+    "Coûts & marges : kpi_row, kpi_row « Ton point mort », bar « Couverts par jour : ta moyenne face à ton point mort », bar « Ton CA face au CA à atteindre pour couvrir tes charges », kpi_row « Par couvert », bar « Ce que rapporte et ce que coûte un couvert », kpi_row « Livraison », kpi_row « Cuisine, bar et productivité »",
+    "Trésorerie : kpi_row, cash_cover, cash_forecast, scheduled, bar « Trésorerie : début et fin de mois », bar « Ce que tu as gagné et ce qui est resté en caisse ce mois-ci »",
+    "Les chiffres : table « Ventes », table « Cascade de marges », table « Coûts », table « Ratios clés », table « Salle & activité », table « Point mort », table « Trésorerie »"
+   ]
+  }
+ },
+ {
+  "period": "2026-09-01",
+  "lues_sans_ia": [
+   "04_Bank-statement_current-account_2026-09.csv",
+   "05_Bank-statement_savings-account_2026-09.csv"
+  ],
+  "valeurs": {
+   "beverage_cost": 90000,
+   "beverage_cost_rate": 25.98,
+   "beverage_sales": 346460,
+   "beverage_share": 23.86,
+   "breakeven_ca": 1228464.65,
+   "breakeven_covers_day": 120.4,
+   "ca": 1452000,
+   "ca_par_employe": 66000,
+   "ca_par_heure": 333.79,
+   "ca_par_jour": 55846.15,
+   "cash_end": 794620.02,
+   "cash_start": 749552.33,
+   "cash_variation": 45067.69,
+   "comps": 19000,
+   "covers": 3700,
+   "covers_per_day": 142.31,
+   "delivery_fee_rate": 26.98,
+   "delivery_fees": 25900,
+   "delivery_margin": 40942.98,
+   "delivery_sales": 96000,
+   "delivery_share": 6.61,
+   "discount_rate": 3.48,
+   "discounts": 29000,
+   "ebitda": 148300,
+   "energy": 36000,
+   "fixed_costs": 815000,
+   "food_cost": 441000,
+   "food_cost_per_cover": 119.19,
+   "food_cost_rate": 30.37,
+   "food_sales": 986086,
+   "gross_sales": 1380546,
+   "headcount": 22,
+   "kitchen_cost_rate": 35.6,
+   "labor_hours": 4350,
+   "marge_avant_loyer": 380300,
+   "marge_brute": 1011000,
+   "marge_ebitda": 10.21,
+   "marge_par_couvert": 273.24,
+   "marge_personnel": 539000,
+   "marketing": 15000,
+   "open_days": 26,
+   "other_opex": 60000,
+   "payment_fees": 21800,
+   "payroll": 472000,
+   "payroll_per_cover": 127.57,
+   "payroll_rate": 32.51,
+   "prime_cost": 913000,
+   "prime_cost_rate": 62.88,
+   "rent": 232000,
+   "rent_rate": 15.98,
+   "revpash": 124.18,
+   "safety_margin": 15.39,
+   "seat_turnover": 2.37,
+   "seats": 60,
+   "service_charge": 119454,
+   "service_hours": 182,
+   "taux_marge_brute": 69.63,
+   "ticket_moyen": 366.49,
+   "variable_costs": 488700
+  },
+  "origine": {
+   "gross_sales": "01_POS_Z-report_2026-09.pdf (page 1, section 1, ligne « Gross sales (menu price, before discounts) »)",
+   "discounts": "01_POS_Z-report_2026-09.pdf (page 1, section 1, ligne « Less: discounts & promotions » (29,000.00))",
+   "comps": "01_POS_Z-report_2026-09.pdf (page 1, section 1, ligne « Less: complimentary items & voids » (19,000.00))",
+   "ca": "01_POS_Z-report_2026-09.pdf (page 1, section 1, ligne « TOTAL REVENUE (net sales + service charge) »)",
+   "service_charge": "01_POS_Z-report_2026-09.pdf (page 1, section 1, ligne « Service charge 10% (dine-in only) - retained by the house »)",
+   "food_sales": "01_POS_Z-report_2026-09.pdf (page 1, section 4, ligne « Food » (net sales, hors service charge)) (corroboré par 1 autre(s) source(s))",
+   "beverage_sales": "01_POS_Z-report_2026-09.pdf (page 1, section 4, ligne « Beverage » (net sales, hors service charge)) (corroboré par 1 autre(s) source(s))",
+   "delivery_sales": "01_POS_Z-report_2026-09.pdf (page 1, section 5, Foodpanda 38,000 + Keeta 58,000 (avant commission) ; section 3 « Delivery platforms » 96,000) (corroboré par 1 autre(s) source(s))",
+   "food_cost": "correction du conseiller : choix du moteur confirmé à la vérification",
+   "beverage_cost": "correction du conseiller : choix du moteur confirmé à la vérification",
+   "payroll": "09_Payroll-register_2026-09.xlsx (feuille « Staff cost summary », ligne « TOTAL STAFF COST OF THE MONTH » (salaires 408000 + heures sup 5200 + extras 32939 + MPF employeur 19861 + mutuelle/avantages 6000))",
+   "delivery_fees": "07_Delivery-platforms_statement_2026-09.csv (lignes « TOTAL Foodpanda » (11 400,00) + « TOTAL Keeta » (14 500,00), colonne Commission & Fees (HKD), en bas du fichier CSV)",
+   "payment_fees": "06_Card-terminal_settlement-report_2026-09.csv (ligne « TOTAL », colonne MDR Fee (HKD) = 21 800,00 (commissions MDR par transaction cartes/Octopus/AlipayHK-WeChat + ligne « Terminal rental & other acquirer charges (monthly) » 605,38), période 2026-09-01 → 2026-09-30)",
+   "energy": "11_Utilities_bills-summary_2026-09.pdf (page 1, ligne « TOTAL UTILITIES FOR THE MONTH » 36,000.00 HKD (électricité CLP 21,900 + gaz Towngas 11,000 + eau WSD 3,100), période de consommation 01-30 Sep 2026, factures émises en octobre 2026)",
+   "marketing": "08_Purchases-and-overheads_ledger_2026-09.xlsx (feuille « Overheads », ligne « Marketing » = 15 000 HKD (Studio Lanterne PR & Social 12 000 + TableLink Reservations 3 000, factures SEP26).)",
+   "other_opex": "08_Purchases-and-overheads_ledger_2026-09.xlsx (feuille « Overheads », ligne « Other operating expenses » = 60 000 HKD (nettoyage, linge, maintenance, logiciel, assurance, honoraires, licence, consommables, déchets, télécom, frais bancaires 1 100 ; somme des lignes vérifiée).)",
+   "rent": "10_Rent_debit-note_2026-09.pdf (page 1, tableau « Charges for the month », ligne « TOTAL DUE » 232,000.00 HKD (loyer 195,000 + management fee & air-conditioning 27,000 + government rates 10,000), période 01 Sep 2026 - 30 Sep 2026, debit note SWP-202609-017)",
+   "covers": "01_POS_Z-report_2026-09.pdf (page 1, section 2, « Covers served (dine-in) » total 3700 (déjeuner 1703 + dîner 1997))",
+   "open_days": "01_POS_Z-report_2026-09.pdf (page 1, en-tête « Trading days: 26 »)",
+   "seats": "01_POS_Z-report_2026-09.pdf (page 1, en-tête « Seats: 60 »)",
+   "service_hours": "correction du conseiller : estimation confirmée à la vérification",
+   "labor_hours": "09_Payroll-register_2026-09.xlsx (feuille « Staff cost summary », ligne « Total hours worked (full-time + casual) » (3844 h temps plein + 506 h extras))",
+   "headcount": "09_Payroll-register_2026-09.xlsx (feuille « Staff cost summary », ligne « Headcount (full-time equivalent, incl. casual) »)",
+   "cash_start": "« Opening balance » du relevé (000-123456-001)",
+   "cash_end": "dernier solde du mois, colonne « Balance (HKD) » (000-123456-001)"
+  },
+  "arbitrage": {
+   "food_sales": [
+    "✓ 01_POS_Z-report_2026-09.pdf 986086",
+    "· 03_POS_item-sales_2026-09.csv 986086"
+   ],
+   "beverage_sales": [
+    "✓ 01_POS_Z-report_2026-09.pdf 346460",
+    "· 03_POS_item-sales_2026-09.csv 346460"
+   ],
+   "delivery_sales": [
+    "✓ 01_POS_Z-report_2026-09.pdf 96000",
+    "· 07_Delivery-platforms_statement_2026-09.csv 96000"
+   ],
+   "food_cost": [
+    "✓ 12_Inventory-count_2026-09-30.xlsx 441000",
+    "· 08_Purchases-and-overheads_ledger_2026-09.xlsx 454000"
+   ],
+   "beverage_cost": [
+    "✓ 12_Inventory-count_2026-09-30.xlsx 90000",
+    "· 08_Purchases-and-overheads_ledger_2026-09.xlsx 99000"
+   ]
+  },
+  "absents": [],
+  "bloquants": [],
+  "alertes": [
+   "info _fx",
+   "info _classif",
+   "info _note_bank_debit_credit_0",
+   "info _note_bank_debit_credit_1",
+   "info _completeness"
+  ],
+  "controles": [
+   "ok tresorerie cash",
+   "ok ventes cash_in",
+   "ok achats food_cost",
+   "ok personnel payroll",
+   "ok ventes ticket",
+   "ok charges rent",
+   "ok tresorerie debits",
+   "ok ensemble history",
+   "ok achats materials_cross",
+   "ok ventes sales_daily",
+   "ok ventes sales_tenders",
+   "ok ventes sales_cards",
+   "ok ventes sales_cash",
+   "ok ventes sales_delivery",
+   "ok ventes sales_reductions",
+   "ok achats purch_ledger",
+   "ok achats purch_bank",
+   "ok achats stock_count",
+   "ok achats cost_family",
+   "ok personnel pay_register",
+   "ok personnel pay_bank",
+   "ok personnel pay_total",
+   "ok charges rent_notice",
+   "ok charges energy_bills",
+   "ok charges overheads",
+   "ok charges fixed_debits",
+   "ok tresorerie bank_roll",
+   "ok tresorerie bank_transfers",
+   "ok tresorerie bank_receipts",
+   "ok tresorerie bank_unusual",
+   "ecart ensemble cash_bridge"
+  ],
+  "non_couverts": [],
+  "fiabilite": {
+   "score": 99,
+   "completeness": 1,
+   "controls": 0.99,
+   "classified": 1,
+   "missing": []
+  },
+  "couverture": {
+   "cycles": [
+    "ventes ok 8 · écart 0 · non contrôlable 0 · non couvert 0",
+    "achats ok 6 · écart 0 · non contrôlable 0 · non couvert 0",
+    "personnel ok 4 · écart 0 · non contrôlable 0 · non couvert 0",
+    "charges ok 5 · écart 0 · non contrôlable 0 · non couvert 0",
+    "tresorerie ok 6 · écart 0 · non contrôlable 0 · non couvert 0",
+    "ensemble ok 1 · écart 1 · non contrôlable 0 · non couvert 0"
+   ],
+   "conclusion": "a_trancher — Écarts à trancher"
+  },
+  "rapport": {
+   "trois_points": [
+    "[gagne · good] Ton restaurant dégage 148 300 HKD de résultat d'exploitation (10,2 % du CA). En hausse de 64 600 HKD vs août, d'abord à cause de : fréquentation (nombre de couverts) (+55 833 HKD). Sur 100 de CA, 30,4 partent en matières, 32,5 en personnel (prime cost : 62,9 %) et 16 en loyer.",
+    "[point_mort · info] Il te faut 121 couverts par jour pour couvrir tes charges ; tu en fais 142 : marge de sécurité de 15,4 %.",
+    "[tresorerie · good] Ta projection à 13 semaines, estimée depuis ta comptabilité, reste solide : point bas 590 668 HKD le 01/10. Échéances fixes retenues : 687 900 HKD par mois (Personnel (fin de mois), Loyer & charges d'occupation (le 1er)). Échéance notée : Échéance du prêt travaux (TL-0098231), 42 000 HKD le 25/12."
+   ],
+   "tresorerie": {
+    "point_bas": {
+     "date": "2026-10-01",
+     "balance": 590668
+    },
+    "source": "books"
+   },
+   "plan": [
+    "Le mois : points « Les 3 points du mois », kpi_row, waterfall « Du CA net à ton résultat d'exploitation », bridge, share, combo « CA et résultat d'exploitation / ca — 2 derniers mois », line « Résultat d'exploitation — 2 derniers mois »",
+    "Compte de résultat : pnl « Compte de résultat du mois », comparison « Ce mois face au mois précédent », ranking « Tes charges, de la plus lourde à la plus légère », stacked « Tes charges mois par mois — 2 derniers mois », diverging « Ce qui a le plus bougé depuis le mois précédent (%) »",
+    "Salle & ventes : kpi_row, donut « Nourriture et boissons », kpi_row « Mix et remises », combo « Couverts et ticket moyen — 2 derniers mois », line « CA moyen par jour — 2 derniers mois »",
+    "Coûts & marges : kpi_row, line « Matières, personnel, loyer : part du CA — 2 derniers mois », kpi_row « Ton point mort », bar « Couverts par jour : ta moyenne face à ton point mort », bar « Ton CA face au CA à atteindre pour couvrir tes charges », kpi_row « Par couvert », bar « Ce que rapporte et ce que coûte un couvert », kpi_row « Livraison », kpi_row « Cuisine, bar et productivité »",
+    "Trésorerie : kpi_row, cash_cover, cash_forecast, scheduled, line « Trésorerie de fin de mois — 2 derniers mois », bar « Trésorerie : début et fin de mois », bar « Ce que tu as gagné et ce qui est resté en caisse ce mois-ci », line « Résultat d'exploitation et variation de trésorerie — 2 derniers mois »",
+    "Les chiffres : table « Ventes », table « Cascade de marges », table « Coûts », table « Ratios clés », table « Salle & activité », table « Point mort », table « Trésorerie »"
+   ]
+  }
+ },
+ {
+  "period": "2026-10-01",
+  "lues_sans_ia": [
+   "04_Bank-statement_current-account_2026-10.csv",
+   "05_Bank-statement_savings-account_2026-10.csv"
+  ],
+  "valeurs": {
+   "beverage_cost": 96000,
+   "beverage_cost_rate": 26.13,
+   "beverage_sales": 367430,
+   "beverage_share": 23.86,
+   "breakeven_ca": 1224029.57,
+   "breakeven_covers_day": 114.81,
+   "ca": 1540000,
+   "ca_par_employe": 70000,
+   "ca_par_heure": 354.02,
+   "ca_par_jour": 57037.04,
+   "cash_end": 792901.92,
+   "cash_start": 794620.02,
+   "cash_variation": -1718.1,
+   "comps": 20000,
+   "covers": 3900,
+   "covers_per_day": 144.44,
+   "delivery_fee_rate": 27,
+   "delivery_fees": 27000,
+   "delivery_margin": 43000,
+   "delivery_sales": 100000,
+   "delivery_share": 6.49,
+   "discount_rate": 3.42,
+   "discounts": 30000,
+   "ebitda": 210900,
+   "energy": 36000,
+   "fixed_costs": 817000,
+   "food_cost": 462000,
+   "food_cost_per_cover": 118.46,
+   "food_cost_rate": 30,
+   "food_sales": 1045752,
+   "gross_sales": 1463182,
+   "headcount": 22,
+   "kitchen_cost_rate": 35,
+   "labor_hours": 4350,
+   "marge_avant_loyer": 442900,
+   "marge_brute": 1078000,
+   "marge_ebitda": 13.69,
+   "marge_par_couvert": 276.41,
+   "marge_personnel": 604000,
+   "marketing": 15000,
+   "open_days": 27,
+   "other_opex": 60000,
+   "payment_fees": 23100,
+   "payroll": 474000,
+   "payroll_per_cover": 121.54,
+   "payroll_rate": 30.78,
+   "prime_cost": 936000,
+   "prime_cost_rate": 60.78,
+   "rent": 232000,
+   "rent_rate": 15.06,
+   "revpash": 126.98,
+   "safety_margin": 20.52,
+   "seat_turnover": 2.41,
+   "seats": 60,
+   "service_charge": 126818,
+   "service_hours": 189,
+   "taux_marge_brute": 70,
+   "ticket_moyen": 369.23,
+   "variable_costs": 512100
+  },
+  "origine": {
+   "gross_sales": "01_POS_Z-report_2026-10.pdf (page 1, section 1 « Gross sales (menu price, before discounts) ») (corroboré par 1 autre(s) source(s))",
+   "discounts": "01_POS_Z-report_2026-10.pdf (page 1, section 1 « Less: discounts & promotions » (30,000.00)) (corroboré par 1 autre(s) source(s))",
+   "comps": "01_POS_Z-report_2026-10.pdf (page 1, section 1 « Less: complimentary items & voids » (20,000.00)) (corroboré par 1 autre(s) source(s))",
+   "ca": "01_POS_Z-report_2026-10.pdf (page 1, section 1 « TOTAL REVENUE (net sales + service charge) ») (corroboré par 1 autre(s) source(s))",
+   "service_charge": "01_POS_Z-report_2026-10.pdf (page 1, section 1 « Service charge 10% (dine-in only) - retained by the house ») (corroboré par 1 autre(s) source(s))",
+   "food_sales": "01_POS_Z-report_2026-10.pdf (page 1, section 4 « Food » (net sales, hors service charge)) (corroboré par 2 autre(s) source(s))",
+   "beverage_sales": "01_POS_Z-report_2026-10.pdf (page 1, section 4 « Beverage » (net sales, hors service charge)) (corroboré par 2 autre(s) source(s))",
+   "delivery_sales": "01_POS_Z-report_2026-10.pdf (page 1, section 5 « Delivery - Foodpanda (before commission) » 40,000 + « Delivery - Keeta (before commission) » 60,000 ; section 3 « Delivery platforms » 100,000) (corroboré par 2 autre(s) source(s))",
+   "food_cost": "12_Inventory-count_2026-10-31.xlsx (feuille Stock movement, ligne « = COST OF GOODS CONSUMED », colonne Total (stock début 187 000 + achats 457 000 − stock fin 182 000), nourriture + boissons, octobre 2026) (corroboré par 1 autre(s) source(s))",
+   "beverage_cost": "12_Inventory-count_2026-10-31.xlsx (feuille Stock movement, ligne « = COST OF GOODS CONSUMED », colonne Beverage (121 000 + 93 000 − 118 000), octobre 2026) — retenu (source qui fait foi)",
+   "payroll": "09_Payroll-register_2026-10.xlsx (feuille « Staff cost summary », ligne « TOTAL STAFF COST OF THE MONTH » (salaires 408000 + heures sup 6700 + extras 33365 + MPF employeur 19935 + mutuelle/avantages 6000))",
+   "delivery_fees": "07_Delivery-platforms_statement_2026-10.csv (lignes « TOTAL Foodpanda » (12 000,00) + « TOTAL Keeta » (15 000,00), colonne Commission & Fees (HKD), en fin de fichier ; commandes du 2026-10-01 au 2026-10-31)",
+   "payment_fees": "06_Card-terminal_settlement-report_2026-10.csv (ligne « TOTAL », colonne MDR Fee (HKD) = 23100.00 (inclut les commissions MDR par transaction du 2026-10-01 au 2026-10-31 et la ligne « Terminal rental & other acquirer charges (monthly) » de 592.50))",
+   "energy": "11_Utilities_bills-summary_2026-10.pdf (page 1, ligne « TOTAL UTILITIES FOR THE MONTH » = 36,000.00 HKD (électricité 21,900 + gaz 11,000 + eau 3,100), consommation 01 Oct 2026 - 31 Oct 2026, factures émises en novembre)",
+   "marketing": "08_Purchases-and-overheads_ledger_2026-10.xlsx (Feuille « Overheads », ligne total « Marketing » = 15 000 HKD (Studio Lanterne PR & Social 12 000 + TableLink Reservations 3 000).)",
+   "other_opex": "08_Purchases-and-overheads_ledger_2026-10.xlsx (Feuille « Overheads », ligne « Other operating expenses » = 60 000 HKD (nettoyage, linge, maintenance, logiciel, assurance, honoraires, licence, consommables, déchets, télécom, frais bancaires). Four mixte 85 000 HKD (feuille Fixed assets) exclu car immobilisation.)",
+   "rent": "10_Rent_debit-note_2026-10.pdf (page 1, ligne « TOTAL DUE » 232,000.00 HKD (loyer 195,000 + management fee & air-conditioning 27,000 + government rates 10,000), période 01 Oct 2026 - 31 Oct 2026)",
+   "covers": "01_POS_Z-report_2026-10.pdf (page 1, section 2 « Covers served (dine-in) » colonne Total) (corroboré par 1 autre(s) source(s))",
+   "open_days": "01_POS_Z-report_2026-10.pdf (page 1, en-tête « Trading days: 27 ») (corroboré par 1 autre(s) source(s))",
+   "seats": "01_POS_Z-report_2026-10.pdf (page 1, en-tête « Seats: 60 »)",
+   "service_hours": "02_POS_daily-sales_2026-10.csv (27 jours d'ouverture × 7 h de service par jour (paramètre établissement) ; non présent dans le fichier)",
+   "labor_hours": "09_Payroll-register_2026-10.xlsx (feuille « Staff cost summary », ligne « Total hours worked (full-time + casual) » (3836 h temps plein + 514 h extras))",
+   "headcount": "09_Payroll-register_2026-10.xlsx (feuille « Staff cost summary », ligne « Headcount (full-time equivalent, incl. casual) »)",
+   "cash_start": "« Opening balance » du relevé (000-123456-001)",
+   "cash_end": "dernier solde du mois, colonne « Balance (HKD) » (000-123456-001)"
+  },
+  "arbitrage": {
+   "gross_sales": [
+    "✓ 01_POS_Z-report_2026-10.pdf 1463182",
+    "· 02_POS_daily-sales_2026-10.csv 1463182"
+   ],
+   "discounts": [
+    "✓ 01_POS_Z-report_2026-10.pdf 30000",
+    "· 02_POS_daily-sales_2026-10.csv 30000"
+   ],
+   "comps": [
+    "✓ 01_POS_Z-report_2026-10.pdf 20000",
+    "· 02_POS_daily-sales_2026-10.csv 20000"
+   ],
+   "ca": [
+    "✓ 01_POS_Z-report_2026-10.pdf 1540000",
+    "· 02_POS_daily-sales_2026-10.csv 1540000"
+   ],
+   "service_charge": [
+    "✓ 01_POS_Z-report_2026-10.pdf 126818",
+    "· 02_POS_daily-sales_2026-10.csv 126818"
+   ],
+   "food_sales": [
+    "✓ 01_POS_Z-report_2026-10.pdf 1045752",
+    "· 02_POS_daily-sales_2026-10.csv 1045752",
+    "· 03_POS_item-sales_2026-10.csv 1045752"
+   ],
+   "beverage_sales": [
+    "✓ 01_POS_Z-report_2026-10.pdf 367430",
+    "· 02_POS_daily-sales_2026-10.csv 367430",
+    "· 03_POS_item-sales_2026-10.csv 367430"
+   ],
+   "delivery_sales": [
+    "✓ 01_POS_Z-report_2026-10.pdf 100000",
+    "· 07_Delivery-platforms_statement_2026-10.csv 100000",
+    "· 02_POS_daily-sales_2026-10.csv 100000"
+   ],
+   "food_cost": [
+    "✓ 12_Inventory-count_2026-10-31.xlsx 462000",
+    "· 08_Purchases-and-overheads_ledger_2026-10.xlsx 457000"
+   ],
+   "beverage_cost": [
+    "✓ 12_Inventory-count_2026-10-31.xlsx 96000",
+    "· 08_Purchases-and-overheads_ledger_2026-10.xlsx 93000"
+   ],
+   "covers": [
+    "✓ 01_POS_Z-report_2026-10.pdf 3900",
+    "· 02_POS_daily-sales_2026-10.csv 3900"
+   ],
+   "open_days": [
+    "✓ 01_POS_Z-report_2026-10.pdf 27",
+    "· 02_POS_daily-sales_2026-10.csv 27"
+   ]
+  },
+  "absents": [],
+  "bloquants": [],
+  "alertes": [
+   "info _fx",
+   "info _classif",
+   "info _note_bank_debit_credit_0",
+   "info _note_bank_debit_credit_1",
+   "info beverage_cost",
+   "info _completeness"
+  ],
+  "controles": [
+   "ok tresorerie cash",
+   "ok ventes cash_in",
+   "ok achats food_cost",
+   "ok personnel payroll",
+   "ok ventes ticket",
+   "ok charges rent",
+   "ok tresorerie debits",
+   "ok ensemble history",
+   "ok achats materials_cross",
+   "ok ventes sales_daily",
+   "ok ventes sales_tenders",
+   "ok ventes sales_cards",
+   "ok ventes sales_cash",
+   "ok ventes sales_delivery",
+   "ok ventes sales_reductions",
+   "ok achats purch_ledger",
+   "ok achats purch_bank",
+   "ok achats stock_count",
+   "ok achats cost_family",
+   "ok personnel pay_register",
+   "ok personnel pay_bank",
+   "ok personnel pay_total",
+   "ok charges rent_notice",
+   "ok charges energy_bills",
+   "ok charges overheads",
+   "ok charges capex",
+   "ok charges fixed_debits",
+   "ok tresorerie bank_roll",
+   "ok tresorerie bank_transfers",
+   "ok tresorerie bank_receipts",
+   "ok tresorerie bank_unusual",
+   "ok ensemble cash_bridge"
+  ],
+  "non_couverts": [],
+  "fiabilite": {
+   "score": 100,
+   "completeness": 1,
+   "controls": 1,
+   "classified": 1,
+   "missing": []
+  },
+  "couverture": {
+   "cycles": [
+    "ventes ok 8 · écart 0 · non contrôlable 0 · non couvert 0",
+    "achats ok 6 · écart 0 · non contrôlable 0 · non couvert 0",
+    "personnel ok 4 · écart 0 · non contrôlable 0 · non couvert 0",
+    "charges ok 6 · écart 0 · non contrôlable 0 · non couvert 0",
+    "tresorerie ok 6 · écart 0 · non contrôlable 0 · non couvert 0",
+    "ensemble ok 2 · écart 0 · non contrôlable 0 · non couvert 0"
+   ],
+   "conclusion": "sans_ecart — Aucun écart relevé"
+  },
+  "rapport": {
+   "trois_points": [
+    "[gagne · good] Ton restaurant dégage 210 900 HKD de résultat d'exploitation (13,7 % du CA). En hausse de 62 600 HKD vs septembre, d'abord à cause de : fréquentation (nombre de couverts) (+51 036 HKD). Sur 100 de CA, 30 partent en matières, 30,8 en personnel (prime cost : 60,8 %) et 15,1 en loyer.",
+    "[point_mort · good] Il te faut 115 couverts par jour pour couvrir tes charges ; tu en fais 144 : marge de sécurité de 20,5 %.",
+    "[tresorerie · good] Ta trésorerie a baissé de 1 718 HKD ce mois, mais ta projection à 13 semaines, estimée depuis ta comptabilité, reste solide : point bas 589 885 HKD le 01/11. Échéances fixes retenues : 687 900 HKD par mois (Personnel (fin de mois), Loyer & charges d'occupation (le 1er)). Échéance notée : Double paie (13e mois) avant le Nouvel An chinois, 443 000 HKD le 25/01."
+   ],
+   "tresorerie": {
+    "point_bas": {
+     "date": "2026-11-01",
+     "balance": 589885
+    },
+    "source": "books"
+   },
+   "plan": [
+    "Le mois : points « Les 3 points du mois », kpi_row, waterfall « Du CA net à ton résultat d'exploitation », bridge, share, combo « CA et résultat d'exploitation / ca — 3 derniers mois », line « Résultat d'exploitation — 3 derniers mois »",
+    "Compte de résultat : pnl « Compte de résultat du mois », comparison « Ce mois face au mois précédent », ranking « Tes charges, de la plus lourde à la plus légère », stacked « Tes charges mois par mois — 3 derniers mois », diverging « Ce qui a le plus bougé depuis le mois précédent (%) »",
+    "Salle & ventes : kpi_row, donut « Nourriture et boissons », kpi_row « Mix et remises », combo « Couverts et ticket moyen — 3 derniers mois », line « CA moyen par jour — 3 derniers mois »",
+    "Coûts & marges : kpi_row, line « Matières, personnel, loyer : part du CA — 3 derniers mois », kpi_row « Ton point mort », bar « Couverts par jour : ta moyenne face à ton point mort », bar « Ton CA face au CA à atteindre pour couvrir tes charges », kpi_row « Par couvert », bar « Ce que rapporte et ce que coûte un couvert », kpi_row « Livraison », kpi_row « Cuisine, bar et productivité »",
+    "Trésorerie : kpi_row, cash_cover, cash_forecast, scheduled, line « Trésorerie de fin de mois — 3 derniers mois », bar « Trésorerie : début et fin de mois », bar « Ce que tu as gagné et ce qui est resté en caisse ce mois-ci », line « Résultat d'exploitation et variation de trésorerie — 3 derniers mois »",
+    "Les chiffres : table « Ventes », table « Cascade de marges », table « Coûts », table « Ratios clés », table « Salle & activité », table « Point mort », table « Trésorerie »"
+   ]
+  }
+ },
+ {
+  "period": "2026-11-01",
+  "lues_sans_ia": [
+   "04_Bank-statement_current-account_2026-11.csv",
+   "05_Bank-statement_savings-account_2026-11.csv"
+  ],
+  "valeurs": {
+   "beverage_cost": 91000,
+   "beverage_cost_rate": 26.08,
+   "beverage_sales": 348970,
+   "beverage_share": 23.9,
+   "breakeven_ca": 1270698.16,
+   "breakeven_covers_day": 121.85,
+   "ca": 1460000,
+   "ca_par_employe": 66363.64,
+   "ca_par_heure": 339.53,
+   "ca_par_jour": 56153.85,
+   "cash_end": 946239.39,
+   "cash_start": 792901.92,
+   "cash_variation": 153337.47,
+   "comps": 22000,
+   "covers": 3640,
+   "covers_per_day": 140,
+   "delivery_fee_rate": 28,
+   "delivery_fees": 33600,
+   "delivery_margin": 49249.32,
+   "delivery_sales": 120000,
+   "delivery_share": 8.22,
+   "discount_rate": 4.28,
+   "discounts": 38000,
+   "ebitda": 123500,
+   "energy": 38000,
+   "fixed_costs": 829000,
+   "food_cost": 452000,
+   "food_cost_per_cover": 124.18,
+   "food_cost_rate": 30.96,
+   "food_sales": 993212,
+   "gross_sales": 1402182,
+   "headcount": 22,
+   "kitchen_cost_rate": 36.35,
+   "labor_hours": 4300,
+   "marge_avant_loyer": 355500,
+   "marge_brute": 1008000,
+   "marge_ebitda": 8.46,
+   "marge_par_couvert": 276.92,
+   "marge_personnel": 526000,
+   "marketing": 15000,
+   "open_days": 26,
+   "other_opex": 62000,
+   "payment_fees": 21900,
+   "payroll": 482000,
+   "payroll_per_cover": 132.42,
+   "payroll_rate": 33.01,
+   "prime_cost": 934000,
+   "prime_cost_rate": 63.97,
+   "rent": 232000,
+   "rent_rate": 15.89,
+   "revpash": 124.77,
+   "safety_margin": 12.97,
+   "seat_turnover": 2.33,
+   "seats": 60,
+   "service_charge": 117818,
+   "service_hours": 179,
+   "taux_marge_brute": 69.04,
+   "ticket_moyen": 368.13,
+   "variable_costs": 507500
+  },
+  "origine": {
+   "gross_sales": "01_POS_Z-report_2026-11.pdf (page 1, section 1 « Gross sales (menu price, before discounts) ») (corroboré par 1 autre(s) source(s))",
+   "discounts": "01_POS_Z-report_2026-11.pdf (page 1, section 1 « Less: discounts & promotions (38,000.00) ») (corroboré par 1 autre(s) source(s))",
+   "comps": "01_POS_Z-report_2026-11.pdf (page 1, section 1 « Less: complimentary items & voids (22,000.00) ») (corroboré par 1 autre(s) source(s))",
+   "ca": "01_POS_Z-report_2026-11.pdf (page 1, section 1 « TOTAL REVENUE (net sales + service charge) ») (corroboré par 1 autre(s) source(s))",
+   "service_charge": "01_POS_Z-report_2026-11.pdf (page 1, section 1 « Service charge 10% (dine-in only) - retained by the house ») (corroboré par 1 autre(s) source(s))",
+   "food_sales": "01_POS_Z-report_2026-11.pdf (page 1, section 4 « Food » (net sales hors service charge)) (corroboré par 2 autre(s) source(s))",
+   "beverage_sales": "01_POS_Z-report_2026-11.pdf (page 1, section 4 « Beverage » (net sales hors service charge)) (corroboré par 2 autre(s) source(s))",
+   "delivery_sales": "01_POS_Z-report_2026-11.pdf (page 1, section 5 « Delivery - Foodpanda 72,000 + Keeta 48,000 (before commission) ») (corroboré par 2 autre(s) source(s))",
+   "food_cost": "correction du conseiller : choix du moteur confirmé à la vérification",
+   "beverage_cost": "correction du conseiller : choix du moteur confirmé à la vérification",
+   "payroll": "09_Payroll-register_2026-11.xlsx (feuille « Staff cost summary », ligne « TOTAL STAFF COST OF THE MONTH » (salaires 408000 + heures sup 8200 + extras 39788 + MPF employeur 20012 + mutuelle/avantages 6000))",
+   "delivery_fees": "07_Delivery-platforms_statement_2026-11.csv (lignes « TOTAL Foodpanda » (21 600,00) + « TOTAL Keeta » (12 000,00), colonne Commission & Fees (HKD), commandes du 2026-11-02 au 2026-11-30)",
+   "payment_fees": "06_Card-terminal_settlement-report_2026-11.csv (ligne « TOTAL », colonne MDR Fee (HKD) = 21900.00 (inclut les commissions MDR par transaction + ligne « Terminal rental & other acquirer charges (monthly) » 955.55, 2026-11-30))",
+   "energy": "11_Utilities_bills-summary_2026-11.pdf (page 1, ligne « TOTAL UTILITIES FOR THE MONTH » = 38,000.00 HKD (électricité CLP 22,600 + gaz Towngas 12,200 + eau WSD 3,200), consommation du 01 au 30 Nov 2026, factures émises et prélevées en décembre)",
+   "marketing": "08_Purchases-and-overheads_ledger_2026-11.xlsx (Feuille « Overheads », ligne « Marketing » = 15 000 HKD (Studio Lanterne PR & Social 12 000 + TableLink Reservations 3 000).)",
+   "other_opex": "08_Purchases-and-overheads_ledger_2026-11.xlsx (Feuille « Overheads », ligne « Other operating expenses » = 62 000 HKD (nettoyage, linge, maintenance, logiciel, assurance, honoraires, licence, consommables, déchets, télécom, frais bancaires 1 100). Somme des lignes vérifiée.)",
+   "rent": "10_Rent_debit-note_2026-11.pdf (page 1, ligne « TOTAL DUE » 232,000.00 HKD (loyer 195,000 + management fee & air-conditioning 27,000 + government rates 10,000), période 01 Nov 2026 - 30 Nov 2026, debit note SWP-202611-017)",
+   "covers": "01_POS_Z-report_2026-11.pdf (page 1, section 2 « Covers served (dine-in) » colonne Total) (corroboré par 1 autre(s) source(s))",
+   "open_days": "01_POS_Z-report_2026-11.pdf (page 1, en-tête « Trading days: 26 ») (corroboré par 1 autre(s) source(s))",
+   "seats": "01_POS_Z-report_2026-11.pdf (page 1, en-tête « Seats: 60 »)",
+   "service_hours": "correction du conseiller : 22 nov. : privatisation, service du soir seulement (4 h au lieu de 7 h)",
+   "labor_hours": "09_Payroll-register_2026-11.xlsx (feuille « Staff cost summary », ligne « Total hours worked (full-time + casual) » (3688 h temps plein + 612 h extras, cohérent avec feuilles Payroll register et Casual labour))",
+   "headcount": "09_Payroll-register_2026-11.xlsx (feuille « Staff cost summary », ligne « Headcount (full-time equivalent, incl. casual) »)",
+   "cash_start": "« Opening balance » du relevé (000-123456-001)",
+   "cash_end": "dernier solde du mois, colonne « Balance (HKD) » (000-123456-001)"
+  },
+  "arbitrage": {
+   "gross_sales": [
+    "✓ 01_POS_Z-report_2026-11.pdf 1402182",
+    "· 02_POS_daily-sales_2026-11.csv 1402182"
+   ],
+   "discounts": [
+    "✓ 01_POS_Z-report_2026-11.pdf 38000",
+    "· 02_POS_daily-sales_2026-11.csv 38000"
+   ],
+   "comps": [
+    "✓ 01_POS_Z-report_2026-11.pdf 22000",
+    "· 02_POS_daily-sales_2026-11.csv 22000"
+   ],
+   "ca": [
+    "✓ 01_POS_Z-report_2026-11.pdf 1460000",
+    "· 02_POS_daily-sales_2026-11.csv 1460000"
+   ],
+   "service_charge": [
+    "✓ 01_POS_Z-report_2026-11.pdf 117818",
+    "· 02_POS_daily-sales_2026-11.csv 117818"
+   ],
+   "food_sales": [
+    "✓ 01_POS_Z-report_2026-11.pdf 993212",
+    "· 02_POS_daily-sales_2026-11.csv 993212",
+    "· 03_POS_item-sales_2026-11.csv 993212"
+   ],
+   "beverage_sales": [
+    "✓ 01_POS_Z-report_2026-11.pdf 348970",
+    "· 02_POS_daily-sales_2026-11.csv 348970",
+    "· 03_POS_item-sales_2026-11.csv 348970"
+   ],
+   "delivery_sales": [
+    "✓ 01_POS_Z-report_2026-11.pdf 120000",
+    "· 07_Delivery-platforms_statement_2026-11.csv 120000",
+    "· 02_POS_daily-sales_2026-11.csv 120000"
+   ],
+   "food_cost": [
+    "✓ 12_Inventory-count_2026-11-30.xlsx 452000",
+    "· 08_Purchases-and-overheads_ledger_2026-11.xlsx 472500"
+   ],
+   "beverage_cost": [
+    "✓ 12_Inventory-count_2026-11-30.xlsx 91000",
+    "· 08_Purchases-and-overheads_ledger_2026-11.xlsx 104000"
+   ],
+   "covers": [
+    "✓ 01_POS_Z-report_2026-11.pdf 3640",
+    "· 02_POS_daily-sales_2026-11.csv 3640"
+   ],
+   "open_days": [
+    "✓ 01_POS_Z-report_2026-11.pdf 26",
+    "· 02_POS_daily-sales_2026-11.csv 26"
+   ]
+  },
+  "absents": [],
+  "bloquants": [],
+  "alertes": [
+   "info _fx",
+   "info _classif",
+   "info _note_bank_debit_credit_0",
+   "info _note_bank_debit_credit_1",
+   "info _completeness"
+  ],
+  "controles": [
+   "ok tresorerie cash",
+   "ok ventes cash_in",
+   "ok achats food_cost",
+   "ok personnel payroll",
+   "ok ventes ticket",
+   "ok charges rent",
+   "ok tresorerie debits",
+   "ok ensemble history",
+   "ok achats materials_cross",
+   "ok ventes sales_daily",
+   "ok ventes sales_tenders",
+   "ok ventes sales_cards",
+   "ok ventes sales_cash",
+   "ok ventes sales_delivery",
+   "ok ventes sales_reductions",
+   "ok achats purch_ledger",
+   "ok achats purch_bank",
+   "ok achats stock_count",
+   "ok achats cost_family",
+   "ok personnel pay_register",
+   "ok personnel pay_bank",
+   "ok personnel pay_total",
+   "ok charges rent_notice",
+   "ok charges energy_bills",
+   "ok charges overheads",
+   "ok charges fixed_debits",
+   "ok tresorerie bank_roll",
+   "ok tresorerie bank_transfers",
+   "ok tresorerie bank_receipts",
+   "ok tresorerie bank_unusual",
+   "ok ensemble cash_bridge"
+  ],
+  "non_couverts": [],
+  "fiabilite": {
+   "score": 100,
+   "completeness": 1,
+   "controls": 1,
+   "classified": 1,
+   "missing": []
+  },
+  "couverture": {
+   "cycles": [
+    "ventes ok 8 · écart 0 · non contrôlable 0 · non couvert 0",
+    "achats ok 6 · écart 0 · non contrôlable 0 · non couvert 0",
+    "personnel ok 4 · écart 0 · non contrôlable 0 · non couvert 0",
+    "charges ok 5 · écart 0 · non contrôlable 0 · non couvert 0",
+    "tresorerie ok 6 · écart 0 · non contrôlable 0 · non couvert 0",
+    "ensemble ok 2 · écart 0 · non contrôlable 0 · non couvert 0"
+   ],
+   "conclusion": "sans_ecart — Aucun écart relevé"
+  },
+  "rapport": {
+   "trois_points": [
+    "[gagne · info] Ton restaurant dégage 123 500 HKD de résultat d'exploitation (8,5 % du CA). En baisse de 87 400 HKD vs octobre, d'abord à cause de : fréquentation (nombre de couverts) (−67 200 HKD). Sur 100 de CA, 31 partent en matières, 33 en personnel (prime cost : 64 %) et 15,9 en loyer.",
+    "[point_mort · info] Il te faut 122 couverts par jour pour couvrir tes charges ; tu en fais 140 : marge de sécurité de 13 %.",
+    "[tresorerie · warn] D'après ta comptabilité (estimation, faute de relevés bancaires), ta trésorerie descend à 353 093 HKD le 01/02 (point bas sur 13 semaines, contre 946 239 HKD aujourd'hui). Échéances fixes retenues : 687 900 HKD par mois (Personnel (fin de mois), Loyer & charges d'occupation (le 1er)). Échéance notée : Double paie (13e mois) avant le Nouvel An chinois, 443 000 HKD le 25/01."
+   ],
+   "tresorerie": {
+    "point_bas": {
+     "date": "2027-02-01",
+     "balance": 353093
+    },
+    "source": "books"
+   },
+   "plan": [
+    "Le mois : points « Les 3 points du mois », kpi_row, waterfall « Du CA net à ton résultat d'exploitation », bridge, share, combo « CA et résultat d'exploitation / ca — 4 derniers mois », line « Résultat d'exploitation — 4 derniers mois »",
+    "Compte de résultat : pnl « Compte de résultat du mois », comparison « Ce mois face au mois précédent », ranking « Tes charges, de la plus lourde à la plus légère », stacked « Tes charges mois par mois — 4 derniers mois », diverging « Ce qui a le plus bougé depuis le mois précédent (%) »",
+    "Salle & ventes : kpi_row, donut « Nourriture et boissons », kpi_row « Mix et remises », combo « Couverts et ticket moyen — 4 derniers mois », line « CA moyen par jour — 4 derniers mois »",
+    "Coûts & marges : kpi_row, line « Matières, personnel, loyer : part du CA — 4 derniers mois », kpi_row « Ton point mort », bar « Couverts par jour : ta moyenne face à ton point mort », bar « Ton CA face au CA à atteindre pour couvrir tes charges », kpi_row « Par couvert », bar « Ce que rapporte et ce que coûte un couvert », kpi_row « Livraison », kpi_row « Cuisine, bar et productivité »",
+    "Trésorerie : kpi_row, cash_cover, cash_forecast, scheduled, line « Trésorerie de fin de mois — 4 derniers mois », bar « Trésorerie : début et fin de mois », bar « Ce que tu as gagné et ce qui est resté en caisse ce mois-ci », line « Résultat d'exploitation et variation de trésorerie — 4 derniers mois »",
+    "Les chiffres : table « Ventes », table « Cascade de marges », table « Coûts », table « Ratios clés », table « Salle & activité », table « Point mort », table « Trésorerie »"
+   ]
+  }
+ }
+]
