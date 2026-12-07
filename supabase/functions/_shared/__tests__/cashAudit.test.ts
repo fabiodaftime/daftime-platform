@@ -198,3 +198,17 @@ describe("lecteur de relevé : soldes par compte", () => {
     expect(r.controls[0]).toMatchObject({ id: "bank_roll", status: "ecart" }); expect(r.controls[0].detail).toContain("ne donne pas la fin"); expect(r.controls[0].detail).toContain("le solde ne suit plus les mouvements le 5 mars");
   });
 });
+
+describe("cycle trésorerie — flux hors exploitation remis à la revue d'ensemble", () => {
+  it("mois sain : l'emprunt et les intérêts sont isolés, les virements internes se soldent", () => {
+    expect(run().flows).toEqual({ funding: 0, interest: 310, loans: 42000, owners: 0, tax: 0, internal: 0 });
+  });
+  it("apport, dividende, impôt, virement vers un compte hors dossier : chacun dans sa case", () => {
+    const r = run((w) => { w.moves.push(["2026-03-11", 200000, "SHAREHOLDER LOAN FROM MR LEUNG", CUR], ["2026-03-21", -50000, "DIVIDEND PAYMENT TO SHAREHOLDERS", CUR], ["2026-03-23", -12000, "INLAND REVENUE DEPT PROFITS TAX", CUR],
+      ["2026-03-24", -15000, "TRANSFER TO SAVINGS A/C 000-999999-009", CUR]); });
+    expect(r.flows).toEqual({ funding: 200000, interest: 310, loans: 42000, owners: 50000, tax: 12000, internal: -15000 });
+  });
+  it("sans mouvement bancaire : pas de flux", () => {
+    expect(run((w) => { w.moves = []; }).flows).toBeUndefined();
+  });
+});

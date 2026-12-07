@@ -78,17 +78,40 @@ export const dayText = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDat
 /** Test qui n'a pas pu tourner faute de pièce : nommé, jamais compté comme un écart. */
 export type NotCovered = { cycle: AuditCycle; test: string; missing: string };
 
+/** Conclusion du mois (revue d'ensemble) : écarts additionnés face au seuil, variations, étendue des tests. */
+export type AuditConclusion = {
+  level: "sans_ecart" | "ecarts_mineurs" | "ecarts_significatifs" | "a_trancher";
+  title: string; text: string;
+  /** Seuil de signification du mois (null sans CA) et cumul des écarts chiffrés. */
+  threshold: number | null; total: number;
+  gaps: { id: string; label: string; cycle?: AuditCycle; gap: number | null }[];
+  variations: string[];
+  tests: { done: number; not_covered: number };
+  /** Charges du mois : appuyées par un test passé, par un test en écart, ou sans test (pièce manquante). */
+  charges?: { total: number; tested: number; ecart: number; untested: number; untested_labels: string[] };
+};
+
 export type AuditCoverage = {
   cycles: { cycle: AuditCycle; label: string; ok: number; ecart: number; non_controlable: number; not_covered: number }[];
   not_covered: NotCovered[];
+  conclusion?: AuditConclusion;
+};
+
+/** Poste du rapport qu'un test en écart rend incertain (le lecteur du rapport en est averti). Les tests de paiement
+ *  (banque, délais) ne changent pas le chiffre du mois : ils n'y figurent pas. */
+export const CONTROL_ROW: Record<string, string> = {
+  sales_daily: "ca", sales_tenders: "ca", ca_sources: "ca", sales_delivery: "delivery_sales",
+  purch_ledger: "food_cost", materials_cross: "food_cost", stock_count: "food_cost",
+  pay_register: "payroll", pay_total: "payroll", rent_notice: "rent", energy_bills: "energy", overheads: "other_opex",
+  bank_roll: "cash_end", cash: "cash_end",
 };
 
 /** Couverture du mois par cycle : tests passés, en écart, non contrôlables, et tests non réalisés faute de pièce. */
-export function auditCoverage(controls: Control[], notCovered: NotCovered[] = []): AuditCoverage {
+export function auditCoverage(controls: Control[], notCovered: NotCovered[] = [], conclusion?: AuditConclusion | null): AuditCoverage {
   const cycles = CYCLE_ORDER.map((cycle) => {
     const cs = controls.filter((c) => c.cycle === cycle);
     return { cycle, label: CYCLE_LABELS[cycle], ok: cs.filter((c) => c.status === "ok").length, ecart: cs.filter((c) => c.status === "ecart").length,
       non_controlable: cs.filter((c) => c.status === "non_controlable").length, not_covered: notCovered.filter((n) => n.cycle === cycle).length };
   }).filter((c) => c.ok + c.ecart + c.non_controlable + c.not_covered > 0);
-  return { cycles, not_covered: notCovered };
+  return { cycles, not_covered: notCovered, ...(conclusion ? { conclusion } : {}) };
 }

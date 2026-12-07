@@ -176,3 +176,43 @@ describe("pièces à demander au client", () => {
     expect(piecesToRequest(clean, "EUR", null, "mai 2026")).toEqual([]);
   });
 });
+
+// Programme d'audit (restauration) : un test en écart rend son poste « à confirmer » dans le rapport.
+describe("postes en écart du programme d'audit", () => {
+  const H = (id: string, value: number, o: Record<string, unknown> = {}) => ({ id, label: id.toUpperCase(), value, unit: "HKD", confidence: "parsed", ...file("piece.xlsx"), ...o });
+  const resto = (controls: unknown[], level = "ecarts_mineurs") => ({
+    sections: [{ rows: [H("ca", 1_000_000), H("food_cost", 300_000), H("payroll", 320_000), H("rent", 150_000), H("cash_end", 640_000)] }],
+    controls, audit_coverage: { cycles: [], not_covered: [], conclusion: { level } },
+  });
+  const payGap = { id: "pay_total", status: "ecart", detail: "…", gap: 12_000 };
+
+  it("écart qui pèse : le poste est marqué « à confirmer », avec le montant de l'écart", () => {
+    const rel = reportReliability(resto([payGap]), "HKD")!;
+    expect(rel.figures).toEqual([{ id: "payroll", label: "PAYROLL", value: 320_000, unit: "HKD", proof: "ecart", why: "un contrôle du mois relève un écart de 12\u202f000 HKD qui reste à éclaircir" }]);
+    expect(reliabilityBrief(rel)).toContain("- payroll (PAYROLL) : un contrôle du mois relève un écart");
+    const q = qualifyReading("La masse salariale atteint 320 000 HKD, bien tenue.", "good", rel);
+    expect(q.tone).toBe("info"); expect(q.text).toContain("À lire avec prudence, PAYROLL : un contrôle du mois relève un écart de");
+  });
+  it("petit écart : rien, sauf quand les écarts du mois passent ensemble le seuil", () => {
+    const small = { id: "stock_count", status: "ecart", detail: "…", gap: -2_000 };
+    expect(reportReliability(resto([small]), "HKD")).toBeNull();
+    expect(reportReliability(resto([small], "ecarts_significatifs"), "HKD")!.figures.map((f) => [f.id, f.proof])).toEqual([["food_cost", "ecart"]]);
+  });
+  it("plusieurs tests sur le même poste : le plus gros écart est dit ; un test de paiement ne marque rien", () => {
+    const rel = reportReliability(resto([payGap, { id: "pay_register", status: "ecart", detail: "…", gap: -20_000 }, { id: "pay_bank", status: "ecart", detail: "…", gap: 50_000 }]), "HKD")!;
+    expect(rel.figures).toHaveLength(1); expect(rel.figures[0].why).toContain("20\u202f000 HKD");
+  });
+  it("revue « chiffre justifié », contrôle revenu OK, ou dossier hors programme d'audit : pas de marque", () => {
+    expect(reportReliability(resto([payGap]), "HKD", { posts: { payroll: { status: "ok", note: "écart expliqué" } } })).toBeNull();
+    expect(reportReliability(resto([{ ...payGap, status: "ok" }]), "HKD")).toBeNull();
+    const { audit_coverage: _a, ...plainSd } = resto([payGap]);
+    expect(reportReliability(plainSd, "HKD")).toBeNull();
+  });
+  it("le rapport montre la marque, et aucune pièce n'est demandée au client pour un écart", () => {
+    const sdR = resto([payGap]);
+    const html = renderDashboard({ client: "Test", period: "2026-03-01", currency: "HKD", metrics: { payroll: { value: 320_000, unit: "HKD", label: "Personnel", change_pct: null } }, history: { months: ["mars 26"], series: {}, labels: {} }, reliability: reportReliability(sdR, "HKD") } as never,
+      { pages: [{ title: "Synthèse", widgets: [{ type: "kpi_row", items: [{ metric: "payroll" }] }] }] } as never);
+    expect(html).toContain('Personnel <span class="fra" title="un contrôle du mois relève un écart de 12\u202f000 HKD qui reste à éclaircir">à confirmer</span>');
+    expect(piecesToRequest(sdR, "HKD", null, "mars")).toEqual([]);
+  });
+});

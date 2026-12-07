@@ -276,7 +276,7 @@ const FORECAST_RATIOS: Record<string, [string[], string]> = {
   prime_cost_rate: [["food_cost", "payroll"], "ca"], cogs_rate: [["cogs"], "ca"],
 };
 /** Contrôles du moteur qui signalent une variation ou une couverture, pas deux montants qui devraient être égaux. */
-const ENGINE_VARIATIONS = new Set(["history", "returns", "ticket", "food_cost", "payroll", "rent", "logistics", "cogs_cov", "sales_reductions", "cost_family"]);
+export const ENGINE_VARIATIONS = new Set(["history", "returns", "ticket", "food_cost", "payroll", "rent", "logistics", "cogs_cov", "sales_reductions", "cost_family"]);
 const UNIT_KPIS = new Set(["ticket_moyen", "food_cost_per_cover", "payroll_per_cover", "ca_par_heure", "seat_turnover", "covers_per_day", "revpash", "aov"]);
 
 // ---------------------------------------------------------------------------------------------------------------

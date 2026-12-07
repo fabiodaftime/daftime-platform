@@ -5,15 +5,18 @@
 
 import { isWeakFigure, materialityOf, proofOf, type AuditReview, type Proof, type Row } from "./audit.ts";
 import { estimateRange, rangeSwingPct } from "./estimateRange.ts";
+import { CONTROL_ROW } from "./auditPlan.ts";
 
 export type WeakProof = Extract<Proof, "estime" | "declare" | "sans_piece">;
 /** Fourchette d'un montant estimé : bornes, et écart le plus grand avec le montant en % du chiffre d'affaires. */
 export interface FigureRange { low: number; high: number; swing: number | null }
-export interface FragileFigure { id: string; label: string; value: number; unit: string; proof: WeakProof; why: string; range?: FigureRange }
+/** « ecart » : le montant repose sur une pièce, mais un test du mois relève un écart qui le rend incertain. */
+export type FragileKind = WeakProof | "ecart";
+export interface FragileFigure { id: string; label: string; value: number; unit: string; proof: FragileKind; why: string; range?: FigureRange }
 export interface Reliability { figures: FragileFigure[]; cash: string[] }
 
 /** Mot court affiché à côté du chiffre. */
-export const FRAGILE_TAGS: Record<WeakProof, string> = { estime: "estimé", declare: "déclaré", sans_piece: "à justifier" };
+export const FRAGILE_TAGS: Record<FragileKind, string> = { estime: "estimé", declare: "déclaré", sans_piece: "à justifier", ecart: "à confirmer" };
 
 const WHY: Record<WeakProof, string> = {
   estime: "estimé, aucune pièce du mois ne donne ce montant",
@@ -35,7 +38,8 @@ const WHY_BY_ID: Record<string, Partial<Record<WeakProof, string>>> = {
 const CASH_CONTROLS: Record<string, string> = { cash: "Écart avec les relevés bancaires", psp_payouts: "Encaissements absents des relevés" };
 const plain = (s: string) => s.replace(/\s+[—–]\s+/g, " : ").replace(/\s+/g, " ").trim();
 
-type SdData = { sections?: { rows?: Row[] }[]; controls?: { id?: string; status?: string; detail?: string }[]; flags?: { id?: string; label?: string }[] };
+type SdData = { sections?: { rows?: Row[] }[]; controls?: { id?: string; status?: string; detail?: string; gap?: number }[]; flags?: { id?: string; label?: string }[];
+  audit_coverage?: { conclusion?: { level?: string } | null } | null };
 
 /** Chiffres fragiles du mois et notes de trésorerie. `null` quand rien n'est à signaler. */
 export function reportReliability(sdData: unknown, currency: string, review?: AuditReview | null): Reliability | null {
@@ -52,8 +56,25 @@ export function reportReliability(sdData: unknown, currency: string, review?: Au
       const value = r.value as number;
       return { id: r.id, label: r.label ?? r.id, value, unit: r.unit ?? currency, proof, why: WHY_BY_ID[r.id]?.[proof] ?? WHY[proof],
         ...(rg ? { range: { low: rg.low, high: rg.high, swing: rangeSwingPct(value, rg, revenue) } } : {}) };
-    })
-    .sort((a, b) => Math.abs(b.value) - Math.abs(a.value));
+    });
+  // Tests du mois en écart : le poste qu'ils portent est dit « à confirmer » quand l'écart pèse (seuil de travail), ou
+  // dès qu'il dépasse l'écart négligeable quand les écarts du mois, ensemble, passent le seuil de signification.
+  const allGaps = d.audit_coverage?.conclusion?.level === "ecarts_significatifs";
+  const byRow = new Map<string, number>();
+  for (const c of d.audit_coverage ? d.controls ?? [] : []) { // dossiers suivis par le programme d'audit
+    const row = c.id ? CONTROL_ROW[c.id] : undefined, g = typeof c.gap === "number" && isFinite(c.gap) ? Math.abs(c.gap) : 0;
+    if (!row || c.status !== "ecart" || !(g >= m.performance || (allGaps && g > m.trivial))) continue;
+    byRow.set(row, Math.max(byRow.get(row) ?? 0, g));
+  }
+  for (const [id, g] of byRow) {
+    const r = rows.find((x) => x.id === id);
+    if (!r || typeof r.value !== "number" || review?.posts?.[id]?.status === "ok") continue;
+    const why = `un contrôle du mois relève un écart de ${Math.round(g).toLocaleString("fr-FR")} ${currency} qui reste à éclaircir`;
+    const known = figures.find((f) => f.id === id);
+    if (known) known.why = `${known.why} ; ${why}`;
+    else figures.push({ id, label: r.label ?? id, value: r.value, unit: r.unit ?? currency, proof: "ecart", why });
+  }
+  figures.sort((a, b) => Math.abs(b.value) - Math.abs(a.value));
   const cash = (d.controls ?? []).filter((c) => c.status === "ecart" && c.id && CASH_CONTROLS[c.id] && c.detail)
     .map((c) => `${CASH_CONTROLS[c.id!]} : ${plain(String(c.detail)).replace(/\.$/, "")}.`);
   return figures.length || cash.length ? { figures, cash } : null;
@@ -80,7 +101,7 @@ export function reliabilityBrief(rel: Reliability | null | undefined): string {
   return "FIABILITÉ DES CHIFFRES (le rapport marque déjà ces montants à côté du chiffre : tes textes doivent dire la même chose) :\n" +
     lines.join("\n") +
     "\nRÈGLES : quand un texte s'appuie sur l'un de ces montants, ou sur une marge ou un ratio calculé avec lui, dis-le en quelques mots dans la phrase " +
-    "(« estimé », « déclaré », « à justifier ») et ne conclus pas fermement dessus : pas de ton \"good\", cause au conditionnel, et si c'est utile la pièce " +
+    "(« estimé », « déclaré », « à justifier », « à confirmer ») et ne conclus pas fermement dessus : pas de ton \"good\", cause au conditionnel, et si c'est utile la pièce " +
     "qui lèverait le doute. Quand une fourchette est donnée, tu peux la citer (« entre X et Y ») plutôt que le montant seul. " +
     "Une mention courte suffit, ne recopie pas cette liste. Les autres chiffres se commentent normalement.";
 }
@@ -164,6 +185,7 @@ export function piecesToRequest(sdData: unknown, currency: string, review: Audit
     out.set(key, a);
   };
   for (const f of rel.figures) {
+    if (f.proof === "ecart") continue; // un écart entre deux pièces se règle avec l'équipe, pas par une pièce de plus
     const k = askOf(f.id);
     const lift = `${f.label} (${FRAGILE_TAGS[f.proof]})`;
     if (k) add(k, text[k], lift);

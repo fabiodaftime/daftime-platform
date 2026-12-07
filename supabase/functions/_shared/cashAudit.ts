@@ -36,12 +36,18 @@ const CASH_OUT = /\batm\b|cash withdrawal|retrait|cash w\/d|\bdab\b/;
 const FEES = /\bfees?\b|frais|charges|commission|interest|interet|agios|terminal|cotisation carte/;
 const TAX = /\btax\b|\btaxes\b|impot|inland revenue|\bird\b|\btva\b|\bvat\b|dgfip|\bfta\b|zakat|customs|douane|tresor public/;
 const CASUAL = /casual|extras?\b|part.?time|interim/;
+const LOAN = /\bloan\b|emprunt|\bpret\b|mortgage|hypothe|term loan|financing|remboursement de credit/;
 const OWNERS = /dividend|dividende|drawings|owner draw|shareholder|actionnaire|associe|director'?s? (loan|fee)|remuneration (du |de la )?geran|compte courant d/;
 const accKey = (a: string) => plain(a).replace(/[^a-z0-9]+/g, "") || "compte";
 const cut = (xs: string[], max = 3) => `${xs.slice(0, max).join(" ; ")}${xs.length > max ? ` ; et ${xs.length - max} autre${xs.length - max > 1 ? "s" : ""}` : ""}`;
 const short = (s: string) => s.replace(/\s+/g, " ").trim().slice(0, 48);
 
-export function cashAudit(inp: CashAuditInput): { controls: Control[]; notCovered: NotCovered[]; carry: Partial<AuditCarry> } {
+/** Flux de banque du mois qui ne sont pas de l'exploitation : la revue d'ensemble s'en sert pour passer du résultat
+ *  à la variation de trésorerie. Montants positifs ; internal = solde net des virements entre comptes (0 quand chaque
+ *  sortie a son entrée sur un compte du dossier). */
+export type BankFlows = { funding: number; interest: number; loans: number; owners: number; tax: number; internal: number };
+
+export function cashAudit(inp: CashAuditInput): { controls: Control[]; notCovered: NotCovered[]; carry: Partial<AuditCarry>; flows?: BankFlows } {
   const { v, money, t } = inp;
   const ym = inp.period.slice(0, 7), inMonth = (d: string | undefined) => !!d && d.slice(0, 7) === ym;
   const signed = (x: number) => `${x >= 0 ? "+" : "−"}${money(Math.abs(x))}`;
@@ -130,8 +136,8 @@ export function cashAudit(inp: CashAuditInput): { controls: Control[]; notCovere
 
   // 3) Encaissements par nature.
   const credits = moves.filter((m) => m.amount > 0 && !INTERNAL.test(m.label));
+  const nature = (c: { label: string; words: string }) => { const l = c.label; return isPlatform(l) ? "plateformes" : CASH_IN.test(l) ? "espèces" : CARDS.test(l) && !NOT_CARDS.test(l) ? "cartes" : toSupplier(c.words) || REFUND.test(l) ? "remboursements" : INTEREST.test(l) ? "intérêts" : FUNDING.test(l) ? "apports et emprunts" : "autres"; };
   if (credits.length) {
-    const nature = (c: { label: string; words: string }) => { const l = c.label; return isPlatform(l) ? "plateformes" : CASH_IN.test(l) ? "espèces" : CARDS.test(l) && !NOT_CARDS.test(l) ? "cartes" : toSupplier(c.words) || REFUND.test(l) ? "remboursements" : INTEREST.test(l) ? "intérêts" : FUNDING.test(l) ? "apports et emprunts" : "autres"; };
     const by = new Map<string, number>(); for (const c of credits) by.set(nature(c), sum2([by.get(nature(c)) ?? 0, c.amount]));
     const total = sum2(credits.map((c) => c.amount)), order = ["cartes", "plateformes", "espèces", "remboursements", "intérêts", "apports et emprunts", "autres"];
     const parts = [`Encaissements ${money(total)} hors virements internes : ${order.filter((n) => by.has(n)).map((n) => `${n} ${money(by.get(n)!)}`).join(", ")}`], issues: string[] = [], actions: string[] = [], notes: string[] = [];
@@ -182,5 +188,12 @@ export function cashAudit(inp: CashAuditInput): { controls: Control[]; notCovere
     if (tax > trivial) notes.push(`${money(tax)} payés à l'administration fiscale : à rattacher à la bonne période, hors charges d'exploitation du mois`);
     emit("bank_unusual", "Sorties de banque : pièces, doublons, espèces", ["existence"], parts, issues, actions, gap, notes);
   }
-  return { controls, notCovered, carry };
+  const amt = (xs: { amount: number }[]) => sum2(xs.map((x) => x.amount));
+  const flows: BankFlows = {
+    funding: amt(credits.filter((c) => nature(c) === "apports et emprunts")), interest: amt(credits.filter((c) => nature(c) === "intérêts")),
+    owners: amt(debits.filter((d) => OWNERS.test(d.label))), tax: amt(debits.filter((d) => TAX.test(d.label) && !OWNERS.test(d.label))),
+    loans: amt(debits.filter((d) => LOAN.test(d.label) && !OWNERS.test(d.label) && !TAX.test(d.label) && !toSupplier(d.words))),
+    internal: amt(internal),
+  };
+  return { controls, notCovered, carry, flows };
 }
