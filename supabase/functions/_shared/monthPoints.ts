@@ -171,9 +171,11 @@ export function selectMonthPoints(v: V, bridge: Bridge | null, currency = "EUR",
   return out.slice(0, 3);
 }
 
-// Garde-fou « l'IA rédige, ne chiffre pas » : tout nombre du texte réécrit doit exister dans les faits.
+// Garde-fou « l'IA rédige, ne chiffre pas » : tout nombre du texte réécrit doit exister dans les faits, et aucun
+// chiffre du fait ne doit disparaître (audit de production C36) : sinon le point garde le fait brut.
 export function numbersPreserved(facts: string, rewritten: string): boolean {
   const nums = (s: string) => (s.replace(/[\s  ]/g, "").match(/\d+(?:[.,]\d+)?/g) ?? []).map((x) => x.replace(",", "."));
-  const allowed = new Set(nums(facts));
-  return nums(rewritten).every((x) => allowed.has(x) || /^[123]$/.test(x)); // « 1/CM2 », numéros de points
+  const small = (x: string) => /^[123]$/.test(x); // « 1/CM2 », numéros de points
+  const allowed = new Set(nums(facts)), kept = new Set(nums(rewritten));
+  return [...kept].every((x) => allowed.has(x) || small(x)) && [...allowed].every((x) => kept.has(x) || small(x));
 }

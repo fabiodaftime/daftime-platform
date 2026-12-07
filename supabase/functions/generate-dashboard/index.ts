@@ -20,6 +20,7 @@ import type { Bridge } from "../_shared/marginBridge.ts";
 import { prepareReport } from "../_shared/reportData.ts";
 import { availableExtras, buildReportPlan, hasCascade, tailorFromText, type Tailoring } from "../_shared/reportPlan.ts";
 import { numbersPreserved } from "../_shared/monthPoints.ts";
+import { checkReading, type DroppedReading, factValues, readingCheckNote } from "../_shared/readingNumbers.ts";
 import type { CashForecast } from "../_shared/cashForecast.ts";
 import type { PaymentLevers } from "../_shared/paymentLevers.ts";
 import { cleanEvents, type CashEvent } from "../_shared/cashEvents.ts";
@@ -674,22 +675,32 @@ Deno.serve(async (req) => {
         } catch (e) { console.warn("3 points : reformulation IA ignorée", e instanceof Error ? e.message : String(e)); }
       }
       points = points.map((p) => ({ ...p, text: dejargon(p.text)! }));
+      const readingsDropped: DroppedReading[] = []; let readingsTotal = 0;
       if (doctrinal) {
         const readable = plan.pages.map((pg, i) => ({ i, title: pg.title })).filter((x) => x.title !== "Les chiffres");
+        // Données fournies à l'IA : la seule source de chiffres permise dans une lecture (contrôle ci-dessous, C36).
+        const lecturesInput = `Client : ${client?.name ?? ""} — ${period}\nPAGES : ${readable.map((x) => `${x.i}. ${x.title}`).join(" · ")}\n\nCHIFFRES :\n${metricsText}${relBrief ? `\n\n${relBrief}` : ""}\n\nPONT D'ÉCARTS : ${bridgeText(mainBridge) || "—"}\nLES 3 POINTS : ${points.map((x) => x.text).join(" | ")}${cashForecast ? `\nTRÉSORERIE 13 SEMAINES : point bas ${fmtE(cashForecast.low.balance)} le ${cashForecast.low.date}${cashForecast.below_zero ? ` (sous zéro le ${cashForecast.below_zero})` : ""}` : ""}${guidance ? `\n\nCONSIGNES DU CONSEILLER (à respecter : angles, indicateurs et vocabulaire demandés) :\n${guidance.slice(0, 9000)}` : ""}${ctxText ? `\n\nCONTEXTE DU DOSSIER (enjeux, objectifs, points de vigilance — relie tes lectures à ces enjeux) :\n${ctxText}` : ""}${cashForecast?.oneoffs?.length ? `\nSORTIES PONCTUELLES NON RECONDUITES dans la projection : ${cashForecast.oneoffs.map((o) => `${o.counterparty} ${fmtE(o.amount)}`).join(", ")}` : ""}${paymentLevers ? `
+ARGENT AVANCÉ CE MOIS (fait) ET LEVIERS DE DÉCALAGE (hypothèse : +30 j de délai obtenus) : ${paymentLevers.items.map((i) => `${i.label} ${fmtE(i.monthly)} (${i.how} ; levier : ${i.lever})`).join(" ; ")} — gain total une fois ${fmtE(paymentLevers.total)}${paymentLevers.scenario ? `, point bas projeté ${fmtE(paymentLevers.scenario.low.balance)} le ${paymentLevers.scenario.low.date}` : ""}` : ""}${cashForecast?.plan ? `\nSCÉNARIO « ${cashForecast.plan.label} » : point bas ${fmtE(cashForecast.plan.low.balance)} le ${cashForecast.plan.low.date}` : ""}`;
         try {
           const ctrl = new AbortController(); const timer = setTimeout(() => ctrl.abort(), 60_000);
           let raw: string;
           try {
             raw = (await ai("lectures", { model: MODELS.quality, max_tokens: 1500, signal: ctrl.signal,
               system: `${DOCTRINE}\nTu écris la LECTURE de chaque page d'un ${voice.report} (le rapport, ses graphes et « les 3 points du mois » existent déjà). Pour chaque page : 2 à 3 phrases, tutoiement, concret — le constat chiffré le plus important de la page, sa cause probable, et quoi regarder. N'invente AUCUN chiffre (uniquement ceux fournis), ne répète pas les 3 points mot pour mot. Si une rubrique FIABILITÉ DES CHIFFRES est fournie, applique ses règles. Réponds UNIQUEMENT en JSON : {"insights":[{"page":0,"text":"…","tone":"good|warn|info"}]}`,
-              messages: [{ role: "user", content: `Client : ${client?.name ?? ""} — ${period}\nPAGES : ${readable.map((x) => `${x.i}. ${x.title}`).join(" · ")}\n\nCHIFFRES :\n${metricsText}${relBrief ? `\n\n${relBrief}` : ""}\n\nPONT D'ÉCARTS : ${bridgeText(mainBridge) || "—"}\nLES 3 POINTS : ${points.map((x) => x.text).join(" | ")}${cashForecast ? `\nTRÉSORERIE 13 SEMAINES : point bas ${fmtE(cashForecast.low.balance)} le ${cashForecast.low.date}${cashForecast.below_zero ? ` (sous zéro le ${cashForecast.below_zero})` : ""}` : ""}${guidance ? `\n\nCONSIGNES DU CONSEILLER (à respecter : angles, indicateurs et vocabulaire demandés) :\n${guidance.slice(0, 9000)}` : ""}${ctxText ? `\n\nCONTEXTE DU DOSSIER (enjeux, objectifs, points de vigilance — relie tes lectures à ces enjeux) :\n${ctxText}` : ""}${cashForecast?.oneoffs?.length ? `\nSORTIES PONCTUELLES NON RECONDUITES dans la projection : ${cashForecast.oneoffs.map((o) => `${o.counterparty} ${fmtE(o.amount)}`).join(", ")}` : ""}${paymentLevers ? `
-ARGENT AVANCÉ CE MOIS (fait) ET LEVIERS DE DÉCALAGE (hypothèse : +30 j de délai obtenus) : ${paymentLevers.items.map((i) => `${i.label} ${fmtE(i.monthly)} (${i.how} ; levier : ${i.lever})`).join(" ; ")} — gain total une fois ${fmtE(paymentLevers.total)}${paymentLevers.scenario ? `, point bas projeté ${fmtE(paymentLevers.scenario.low.balance)} le ${paymentLevers.scenario.low.date}` : ""}` : ""}${cashForecast?.plan ? `\nSCÉNARIO « ${cashForecast.plan.label} » : point bas ${fmtE(cashForecast.plan.low.balance)} le ${cashForecast.plan.low.date}` : ""}` }] })).text;
+              messages: [{ role: "user", content: lecturesInput }] })).text;
           } finally { clearTimeout(timer); }
           const ins = extractJson<{ insights?: { page: number; text: string; tone?: string }[] }>(raw).insights ?? [];
+          const facts = factValues(lecturesInput);
           for (const x of ins) {
             const pg = plan.pages[x.page]; if (!pg || !x.text?.trim() || pg.title === "Les chiffres") continue;
+            // Contrôle des chiffres (C36) : une phrase qui cite un chiffre absent des données fournies (calculé ou inventé
+            // par l'IA) est retirée ; s'il ne reste rien, la lecture est écartée. L'équipe le voit dans l'historique.
+            readingsTotal++;
+            const checked = checkReading(x.text, facts);
+            if (checked.removed.length) readingsDropped.push({ page: pg.title, numbers: checked.removed, whole: checked.text == null });
+            if (checked.text == null) continue;
             // Garde-fou : une lecture qui cite un montant fragile le dit, et ne sort pas en ton « bon ».
-            const q = qualifyReading(x.text.trim(), ["good", "warn", "info"].includes(String(x.tone)) ? String(x.tone) : "info", reliability);
+            const q = qualifyReading(checked.text, ["good", "warn", "info"].includes(String(x.tone)) ? String(x.tone) : "info", reliability);
             pg.widgets.push({ type: "callout", title: "Lecture", text: dejargon(q.text)!, tone: q.tone as Widget["tone"] });
           }
         } catch (e) { console.warn("lectures IA ignorées", e instanceof Error ? e.message : String(e)); }
@@ -748,7 +759,8 @@ ARGENT AVANCÉ CE MOIS (fait) ET LEVIERS DE DÉCALAGE (hypothèse : +30 j de dé
         } catch (e) { console.warn("note d'adaptation non enregistrée", e instanceof Error ? e.message : String(e)); }
       }
       await admin.from("dashboard_status_history").insert({
-        dashboard_id: saved.id, from_status: null, to_status: "draft_ia", changed_by: user.id, note: doctrinal ? "Généré (rapport doctrinal, textes IA)" : "Généré (composition IA + filets anti-vide/densité)",
+        dashboard_id: saved.id, from_status: null, to_status: "draft_ia", changed_by: user.id,
+        note: [doctrinal ? "Généré (rapport doctrinal, textes IA)" : "Généré (composition IA + filets anti-vide/densité)", readingCheckNote(readingsDropped, readingsTotal)].filter(Boolean).join(" · "),
       });
       await finishGeneration({ status: "terminee", dashboard_id: saved.id, error: null });
       return saved;

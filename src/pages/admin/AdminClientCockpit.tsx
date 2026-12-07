@@ -1093,11 +1093,16 @@ export default function AdminClientCockpit() {
           />
         </div>
       </details>
+      {(() => {
+        // Contrôle des chiffres des lectures de l'IA (audit C36) : ce qui a été retiré à la génération de cette version.
+        const note = history.find((h) => h.to_status === 'draft_ia' && typeof h.note === 'string' && h.note.includes('Contrôle des chiffres'))?.note as string | undefined;
+        return note ? <p className="mt-3 rounded-md border border-warn/40 bg-warn/[0.07] px-3 py-2 text-xs">{note.slice(note.indexOf('Contrôle des chiffres'))}</p> : null;
+      })()}
       {history.length > 0 && (
         <details className="mt-3 text-xs text-muted-foreground">
           <summary className="cursor-pointer">Historique du workflow ({history.length})</summary>
           <ul className="mt-2 space-y-1">
-            {history.map((h) => <li key={h.id}>{STATUS_LABELS[h.from_status] ?? '—'} → {STATUS_LABELS[h.to_status]} · {new Date(h.created_at).toLocaleString()}</li>)}
+            {history.map((h) => <li key={h.id}>{STATUS_LABELS[h.from_status] ?? '—'} → {STATUS_LABELS[h.to_status]} · {new Date(h.created_at).toLocaleString()}{h.note ? ` · ${h.note}` : ''}</li>)}
           </ul>
         </details>
       )}
