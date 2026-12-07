@@ -82,6 +82,8 @@ export interface ChatPatch {
 
 const fmt = (n: number) => n.toLocaleString("fr-FR", { maximumFractionDigits: 2 });
 const monthFr = (p: string) => new Date(`${p.slice(0, 7)}-01T00:00:00Z`).toLocaleDateString("fr-FR", { month: "long", year: "numeric", timeZone: "UTC" });
+/** « d'octobre 2026 », « d'août 2026 », « de mars 2026 ». */
+const ofMonth = (p: string) => { const m = monthFr(p); return /^[aeiouyàâéèêîôû]/i.test(m) ? `d'${m}` : `de ${m}`; };
 
 /**
  * Propositions à montrer au conseiller, chiffre par chiffre contrôlé. `message` = ce que le conseiller a écrit (message
@@ -107,10 +109,10 @@ export function buildProposal(patch: ChatPatch, message: string, docs: GroundSou
     items.push({ key: `psp:${i}`, kind: "psp_rate", label: `Tarif ${r.psp} : ${fmt(r.pct)} %${r.fixed != null ? ` + ${fmt(r.fixed)} par transaction` : ""}, pour tous les mois`,
       ...check([r.pct, ...(r.fixed != null && r.fixed !== 0 ? [r.fixed] : [])]), data: r });
   for (const [i, a] of (patch.ads_spend ?? []).entries())
-    items.push({ key: `ads:${i}`, kind: "ads_spend", label: `Dépense pub ${a.platform} de ${monthFr(a.period)} : ${fmt(a.amount)}${a.attributed_revenue != null ? ` (valeur attribuée ${fmt(a.attributed_revenue)})` : ""}`,
+    items.push({ key: `ads:${i}`, kind: "ads_spend", label: `Dépense pub ${a.platform} ${ofMonth(a.period)} : ${fmt(a.amount)}${a.attributed_revenue != null ? ` (valeur attribuée ${fmt(a.attributed_revenue)})` : ""}`,
       ...check([a.amount, ...(a.attributed_revenue != null ? [a.attributed_revenue] : [])]), data: a });
   for (const [i, o] of (patch.overrides ?? []).entries())
-    items.push({ key: `value:${i}`, kind: "override", label: `${labelOf(o.id)} de ${monthFr(o.period)} : ${fmt(o.value)}${o.source ? ` (${o.source})` : ""}`, ...check([o.value]), data: o });
+    items.push({ key: `value:${i}`, kind: "override", label: `${labelOf(o.id)} ${ofMonth(o.period)} : ${fmt(o.value)}${o.source ? ` (${o.source})` : ""}`, ...check([o.value]), data: o });
   return items;
 }
 

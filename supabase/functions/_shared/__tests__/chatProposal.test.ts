@@ -35,10 +35,12 @@ describe("proposition à confirmer", () => {
     expect(by["rule:0"].label).toBe("Contrepartie « paypal » rangée en publicité (pub Meta via PayPal), pour tous les mois");
     expect(by["rule:0"].refused).toBeUndefined();
     expect(by["value:0"].found).toBe("ton message");
-    expect(by["value:0"].label.replace(/\s/g, " ")).toBe("CA net de août 2026 : 334 526 (réponse du conseiller)");
+    expect(by["value:0"].label.replace(/\s/g, " ")).toBe("CA net d'août 2026 : 334 526 (réponse du conseiller)");
     expect(by["value:0"].refused).toBeUndefined();
     expect(by["value:1"].refused?.replace(/\s/g, " ")).toMatch(/^chiffre 52 000 introuvable dans ton message et dans les pièces jointes \(releve\.pdf : pièce en PDF ou image/);
     expect(by["psp:0"].found).toBe("ton message");
+    const oct = buildProposal({ overrides: [{ id: "cash_end", value: 12, source: "x", period: "2026-10-01" }, { id: "cash_end", value: 12, source: "x", period: "2026-03-01" }] }, "12", [], label);
+    expect(oct.map((x) => x.label.split(" : ")[0])).toEqual(["Trésorerie de fin de mois d'octobre 2026", "Trésorerie de fin de mois de mars 2026"]);
   });
 
   it("la signature couvre la proposition : une valeur retouchée ou une proposition écartée réactivée ne passe plus", async () => {
