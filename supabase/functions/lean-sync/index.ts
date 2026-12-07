@@ -9,13 +9,14 @@
 
 import { corsHeaders, json } from "../_shared/cors.ts";
 import { requireDossierAccess } from "../_shared/guard.ts";
+import { nightlyGuard } from "../_shared/nightly.ts"; // appel de la synchro de nuit (pg_cron)
 import { bankName } from "../_shared/lean.ts";
 import { leanConfigured, NOT_CONFIGURED, readEntity, requestRefresh } from "../_shared/leanApi.ts";
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
   const body = await req.json().catch(() => ({}));
-  const guard = await requireDossierAccess(req, body.client_id);
+  const guard = (await nightlyGuard(req)) ?? await requireDossierAccess(req, body.client_id);
   if (!guard.ok) return json({ error: guard.error }, guard.status);
   if (!leanConfigured()) return json({ error: NOT_CONFIGURED }, 409);
   const { admin } = guard; const clientId: string = body.client_id;

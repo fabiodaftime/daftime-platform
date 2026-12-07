@@ -12,6 +12,7 @@
 
 import { corsHeaders, json } from "../_shared/cors.ts";
 import { requireDossierAccess } from "../_shared/guard.ts";
+import { nightlyGuard } from "../_shared/nightly.ts"; // appel de la synchro de nuit (pg_cron)
 import { counterparty } from "../_shared/parsers.ts";
 import {
   type AccBalance, type AccTx, qboLedgerRows, uniqueKeys, xeroBankSummaryBalances, xeroBankTransactionRows,
@@ -232,7 +233,7 @@ Deno.serve(async (req) => {
     const client_id: string | undefined = body.client_id; const provider = String(body.provider ?? "");
     if (!READERS[provider]) return json({ error: `provider inconnu : ${provider} (xero, quickbooks ou zoho-books)` }, 400);
     // Équipe dans son périmètre, ou le client sur SON dossier (juste après avoir branché son logiciel).
-    const guard = await requireDossierAccess(req, client_id);
+    const guard = (await nightlyGuard(req)) ?? await requireDossierAccess(req, client_id);
     if (!guard.ok) return json({ error: guard.error }, guard.status);
     const { admin } = guard; adminRef = admin;
     if (!client_id) return json({ error: "client_id requis" }, 400);

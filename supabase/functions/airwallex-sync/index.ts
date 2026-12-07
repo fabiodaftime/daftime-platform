@@ -8,12 +8,13 @@
 
 import { corsHeaders, json } from "../_shared/cors.ts";
 import { requireDossierAccess } from "../_shared/guard.ts";
+import { nightlyGuard } from "../_shared/nightly.ts"; // appel de la synchro de nuit (pg_cron)
 import { AirwallexError, KEY_REFUSED, readAirwallex, REVOKED } from "../_shared/airwallexApi.ts";
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
   const body = await req.json().catch(() => ({}));
-  const guard = await requireDossierAccess(req, body.client_id);
+  const guard = (await nightlyGuard(req)) ?? await requireDossierAccess(req, body.client_id);
   if (!guard.ok) return json({ error: guard.error }, guard.status);
   const { admin } = guard; const clientId: string = body.client_id;
   const { data: conn, error } = await admin.from("src_connections").select("id, client_id, external_account_id, meta, status, sync_cursor")

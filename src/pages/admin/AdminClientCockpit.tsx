@@ -24,6 +24,7 @@ import { applyAuditPatch, type AuditReview } from '../../../supabase/functions/_
 import { RowDecision, hasDecision, type DecisionMeta } from '@/components/generic/RowDecision';
 import { StandardizedTableEditor } from '@/components/generic/StandardizedTableEditor';
 import { DataStepBar, SectorChecklist, StepDot } from '@/components/generic/DataGuide';
+import { SourcesChangedNotice } from '@/components/generic/SourcesChangedNotice';
 import { SourceDocPane, rowRefs } from '@/components/generic/SourceDocViewer';
 import { currentStep, defaultView, monthGuide, monthKinds, monthThread, monthViews, needsCheck, qcVerdict, sectorCoverage, viewOfStep, type DataViewKey, type GuideStep, type ThreadStep } from '../../../supabase/functions/_shared/dataGuide';
 import { StandardizedReview } from '@/components/generic/StandardizedReview';
@@ -1237,6 +1238,9 @@ export default function AdminClientCockpit() {
             <DataStepBar month={periodLabel(period)} views={dataViews} active={dataView} onPick={setDataView}
               after={thread.steps.filter((x) => !DATA_KEYS.includes(x.key))} onOpen={(x) => goStep(x)}
               next={nextStep} onNext={() => nextStep && goStep(nextStep, true)} />
+            {/* Sources connectées relues (synchro de nuit) et modifiées depuis la dernière lecture du mois : la lecture n'est
+                jamais relancée toute seule, l'équipe le voit ici (chantier connecteurs, lot 7). */}
+            <SourcesChangedNotice clientId={id!} period={period} refreshKey={sd?.id ?? null} onRead={() => setDataView('read')} />
 
             {dataView === 'pieces' && (
               <>

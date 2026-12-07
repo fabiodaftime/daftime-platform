@@ -10,6 +10,7 @@
 
 import { corsHeaders, json } from "../_shared/cors.ts";
 import { requireDossierAccess } from "../_shared/guard.ts";
+import { nightlyGuard } from "../_shared/nightly.ts"; // appel de la synchro de nuit (pg_cron)
 import { mergeMonthChecks, pendingMonths } from "../_shared/posFacts.ts";
 import { recalcPosMonths } from "../_shared/posMonths.ts";
 import { clientTimeZone, monthStartLocal, type ZoneClient } from "../_shared/clientZone.ts";
@@ -22,7 +23,7 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
   const t0 = Date.now();
   const body = await req.json().catch(() => ({}));
-  const guard = await requireDossierAccess(req, body.client_id);
+  const guard = (await nightlyGuard(req)) ?? await requireDossierAccess(req, body.client_id);
   if (!guard.ok) return json({ error: guard.error }, guard.status);
   if (!eats365Configured()) return json({ error: "Eats365 n'est pas encore configuré (identifiants de l'appli manquants)." }, 409);
   const { admin } = guard;

@@ -8,6 +8,7 @@
 
 import { corsHeaders, json } from "../_shared/cors.ts";
 import { requireDossierAccess } from "../_shared/guard.ts";
+import { nightlyGuard } from "../_shared/nightly.ts"; // appel de la synchro de nuit (pg_cron)
 import { monthFactors } from "../_shared/fx.ts";
 import { clientTimeZone } from "../_shared/clientZone.ts";
 import { fetchRetry } from "../_shared/httpRetry.ts";
@@ -39,7 +40,7 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
   let connId: string | null = null;
   const body = await req.json().catch(() => ({}));
-  const guard = await requireDossierAccess(req, body.client_id);
+  const guard = (await nightlyGuard(req)) ?? await requireDossierAccess(req, body.client_id);
   if (!guard.ok) return json({ error: guard.error }, guard.status);
   const { admin } = guard;
   const client_id: string = body.client_id;

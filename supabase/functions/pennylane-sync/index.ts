@@ -8,6 +8,7 @@
 
 import { corsHeaders, json } from "../_shared/cors.ts";
 import { forbidClient, requireStaff } from "../_shared/guard.ts";
+import { isNightly, nightlyGuard } from "../_shared/nightly.ts"; // appel de la synchro de nuit (pg_cron)
 import { counterparty } from "../_shared/parsers.ts";
 import { mergeBankAnchors, replaceBankTransactions, type BankRow } from "../_shared/connectorWrites.ts";
 import { clientTimeZone, monthStartLocal, type ZoneClient } from "../_shared/clientZone.ts";
@@ -26,13 +27,13 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
   let connId: string | null = null; let adminRef: any = null;
   try {
-    const guard = await requireStaff(req);
+    const guard = (await nightlyGuard(req)) ?? await requireStaff(req);
     if (!guard.ok) return json({ error: guard.error }, guard.status);
     const { admin } = guard; adminRef = admin;
     const body = await req.json().catch(() => ({}));
     const client_id: string | undefined = body.client_id;
     if (!client_id) return json({ error: "client_id requis" }, 400);
-    const forbidden = await forbidClient(guard, client_id); if (forbidden) return forbidden;
+    const forbidden = isNightly(guard) ? null : await forbidClient(guard, client_id); if (forbidden) return forbidden;
     // Fenêtre en mois LOCAUX du dossier (13 mois d'historique + le mois en cours).
     const now = new Date();
     const { data: zc } = await admin.from("clients").select("currency, location, timezone").eq("id", client_id).maybeSingle();
