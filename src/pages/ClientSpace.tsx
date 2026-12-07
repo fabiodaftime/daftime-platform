@@ -267,7 +267,11 @@ export default function ClientSpace() {
   const location = useLocation();
 
   // ?tab=connexions : retour d'une connexion faite hors de la page (caisse Foodics).
-  const [tab, setTab] = useState<TabKey>(() => (new URLSearchParams(window.location.search).get('tab') === 'connexions' ? 'connexions' : 'accueil'));
+  // ?tab=dashboard : lien de l'e-mail « ton rapport est prêt » (phase 67).
+  const [tab, setTab] = useState<TabKey>(() => {
+    const q = new URLSearchParams(window.location.search).get('tab');
+    return q === 'connexions' || q === 'dashboard' ? q : 'accueil';
+  });
   const [client, setClient] = useState<any>(null);
   const [clientMissing, setClientMissing] = useState(false);
   const [period, setPeriod] = useState(currentPeriod());
