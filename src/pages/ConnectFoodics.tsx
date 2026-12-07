@@ -26,10 +26,11 @@ export default function ConnectFoodics({ callback = false }: { callback?: boolea
 
   const backTo = (clientId: string) => isStaff ? `/admin/clients/${clientId}?tab=sources` : `/client/${clientId}?tab=connexions`;
 
-  // Adresse d'installation : dossiers accessibles (le RLS ne renvoie que ceux de l'utilisateur).
+  // Adresse d'installation : dossiers ouverts à l'utilisateur (client_dossiers, phase 68 : le client ne lit plus la
+  // table des dossiers directement).
   useEffect(() => {
     if (callback) return;
-    supabase.from('clients').select('id, name').order('name').then(({ data }) => setDossiers((data ?? []) as Dossier[]));
+    supabase.rpc('client_dossiers' as never).then(({ data }) => setDossiers(((data as unknown as Dossier[] | null) ?? [])));
   }, [callback]);
 
   // Retour de Foodics : échange du code, première lecture, retour au dossier.
