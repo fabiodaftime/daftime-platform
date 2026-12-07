@@ -52,7 +52,6 @@ import { brandIsSet, fullSiteUrl, sameSite, siteFollowUp, type SiteSide } from '
 import { invokeFn, currentPeriod, shiftPeriod, periodLabel, periodFromParam, productionPeriod, DASHBOARD_STATUSES, STATUS_LABELS, logActivity, deleteClient } from '@/lib/genericApi';
 import { CLIENT_CATEGORIES } from '@/lib/staff';
 import { extractTextFromFile } from '@/lib/extractText';
-import { otherPublished } from '../../../supabase/functions/_shared/publishedReport';
 
 const BUCKET = 'client-files';
 // Période couverte par un fichier : « 31/07 → 20/08/26 » ou « janv. → août 2026 » pour les exports mensuels.
@@ -715,26 +714,15 @@ export default function AdminClientCockpit() {
     if (dash.status === 'publie' && to !== 'publie' && !window.confirm('Retirer ce rapport de l\'espace client ? Le client ne verra plus de rapport pour ce mois tant qu\'il n\'est pas republié.')) return;
     return changeStatusNow(to);
   };
-  // Les autres versions publiées du mois passent en « validé » : une seule version publiée par mois, et dépublier la
-  // version courante ne fait pas réapparaître une ancienne version chez le client.
-  const retireOthers = async (keepId: string | null, note: string) => {
-    const { data: rows, error } = await supabase.from('dashboards' as any).select('id, status').eq('client_id', id).eq('period', period).eq('status', 'publie');
-    if (error) throw error;
-    const others = otherPublished((rows as any[]) ?? [], keepId);
-    if (!others.length) return;
-    const down = await supabase.from('dashboards' as any).update({ status: 'valide' }).in('id', others.map((o) => o.id));
-    if (down.error) throw down.error;
-    const hist = await supabase.from('dashboard_status_history' as any).insert(others.map((o) => ({ dashboard_id: o.id, from_status: 'publie', to_status: 'valide', changed_by: user?.id ?? null, note })));
-    if (hist.error) console.warn('dashboard_status_history', hist.error);
+  // Publier, dépublier, changer le statut : un seul geste côté serveur (fonction set_dashboard_status). Elle vérifie
+  // l'accès au dossier, retire l'ancienne version publiée du mois (une seule version publiée par mois, garantie par la
+  // base : dépublier ne fait pas réapparaître une ancienne version) et tient l'historique, dans la même transaction.
+  const setStatusOnServer = async (dashboardId: string, to: string, note?: string) => {
+    const { error } = await supabase.rpc('set_dashboard_status' as any, { _dashboard_id: dashboardId, _status: to, _note: note ?? null } as any);
+    if (error) throw new Error(error.message);
   };
   const changeStatusNow = (to: string) => run('status', async () => {
-    // Supabase ne lève pas d'exception : sans ces contrôles, un refus (droits) affichait quand même « terminé ».
-    const up = await supabase.from('dashboards' as any).update({ status: to }).eq('id', dash.id);
-    if (up.error) throw up.error;
-    const hist = await supabase.from('dashboard_status_history' as any).insert({ dashboard_id: dash.id, from_status: dash.status, to_status: to, changed_by: user?.id ?? null });
-    if (hist.error) console.warn('dashboard_status_history', hist.error);
-    if (to === 'publie') await retireOthers(dash.id, `Remplacée par la version ${dash.version}`);
-    else if (dash.status === 'publie') await retireOthers(dash.id, `Retirée de l'espace client avec la version ${dash.version}`);
+    await setStatusOnServer(dash.id, to);
     if (to === 'publie') await logActivity(id!, 'dashboard_published', { entity_type: 'dashboard', entity_id: dash.id });
     await loadDashboard();
   });
@@ -743,7 +731,7 @@ export default function AdminClientCockpit() {
   const withdrawLive = () => {
     if (!olderLive) return;
     if (!window.confirm(`Retirer la version ${olderLive.version} de l'espace client ? Le client ne verra plus de rapport pour ce mois tant que la nouvelle version n'est pas publiée.`)) return;
-    return run('status', async () => { await retireOthers(null, 'Retirée de l\'espace client'); await loadDashboard(); });
+    return run('status', async () => { await setStatusOnServer(olderLive.id, 'valide', 'Retirée de l\'espace client'); await loadDashboard(); });
   };
 
   // Consignes de l'équipe (reprises chaque mois) : édition directe. Les retours relevés dans les calls vivent dans l'onglet Calls.
