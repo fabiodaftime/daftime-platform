@@ -12,11 +12,10 @@ Elle tourne sur chaque PR vers `main` et à chaque fusion.
 | `npm test` | oui | Tests du moteur (`supabase/functions/_shared`) et de l’interface (`src/`) |
 | `npm run build` | oui | L'application et les landings se construisent |
 | Lint | non | Avertissement avec le nombre d'erreurs (≈ 800 anciennes) |
-| Anciens tableaux | non | `validate:ytd`, `audit:coherence` et les tests de `src/components/dashboard/**` (Digit, PC Group…) ; un échec devient un avertissement |
 
 Règle : **la CI ne passe au rouge que pour une vraie régression.** Un test qui échoue au hasard est un défaut à corriger, pas à ignorer.
 
-- Les tests des anciens tableaux sont exclus de `npm test` par `vitest.config.ts`. Pour les rejouer seuls : `ANCIENS_TABLEAUX=1 npx vitest run`.
+- Les anciens tableaux sur mesure (Digit, PC Group…), leurs outils et leurs contrôles (`validate:ytd`, `audit:coherence`) ont été retirés du dépôt le 7 déc. 2026 (chantier « ménage ») : ils n'étaient plus servis depuis la PR #119.
 - Le lint redeviendra bloquant quand son compte d'erreurs sera tombé à zéro.
 
 ## 2. Le déploiement des edge functions (`.github/workflows/edge-functions.yml`)

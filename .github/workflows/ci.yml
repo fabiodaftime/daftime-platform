@@ -1,8 +1,8 @@
 name: CI
 
 # Portes bloquantes : les tests (moteur et interface) puis le build. Elles ne passent au rouge que pour une vraie
-# régression. Le lint et les anciens tableaux sur mesure (Digit, PC Group…) sont suivis à part, sans bloquer :
-# leurs écarts connus apparaissent en avertissements dans le résumé de l'exécution.
+# régression. Le lint est suivi à part, sans bloquer : ses écarts connus apparaissent en avertissement dans le résumé
+# de l'exécution.
 on:
   push:
     branches: [main]
@@ -32,8 +32,7 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      # 🚦 Tests du moteur (supabase/functions/_shared, cas restauration compris) et de l'interface (src/),
-      # hors anciens tableaux (exclus par vitest.config.ts).
+      # 🚦 Tests du moteur (supabase/functions/_shared, cas restauration compris) et de l'interface (src/).
       - name: Tests (moteur et interface)
         run: npm test
 
@@ -56,37 +55,3 @@ jobs:
             echo "### Lint (non bloquant)" >> "$GITHUB_STEP_SUMMARY"
             echo "${summary:-le lint signale des erreurs}" >> "$GITHUB_STEP_SUMMARY"
           fi
-
-  anciens-tableaux:
-    name: Anciens tableaux (non bloquant)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-          cache: 'npm'
-      - run: npm ci
-      # Contrôles des anciens tableaux sur mesure, suivis sans bloquer : chaque échec devient un avertissement.
-      - name: Contrôles Digit, PC Group (cumuls, cohérence, tests)
-        run: |
-          set +e
-          # Échecs connus : signalés en avertissements, sans annotations rouges sur la PR.
-          echo "::remove-matcher owner=tsc::"
-          echo "::remove-matcher owner=eslint-stylish::"
-          echo "::remove-matcher owner=eslint-compact::"
-          echo "### Anciens tableaux (non bloquant)" >> "$GITHUB_STEP_SUMMARY"
-          run() {
-            label="$1"; shift
-            if "$@" > out.txt 2>&1; then
-              echo "- ✅ $label" >> "$GITHUB_STEP_SUMMARY"
-            else
-              tail -n 30 out.txt
-              echo "- ⚠️ $label : en échec" >> "$GITHUB_STEP_SUMMARY"
-              echo "::warning title=Anciens tableaux (non bloquant)::$label en échec — voir le journal de cette étape."
-            fi
-          }
-          run "Cumuls Digit (validate:ytd)" npm run validate:ytd
-          run "Cohérence Digit et PC Group (audit:coherence)" npm run audit:coherence
-          run "Tests des anciens tableaux" env ANCIENS_TABLEAUX=1 npx vitest run --reporter=default
-          exit 0
