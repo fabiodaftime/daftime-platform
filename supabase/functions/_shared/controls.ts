@@ -5,6 +5,7 @@
 
 import type { ParsedExtract } from "./parsers.ts";
 import { sectorOf } from "./sector.ts";
+import { isNotMonthlyCost, type PnlAccount } from "./accountingPnl.ts";
 
 export type ControlStatus = "ok" | "ecart" | "non_controlable";
 export interface Control { id: string; label: string; status: ControlStatus; detail: string; action?: string }
@@ -38,6 +39,18 @@ function caSourcesOf(docs: ParsedExtract[]): CaSource[] {
   return add.length ? [...add.map((e) => mk(e, true)), ...ex.map((e) => mk(e, false))] : ex.map((e, i) => mk(e, i === 0));
 }
 
+// Lignes du catalogue qui ne sont pas des charges d'exploitation du mois : produits, amortissements, résultat
+// financier, impôt, variation de stock (déjà dans le coût des ventes de la comptabilité).
+const NOT_AN_OPERATING_COST = new Set(["ca", "gross_sales", "gross_billings", "media_buying", "dividends", "management_fees", "other_revenue",
+  "da", "financial_result", "fin_result", "taxes", "stock_variation"]);
+/** Postes de charges du secteur, à comparer au compte de résultat de la comptabilité. Restauration : la section
+ *  « coûts ». Ailleurs : les lignes saisies du compte de résultat, hors produits et hors postes sous l'exploitation. */
+export function costKeysOf(lines: { id: string; label?: string; section: string; formula?: string }[]): string[] {
+  const input = lines.filter((l) => !l.formula && !/^dont\b/i.test(l.label ?? ""));
+  const couts = input.filter((l) => l.section === "couts");
+  return (couts.length ? couts : input.filter((l) => l.section === "pnl" && !NOT_AN_OPERATING_COST.has(l.id))).map((l) => l.id);
+}
+
 export function crossSourceControls(v: V, kept: ParsedExtract[], currency: string, opts: CrossOpts = {}): Control[] {
   const money = (x: number) => { try { return new Intl.NumberFormat("fr-FR", { style: "currency", currency, maximumFractionDigits: 0 }).format(x); } catch { return `${Math.round(x).toLocaleString("fr-FR")} ${currency}`; } };
   const gapPct = (x: number, ref: number) => { const d = (x / ref - 1) * 100; return `${d >= 0 ? "+" : "−"}${Math.abs(d).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} %`; };
@@ -61,27 +74,38 @@ export function crossSourceControls(v: V, kept: ParsedExtract[], currency: strin
       ...(ok ? {} : { action: "Les sources ne donnent pas le même CA : ventes non saisies ou saisies en retard dans la comptabilité, taxes ou service charge comptés d'un côté seulement, remises, journée manquante en caisse. Tranche dans Données, vue Vérifier." }) });
   }
 
-  // 2) Charges du mois : ce que la lecture a retenu (pièces, banque) face au compte de résultat de la comptabilité.
+  // 2) Charges du mois : ce que la lecture a retenu (pièces, banque classée) face au compte de résultat de la
+  //    comptabilité, avec les décaissements en banque en repère. Tous secteurs : dès qu'une comptabilité est connectée.
   const costKeys = opts.costKeys ?? [];
   const accCogs = auxOf(kept, "accCogs"), accOpex = auxOf(kept, "accOpex");
   if (costKeys.length && (accCogs != null || accOpex != null)) {
-    const acc = (accCogs ?? 0) + (accOpex ?? 0);
+    // Amortissements, provisions et change : dans la comptabilité, jamais dans les charges lues. Retirés du total comparé.
+    const accounts = (kept.find((e) => e.aux?.accounting && Array.isArray(e.aux?.accounts))?.aux?.accounts ?? []) as PnlAccount[];
+    const aside = accounts.filter((a) => (a.section === "cogs" || a.section === "opex") && isNotMonthlyCost(a.name)).reduce((t, a) => t + a.amount, 0);
+    const acc = (accCogs ?? 0) + (accOpex ?? 0) - aside;
+    const asideTxt = aside > 0 ? ` hors amortissements et provisions (${money(aside)})` : "";
     const read = costKeys.map((k) => num(v[k])).filter((x): x is number => x != null);
     const total = read.reduce((a, b) => a + b, 0);
+    // Banque : tout ce qui est sorti du compte ce mois, toutes natures confondues (taxes, stock, emprunts compris) :
+    // un repère, jamais un total de charges. La part encore à qualifier dit d'où peut venir un écart.
+    const debits = auxOf(kept, "totalDebits"), unq = auxOf(kept, "unqualifiedTotal") ?? 0;
+    const bank = debits != null && debits > 0 ? ` · décaissements en banque ${money(debits)}, toutes natures confondues${unq > 0 ? ` (dont ${money(unq)} à qualifier)` : ""}` : "";
+    const classify = unq > 0 ? `${money(unq)} de débits bancaires ne sont pas encore classés : classe-les (Contreparties)` : "";
     if (!read.length || acc <= 0) out.push({ id: "acc_costs", label: "Charges : lecture vs comptabilité", status: "non_controlable",
-      detail: acc <= 0 ? "La comptabilité n'a aucune charge ce mois." : `La comptabilité compte ${money(acc)} de charges ; aucune charge lue dans le mois.`,
-      action: acc <= 0 ? "Vérifie que la comptabilité du mois est tenue." : "Classe les débits bancaires du mois (Contreparties) ou dépose les factures fournisseurs." });
+      detail: acc <= 0 ? `La comptabilité n'a aucune charge ce mois${bank}.` : `La comptabilité compte ${money(acc)} de charges${asideTxt} ; aucune charge lue dans le mois${bank}.`,
+      action: acc <= 0 ? "Vérifie que la comptabilité du mois est tenue." : classify ? `${classify} ou dépose les factures fournisseurs.` : "Classe les débits bancaires du mois (Contreparties) ou dépose les factures fournisseurs." });
     // Charges reprises de la comptabilité faute d'autre source : les comparer à la comptabilité ne prouve rien.
     else if ((opts.costsFromAccounting ?? 0) >= total * 0.95) out.push({ id: "acc_costs", label: "Charges : lecture vs comptabilité", status: "non_controlable",
-      detail: `Les charges retenues (${money(total)}) viennent de la comptabilité elle-même : aucune autre source ne les recoupe ce mois.`,
+      detail: `Les charges retenues (${money(total)}) viennent de la comptabilité elle-même : aucune autre source ne les recoupe ce mois${bank}.`,
       action: "Classe les débits bancaires du mois (Contreparties) ou dépose le journal de paie et les factures fournisseurs : la comptabilité sera alors comparée à une source indépendante." });
     else {
       const ok = Math.abs(total / acc - 1) <= 0.1;
       const part = opts.costsFromAccounting ? `, dont ${money(opts.costsFromAccounting)} repris de la comptabilité faute d'autre source` : "";
+      const lower = "Des charges de la comptabilité ne sont pas dans la lecture : débits non classés, factures non déposées, charges payées un autre mois.";
       out.push({ id: "acc_costs", label: "Charges : lecture vs comptabilité", status: ok ? "ok" : "ecart",
-        detail: `Charges retenues ${money(total)}${part} vs ${money(acc)} dans la comptabilité (${gapPct(total, acc)})${accCogs != null && accOpex != null ? ` : coût des ventes ${money(accCogs)}, charges d'exploitation ${money(accOpex)}` : ""}.`,
+        detail: `Charges retenues ${money(total)}${part} vs ${money(acc)} dans la comptabilité${asideTxt} (${gapPct(total, acc)})${accCogs != null && accOpex != null ? ` : coût des ventes ${money(accCogs)}, charges d'exploitation ${money(accOpex)}` : ""}${bank}.`,
         ...(ok ? {} : { action: total < acc
-          ? "Des charges de la comptabilité ne sont pas dans la lecture : débits non classés, factures non déposées, charges sans décaissement (amortissements, provisions)."
+          ? (classify ? `${classify}, ils couvrent ${unq >= (acc - total) * 0.8 ? "l'essentiel" : "une partie"} de l'écart (${money(acc - total)}). ${lower}` : lower)
           : "La lecture compte plus de charges que la comptabilité : écritures pas encore saisies, achat d'immobilisation ou remboursement d'emprunt classé en charge, pièce en double." }) });
     }
   }
