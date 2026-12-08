@@ -2,6 +2,7 @@
 // et le banc de rendu local : sections du mois (+ variations), historique, indicateurs, cibles,
 // répartitions composites, pont d'écarts, 3 points du mois, trésorerie à 13 semaines.
 
+import type { BenchOverride } from "./benchmarks.ts";
 import type { Breakdown, Metric } from "./dashboardRender.ts";
 import { averageBase, flatValues, marginBridge, type Bridge } from "./marginBridge.ts";
 import { selectMonthPoints, type MonthPoint } from "./monthPoints.ts";
@@ -35,6 +36,8 @@ export interface ReportInput {
   history: { period: string; data: unknown }[];     // mois précédents (tous ordres)
   objectives?: Record<string, number>;
   customRatios?: unknown;                           // ratios du dossier (fiche de contexte, `custom_ratios`)
+  pct?: number;                                     // seuil du dossier en % du CA (materiality.ts) : dérive citée dans les 3 points
+  benchmarks?: Record<string, BenchOverride>;        // repères ajustés du dossier (clients.benchmarks) : prime cost des 3 points
 }
 export interface ReportData {
   sector: Sector;
@@ -75,9 +78,9 @@ export function prepareReport(inp: ReportInput): ReportData {
   // Signaux e-commerce pour le 3e point (retours, canaux, stock) + mois précédent (tendance du coût d'acquisition).
   // Restaurant : ses propres règles (résultat et prime cost, point mort en couverts par jour, dérives).
   const prevOrNull = Object.keys(prevMap).length ? prevMap : null;
-  const pointFacts = resto ? selectRestaurantPoints(curMap, mainBridge, currency, cashForecast, { prev: prevOrNull })
+  const pointFacts = resto ? selectRestaurantPoints(curMap, mainBridge, currency, cashForecast, { prev: prevOrNull, pct: inp.pct, benchmarks: inp.benchmarks })
     : selectMonthPoints(curMap, mainBridge, currency, undefined, cashForecast,
-      { prev: prevOrNull, breakdowns: (inp.sdData as { breakdowns?: Record<string, Bk> })?.breakdowns ?? null });
+      { prev: prevOrNull, breakdowns: (inp.sdData as { breakdowns?: Record<string, Bk> })?.breakdowns ?? null, pct: inp.pct });
 
   let breakdowns = (inp.sdData as { breakdowns?: Record<string, Bk> })?.breakdowns
     ? JSON.parse(JSON.stringify((inp.sdData as { breakdowns: Record<string, Bk> }).breakdowns)) as Record<string, Bk> : undefined;

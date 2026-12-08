@@ -9,6 +9,7 @@
 
 import { outlookLead } from "./cashEvents.ts";
 import type { Bridge } from "./marginBridge.ts";
+import { pointThreshold } from "./materiality.ts";
 
 export type PointKey = "gagne" | "acquisition" | "tresorerie" | "derive" | "croissance" | "retours" | "canal" | "stock"
   // Restauration (restaurant.ts) :
@@ -18,7 +19,8 @@ export interface MonthPoint { key: PointKey; tone: "good" | "warn" | "info"; tex
 type V = Record<string, number | undefined>;
 type Row = { label: string; value: number; values?: Record<string, number> };
 type Bk = Record<string, { label?: string; rows: Row[] }>;
-export interface PointsExtra { prev?: V | null; breakdowns?: Bk | null }
+/** pct : seuil du dossier (% du CA, materiality.ts) ; la dérive citée dans les 3 points s'y rapporte. */
+export interface PointsExtra { prev?: V | null; breakdowns?: Bk | null; pct?: number }
 const LEVEL_FR = { cm1: "marge produit", cm2: "marge après opérations", cm3: "marge après pub" } as const;
 
 export function selectMonthPoints(v: V, bridge: Bridge | null, currency = "EUR", baseLabel?: string,
@@ -154,7 +156,7 @@ export function selectMonthPoints(v: V, bridge: Bridge | null, currency = "EUR",
   }
   // Dérive la plus coûteuse du pont d'écarts (hors volume), si elle n'est pas déjà citée au point 1.
   const drift = bridge?.effects.filter((e) => e.value < 0 && e.key !== "volume" && !(out[0]?.text.includes(e.label.toLowerCase()))).sort((a, b) => a.value - b.value)[0];
-  if (drift && Math.abs(drift.value) >= Math.max(500, Math.abs(n("ca") ?? 0) * 0.005))
+  if (drift && Math.abs(drift.value) >= pointThreshold(n("ca"), extra.pct)) // moitié du seuil du dossier (C35)
     cand.push({ impact: -drift.value, point: { key: "derive", tone: "warn", text: `À regarder : ${drift.label.toLowerCase()} te coûte ${eur(-drift.value)} de marge vs ${baseLabel ?? bridge!.base}.` } });
 
   const pick = cand.sort((a, b) => b.impact - a.impact)[0];

@@ -15,6 +15,7 @@ import type { CatalogLine } from "./templates.ts";
 import type { DocKind } from "./docKinds.ts";
 import type { FileExtract } from "./reconcile.ts";
 import { convert } from "./fx.ts";
+import { FLOOR, roundingTol } from "./materiality.ts"; // arrondi : une unité de la devise du dossier (C35)
 
 // Modes de paiement d'un rapport de caisse qui n'est pas un tableau (PDF, photo du Z) : repères lus par l'IA en plus
 // des postes (identifiants « _… »), retirés des pièces avant l'arbitrage. Le détail par jour, quand il existe, prime.
@@ -89,7 +90,7 @@ function byAmount(rows: { day: string; net: number }[], pool: Credit[], used: Se
   const out: Credit[] = [];
   const take = (day: string, net: number) => {
     if (!(net > 0)) return false;
-    const c = pool.find((x) => !used.has(x) && Math.abs(x.amount - net) <= Math.max(1, net * 0.002) && Math.abs(Date.parse(x.date) - Date.parse(day)) <= 3 * 86400000);
+    const c = pool.find((x) => !used.has(x) && Math.abs(x.amount - net) <= roundingTol(net, 0.002) && Math.abs(Date.parse(x.date) - Date.parse(day)) <= 3 * 86400000);
     if (c) { used.add(c); out.push(c); }
     return !!c;
   };
@@ -143,11 +144,11 @@ export function salesAudit(inp: SalesAuditInput): { controls: Control[]; notCove
         actions.push("Une journée manque ou figure deux fois dans le détail, ou le rapport du mois ne couvre pas la même période : compare les deux pièces dans Données, vue Vérifier."); }
     }
     const foot = days.filter((d) => d.gross != null && d.net != null && (d.discounts != null || d.comps != null));
-    const badFoot = foot.filter((d) => Math.abs(d.gross! - (d.discounts ?? 0) - (d.comps ?? 0) - d.net!) > 1);
+    const badFoot = foot.filter((d) => Math.abs(d.gross! - (d.discounts ?? 0) - (d.comps ?? 0) - d.net!) > FLOOR);
     if (foot.length) { if (badFoot.length) { issues.push(`Brut − remises − offerts ne donne pas le net le ${list(badFoot.map((d) => d.date))}${off(badFoot.map((d) => d.gross! - (d.discounts ?? 0) - (d.comps ?? 0) - d.net!))}`); actions.push("Une ligne de la caisse (remise, offert, annulation, pourboire) n'est pas dans l'export : demande le rapport de ces jours."); } else parts.push("brut − remises − offerts = net chaque jour"); }
-    const fam = days.filter((d) => d.food != null && d.beverage != null && d.net != null), badFam = fam.filter((d) => Math.abs(d.food! + d.beverage! - d.net!) > 1);
+    const fam = days.filter((d) => d.food != null && d.beverage != null && d.net != null), badFam = fam.filter((d) => Math.abs(d.food! + d.beverage! - d.net!) > FLOOR);
     if (fam.length) { if (badFam.length) { issues.push(`Nourriture + boissons ne donne pas le net le ${list(badFam.map((d) => d.date))}${off(badFam.map((d) => d.food! + d.beverage! - d.net!))}`); actions.push("Une famille d'articles (tabac, boutique, divers) n'est classée ni en nourriture ni en boissons."); } else parts.push("nourriture + boissons = net"); }
-    const ch = days.filter((d) => d.dinein != null && d.net != null), badCh = ch.filter((d) => Math.abs(d.dinein! + (d.takeaway ?? 0) + dayDelivery(d) - d.net!) > 1);
+    const ch = days.filter((d) => d.dinein != null && d.net != null), badCh = ch.filter((d) => Math.abs(d.dinein! + (d.takeaway ?? 0) + dayDelivery(d) - d.net!) > FLOOR);
     if (ch.length) { if (badCh.length) { issues.push(`Sur place + à emporter + livraison ne donne pas le net le ${list(badCh.map((d) => d.date))}${off(badCh.map((d) => d.dinein! + (d.takeaway ?? 0) + dayDelivery(d) - d.net!))}`); actions.push("Un canal de vente manque dans l'export de la caisse."); } else parts.push("sur place + à emporter + livraison = net"); }
     // Service charge : taux réel du mois (sur les ventes en salle), face au taux de l'établissement.
     const sc = days.filter((d) => d.service != null && (d.dinein ?? d.net) != null);
@@ -185,7 +186,7 @@ export function salesAudit(inp: SalesAuditInput): { controls: Control[]; notCove
     const issues: string[] = [], actions: string[] = [];
     // Jour par jour aussi : deux erreurs de sens contraire s'annulent sur le mois, pas sur la journée.
     const off = withT.map((d) => ({ date: d.date, g: Math.round((cashOf(d) + elecOf(d) - (dayTotal(d)! - dayDelivery(d))) * 100) / 100, base: dayTotal(d)! }))
-      .filter((x) => Math.abs(x.g) > Math.max(1, x.base * 0.005)).sort((x, y) => Math.abs(y.g) - Math.abs(x.g));
+      .filter((x) => Math.abs(x.g) > roundingTol(x.base, 0.005)).sort((x, y) => Math.abs(y.g) - Math.abs(x.g));
     const offAbs = sum(off.map((x) => Math.abs(x.g)));
     const short = "Un mode de paiement manque dans le rapport (bons, virements, compte client, acomptes), ou des ventes restent impayées.";
     const over = "Des encaissements ne correspondent à aucune vente : acomptes, bons cadeaux vendus, pourboires passés par la caisse.";
@@ -210,7 +211,7 @@ export function salesAudit(inp: SalesAuditInput): { controls: Control[]; notCove
       if (agrees(posElec, G, 0.005, t)) parts.push(`la caisse compte la même chose (${money(posElec)})`);
       else {
         const byDay = new Map<string, number>(); for (const r of sold) byDay.set(r.date, (byDay.get(r.date) ?? 0) + r.gross);
-        const bad = withT.filter((d) => Math.abs(elecOf(d) - (byDay.get(d.date) ?? 0)) > Math.max(1, elecOf(d) * 0.005)).map((d) => d.date);
+        const bad = withT.filter((d) => Math.abs(elecOf(d) - (byDay.get(d.date) ?? 0)) > roundingTol(elecOf(d), 0.005)).map((d) => d.date);
         gap += posElec - G;
         issues.push(`La caisse compte ${money(posElec)} de paiements par carte, le terminal ${money(G)} (${signed(posElec - G)})${bad.length ? `, surtout le ${list(bad, 3)}` : ""}`);
         actions.push("Paiement saisi en caisse sous le mauvais mode, encaissement passé sur le terminal sans passer par la caisse, ou second terminal absent des pièces.");
@@ -255,7 +256,7 @@ export function salesAudit(inp: SalesAuditInput): { controls: Control[]; notCove
           actions.push(B < want ? "Un versement du terminal manque en banque : retenue de l'acquéreur, litige, ou compte de réception absent des relevés." : "Versement en trop : remboursement d'un litige, autre terminal, ou encaissement classé à tort comme versement du terminal."); }
       } else {
         const extra = B - due, room = Math.max(transit * 3, (G / Math.max(new Set(sold.map((r) => r.date)).size, 1)) * 5);
-        if (extra >= -Math.max(due * 0.005, 1) && extra <= room) parts.push(`versements en banque ${money(B)}${extra > 1 ? `, dont ${money(extra)} de ventes du mois précédent (à confirmer avec le relevé du terminal du mois précédent)` : ""}${tail}`);
+        if (extra >= -roundingTol(due, 0.005) && extra <= room) parts.push(`versements en banque ${money(B)}${extra > FLOOR ? `, dont ${money(extra)} de ventes du mois précédent (à confirmer avec le relevé du terminal du mois précédent)` : ""}${tail}`);
         else { gap += extra; issues.push(`Versements du terminal en banque ${money(B)} pour ${money(due)} attendus sur les ventes du mois : ${signed(extra)}`);
           actions.push(extra < 0 ? "Un versement du terminal manque en banque : retenue de l'acquéreur, litige, ou compte de réception absent des relevés." : "Versements bien au-dessus des ventes du mois : autre terminal, ou encaissement classé à tort comme versement du terminal."); }
       }
@@ -274,14 +275,14 @@ export function salesAudit(inp: SalesAuditInput): { controls: Control[]; notCove
     const nDays = new Set(withT.map((d) => d.date)).size, week = posCash * (nDays ? Math.min(1, 7 / nDays) : 7 / 30);
     carry.cashOnHand = onHand;
     const parts = [`Ventes en espèces ${money(posCash)}`, `dépôts d'espèces en banque ${money(dep)}`], issues: string[] = [], actions: string[] = [];
-    if (open != null && Math.abs(open) >= 1) parts.push(open > 0 ? `${money(open)} d'espèces du mois précédent restaient à déposer` : `${money(-open)} déjà déposés en avance le mois précédent`);
+    if (open != null && Math.abs(open) >= FLOOR) parts.push(open > 0 ? `${money(open)} d'espèces du mois précédent restaient à déposer` : `${money(-open)} déjà déposés en avance le mois précédent`);
     if (onHand > Math.max(week * 1.5, t?.trivial ?? 0)) {
       issues.push(`${money(onHand)} d'espèces vendues ne sont pas déposées en banque à la fin du mois, soit plus d'une semaine de ventes en espèces`);
       actions.push("Fonds de caisse qui grossit, dépenses payées en espèces (à justifier une par une), ou dépôts en retard : demande le journal de caisse.");
     } else if (onHand < -Math.max(week, t?.trivial ?? 0)) {
       issues.push(`Les dépôts d'espèces dépassent de ${money(-onHand)} les espèces vendues`);
       actions.push("Apport de l'exploitant, espèces d'une autre activité, ou ventes en espèces non saisies en caisse : fais justifier l'origine des dépôts.");
-    } else parts.push(onHand >= 1 ? `${money(onHand)} restent à déposer à la fin du mois` : onHand <= -1 ? `${money(-onHand)} déposés en plus des ventes (fonds de caisse du début de période)` : "tout est déposé");
+    } else parts.push(onHand >= FLOOR ? `${money(onHand)} restent à déposer à la fin du mois` : onHand <= -FLOOR ? `${money(-onHand)} déposés en plus des ventes (fonds de caisse du début de période)` : "tout est déposé");
     emit("sales_cash", "Espèces : ventes vs dépôts en banque", ASSERT.real, parts, issues, actions, onHand);
   }
 

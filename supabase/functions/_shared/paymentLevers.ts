@@ -5,6 +5,7 @@
 // Scénario : la projection à 13 semaines avec ces délais obtenus (le flux décalé ne sort pas pendant 30 jours).
 
 import type { CashForecast } from "./cashForecast.ts";
+import { FLOOR } from "./materiality.ts";
 
 // Clés par défaut (sans carte des flux) ; avec une carte publiée : « carte_<n> », un levier par poste de la carte.
 export type LeverKey = "ads_paypal" | "stock" | "logistics" | `carte_${number}`;
@@ -25,7 +26,9 @@ const LEVER_DAYS = 30;
 
 // excludeCounterparties : sorties ponctuelles à confirmer (ex. virement exceptionnel classé « logistique ») — pas un flux récurrent.
 // defs : leviers décrits par la carte des flux (flowRules.leverDefsFromMap) ; à défaut, les 3 postes par défaut.
-export function paymentLevers(debits: ClassifiedDebit[], period: string, excludeCounterparties: string[] = [], defs?: LeverDef[] | null): PaymentLevers | null {
+// minMonthly : montant mensuel à partir duquel un poste vaut d'être négocié — le seuil du dossier (materiality.ts), jamais
+// un plancher fixe en devise (1 000 dirhams ne valent pas 1 000 euros : audit C35).
+export function paymentLevers(debits: ClassifiedDebit[], period: string, excludeCounterparties: string[] = [], defs?: LeverDef[] | null, minMonthly?: number | null): PaymentLevers | null {
   const ym = period.slice(0, 7);
   const ex = new Set(excludeCounterparties.map((x) => x.toLowerCase().trim()));
   const month = debits.filter((d) => d.tx_date.slice(0, 7) === ym && d.amount < 0 && !ex.has(String(d.counterparty ?? "").toLowerCase().trim()));
@@ -39,7 +42,8 @@ export function paymentLevers(debits: ClassifiedDebit[], period: string, exclude
   const acc = list.map(() => ({ total: 0, n: 0 }));
   for (const d of month) { const i = list.findIndex((l) => l.test(d)); if (i >= 0) { acc[i].total -= d.amount; acc[i].n++; } }
   const items: LeverItem[] = [];
-  list.forEach((l, i) => { if (acc[i].total >= 1000) items.push({ key: l.key, label: l.label, monthly: r0(acc[i].total), count: acc[i].n, how: l.how(acc[i].n), lever: l.lever }); });
+  const min = Math.max(FLOOR, minMonthly ?? 0);
+  list.forEach((l, i) => { if (acc[i].total >= min) items.push({ key: l.key, label: l.label, monthly: r0(acc[i].total), count: acc[i].n, how: l.how(acc[i].n), lever: l.lever }); });
   if (!items.length) return null;
   const total = items.reduce((s, i) => s + i.monthly, 0);
   return { period, items: items.sort((a, b) => b.monthly - a.monthly), total,

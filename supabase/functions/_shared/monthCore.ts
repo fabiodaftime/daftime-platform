@@ -111,6 +111,9 @@ export interface FinalizeMonthInput {
   files: { id: string; original_name: string | null }[];
   /** Données standardisées du mois précédent (version courante), ou null. */
   prev: unknown | null;
+  /** Seuil du dossier en % du CA (clients.cost_params.materiality.pct) : 1 % sans réglage. Les tolérances en montant
+   *  des contrôles du mois s'y rapportent (C35). */
+  pct?: number;
 }
 export interface FinalizedMonth {
   out: { data: Record<string, unknown>; missing: string[]; blocking: string[] };
@@ -155,8 +158,10 @@ export function finalizeMonth(inp: FinalizeMonthInput): FinalizedMonth {
   const bankMaterials = merged.confidence.food_cost !== "manual" ? merged.values.food_cost : merged.replaced?.food_cost?.value;
   const materials = sectorTable ? materialMeasures(docExtracts, materialAux, factor,
     typeof bankMaterials === "number" ? { value: bankMaterials, file: "relevé bancaire" } : null) : null;
+  // Seuil du dossier sur les chiffres du mois (même calcul que l'audit du mois) : tolérance des contrôles en montant.
+  const mt = materiality(materialityBase(outRows.map((r) => ({ id: r.id, value: r.value, unit: (r as { unit?: string }).unit, derived: (r as { derived?: boolean }).derived })), currency), inp.pct);
   const controls = runControls(cur, inp.prev ? flatValues(inp.prev as never) : null, sectorTable ? [...merged.kept, ...accountingConn] : merged.kept, currency,
-    { cogsMissing: merged.cogsMissing, activity, costKeys, revenueDocs: merged.revenueDocs, caSources, costsFromAccounting, materials });
+    { cogsMissing: merged.cogsMissing, activity, costKeys, revenueDocs: merged.revenueDocs, caSources, costsFromAccounting, materials, threshold: mt?.overall ?? null });
   return { out, cur, outRows, controls, materials, tenders, rentParts, bankAccounts };
 }
 

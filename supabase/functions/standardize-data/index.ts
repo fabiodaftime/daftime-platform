@@ -31,7 +31,7 @@ import { sectorOf } from "../_shared/sector.ts";
 import { mergeParsed, type AdsSpend, type CostParams } from "../_shared/standardizeCore.ts";
 import { auditFailedFlag, auditMonth, completeMerged, finalizeMonth, previousPeriod } from "../_shared/monthCore.ts";
 import { carryUsed } from "../_shared/auditPlan.ts";
-import { materialityPct, parsePct } from "../_shared/materiality.ts";
+import { materiality, materialityPct, parsePct } from "../_shared/materiality.ts";
 import { mergeCostParam } from "../_shared/connectorWrites.ts";
 import type { CashEvent } from "../_shared/cashEvents.ts";
 import { contentDuplicates, storageHashes } from "../_shared/duplicates.ts";
@@ -723,7 +723,8 @@ Deno.serve(async (req) => {
         entity: (client as { name?: string }).name ?? null, merged, llmExtracts, accountingDocs, accountingNotes, accountingConn, factor, fxSource, fxDay, skipped, duplicates,
         establishment: sectorOf(activity) === "restaurant" ? costParams?.restaurant : null,
         expectedBreakdowns: (at?.config as { expected_breakdowns?: { key: string; label: string }[] })?.expected_breakdowns,
-        sectorTable: !!sectorTable, files: files.map((f) => ({ id: f.id, original_name: f.original_name })), prev: prevSd ? prevSd.data : null });
+        sectorTable: !!sectorTable, files: files.map((f) => ({ id: f.id, original_name: f.original_name })), prev: prevSd ? prevSd.data : null,
+        pct: materialityPct(costParams) });
       const { out, cur, controls, bankAccounts } = finalized;
       // Transactions brutes des 90 derniers jours (registre) : projection de trésorerie, leviers, contrôle de la carte.
       const [y, mo] = period.slice(0, 7).split("-").map(Number);
@@ -847,7 +848,8 @@ Deno.serve(async (req) => {
             return { tx_date: t.tx_date, amount: t.amount, cat: c.cat, platform: c.platform, counterparty: t.counterparty, label: t.label };
           });
           // Leviers décrits par la carte (un par poste pub / stock / logistique payé depuis la trésorerie) ; à défaut, postes par défaut.
-          const lv = paymentLevers(debits, period, ((cashForecast as CashForecast | null)?.oneoffs ?? []).map((o) => o.counterparty), leverDefsFromMap(flowMap));
+          const lv = paymentLevers(debits, period, ((cashForecast as CashForecast | null)?.oneoffs ?? []).map((o) => o.counterparty), leverDefsFromMap(flowMap),
+            reliability.base ? materiality(reliability.base, reliability.pct)?.overall ?? null : null); // seuil du dossier (C35)
           if (lv) { if (cashForecast) lv.scenario = leverScenario(cashForecast as CashForecast, lv.total); paymentLv = lv; }
         } catch (e) { console.warn("trésorerie 13 semaines :", e instanceof Error ? e.message : String(e)); }
       }

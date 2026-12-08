@@ -15,6 +15,8 @@ import type { Breakdown, DashPlan, Widget } from "./dashboardRender.ts";
 import type { ReportData } from "./reportData.ts";
 import type { CashOutlook } from "./cashOutlook.ts";
 import { outlookLead } from "./cashEvents.ts";
+import { effectiveBench, type BenchOverride } from "./benchmarks.ts";
+import { pointThreshold } from "./materiality.ts";
 
 type V = Record<string, number | null | undefined>;
 const num = (x: unknown): number | null => (typeof x === "number" && isFinite(x) ? x : null);
@@ -86,7 +88,8 @@ export function restaurantBridge(cur: V, base: V, baseLabel: string): Bridge | n
 
 // ───────────────────────── LES 3 POINTS DU MOIS ─────────────────────────
 type Fc = Pick<CashOutlook, "start" | "low" | "below_zero" | "plan" | "scheduled" | "source" | "events">;
-export interface RestaurantPointsExtra { prev?: V | null }
+/** pct : seuil du dossier (% du CA) ; benchmarks : repères ajustés du dossier (prime cost). Audit C35. */
+export interface RestaurantPointsExtra { prev?: V | null; pct?: number; benchmarks?: Record<string, BenchOverride> }
 
 export function selectRestaurantPoints(v: V, bridge: Bridge | null, currency = "EUR", forecast?: Fc | null, extra: RestaurantPointsExtra = {}): MonthPoint[] {
   const cur = (x: number) => { try { return new Intl.NumberFormat("fr-FR", { style: "currency", currency, maximumFractionDigits: 0 }).format(x); } catch { return `${Math.round(x).toLocaleString("fr-FR")} ${currency}`; } };
@@ -102,6 +105,9 @@ export function selectRestaurantPoints(v: V, bridge: Bridge | null, currency = "
   // (1) Le restaurant gagne-t-il de l'argent, pourquoi ça a bougé, et où part le CA ?
   const lvl = (["ebitda", "marge_avant_loyer", "marge_brute"] as const).find((k) => n(k) != null);
   const pc = n("prime_cost_rate");
+  // Repère prime cost : celui du rapport (benchmarks.ts, ajustable par dossier), jamais recopié ici (C35).
+  const pcB = effectiveBench("prime_cost_rate", "restaurant", extra.benchmarks);
+  const pcGood = pcB?.good ?? 60, pcWarn = pcB?.warn ?? 65;
   if (lvl && ca && ca > 0) {
     const m = n(lvl)!, rate = (m / ca) * 100, L = LEVELS[lvl].label;
     const top = bridge && bridge.level === lvl ? bridge.effects.find((e) => Math.abs(e.value) >= 1) : undefined;
@@ -115,7 +121,7 @@ export function selectRestaurantPoints(v: V, bridge: Bridge | null, currency = "
       : n("energy") == null && n("other_opex") == null ? " Énergie et autres charges non lues : ce résultat est surévalué." : "";
     const head = m >= 0 ? `Ton restaurant dégage ${cur(m)} de ${L} (${pct(rate)} du CA).`
       : lvl === "ebitda" ? `Ton restaurant perd ${cur(-m)} ce mois (${L} : ${pct(rate)} du CA).` : `Ta ${L} est négative : ${cur(m)} (${pct(rate)} du CA).`;
-    out.push({ key: "gagne", tone: m < 0 || (lvl === "ebitda" && rate < 5) || (pc != null && pc > 65) ? "warn" : lvl === "ebitda" && rate >= 10 ? "good" : "info",
+    out.push({ key: "gagne", tone: m < 0 || (lvl === "ebitda" && rate < 5) || (pc != null && pc > pcWarn) ? "warn" : lvl === "ebitda" && rate >= 10 ? "good" : "info",
       text: `${head}${why}${split}${caveat}` });
   }
 
@@ -137,8 +143,8 @@ export function selectRestaurantPoints(v: V, bridge: Bridge | null, currency = "
       text: sm >= 0 ? `Ton point mort est à ${cur(beCa)} de CA par mois ; tu en fais ${cur(ca)} : marge de sécurité de ${pct(sm)}.`
         : `Tu es sous ton point mort : ${cur(ca)} de CA ce mois, alors qu'il en faut ${cur(beCa)} pour couvrir tes charges.` });
   } else if (pc != null) {
-    out.push({ key: "prime_cost", tone: pc > 65 ? "warn" : pc <= 60 ? "good" : "info",
-      text: `Matières et personnel (prime cost) absorbent ${pct(pc)} de ton CA${pc > 65 ? " : au-delà de 65 %, il ne reste presque rien pour le loyer et ton résultat" : pc <= 60 ? " : c'est tenu (repère : 60 à 65 % au plus)" : " : dans le haut du repère (60 à 65 % au plus)"}. Loyer inconnu : ton point mort ne peut pas encore être calculé.` });
+    out.push({ key: "prime_cost", tone: pc > pcWarn ? "warn" : pc <= pcGood ? "good" : "info",
+      text: `Matières et personnel (prime cost) absorbent ${pct(pc)} de ton CA${pc > pcWarn ? ` : au-delà de ${pcWarn} %, il ne reste presque rien pour le loyer et ton résultat` : pc <= pcGood ? ` : c'est tenu (repère : ${pcGood} à ${pcWarn} % au plus)` : ` : dans le haut du repère (${pcGood} à ${pcWarn} % au plus)`}. Loyer inconnu : ton point mort ne peut pas encore être calculé.` });
   } else if (n("food_cost_rate") != null) {
     out.push({ key: "matieres", tone: "info",
       text: `Tes matières pèsent ${pct(n("food_cost_rate")!)} de ton CA. Personnel et loyer inconnus : impossible de dire encore si ton remplissage couvre tes charges.` });
@@ -210,7 +216,7 @@ export function selectRestaurantPoints(v: V, bridge: Bridge | null, currency = "
   const KEY_OF: Partial<Record<BridgeKey, string>> = { matieres: "matieres", personnel: "personnel", livraison: "livraison" };
   const drift = bridge?.effects.filter((e) => e.value < 0 && e.key !== "couverts" && e.key !== "activite" && !cited.has((KEY_OF[e.key] ?? "") as MonthPoint["key"])
     && !(out[0]?.text.includes(e.label.toLowerCase()))).sort((a, b) => a.value - b.value)[0];
-  if (drift && Math.abs(drift.value) >= Math.max(500, Math.abs(ca ?? 0) * 0.005))
+  if (drift && Math.abs(drift.value) >= pointThreshold(ca, extra.pct)) // moitié du seuil du dossier (C35)
     cand.push({ impact: -drift.value, point: { key: "derive", tone: "warn", text: `À regarder : ${drift.label.toLowerCase()} te coûte ${cur(-drift.value)} de résultat vs ${bridge!.base}.` } });
 
   const pick = cand.sort((a, b) => b.impact - a.impact)[0];

@@ -11,6 +11,7 @@ import type { BankMove, StatementFacts } from "./parsers.ts";
 import type { PieceFacts } from "./pieceFacts.ts";
 import { debitNature } from "./chargesAudit.ts";
 import { labelWords, supplierKey } from "./purchasesAudit.ts";
+import { FLOOR, roundingTol } from "./materiality.ts"; // arrondi : une unité de la devise du dossier (C35)
 import { agrees, carryFor, dayText, detailText, gapFields, pctText, plain, sum2, type AuditCarry, type NotCovered, type Thresholds } from "./auditPlan.ts";
 
 type V = Record<string, number | undefined>;
@@ -89,14 +90,14 @@ export function cashAudit(inp: CashAuditInput): { controls: Control[]; notCovere
       if (s.end != null) bankClose[k] = s.end;
       if (s.start != null && s.end != null) {
         const d = sum2([s.start, s.inflow, -s.outflow, -s.end]);
-        if (Math.abs(d) > 1) { gap.push(d); issues.push(`Compte ${name} : début ${money(s.start)} + entrées ${money(s.inflow)} − sorties ${money(s.outflow)} ne donne pas la fin ${money(s.end)} (${signed(-d)})`); actions.push("Des lignes manquent au relevé ou y ont été retirées : redemande l'export complet à la banque."); }
+        if (Math.abs(d) > FLOOR) { gap.push(d); issues.push(`Compte ${name} : début ${money(s.start)} + entrées ${money(s.inflow)} − sorties ${money(s.outflow)} ne donne pas la fin ${money(s.end)} (${signed(-d)})`); actions.push("Des lignes manquent au relevé ou y ont été retirées : redemande l'export complet à la banque."); }
         else rolled++;
       }
       if (s.breaks > 0) { issues.push(`Compte ${name} : le solde ne suit plus les mouvements ${s.breaks > 1 ? `à ${s.breaks} endroits, d'abord` : ""} le ${dayText(s.breakAt ?? inp.period)}`.replace(/\s+/g, " ")); actions.push("Une ligne a été retirée, ajoutée ou modifiée dans le relevé : compare avec l'original de la banque."); }
-      if (s.closing != null && s.end != null && Math.abs(s.closing - s.end) > 1) { gap.push(s.end - s.closing); issues.push(`Compte ${name} : solde de clôture affiché ${money(s.closing)}, dernier solde des lignes ${money(s.end)}`); actions.push("Le relevé est tronqué : des mouvements de fin de mois manquent."); }
+      if (s.closing != null && s.end != null && Math.abs(s.closing - s.end) > FLOOR) { gap.push(s.end - s.closing); issues.push(`Compte ${name} : solde de clôture affiché ${money(s.closing)}, dernier solde des lignes ${money(s.end)}`); actions.push("Le relevé est tronqué : des mouvements de fin de mois manquent."); }
       const before = prevCarry?.bankClose?.[k];
       if (before != null && s.start != null) {
-        if (Math.abs(before - s.start) > 1) { gap.push(s.start - before); issues.push(`Compte ${name} : le mois démarre à ${money(s.start)} alors que le mois précédent finissait à ${money(before)} (${signed(s.start - before)})`); actions.push("Des jours manquent entre les deux relevés, ou ce n'est pas le même compte : demande le relevé qui fait la jonction."); }
+        if (Math.abs(before - s.start) > FLOOR) { gap.push(s.start - before); issues.push(`Compte ${name} : le mois démarre à ${money(s.start)} alors que le mois précédent finissait à ${money(before)} (${signed(s.start - before)})`); actions.push("Des jours manquent entre les deux relevés, ou ce n'est pas le même compte : demande le relevé qui fait la jonction."); }
         else chained++;
       }
     }
@@ -107,7 +108,7 @@ export function cashAudit(inp: CashAuditInput): { controls: Control[]; notCovere
     for (const [k, x] of Object.entries(prevCarry?.bankClose ?? {})) if (!(k in bankClose) && Math.abs(x) > trivial) miss(`Relevé du compte ${k} (${money(x)} à la fin du mois précédent)`, "le relevé de ce compte pour le mois");
     // Trésorerie retenue : la somme des comptes, ou d'une partie d'entre eux quand certains sont hors trésorerie.
     if (typeof v.cash_end === "number") {
-      const ends = sts.map((s) => s.end ?? 0), tol = Math.max(1, Math.abs(total) * 0.001);
+      const ends = sts.map((s) => s.end ?? 0), tol = roundingTol(total, 0.001);
       const subset = ends.length <= 8 && Array.from({ length: (1 << ends.length) - 1 }, (_, m) => m + 1).some((m) => Math.abs(sum2(ends.filter((_, i) => m & (1 << i))) - v.cash_end!) <= tol);
       if (Math.abs(v.cash_end - total) <= tol) parts.push(sts.length > 1 ? `la trésorerie retenue est la somme des ${sts.length} comptes` : "c'est la trésorerie retenue");
       else if (subset) notes.push(`La trésorerie retenue (${money(v.cash_end)}) reprend une partie des comptes : les autres sont tenus hors trésorerie`);
@@ -126,7 +127,7 @@ export function cashAudit(inp: CashAuditInput): { controls: Control[]; notCovere
   if (internal.length) {
     const outs = internal.filter((m) => m.amount < 0), ins = internal.filter((m) => m.amount > 0).map((m) => ({ ...m, used: false }));
     const lone: typeof internal = [];
-    for (const o of outs) { const hit = ins.find((i) => !i.used && i.acc !== o.acc && Math.abs(i.amount + o.amount) < 1 && Math.abs(Date.parse(i.date) - Date.parse(o.date)) <= 3 * 86400000); if (hit) hit.used = true; else lone.push(o); }
+    for (const o of outs) { const hit = ins.find((i) => !i.used && i.acc !== o.acc && Math.abs(i.amount + o.amount) < FLOOR && Math.abs(Date.parse(i.date) - Date.parse(o.date)) <= 3 * 86400000); if (hit) hit.used = true; else lone.push(o); }
     lone.push(...ins.filter((i) => !i.used));
     const paired = outs.length - lone.filter((m) => m.amount < 0).length;
     const parts = [`${internal.length} mouvement${internal.length > 1 ? "s" : ""} entre comptes, ${money(sum2(outs.map((m) => -m.amount)))} sortis d'un compte`], issues: string[] = [], actions: string[] = [], notes: string[] = [];

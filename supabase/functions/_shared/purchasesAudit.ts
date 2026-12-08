@@ -10,6 +10,10 @@ import type { Control } from "./controls.ts";
 import type { BankMove } from "./parsers.ts";
 import type { InvoiceLedger, InvoiceRow, PieceFacts } from "./pieceFacts.ts";
 import type { MaterialMeasures } from "./materialsCross.ts";
+import { PLAUSIBLE, effectiveBench, plausibleText } from "./benchmarks.ts";
+/** Repère de jugement du métier (« repère cuisine 28-32 % »), celui du rapport. */
+const refOf = (id: string) => effectiveBench(id, "restaurant")?.ref ?? "";
+import { FLOOR, roundingTol } from "./materiality.ts"; // arrondi : une unité de la devise du dossier (C35)
 import { agrees, carryFor, dayText, detailText, gapFields, pctText, plain, sum2, type AuditCarry, type NotCovered, type Thresholds } from "./auditPlan.ts";
 
 type V = Record<string, number | undefined>;
@@ -76,7 +80,7 @@ export function purchasesAudit(inp: PurchasesAuditInput): { controls: Control[];
       const grand = l.totals.filter((x) => /total/i.test(x.label)).sort((a, b) => Math.abs(b.amount) - Math.abs(a.amount))[0];
       if (!grand) continue;
       const s = sum2(l.rows.map((r) => r.amount));
-      if (Math.abs(s - grand.amount) > Math.max(1, Math.abs(grand.amount) * 0.001)) { gap.push(s - grand.amount); issues.push(`« ${grand.label} » affiche ${money(grand.amount)} pour ${money(s)} de lignes (${signed(s - grand.amount)})`);
+      if (Math.abs(s - grand.amount) > roundingTol(grand.amount, 0.001)) { gap.push(s - grand.amount); issues.push(`« ${grand.label} » affiche ${money(grand.amount)} pour ${money(s)} de lignes (${signed(s - grand.amount)})`);
         actions.push("Une facture est comptée dans le total sans figurer dans les lignes, ou l'inverse : demande le grand livre complet."); } else footed++;
     }
     if (footed) parts.push(footed > 1 ? "les lignes redonnent les totaux affichés" : "les lignes redonnent le total affiché");
@@ -128,7 +132,7 @@ export function purchasesAudit(inp: PurchasesAuditInput): { controls: Control[];
           if (d) d.to = k;
         }
       }
-      const tol = (x: number) => Math.max(x * 0.01, 1, t?.trivial ?? 0);
+      const tol = (x: number) => Math.max(roundingTol(x, 0.01), t?.trivial ?? 0);
       const missing: string[] = [], extra: string[] = [], late: string[] = [], unseen: string[] = [], unseenNames: string[] = [];
       let paidTot = 0, bankTot = 0, earlier = 0, unseenTot = 0;
       for (const k of keys) {
@@ -156,7 +160,7 @@ export function purchasesAudit(inp: PurchasesAuditInput): { controls: Control[];
       if (extra.length) { issues.push(`Paiements sans facture en face : ${cut(extra)}`);
         actions.push("Demande la facture qui justifie ces paiements : acompte, facture oubliée du grand livre, ou paiement en double."); }
       if (!missing.length && !extra.length && (paidTot > 0 || bankTot > 0 || !unseen.length)) parts.push(prevCarry?.payables ? `chaque fournisseur${unseen.length ? " retrouvé" : ""} est payé pour ses factures du mois et ses dettes du mois précédent`
-        : earlier > 1 ? `dont ${money(earlier)} pour des factures antérieures (à confirmer avec le grand livre du mois précédent)` : unseen.length ? "chaque facture payée des autres fournisseurs est retrouvée" : "chaque facture payée est retrouvée");
+        : earlier > FLOOR ? `dont ${money(earlier)} pour des factures antérieures (à confirmer avec le grand livre du mois précédent)` : unseen.length ? "chaque facture payée des autres fournisseurs est retrouvée" : "chaque facture payée est retrouvée");
       if (late.length) notes.push(`Dettes du mois précédent toujours impayées : ${cut(late)}`);
     }
     const billed = sum2(withStatus.map((r) => r.amount)), days = billed > 0 ? Math.round(open / (billed / Number(monthEnd.slice(8)))) : null;
@@ -185,7 +189,7 @@ export function purchasesAudit(inp: PurchasesAuditInput): { controls: Control[];
     // La valeur d'un article, le total de la fiche et le stock retenu décrochent ensemble : une erreur, un montant.
     const gap: number[] = [];
     const full = stock.items.filter((i) => i.unitCost != null && i.value != null);
-    const bad = full.filter((i) => Math.abs(i.qty * i.unitCost! - i.value!) > Math.max(1, Math.abs(i.value!) * 0.005));
+    const bad = full.filter((i) => Math.abs(i.qty * i.unitCost! - i.value!) > roundingTol(i.value!, 0.005));
     if (full.length) {
       if (bad.length) { gap.push(sum2(bad.map((i) => i.value! - i.qty * i.unitCost!))); issues.push(`Quantité × coût unitaire ne donne pas la valeur pour ${cut(bad.map((i) => `${i.item} (${money(i.value!)} au lieu de ${money(i.qty * i.unitCost!)})`))}`);
         actions.push("Corrige la fiche d'inventaire : une valeur saisie à la main ne suit plus la quantité ou le coût."); } else parts.push("quantité × coût unitaire = valeur pour chaque article");
@@ -234,23 +238,26 @@ export function purchasesAudit(inp: PurchasesAuditInput): { controls: Control[];
       // désormais dans le cycle (C34). Bornes larges du métier, boissons comprises.
       if (typeof v.ca === "number" && v.ca > 0) {
         const x = v.food_cost / v.ca, issues: string[] = [], actions: string[] = [];
-        if (x < 0.15 || x > 0.5) { issues.push(`Matières à ${pctText(x)} du CA : hors des bornes plausibles du métier (15 à 50 %)`);
-          actions.push(x > 0.5 ? "Ratio très élevé : achat groupé pour plusieurs mois, stock constitué, facture en double, ou CA incomplet ?" : "Ratio très bas : des factures fournisseurs manquent probablement, ou des achats sont classés ailleurs."); }
+        const pb = PLAUSIBLE.food_cost_rate, lo = pb.lo / 100, hi = pb.hi / 100; // bornes du métier : benchmarks.ts (C35)
+        if (x < lo || x > hi) { issues.push(`Matières à ${pctText(x)} du CA : hors des bornes plausibles du métier (${plausibleText("food_cost_rate")} ; ${refOf("food_cost_rate")})`);
+          actions.push(x > hi ? "Ratio très élevé : achat groupé pour plusieurs mois, stock constitué, facture en double, ou CA incomplet ?" : "Ratio très bas : des factures fournisseurs manquent probablement, ou des achats sont classés ailleurs."); }
         emit("cost_family", "Coût matières sur le CA", ["classement"], [`Matières ${money(v.food_cost)} pour ${money(v.ca)} de CA (${pctText(x)})`], issues, actions);
       }
     }
   }
   else {
     const parts: string[] = [], issues: string[] = [], actions: string[] = [];
-    const one = (label: string, x: number | null, p: number | null | undefined, lo: number, hi: number, usual: string) => {
+    // Bornes plausibles et repère du métier : benchmarks.ts, un seul endroit (C35).
+    const one = (label: string, x: number | null, p: number | null | undefined, id: "kitchen_cost_rate" | "beverage_cost_rate") => {
       if (x == null) return;
+      const lo = PLAUSIBLE[id].lo / 100, hi = PLAUSIBLE[id].hi / 100, usual = `${plausibleText(id)} ; ${refOf(id)}`;
       parts.push(`${label} ${pctText(x)} de ses ventes${p != null ? ` (${pctText(p)} le mois précédent)` : ""}`);
-      if (x < lo || x > hi) { issues.push(`${label} à ${pctText(x)} : hors des repères du métier (${usual})`);
+      if (x < lo || x > hi) { issues.push(`${label} à ${pctText(x)} : hors des bornes plausibles du métier (${usual})`);
         actions.push(x > hi ? "Vérifie le partage nourriture / boissons des achats et de l'inventaire, puis les prix de vente, les portions et les pertes." : "Coût très bas : vérifie qu'aucun achat ni aucun stock de cette famille ne manque."); }
       else if (p != null && Math.abs(x - p) > 0.03) { issues.push(`${label} ${x > p ? "monte" : "baisse"} de ${Math.abs((x - p) * 100).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} points en un mois`);
         actions.push("Fais expliquer le mouvement : prix d'achat, carte modifiée, pertes, ou inventaire mal réparti entre nourriture et boissons."); }
     };
-    one("Cuisine", cur.k, was?.k, 0.2, 0.42, "25 à 38 %"); one("Boissons", cur.b, was?.b, 0.12, 0.38, "18 à 30 %");
+    one("Cuisine", cur.k, was?.k, "kitchen_cost_rate"); one("Boissons", cur.b, was?.b, "beverage_cost_rate");
     emit("cost_family", "Coût matières par famille", ["classement"], parts, issues, actions);
   }
   return { controls, notCovered, carry };

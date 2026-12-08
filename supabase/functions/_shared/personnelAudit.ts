@@ -10,6 +10,7 @@
 import type { Control } from "./controls.ts";
 import type { BankMove } from "./parsers.ts";
 import type { PieceFacts, StaffRow } from "./pieceFacts.ts";
+import { FLOOR, roundingTol } from "./materiality.ts"; // arrondi : une unité de la devise du dossier (C35)
 import { agrees, carryFor, dayText, detailText, gapFields, pctText, plain, sum2, type AuditCarry, type NotCovered, type Thresholds } from "./auditPlan.ts";
 
 type V = Record<string, number | undefined>;
@@ -34,7 +35,7 @@ export function personnelAudit(inp: PersonnelAuditInput): { controls: Control[];
   const controls: Control[] = [], notCovered: NotCovered[] = [], carry: Partial<AuditCarry> = {};
   const prevCarry = carryFor(inp.period, inp.carry);
   // Un salaire ou une cotisation se paie au montant exact : l'égalité se juge à l'arrondi près, pas au seuil.
-  const exact = (a: number, b: number) => Math.abs(a - b) <= Math.max(1, Math.abs(b) * 0.0005);
+  const exact = (a: number, b: number) => Math.abs(a - b) <= roundingTol(b, 0.0005);
   const small = (a: number, b: number) => Math.abs(a - b) <= (t?.trivial ?? Math.abs(b) * 0.002);
   const miss = (test: string, missing: string) => notCovered.push({ cycle: "personnel", test, missing });
   const emit = (id: string, label: string, assertions: Control["assertions"], parts: string[], issues: string[], actions: string[], gap: number | number[] = 0, notes: string[] = []) =>
@@ -58,13 +59,13 @@ export function personnelAudit(inp: PersonnelAuditInput): { controls: Control[];
     const parts = [`${staff.length} salarié${staff.length > 1 ? "s" : ""}${gross != null ? `, brut ${money(gross)}` : ""}${net != null ? `, net ${money(net)}` : ""}`], issues: string[] = [], actions: string[] = [], notes: string[] = [];
     // Une erreur sur une ligne fait décrocher la ligne et le total : les montants égaux ne comptent qu'une fois.
     const gap: number[] = [];
-    const b1 = staff.filter((r) => r.basic != null && r.overtime != null && r.gross != null), bad1 = b1.filter((r) => Math.abs(r.basic! + r.overtime! - r.gross!) > 1);
+    const b1 = staff.filter((r) => r.basic != null && r.overtime != null && r.gross != null), bad1 = b1.filter((r) => Math.abs(r.basic! + r.overtime! - r.gross!) > FLOOR);
     if (b1.length) { if (bad1.length) { gap.push(sum2(bad1.map((r) => r.gross! - r.basic! - r.overtime!))); issues.push(`Base + heures supplémentaires ne donne pas le brut pour ${cut(bad1.map(who))}`);
       actions.push("Une prime, une indemnité ou une retenue n'a pas sa colonne dans le registre : demande le détail de ces bulletins."); } else parts.push("base + heures supplémentaires = brut"); }
-    const b2 = staff.filter((r) => r.gross != null && r.ee != null && r.net != null), bad2 = b2.filter((r) => Math.abs(r.gross! - r.ee! - r.net!) > 1);
+    const b2 = staff.filter((r) => r.gross != null && r.ee != null && r.net != null), bad2 = b2.filter((r) => Math.abs(r.gross! - r.ee! - r.net!) > FLOOR);
     if (b2.length) { if (bad2.length) { gap.push(sum2(bad2.map((r) => r.gross! - r.ee! - r.net!))); issues.push(`Brut − cotisations ne donne pas le net pour ${cut(bad2.map(who))}`);
       actions.push("Une retenue (avance, saisie, avantage en nature) n'apparaît pas au registre : demande le détail de ces bulletins."); } else parts.push("brut − cotisations = net"); }
-    const offTotals = (["gross", "ee", "net", "er"] as const).filter((k) => pay!.totals?.[k] != null && col(k) != null && Math.abs(pay!.totals![k]! - col(k)!) > 1);
+    const offTotals = (["gross", "ee", "net", "er"] as const).filter((k) => pay!.totals?.[k] != null && col(k) != null && Math.abs(pay!.totals![k]! - col(k)!) > FLOOR);
     if (pay!.totals) { if (offTotals.length) { gap.push(...offTotals.map((k) => pay!.totals![k]! - col(k)!));
       issues.push(`La ligne de total ne reprend pas la somme des salariés pour ${offTotals.map((k) => ({ gross: "le brut", ee: "les cotisations salariales", net: "le net", er: "les cotisations patronales" })[k]).join(", ")}`);
       actions.push("Un salarié manque dans le détail, ou le total a été saisi à la main."); } else parts.push("les lignes redonnent le total"); }
@@ -75,7 +76,7 @@ export function personnelAudit(inp: PersonnelAuditInput): { controls: Control[];
       const rows = staff.filter((r) => r[k] != null && r.gross != null && r.gross > 0); if (rows.length < 2) return;
       const freq = new Map<number, number>(); for (const r of rows) { const x = Math.round((r[k]! / r.gross!) * 1000) / 1000; freq.set(x, (freq.get(x) ?? 0) + 1); }
       const ref = shown ?? [...freq.entries()].sort((a, b) => b[1] - a[1])[0][0]; if (!(ref > 0)) return;
-      const cap = Math.max(...rows.map((r) => r[k]!)), atCap = (r: StaffRow) => Math.abs(r[k]! - cap) < 0.5, shared = rows.filter(atCap).length >= 2;
+      const cap = Math.max(...rows.map((r) => r[k]!)), atCap = (r: StaffRow) => Math.abs(r[k]! - cap) < FLOOR / 2, shared = rows.filter(atCap).length >= 2;
       const off = rows.filter((r) => { const x = r[k]! / r.gross!; return Math.abs(x - ref) > 0.002 && !(x < ref && (r[k] === 0 || atCap(r))); });
       const below = rows.filter((r) => r[k]! / r.gross! < ref - 0.002 && atCap(r)), capped = below.length;
       if (capped && !shared) notes.push(`${who(below[0])} cotise à ${pctText(below[0][k]! / below[0].gross!)} (${label.toLowerCase()}, ${money(cap)}) : plafond de cotisation à confirmer`);
@@ -104,7 +105,7 @@ export function personnelAudit(inp: PersonnelAuditInput): { controls: Control[];
     if (casual.length) {
       for (const d of debits) if (CASUAL.test(d.label)) d.used = true;
       let found = sum2(debits.filter((d) => d.used).map((d) => d.amount));
-      if (found === 0) for (const c of casual) { const d = debits.find((x) => !x.used && Math.abs(x.amount - c.amount) < 0.5 && Math.abs(Date.parse(x.date) - Date.parse(c.date)) <= 3 * 86400000); if (d) { d.used = true; found += d.amount; } }
+      if (found === 0) for (const c of casual) { const d = debits.find((x) => !x.used && Math.abs(x.amount - c.amount) < FLOOR / 2 && Math.abs(Date.parse(x.date) - Date.parse(c.date)) <= 3 * 86400000); if (d) { d.used = true; found += d.amount; } }
       if (agrees(found, casualTot, 0.01, t)) parts.push(`extras ${money(casualTot)} retrouvés en banque (${casual.length} paiement${casual.length > 1 ? "s" : ""})`);
       // Aucun paiement d'extra retrouvé, ni par son libellé ni par son montant (C32) : payés en espèces ou depuis un autre
       // compte, le test ne conclut pas ; il ne compte pas tout le montant en écart.
@@ -118,9 +119,9 @@ export function personnelAudit(inp: PersonnelAuditInput): { controls: Control[];
       let B = sum2(sal.map((d) => d.amount)), n = sal.length;
       if (B === 0) {
         // Libellés muets : un virement du net total, ou un virement par salarié au montant exact de son net.
-        const one = debits.find((d) => !d.used && Math.abs(d.amount - net) < 1);
+        const one = debits.find((d) => !d.used && Math.abs(d.amount - net) < FLOOR);
         if (one) { one.used = true; B = one.amount; n = 1; }
-        else { const hits = staff.map((r) => (r.net != null ? debits.find((d) => !d.used && Math.abs(d.amount - r.net!) < 0.5 && (d.used = true)) : undefined)).filter((d) => !!d);
+        else { const hits = staff.map((r) => (r.net != null ? debits.find((d) => !d.used && Math.abs(d.amount - r.net!) < FLOOR / 2 && (d.used = true)) : undefined)).filter((d) => !!d);
           if (hits.length >= Math.max(1, staff.length * 0.8)) { B = sum2(hits.map((d) => d!.amount)); n = hits.length; } else for (const d of hits) d!.used = false; }
       } else for (const d of sal) d.used = true;
       const before = prevCarry?.netPayDue;
@@ -176,7 +177,7 @@ export function personnelAudit(inp: PersonnelAuditInput): { controls: Control[];
       // Chaque composante reconnue est rapprochée du registre.
       const pairs: [RegExp, number | null, string][] = [[/overtime|heures sup/, tot("overtime"), "les heures supplémentaires"], [/basic|base|fixe/, tot("basic"), "les salaires de base"],
         [/casual|extra|part.?time|temps partiel/, casual.length ? casualTot : null, "les extras"], [/employer|patronal/, pay?.totals?.er ?? col("er"), "les cotisations patronales"]];
-      const offs = pairs.map(([re, reg, name]) => { const c = comps.find((x) => re.test(plain(x.label))); return c && reg != null && Math.abs(c.amount - reg) > 1 ? `${name} (${money(c.amount)} au récapitulatif, ${money(reg)} au registre)` : null; }).filter((x): x is string => !!x);
+      const offs = pairs.map(([re, reg, name]) => { const c = comps.find((x) => re.test(plain(x.label))); return c && reg != null && Math.abs(c.amount - reg) > FLOOR ? `${name} (${money(c.amount)} au récapitulatif, ${money(reg)} au registre)` : null; }).filter((x): x is string => !!x);
       if (offs.length) { issues.push(`Le récapitulatif ne reprend pas le registre pour ${cut(offs)}`); actions.push("Rapproche le récapitulatif du registre ligne par ligne."); }
       else if (staff.length && comps.length >= 2) parts.push("il reprend le registre");
       if (typeof retained === "number") { if (agrees(retained, grand.amount, 0.005, t)) parts.push(`le coût retenu (${money(retained)}) est celui du récapitulatif`);
@@ -185,7 +186,7 @@ export function personnelAudit(inp: PersonnelAuditInput): { controls: Control[];
       parts.push(`Registre : brut + cotisations patronales${casualTot ? " + extras" : ""} = ${money(computed)}`);
       if (retained < computed - Math.max(computed * 0.005, t?.trivial ?? 1)) { gap += retained - computed; issues.push(`Le coût retenu (${money(retained)}) est inférieur à ce que donne le registre (${signed(retained - computed)})`); actions.push("Vérifie que les cotisations patronales et les extras sont bien dans le coût du personnel retenu."); }
       else if (retained > computed * 1.15) { issues.push(`Le coût retenu (${money(retained)}) dépasse de ${pctText(retained / computed - 1, 0)} ce que donne le registre`); actions.push("Fais lister ce qui s'ajoute au registre : avantages, logement, primes, formation."); }
-      else parts.push(`coût retenu ${money(retained)}${retained - computed > 1 ? ` (dont ${money(retained - computed)} hors registre : avantages, autres charges de personnel)` : ""}`);
+      else parts.push(`coût retenu ${money(retained)}${retained - computed > FLOOR ? ` (dont ${money(retained - computed)} hors registre : avantages, autres charges de personnel)` : ""}`);
     }
     const hours = sum2([tot("hours") ?? 0, ...casual.map((c) => c.hours ?? 0)]), cost = grand?.amount ?? retained ?? computed;
     if (hours > 0 && cost) parts.push(`${Math.round(hours).toLocaleString("fr-FR")} heures, soit ${money(cost / hours)} de l'heure`);

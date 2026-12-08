@@ -70,7 +70,7 @@ export function rowChecks(inp: RowChecksInput): Control[] {
   const push = (c: Omit<Control, "cycle">) => { if (!(DONE_BY[c.id] ?? []).some((x) => ran.has(x))) out.push({ ...c, cycle: ROW_CHECK_CYCLE[c.id] }); };
   const fmtM = (x: number) => `${nf(x)} ${currency}`;
   const gapTxt = (g: number) => `Écart de ${g > 0 ? "+" : "−"}${fmtM(Math.abs(g))}`;
-  const same = (g: number) => Math.abs(g) < 1;
+  const same = (g: number) => Math.abs(g) < FLOOR;
   /** Deux montants qui doivent être égaux : écart négligeable → concorde. */
   const amount = (id: string, label: string, expected: number | null, actual: number | null, detail: (gap: number) => string, row: string, action?: string, soft = false) => {
     if (expected == null || actual == null) return;
@@ -133,7 +133,7 @@ export function rowChecks(inp: RowChecksInput): Control[] {
   const rentPrev = num(prevBy[0]?.get("rent")?.value);
   if (v("rent") != null && rentPrev != null && !rentEvents.length)
     amount("rent_stable", "Loyer stable d'un mois à l'autre (charge fixe)", rentPrev, v("rent"),
-      (g) => (Math.abs(g) < 1 ? "Même montant que le mois précédent." : `${gapTxt(g)} : indexation, régularisation de charges ou loyer variable ?`), "rent",
+      (g) => (Math.abs(g) < FLOOR ? "Même montant que le mois précédent." : `${gapTxt(g)} : indexation, régularisation de charges ou loyer variable ?`), "rent",
       "Note la cause (indexation, régularisation, part variable) ou corrige le loyer lu.", true);
 
   // Indicateurs de vraisemblance.
