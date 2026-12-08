@@ -12,6 +12,7 @@
 import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { analyzeInBackground, kindFor } from "./callAnalysis.ts";
 import { activitySlugFor, freeSlug, leadEmails, placeFor, safeFileName, slugify, trialName, trialPeriod } from "./trialRules.ts";
+import { clientTimeZone } from "./clientZone.ts";
 
 type Row = Record<string, unknown>;
 type FileMeta = { name: string; path: string; size?: number; type?: string; uploaded?: boolean };
@@ -59,7 +60,9 @@ export async function ensureTrial(admin: SupabaseClient, leadId: string, opts: {
     const place = placeFor((lead.city ?? latest?.city) as string | null);
     const { data: c, error: insErr } = await admin.from("clients").insert({
       name, slug, category: "essai", activity_type_id: act?.id ?? null, advisor_id: lead.advisor_id ?? null,
-      ...(place ? { location: place.location, currency: place.currency } : {}),
+      // Ville reconnue : pays, devise et fuseau du pays. Sinon devise et fuseau restent vides (plus d'euro par défaut,
+      // audit C21) : le cockpit le signale et la lecture du mois attend que l'équipe choisisse la devise.
+      ...(place ? { location: place.location, currency: place.currency, timezone: clientTimeZone({ location: place.location }) } : {}),
     }).select("id").single();
     if (insErr) throw insErr;
     // Un seul dossier par prospect, même si deux demandes se croisent : le premier lien posé gagne.

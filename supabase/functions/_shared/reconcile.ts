@@ -101,7 +101,7 @@ const r2 = (x: number) => Math.round(x * 100) / 100;
 export function reconcile(extracts: FileExtract[], labelOf: (id: string) => string, opts: ReconcileOpts = {}): Reconciled {
   const factor = opts.factor ?? {};
   const monetary = opts.monetaryIds;
-  const rep = (opts.reporting ?? "EUR").toUpperCase();
+  const rep = (opts.reporting ?? "").toUpperCase(); // devise du dossier ; jamais l'euro supposé (C21)
   const table = lineSources(opts.activity);
 
   type Cand = { raw: number; value: number; cur: string; converted: boolean; type: SourceType; kind?: DocKind; file: string; loc?: string; by: ReadBy };

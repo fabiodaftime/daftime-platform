@@ -57,6 +57,7 @@ import { ClientRatiosPanel } from '@/components/generic/ClientRatiosPanel';
 import { brandIsSet, fullSiteUrl, sameSite, siteFollowUp, type SiteSide } from '@/lib/siteLink';
 import { usePageTitle } from '@/components/layout/RouteTitle';
 import { ClientSettingsPanel } from '@/components/admin/ClientSettingsPanel';
+import { ClientProfileNotice } from '@/components/admin/ClientProfileNotice';
 import { lastStaffList } from '@/components/layout/useStaffNav';
 import { invokeFn, currentPeriod, shiftPeriod, periodLabel, periodFromParam, productionPeriod, DASHBOARD_STATUSES, STATUS_LABELS, logActivity } from '@/lib/genericApi';
 import { CLIENT_CATEGORIES } from '@/lib/staff';
@@ -879,7 +880,7 @@ export default function AdminClientCockpit() {
   // moteur. Le fil du mois, Vérifier, le Contrôle qualité et l'audit approfondi lisent tous celui-ci.
   const matPct = materialityPct(client?.cost_params);
   const verdictInput = useMemo(() => ({
-    review: auditReview, pct: matPct, currency: client?.currency ?? 'EUR', period,
+    review: auditReview, pct: matPct, currency: client?.currency ?? '', period,
     // Mois précédents et échéances du mois affiché seulement (pas ceux du mois quitté, le temps du chargement).
     prev: qcInputsFor === period ? prevMonths.map((m) => m.data) : [], cashEvents,
     // Pièces déposées du mois et leur type : un mois lu avant le 8 déc. 2026 nomme ainsi les pièces de chaque contrôle (C31).
@@ -887,7 +888,7 @@ export default function AdminClientCockpit() {
       .filter((f) => f.original_name && f.doc_role !== 'ignore').map((f) => ({ file: f.original_name as string, kind: f.detected?.kind ?? (f.doc_role === 'bank' ? 'bank' : null) })),
   }), [auditReview, matPct, client?.currency, period, prevMonths, cashEvents, qcInputsFor, pieces]);
   const verdict = useMemo(() => (sd?.data ? monthVerdict(sd.data, verdictInput) : null), [sd?.data, verdictInput]);
-  const checkCtx: CheckCtx | null = verdict?.materiality ? { currency: client?.currency ?? 'EUR', performance: verdict.materiality.performance } : null;
+  const checkCtx: CheckCtx | null = verdict?.materiality ? { currency: client?.currency ?? '', performance: verdict.materiality.performance } : null;
   const checkIds = useMemo(() => new Set<string>(verdict?.toCheck ?? []), [verdict]);
   const liveToCheck = reviewRows.filter((r) => needsCheck(r, checkCtx)).length;
   const nextToCheck = useMemo(() => {
@@ -933,7 +934,7 @@ export default function AdminClientCockpit() {
   // Contrôle qualité → le chiffre dans Données › Vérifier, ouvert à côté de sa pièce.
   // Pièces à demander au client pour justifier les chiffres fragiles du mois (même règle que les marques du rapport).
   const pieceAsks = useMemo(
-    () => (sd?.data ? piecesToRequest(sd.data, client?.currency ?? 'EUR', auditReview, periodLabel(period), matPct) : []),
+    () => (sd?.data ? piecesToRequest(sd.data, client?.currency ?? '', auditReview, periodLabel(period), matPct) : []),
     [sd?.data, client?.currency, auditReview, period, matPct],
   );
   const [asksFocus, setAsksFocus] = useState(false);
@@ -1244,6 +1245,8 @@ export default function AdminClientCockpit() {
           </div>
         )}
         {error && !notice && <div className="border border-destructive text-destructive rounded-lg px-4 py-2 text-sm">{error}</div>}
+        {/* Devise ou fuseau du dossier non choisis (plus d'euro supposé, audit C21) : dit sur chaque onglet sauf les réglages. */}
+        {tab !== 'settings' && <ClientProfileNotice client={client} onSettings={() => setTab('settings')} />}
 
         <div className="min-w-0">
           <PageFade id={tab} className="space-y-5">
@@ -1251,7 +1254,7 @@ export default function AdminClientCockpit() {
         {tab === 'home' && (
           <>
             <TabHead title={client.name}
-              hint={`${client.activity_types?.name ?? 'Activité non renseignée'} · ${client.currency ?? 'EUR'}${client.category ? ` · ${CLIENT_CATEGORIES.find((c) => c.key === client.category)?.label ?? client.category}` : ''}`} />
+              hint={`${client.activity_types?.name ?? 'Activité non renseignée'} · ${client.currency || 'devise à choisir'}${client.category ? ` · ${CLIENT_CATEGORIES.find((c) => c.key === client.category)?.label ?? client.category}` : ''}`} />
 
             {homeKpis.length > 0 && (
               <div className={`grid grid-cols-2 gap-3 ${{ 1: 'md:grid-cols-1', 2: 'md:grid-cols-2', 3: 'md:grid-cols-3', 4: 'md:grid-cols-4' }[homeKpis.length] ?? 'md:grid-cols-4'}`}>
@@ -1679,7 +1682,7 @@ export default function AdminClientCockpit() {
                     </div>
                   )
                   : sd?.data && qcView === 'deep'
-                  ? <AuditDeep data={sd.data} period={period} prevMonths={prevMonths} activity={activitySlug} currency={client?.currency ?? 'EUR'}
+                  ? <AuditDeep data={sd.data} period={period} prevMonths={prevMonths} activity={activitySlug} currency={client?.currency ?? ''}
                       forecast={forecastMonth} cashEvents={cashEvents} benchOverrides={(client as any)?.benchmarks ?? {}} review={auditReview} pct={matPct}
                       files={pieces} busy={!!busy} onSave={saveAudit} onOpenRow={openRow} focus={deepFocus} />
                   : sd?.data
@@ -1812,7 +1815,7 @@ export default function AdminClientCockpit() {
                   </div>
                 </Section>
                 <Section icon={<Sigma className="w-4 h-4" />} title="Ratios du dossier et indicateurs épinglés">
-                  <ClientRatiosPanel clientId={id!} period={period} currency={client.currency ?? 'EUR'}
+                  <ClientRatiosPanel clientId={id!} period={period} currency={client.currency ?? ''}
                     rows={(((sd?.data?.sections ?? []) as any[]).flatMap((s) => (s.rows ?? []))
                       .filter((r: any) => r?.id && typeof r.value === 'number')
                       .map((r: any) => ({ id: r.id as string, label: (r.label as string) ?? r.id, value: r.value as number, unit: r.unit as string | undefined })))}
@@ -1840,7 +1843,7 @@ export default function AdminClientCockpit() {
           <Section icon={<SlidersHorizontal className="w-4 h-4" />} title="Paramètres de l'établissement (onboarding)" className="max-w-[1600px]">
             <RestaurantSetupPanel
               clientId={id!}
-              currency={client?.currency ?? 'EUR'}
+              currency={client?.currency ?? ''}
               initialCosts={(client?.cost_params ?? {}) as never}
               bankAccounts={((sd as any)?.data?.meta?.bank_accounts ?? []) as string[]}
               context={(currentContext as any)?.data}
@@ -1869,11 +1872,11 @@ export default function AdminClientCockpit() {
         {tab === 'forecast' && (
           <div className="grid gap-5 items-start min-[2400px]:grid-cols-[minmax(0,1fr)_minmax(640px,780px)]">
             <Section icon={<CalendarRange className="w-4 h-4" />} title="Prévisionnel">
-              <ForecastPanel clientId={id!} currency={client?.currency ?? 'EUR'} activity={client?.activity_types?.slug} period={period} events={cashEvents} />
+              <ForecastPanel clientId={id!} currency={client?.currency ?? ''} activity={client?.activity_types?.slug} period={period} events={cashEvents} />
             </Section>
             <Section icon={<CalendarClock className="w-4 h-4" />} title="Échéances ponctuelles et non mensuelles"
               hint="Loyer payé à l'année, assurance, impôt, achat de matériel, échéance d'emprunt : notés une fois, repris dans la trésorerie du prévisionnel et du rapport.">
-              <CashEventsPanel clientId={id!} currency={client?.currency ?? 'EUR'} period={period} onChange={setCashEvents} />
+              <CashEventsPanel clientId={id!} currency={client?.currency ?? ''} period={period} onChange={setCashEvents} />
             </Section>
           </div>
         )}

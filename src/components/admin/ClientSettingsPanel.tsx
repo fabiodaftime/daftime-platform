@@ -10,6 +10,7 @@ import { Label } from '@/components/ui/label';
 import { Save, Trash2 } from 'lucide-react';
 import { LOCATIONS } from '@/lib/staff';
 import { currencyOptions } from '@/lib/currencies';
+import { timezoneOptions } from '@/lib/clientProfile';
 import { deleteClient } from '@/lib/genericApi';
 import { useConfirm } from '@/components/common/ConfirmDialog';
 
@@ -25,7 +26,7 @@ const COMMERCIAL_CATEGORIES: Record<string, string> = { essai: 'Essai prospect (
 const SELECT = 'w-full h-10 rounded-md border bg-background px-3 text-sm';
 
 type Form = {
-  name: string; activity_type_id: string; currency: string; location: string; advisor_id: string;
+  name: string; activity_type_id: string; currency: string; location: string; timezone: string; advisor_id: string;
   requires_supervision: boolean; logo_url: string; category: string; cadence: string; cadence_months: number[];
 };
 type Row = Partial<Form> & { name?: string | null; cadence_months?: number[] | null };
@@ -58,8 +59,10 @@ export function ClientSettingsPanel({ clientId, canDelete = false, onSaved, onDe
     setForm({
       name: r.name ?? '',
       activity_type_id: r.activity_type_id ?? '',
-      currency: r.currency ?? 'EUR',
+      // Devise et fuseau : jamais supposés (audit C21). Vides, ils restent « à choisir » et le cockpit le signale.
+      currency: r.currency ?? '',
       location: r.location ?? 'dubai',
+      timezone: r.timezone ?? '',
       advisor_id: r.advisor_id ?? '',
       requires_supervision: !!r.requires_supervision,
       logo_url: r.logo_url ?? '',
@@ -80,8 +83,9 @@ export function ClientSettingsPanel({ clientId, canDelete = false, onSaved, onDe
     const { error } = await supabase.from('clients' as never).update({
       name: form.name.trim() || null,
       activity_type_id: form.activity_type_id || null,
-      currency: (form.currency || 'EUR').toUpperCase(),
+      currency: form.currency ? form.currency.toUpperCase() : null,
       location: form.location || 'dubai',
+      timezone: form.timezone || null,
       advisor_id: form.advisor_id || null,
       requires_supervision: form.requires_supervision,
       logo_url: form.logo_url.trim() || null,
@@ -122,7 +126,7 @@ export function ClientSettingsPanel({ clientId, canDelete = false, onSaved, onDe
       <div>
         <span className="eyebrow">Dossier</span>
         <h1 className="text-2xl font-semibold tracking-tight mt-1">Réglages du dossier</h1>
-        <p className="text-sm text-muted-foreground mt-1">Nom, activité, devise, implantation, conseiller, cadence de production et supervision.</p>
+        <p className="text-sm text-muted-foreground mt-1">Nom, activité, devise, fuseau horaire, implantation, conseiller, cadence de production et supervision.</p>
       </div>
 
       <section className="surface p-5 sm:p-6 space-y-5">
@@ -147,8 +151,17 @@ export function ClientSettingsPanel({ clientId, canDelete = false, onSaved, onDe
           <div className="space-y-1.5">
             <Label htmlFor="cs-cur">Devise</Label>
             <select id="cs-cur" className={SELECT} value={form.currency} onChange={(e) => set('currency', e.target.value)}>
+              {!form.currency && <option value="" disabled>À choisir</option>}
               {currencyOptions(form.currency).map((c) => <option key={c.code} value={c.code}>{c.label}</option>)}
             </select>
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="cs-tz">Fuseau horaire</Label>
+            <select id="cs-tz" className={SELECT} value={form.timezone} onChange={(e) => set('timezone', e.target.value)}>
+              {!form.timezone && <option value="" disabled>À choisir</option>}
+              {timezoneOptions(form.timezone).map((t) => <option key={t.code} value={t.code}>{t.label}</option>)}
+            </select>
+            <p className="text-xs text-muted-foreground">Il décide du mois de chaque vente et de chaque mouvement bancaire lus en direct.</p>
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="cs-adv">Conseiller assigné</Label>

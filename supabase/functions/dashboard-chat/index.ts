@@ -16,6 +16,7 @@ import { planPages } from "../_shared/reportModel.ts";
 import { renderDashboardWithFx, type Metric, type DashPlan } from "../_shared/dashboardRender.ts";
 import { type Theme } from "../_shared/dashboardTheme.ts";
 import { reliabilityBrief, type Reliability } from "../_shared/reliability.ts";
+import { clientCurrency } from "../_shared/clientProfile.ts";
 
 const SYSTEM = `Tu es l'assistant d'un DASHBOARD FINANCIER déjà généré pour un client. Tu fais DEUX choses selon la demande :
 
@@ -83,7 +84,7 @@ Deno.serve(async (req) => {
     // MISE EN PAGE modifiée à la main dans le cockpit (pages, blocs, titres) : re-rendu sans IA, mêmes chiffres, même thème.
     // Re-rendu sans IA d'un rapport retouché à la main : mêmes chiffres, même thème, seuls les pages ou les points changent.
     const rerender = (pages: unknown, points: unknown) => renderDashboardWithFx(
-      { client: dj.client ?? client?.name ?? "", period: dj.period ?? (dash as any).period, currency: dj.currency ?? client?.currency ?? "EUR", activity: dj.activity, benchmarks,
+      { client: dj.client ?? client?.name ?? "", period: dj.period ?? (dash as any).period, currency: dj.currency || clientCurrency(client) || "", activity: dj.activity, benchmarks,
         brand: client?.brand as any, theme: dj.theme ?? {}, metrics, history: dj.history ?? { months: [], series: {}, labels: {} }, breakdowns: dj.breakdowns as any, targets: dj.targets,
         points: points as any, bridge: (dj as any).bridge?.vs_prev ?? (dj as any).bridge?.vs_avg3 ?? null, cashForecast: (dj as any).cash_forecast ?? null, paymentLevers: (dj as any).payment_levers ?? null, forecast: (dj as any).forecast ?? null, reliability: (dj as any).reliability ?? null },
       { pages: pages as any, theme: dj.theme ?? {} },
@@ -128,7 +129,7 @@ Deno.serve(async (req) => {
 
     // Montants fragiles du mois : l'assistant en parle comme le rapport les marque (réponses et textes réécrits).
     const relBrief = reliabilityBrief((dj as { reliability?: Reliability | null }).reliability);
-    const ctxMsg = `Client : ${dj.client ?? client?.name ?? ""}. Mois : ${dj.period ?? (dash as any).period} (devise ${dj.currency ?? client?.currency ?? "EUR"}).\n\n` +
+    const ctxMsg = `Client : ${dj.client ?? client?.name ?? ""}. Mois : ${dj.period ?? (dash as any).period} (devise ${dj.currency || clientCurrency(client) || ""}).\n\n` +
       `MÉTRIQUES (id, libellé, valeur, variation) :\n${metricsText || "—"}\n\n` +
       `BREAKDOWNS (clés) : ${bkText}\n` +
       `CIBLES : ${tgText}\n` +
@@ -168,7 +169,7 @@ Deno.serve(async (req) => {
 
     const theme: Theme = { ...(dj.theme ?? {}), ...(parsed.theme ?? {}), icons: { ...((dj.theme ?? {}).icons ?? {}), ...((parsed.theme ?? {}).icons ?? {}) } };
     const html = await renderDashboardWithFx(
-      { client: dj.client ?? client?.name ?? "", period: dj.period ?? (dash as any).period, currency: dj.currency ?? client?.currency ?? "EUR", activity: dj.activity, benchmarks,
+      { client: dj.client ?? client?.name ?? "", period: dj.period ?? (dash as any).period, currency: dj.currency || clientCurrency(client) || "", activity: dj.activity, benchmarks,
         brand: client?.brand as any, theme, metrics, history: dj.history ?? { months: [], series: {}, labels: {} }, breakdowns: dj.breakdowns as any, targets: dj.targets,
         points: (dj as any).points ?? null, bridge: (dj as any).bridge?.vs_prev ?? (dj as any).bridge?.vs_avg3 ?? null, cashForecast: (dj as any).cash_forecast ?? null, paymentLevers: (dj as any).payment_levers ?? null, forecast: (dj as any).forecast ?? null, reliability: (dj as any).reliability ?? null },
       { pages: plan.pages as any, theme },

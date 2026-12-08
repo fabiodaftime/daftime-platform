@@ -10,6 +10,7 @@ import { corsHeaders, json } from "../_shared/cors.ts";
 import { requireDossierAccess } from "../_shared/guard.ts";
 import { nightlyGuard } from "../_shared/nightly.ts"; // appel de la synchro de nuit (pg_cron)
 import { monthFactors } from "../_shared/fx.ts";
+import { clientCurrency } from "../_shared/clientProfile.ts";
 import { clientTimeZone } from "../_shared/clientZone.ts";
 import { fetchRetry } from "../_shared/httpRetry.ts";
 import { replaceFacts } from "../_shared/connectorWrites.ts";
@@ -54,7 +55,8 @@ Deno.serve(async (req) => {
 
     const hosts = foodicsHosts(ENV);
     const { data: client } = await admin.from("clients").select("currency, location, timezone").eq("id", client_id).maybeSingle();
-    const reporting: string = (client as { currency?: string } | null)?.currency ?? "EUR";
+    // Devise du dossier, jamais supposée : sans elle, monthFactors refuse et rien n'est enregistré.
+    const reporting: string = clientCurrency(client as { currency?: string | null } | null) ?? "";
     const timeZone = clientTimeZone(client as { currency?: string; location?: string; timezone?: string } | null);
     // Devise de l'établissement (réglages Foodics) ; à défaut, celle du dossier.
     let currency = reporting;

@@ -9,6 +9,7 @@ import { forbidClient, requireStaff } from "../_shared/guard.ts";
 import { isNightly, nightlyGuard } from "../_shared/nightly.ts"; // appel de la synchro de nuit (pg_cron)
 import { parseSalesTable, salesQuery, salesToFacts, type TableData } from "../_shared/shopifyql.ts";
 import { monthFactors } from "../_shared/fx.ts";
+import { clientCurrency } from "../_shared/clientProfile.ts";
 import { clientTimeZone, monthStartLocal, type ZoneClient } from "../_shared/clientZone.ts";
 import { fetchRetry } from "../_shared/httpRetry.ts";
 import { replaceFacts } from "../_shared/connectorWrites.ts";
@@ -78,7 +79,7 @@ Deno.serve(async (req) => {
     // Devise de la boutique ≠ devise de reporting du client → conversion au taux BCE de CHAQUE mois. Devise inconnue
     // ou taux indisponible : rien n'est écrit (jamais un taux de 1 ni l'euro supposés), l'erreur reste affichée.
     const shopCur = String(res.data?.shop?.currencyCode ?? "").toUpperCase();
-    const reporting = String((client as { currency?: string } | null)?.currency ?? "EUR").toUpperCase();
+    const reporting = clientCurrency(client as { currency?: string | null } | null) ?? ""; // sans devise du dossier : rien n'est écrit
     const fx = shopCur ? await monthFactors(Object.keys(byMonth), shopCur, reporting) : null;
     const problem = !shopCur ? "Devise de la boutique non renvoyée par Shopify : chiffres non enregistrés." : fx?.problem;
     if (problem || !fx) {

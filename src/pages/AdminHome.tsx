@@ -159,7 +159,7 @@ export default function AdminHome() {
         const c = clientOf.get(s.client_id);
         const review = reviewFrom(((md as unknown as MonthDecision[] | null) ?? []).filter((d) => d.client_id === s.client_id), period);
         const score = Array.isArray(s.controls)
-          ? liveScore({ controls: s.controls, reliability: s.reliability ?? null, meta: { row_checks: s.row_checks === true } }, { review, pct: materialityPct({ materiality: c?.materiality }), currency: c?.currency ?? 'EUR' })
+          ? liveScore({ controls: s.controls, reliability: s.reliability ?? null, meta: { row_checks: s.row_checks === true } }, { review, pct: materialityPct({ materiality: c?.materiality }), currency: c?.currency ?? '' })
           : null;
         if (typeof score === 'number') rmap[s.client_id] = score;
       }
@@ -530,7 +530,7 @@ export default function AdminHome() {
                                     <span className="h-9 w-9 shrink-0 rounded-lg bg-primary text-primary-foreground grid place-items-center text-[11px] font-semibold">{initials(c.name)}</span>
                                     <span className="min-w-0">
                                       <span className="block font-medium truncate group-hover:text-primary transition-colors">{c.name}</span>
-                                      <span className="block text-xs text-muted-foreground truncate">{c.activity_types?.name ?? (legacy ? 'Rapport sur mesure' : 'Activité non définie')} · {c.currency}{c.cadence === 'quarterly' ? ' · Trimestriel' : ''}</span>
+                                      <span className="block text-xs text-muted-foreground truncate">{c.activity_types?.name ?? (legacy ? 'Rapport sur mesure' : 'Activité non définie')} · {c.currency || 'devise à choisir'}{c.cadence === 'quarterly' ? ' · Trimestriel' : ''}</span>
                                     </span>
                                   </button>
                                 </td>
@@ -576,7 +576,7 @@ export default function AdminHome() {
                                 <span className="font-semibold truncate">{c.name}</span>
                                 <span className={`shrink-0 text-[10px] uppercase tracking-wide px-1.5 py-0.5 rounded font-mono ${legacy ? 'bg-warn/15 text-warn' : 'bg-primary/10 text-primary'}`}>{legacy ? 'Legacy' : 'IA'}</span>
                               </span>
-                              <span className="block text-xs text-muted-foreground mt-0.5 truncate">{c.activity_types?.name ?? (legacy ? 'Rapport sur mesure' : 'Activité non définie')} · {c.currency}{c.cadence === 'quarterly' ? ' · Trimestriel' : ''}</span>
+                              <span className="block text-xs text-muted-foreground mt-0.5 truncate">{c.activity_types?.name ?? (legacy ? 'Rapport sur mesure' : 'Activité non définie')} · {c.currency || 'devise à choisir'}{c.cadence === 'quarterly' ? ' · Trimestriel' : ''}</span>
                               {dueThisMonth(c) && <span className="mt-2 inline-block">{pill(statusFor(c))}</span>}
                             </span>
                           </button>

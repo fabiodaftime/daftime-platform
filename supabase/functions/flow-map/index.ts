@@ -10,6 +10,7 @@ import { forbidClient, requireStaff } from "../_shared/guard.ts";
 import { callAnthropicTool, MODELS } from "../_shared/anthropic.ts";
 import { classifyDebit } from "../_shared/parsers.ts";
 import { bankDigest, FLOW_TOOL, sanitizeFlowMap, type DigestTx } from "../_shared/flowMap.ts";
+import { clientCurrency } from "../_shared/clientProfile.ts";
 
 const SYSTEM = `Tu es conseiller financier e-commerce chez Daftime. Tu dresses la CARTOGRAPHIE DES FLUX d'argent d'un client, qu'il lira lui-même : tutoiement, phrases courtes, langage e-commerce, AUCUN jargon comptable (pas de BFR, DSO, DPO).
 Règles :
@@ -73,7 +74,7 @@ Deno.serve(async (req) => {
     const sdd = (sd?.data ?? {}) as { payment_levers?: { items?: { label: string; monthly: number; how: string }[] }; cash_forecast?: { oneoffs?: { counterparty: string; amount: number }[]; scheduled?: { counterparty: string; days: number[]; amount: number }[] } };
 
     const content = [
-      `CLIENT : ${client.name} (devise ${client.currency ?? "EUR"})`,
+      `CLIENT : ${client.name} (devise ${clientCurrency(client) ?? "non renseignée"})`,
       `CONTEXTE DU DOSSIER (issu des calls et documents) :\n${typeof cd.summary === "string" ? cd.summary.slice(0, 4000) : "—"}`,
       `CHAMPS STRUCTURÉS :\n${cd.fields ? JSON.stringify(cd.fields).slice(0, 6000) : "—"}`,
       `CONSIGNES DU CONSEILLER :\n${String(client.dashboard_guidance ?? "").slice(0, 3000) || "—"}`,

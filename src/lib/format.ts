@@ -15,16 +15,18 @@ export function formatNumber(v: number | null | undefined, maxDecimals = 0): str
   return v.toLocaleString('fr-FR', { maximumFractionDigits: maxDecimals });
 }
 
-/** Unité monétaire affichée après un montant : « € » pour l'euro, sinon le code ISO (« HKD », « USD »). */
+/** Unité monétaire affichée après un montant : « € » pour l'euro, sinon le code ISO (« HKD », « USD »).
+ *  Sans devise connue (dossier dont la devise n'est pas encore choisie) : aucune unité, jamais l'euro supposé. */
 export function currencyLabel(currency?: string | null): string {
-  const c = (currency ?? 'EUR').trim().toUpperCase() || 'EUR';
+  const c = (currency ?? '').trim().toUpperCase();
   return c === 'EUR' ? '€' : c;
 }
 
-/** Montant : « 1 452 000 HKD », « 12 300 € ». Sans décimale par défaut. */
+/** Montant : « 1 452 000 HKD », « 12 300 € ». Sans décimale par défaut. Sans devise : le nombre seul. */
 export function formatMoney(v: number | null | undefined, currency?: string | null, maxDecimals = 0): string {
   if (!isNum(v)) return MISSING;
-  return `${formatNumber(v, maxDecimals)} ${currencyLabel(currency)}`;
+  const unit = currencyLabel(currency);
+  return unit ? `${formatNumber(v, maxDecimals)} ${unit}` : formatNumber(v, maxDecimals);
 }
 
 /** Fabrique de formateur de montants pour une devise donnée (pratique pour les listes et les compteurs animés). */

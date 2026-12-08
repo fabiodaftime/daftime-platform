@@ -19,7 +19,7 @@ const CAT_COLOR: Record<OutCategory, string> = {
 const IN_COLOR = '#1E7B4F';
 const ACC_COLOR = '#1F2937';
 
-const eur = (x: number, currency = 'EUR') => formatMoney(x, currency);
+const eur = (x: number, currency?: string | null) => formatMoney(x, currency);
 
 function Certainty({ c }: { c: string }) {
   return c === 'confirmé'
@@ -54,7 +54,7 @@ function SankeyNode(props: any) {
   );
 }
 
-export function FlowMapView({ map, currency = 'EUR' }: { map: FlowMap; currency?: string }) {
+export function FlowMapView({ map, currency = '' }: { map: FlowMap; currency?: string | null }) {
   const accName = useMemo(() => new Map(map.accounts.map((a) => [a.id, a.name])), [map.accounts]);
 
   // Sankey : entrées (canal) → comptes → catégories de sorties (hors flux internes). Seuls les montants connus.
@@ -107,7 +107,7 @@ export function FlowMapView({ map, currency = 'EUR' }: { map: FlowMap; currency?
   const pair = (a: boolean, b: boolean) => `grid gap-4 items-start ${a && b ? 'min-[1900px]:grid-cols-2' : ''}`;
 
   return (
-    <FlowCurrency.Provider value={currency}>
+    <FlowCurrency.Provider value={currency ?? ''}>
     <div className="space-y-4">
       {map.summary && (
         <section className="surface p-5 sm:p-6">

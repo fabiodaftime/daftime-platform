@@ -74,9 +74,9 @@ function metricById(dataJson: any, id: string): number | null {
 const TREND_IDS = ['ca', 'cm3', 'cm3_rate', 'ebitda', 'resultat_net'] as const;
 
 // Montants et variations : module commun (src/lib/format.ts) → « 1 452 000 HKD », jamais « $US » ni « HK$ ».
-const moneyFmt = (currency = 'EUR') => moneyFormatter(currency);
+const moneyFmt = (currency?: string | null) => moneyFormatter(currency);
 /** Unité de la devise du client (« € », « AED »…) : le ratio pub ne doit pas afficher € à un client en dirhams. */
-const curSymbol = (currency = 'EUR') => currencyLabel(currency);
+const curSymbol = (currency?: string | null) => currencyLabel(currency);
 /** Montant abrégé sous les barres : « 174 k », « 1,5 M ». */
 const compactNum = (v: number) => formatCompact(v);
 const num1 = (v: number) => v.toLocaleString('fr-FR', { maximumFractionDigits: 1 });
@@ -443,7 +443,7 @@ export default function ClientSpace() {
   // Indicateurs (marge d'abord) ; le 1er devient le chiffre du bandeau. Repli CA / résultat hors e-commerce.
   const kpis = useMemo<Kpi[]>(() => {
     if (!dj || !client) return [];
-    const money = moneyFmt(client.currency ?? 'EUR');
+    const money = moneyFmt(client.currency ?? '');
     const idx = series.findIndex((s) => s.period === period);
     const prev = idx > 0 ? series[idx - 1].values : null;
     const delta = (key: string, v: number | null) => { const p = prev?.[key]; return v != null && p != null && p !== 0 ? ((v - p) / Math.abs(p)) * 100 : null; };
@@ -464,7 +464,7 @@ export default function ClientSpace() {
         sub: [bec != null ? `point mort à ${Math.ceil(bec)} couverts par jour` : '', tk != null ? `ticket moyen ${money(tk)}` : ''].filter(Boolean).join(' · ') || undefined,
         status: bec != null ? (cpd >= bec ? { ok: true, text: 'au-dessus du point mort' } : { ok: false, text: 'sous le point mort' }) : undefined });
     }
-    const sym = curSymbol(client.currency ?? 'EUR');
+    const sym = curSymbol(client.currency ?? '');
     if (mer != null) out.push({ key: 'mer', label: `CA pour 1 ${sym} de pub`, raw: mer, fmt: (v) => `${num1(v)} ${sym}`, sub: be != null ? `point mort à ${num1(be)} ${sym}` : undefined,
       status: be != null ? (mer >= be ? { ok: true, text: 'au-dessus du point mort' } : { ok: false, text: 'sous le point mort' }) : undefined });
     if (cpo != null) out.push({ key: 'cpo', label: 'Marge par commande', raw: cpo, fmt: money, sub: aov != null ? `après pub, avant charges fixes · panier moyen ${money(aov)}` : 'après pub, avant charges fixes' });
@@ -512,7 +512,7 @@ export default function ClientSpace() {
   // Accueil : la tendance dès deux mois publiés, et la cascade du mois affiché à côté (seule s'il n'y a qu'un mois).
   const hasTrend = series.filter((x) => x.values.ca != null).length >= 2;
   const hasCascade = (isResto ? RESTO_STEPS.map((x) => x.id) : ECOM_STEP_IDS).filter((k) => metricById(dj, k) != null).length >= 2;
-  const money = moneyFmt(client.currency ?? 'EUR');
+  const money = moneyFmt(client.currency ?? '');
 
   // Restaurant : « Mes pièces » monte en 3e position, donc dans la barre du bas sur téléphone (geste de chaque mois),
   // à la place de « Mes flux » qui passe sous « Plus ». Pastille tant qu'une pièce obligatoire manque ou est à refaire.

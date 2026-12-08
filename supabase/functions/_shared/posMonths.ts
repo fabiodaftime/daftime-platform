@@ -3,6 +3,7 @@
 // Lance une erreur si un taux de change manque ou si la base refuse : l'appelant garde alors les mois « en attente »
 // dans son curseur, et l'erreur reste affichée jusqu'à un recalcul réussi.
 import { monthFactors } from "./fx.ts";
+import { clientCurrency } from "./clientProfile.ts";
 import { aggregatePosSales, monthChecks, posFacts, type MonthCheck } from "./posFacts.ts";
 import { replaceFacts } from "./connectorWrites.ts";
 
@@ -14,7 +15,8 @@ export async function recalcPosMonths(admin: Admin, o: { client_id: string; sour
   Promise<{ facts: number; currency: string; factors: Record<string, number>; checks: Record<string, MonthCheck> }> {
   const months = [...new Set(o.months)].sort();
   const { data: client } = await admin.from("clients").select("currency").eq("id", o.client_id).maybeSingle();
-  const reporting = String((client as { currency?: string } | null)?.currency ?? "EUR").toUpperCase();
+  // Devise du dossier (jamais supposée) : sans elle, monthFactors refuse et rien n'est enregistré.
+  const reporting = clientCurrency(client as { currency?: string | null } | null) ?? "";
   const currency = String(o.currency ?? reporting).toUpperCase();
   if (!months.length) return { facts: 0, currency, factors: {}, checks: {} };
   // Taux de CHAQUE mois recalculé ; sans taux fiable (BCE injoignable), erreur : les mois restent « en attente ».
