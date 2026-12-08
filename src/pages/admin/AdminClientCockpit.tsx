@@ -567,8 +567,8 @@ export default function AdminClientCockpit() {
       .then(({ data }) => { if (!gone) setLiveSources([...new Set(((data ?? []) as { provider: string }[]).map((c) => NAMES[c.provider] ?? c.provider))]); });
     return () => { gone = true; };
   }, [id, tab]);
-  // Sans type d'activité, la lecture n'utilise pas les sources connectées (pas de structure de compte de résultat).
-  const canRead = pieces.length > 0 || (!!client?.activity_types?.slug && liveSources.length > 0);
+  // Sans type d'activité, rien n'est lu (audit C20) : pas de structure de compte de résultat, donc ni calcul ni contrôle.
+  const canRead = !!client?.activity_types?.slug && (pieces.length > 0 || liveSources.length > 0);
   const lentFrom = !files.length && lent ? lent.from : null;
   // Mois où sont déposés les fichiers que la lecture reprend.
   const stdFilesPeriod = () => (files.length ? period : lent?.from ?? filesOrigin ?? period);
@@ -837,14 +837,14 @@ export default function AdminClientCockpit() {
   }, [isTemplate, sd, editData]);
   // Guide du mois : les 4 étapes de la page Données et celle à faire maintenant.
   const activitySlug = (client as any)?.activity_types?.slug as string | undefined;
-  // Sans type d'activité, pas de structure sectorielle : la lecture ignore les sources connectées (banques, caisses,
-  // logiciel comptable) et fait une lecture libre des seules pièces. On le dit avant que l'équipe lance la lecture.
+  // Sans type d'activité, pas de structure sectorielle : la lecture du mois ne se lance pas (audit C20). Avant, l'IA
+  // écrivait seule tout le compte de résultat à partir des pièces, sans calcul ni contrôle. On le dit et on propose le choix.
   const noActivity = client && !activitySlug ? (
     <div className="surface border-warn/40 bg-warn/[0.07] p-4 mb-4 flex flex-wrap items-start gap-3">
       <AlertCircle className="w-5 h-5 text-warn shrink-0 mt-0.5" />
       <div className="flex-1 min-w-[220px] text-sm">
         <p className="font-medium">Aucun type d'activité sur ce dossier</p>
-        <p className="text-muted-foreground mt-0.5">La lecture n'utilise alors ni les sources connectées (banques, caisse, logiciel comptable) ni la structure du secteur : elle lit seulement les pièces déposées, sans modèle. Choisis l'activité du dossier avant de lancer la lecture.</p>
+        <p className="text-muted-foreground mt-0.5">Sans elle, le mois n'a ni structure de compte de résultat, ni calcul, ni contrôle : la lecture ne se lance pas et le mois en base ne bouge pas. Tu peux déjà déposer les pièces ; choisis l'activité du dossier, puis lance la lecture.</p>
       </div>
       <Button size="sm" variant="outline" className="shrink-0" onClick={() => setTab('settings')}>Choisir l'activité</Button>
     </div>
@@ -1472,7 +1472,7 @@ export default function AdminClientCockpit() {
                       </Button>
                     )}
                     {months.length > 1 && (
-                      <Button size="sm" variant="outline" onClick={standardizeAll} disabled={!!busy}
+                      <Button size="sm" variant="outline" onClick={standardizeAll} disabled={!!busy || !activitySlug}
                         title={`Tes exports couvrent ${months.length} mois (${periodLabel(months[0])} → ${periodLabel(months[months.length - 1])}) : lis-les tous d'un coup.`}>
                         Tous les mois ({months.length})
                       </Button>
@@ -1496,6 +1496,7 @@ export default function AdminClientCockpit() {
                   {!sd && busy !== 'standardize' && (
                     <p className="text-sm text-muted-foreground mb-4">{canRead
                       ? `${pieces.length ? 'Les pièces sont là' : `Sources connectées (${liveSources.join(', ')})`} : lance la lecture. Les questions de l'IA (pièces manquantes, soldes, contreparties à qualifier) s'afficheront ici.`
+                      : !activitySlug ? 'Choisis d\'abord le type d\'activité du dossier : sans lui, la lecture ne se lance pas.'
                       : 'Dépose d\'abord les pièces du mois, puis lance la lecture.'}</p>
                   )}
                   {sd && missing.length === 0 && (
