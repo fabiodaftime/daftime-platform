@@ -50,6 +50,7 @@ import { itemCostsFromTable } from "../_shared/itemCosts.ts";
 import { FACTS_VERSION, pieceFacts } from "../_shared/pieceFacts.ts";
 import { salesAuxLines, type PosTicketCheck } from "../_shared/salesAudit.ts";
 import { chargesAuxLines } from "../_shared/chargesAudit.ts";
+import { loadCountryLex } from "../_shared/countryParams.ts";
 import { aiSharedProposal, CLASSIFY_SYSTEM, CLASSIFY_TOOL, classifyUserText, mergeRules, normMatch, sanitizeClassified, SHARED_APPLIED, splitByConfidence, toClassify,
   CP_CATEGORY_LABELS, type BankRule, type CpCategory, type Proposal } from "../_shared/counterparties.ts";
 
@@ -208,7 +209,7 @@ Deno.serve(async (req) => {
 
     const { data: client } = await admin
       .from("clients")
-      .select("id, name, currency, activity_type_id, cost_params, activity_types:activity_type_id(slug, name, config)")
+      .select("id, name, currency, location, activity_type_id, cost_params, activity_types:activity_type_id(slug, name, config)")
       .eq("id", client_id)
       .maybeSingle();
     if (!client) return json({ error: "client introuvable" }, 404);
@@ -795,7 +796,8 @@ Deno.serve(async (req) => {
         merged, llmExtracts, finalized, controls, prev: prevSd ? prevSd.data : null, registryTxs: txsUsed,
         establishment: costParams?.restaurant as { service_charge_pct?: number; rent?: number } | undefined,
         pct: materialityPct(costParams), review: reviewFrom(decisionsNow, period),
-        prevMonths: prevSd ? [prevSd.data, ...older] : [], cashEvents, posChecks });
+        prevMonths: prevSd ? [prevSd.data, ...older] : [], cashEvents, posChecks,
+        country: sectorTable ? await loadCountryLex(admin, (client as { location?: string | null }).location) : undefined });
       // Un cycle d'audit qui a planté (C30) : les autres sont gardés, et le mois le dit en clair.
       if (auditFailed.length) (out.data as { flags?: unknown[] }).flags = [...(((out.data as { flags?: unknown[] }).flags) ?? []), auditFailedFlag(auditFailed)];
       // 7) TRÉSORERIE À 13 SEMAINES (registre : flux au jour) — seulement si la trésorerie de fin de mois est connue.

@@ -8,6 +8,7 @@ import { forbidClient, requireStaff } from "../_shared/guard.ts";
 import { callAnthropic, extractJson, MODELS, type AnthropicMessage } from "../_shared/anthropic.ts";
 import { insertVersion } from "../_shared/versioning.ts";
 import { renderDashboardWithFx, type Metric } from "../_shared/dashboardRender.ts";
+import { loadCountryLex } from "../_shared/countryParams.ts";
 import { type Theme } from "../_shared/dashboardTheme.ts";
 import { clientCurrency } from "../_shared/clientProfile.ts";
 
@@ -54,8 +55,10 @@ Deno.serve(async (req) => {
     };
     if (!dataJson.plan?.pages?.length) return json({ error: "ce dashboard n'a pas de plan ré-affichable (régénérez-le d'abord)" }, 409);
 
-    const { data: client } = await admin.from("clients").select("name, currency, brand, benchmarks").eq("id", (dash as any).client_id).maybeSingle();
+    const { data: client } = await admin.from("clients").select("name, currency, location, brand, benchmarks").eq("id", (dash as any).client_id).maybeSingle();
     const benchmarks = ((client as { benchmarks?: any } | null)?.benchmarks) ?? dataJson.benchmarks ?? {}; // repères FRAIS du client (sinon snapshot)
+    // Bascule de devise du rapport : la paire du pays du dossier (country_params, repli sur le code ; C41).
+    const { fxPair } = await loadCountryLex(admin, (client as { location?: string | null } | null)?.location);
 
     const currentTheme = dataJson.theme ?? {};
     const metrics = idVal(dataJson.sections ?? []);
@@ -73,7 +76,7 @@ Deno.serve(async (req) => {
     }
 
     const html = await renderDashboardWithFx(
-      { client: dataJson.client ?? client?.name ?? "", period: dataJson.period ?? (dash as any).period, currency: dataJson.currency || clientCurrency(client) || "", activity: dataJson.activity, benchmarks,
+      { client: dataJson.client ?? client?.name ?? "", period: dataJson.period ?? (dash as any).period, currency: dataJson.currency || clientCurrency(client) || "", activity: dataJson.activity, benchmarks, fxPair,
         brand: client?.brand as any, theme, metrics, history: dataJson.history ?? { months: [], series: {}, labels: {} }, breakdowns: dataJson.breakdowns, targets: dataJson.targets,
         points: (dataJson as any).points ?? null, bridge: (dataJson as any).bridge?.vs_prev ?? (dataJson as any).bridge?.vs_avg3 ?? null, cashForecast: (dataJson as any).cash_forecast ?? null, paymentLevers: (dataJson as any).payment_levers ?? null, forecast: (dataJson as any).forecast ?? null, reliability: (dataJson as any).reliability ?? null },
       { pages: dataJson.plan!.pages as any, theme },

@@ -6,6 +6,7 @@
 //   4. Sorties : aucune sortie importante sans pièce, aucun paiement en double, retraits d'espèces, découvert.
 // Chaque test ne tourne que si ses pièces sont là ; sinon il est listé « non couvert » avec la pièce qui manque.
 
+import { ANY_COUNTRY, type CountryLex } from "./countryParams.ts";
 import type { Control } from "./controls.ts";
 import type { BankMove, StatementFacts } from "./parsers.ts";
 import type { PieceFacts } from "./pieceFacts.ts";
@@ -23,10 +24,12 @@ export type CashAuditInput = {
   statements?: StatementFacts[] | null;
   carry?: AuditCarry | null;
   money: (x: number) => string; t?: Thresholds | null;
+  /** Paramètres du pays du dossier (country_params, repli sur le code) ; sans eux, les termes de tous les pays. */
+  country?: CountryLex;
 };
 
 const INTERNAL = /transfer (from|to)\b.*\b(a\/?c|account|savings|current)\b|internal transfer|own account|virement (interne|entre comptes|de compte a compte)|compte epargne|\bsweep\b/;
-const CARDS = /merchant|settlement|acquir|\bcards?\b|\bcartes?\b|\bcb\b|telecollecte|stripe|adyen|worldline|sumup|zettle|square|global payments|payme|octopus|alipay|wechat|e-?wallet|network international|checkout|telr|payfort|mamo|viva wallet|mypos|edenred|swile/;
+// Règlements de cartes et administrations fiscales : listes du pays du dossier (countryParams.ts, lot 4 du chantier P7).
 const NOT_CARDS = /rental|location|charges|\bfees?\b|frais|refund|rembours/;
 const CASH_IN = /cash dep|depot|versement esp|remise esp|especes|\bcdm\b|cash in\b|atm dep/;
 const PLATFORMS = /foodpanda|keeta|deliveroo|uber ?eats|talabat|careem|just ?eat|\bgrab\b|doordash|glovo|\bnoon\b|zomato|swiggy|openrice/;
@@ -35,7 +38,6 @@ const INTEREST = /interest|interet/;
 const REFUND = /refund|rembours|reversal|annulation|avoir|chargeback/;
 const CASH_OUT = /\batm\b|cash withdrawal|retrait|cash w\/d|\bdab\b/;
 const FEES = /\bfees?\b|frais|charges|commission|interest|interet|agios|terminal|cotisation carte/;
-const TAX = /\btax\b|\btaxes\b|impot|inland revenue|\bird\b|\btva\b|\bvat\b|dgfip|\bfta\b|zakat|customs|douane|tresor public/;
 const CASUAL = /casual|extras?\b|part.?time|interim/;
 const LOAN = /\bloan\b|emprunt|\bpret\b|mortgage|hypothe|term loan|financing|remboursement de credit/;
 const OWNERS = /dividend|dividende|drawings|owner draw|shareholder|actionnaire|associe|director'?s? (loan|fee)|remuneration (du |de la )?geran|compte courant d/;
@@ -49,6 +51,7 @@ const short = (s: string) => s.replace(/\s+/g, " ").trim().slice(0, 48);
 export type BankFlows = { funding: number; interest: number; loans: number; owners: number; tax: number; internal: number };
 
 export function cashAudit(inp: CashAuditInput): { controls: Control[]; notCovered: NotCovered[]; carry: Partial<AuditCarry>; flows?: BankFlows } {
+  const { cards: CARDS, tax: TAX } = inp.country ?? ANY_COUNTRY;
   const { v, money, t } = inp;
   const ym = inp.period.slice(0, 7), inMonth = (d: string | undefined) => !!d && d.slice(0, 7) === ym;
   const signed = (x: number) => `${x >= 0 ? "+" : "−"}${money(Math.abs(x))}`;
