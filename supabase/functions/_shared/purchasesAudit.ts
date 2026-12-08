@@ -129,10 +129,13 @@ export function purchasesAudit(inp: PurchasesAuditInput): { controls: Control[];
         }
       }
       const tol = (x: number) => Math.max(x * 0.01, 1, t?.trivial ?? 0);
-      const missing: string[] = [], extra: string[] = [], late: string[] = [];
-      let paidTot = 0, bankTot = 0, earlier = 0;
+      const missing: string[] = [], extra: string[] = [], late: string[] = [], unseen: string[] = [], unseenNames: string[] = [];
+      let paidTot = 0, bankTot = 0, earlier = 0, unseenTot = 0;
       for (const k of keys) {
         const paid = sum2(paidOf(k).map((r) => r.amount)), bank = sum2(debits.filter((d) => d.to === k).map((d) => d.amount)), before = prevCarry?.payables?.[k];
+        // Rien retrouvé en banque pour ce fournisseur, ni par son nom ni au montant d'une facture (C32) : libellé non
+        // reconnu, paiement groupé ou compte absent des relevés. Le test ne conclut pas pour lui ; il ne compte pas d'écart.
+        if (bank === 0 && paid > tol(paid)) { unseen.push(`${name(k)} (${money(paid)})`); unseenNames.push(name(k)); unseenTot += paid; continue; }
         paidTot += paid; bankTot += bank;
         if (paid - bank > tol(paid)) { gap -= paid - bank; missing.push(`${name(k)} (${money(paid)} notés payés, ${money(bank)} en banque)`); continue; }
         const forEarlier = Math.max(0, bank - paid);
@@ -142,13 +145,18 @@ export function purchasesAudit(inp: PurchasesAuditInput): { controls: Control[];
           else if (owed - forEarlier > tol(owed)) { late.push(`${name(k)} (${money(owed - forEarlier)})`); payables[k] = sum2([payables[k] ?? 0, owed - forEarlier]); }
         } else earlier += forEarlier;
       }
-      parts.push(`Factures notées payées ${money(paidTot)}, paiements aux fournisseurs en banque ${money(bankTot)}`);
+      if (paidTot > 0 || bankTot > 0 || !unseen.length) parts.push(`Factures notées payées ${money(paidTot)}, paiements aux fournisseurs en banque ${money(bankTot)}${unseen.length ? " (fournisseurs retrouvés en banque)" : ""}`);
+      if (unseen.length) {
+        notes.push(`Paiements non retrouvés en banque, ni par le nom du fournisseur ni au montant d'une facture : ${cut(unseen)}, ${money(sum2([unseenTot]))} en tout. Libellé non reconnu, paiement groupé ou compte absent des relevés : ce test ne conclut pas pour ${unseen.length > 1 ? "eux" : "lui"}`);
+        actions.push("Demande les preuves de paiement de ces fournisseurs (ou le relevé du compte qui les paie).");
+        miss(`Fournisseurs : paiements retrouvés en banque (${cut(unseenNames)})`, "les preuves de paiement des fournisseurs (ou le relevé du compte qui les paie)");
+      }
       if (missing.length) { issues.push(`Factures notées payées non retrouvées en banque : ${cut(missing)}`);
         actions.push("Paiement fait depuis un compte absent des relevés, en espèces, ou facture notée payée à tort : demande la preuve de paiement."); }
       if (extra.length) { issues.push(`Paiements sans facture en face : ${cut(extra)}`);
         actions.push("Demande la facture qui justifie ces paiements : acompte, facture oubliée du grand livre, ou paiement en double."); }
-      if (!missing.length && !extra.length) parts.push(prevCarry?.payables ? "chaque fournisseur est payé pour ses factures du mois et ses dettes du mois précédent"
-        : earlier > 1 ? `dont ${money(earlier)} pour des factures antérieures (à confirmer avec le grand livre du mois précédent)` : "chaque facture payée est retrouvée");
+      if (!missing.length && !extra.length && (paidTot > 0 || bankTot > 0 || !unseen.length)) parts.push(prevCarry?.payables ? `chaque fournisseur${unseen.length ? " retrouvé" : ""} est payé pour ses factures du mois et ses dettes du mois précédent`
+        : earlier > 1 ? `dont ${money(earlier)} pour des factures antérieures (à confirmer avec le grand livre du mois précédent)` : unseen.length ? "chaque facture payée des autres fournisseurs est retrouvée" : "chaque facture payée est retrouvée");
       if (late.length) notes.push(`Dettes du mois précédent toujours impayées : ${cut(late)}`);
     }
     const billed = sum2(withStatus.map((r) => r.amount)), days = billed > 0 ? Math.round(open / (billed / Number(monthEnd.slice(8)))) : null;

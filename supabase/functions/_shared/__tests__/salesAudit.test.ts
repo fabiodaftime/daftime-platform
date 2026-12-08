@@ -168,9 +168,20 @@ describe("cycle ventes : jeu avec erreurs volontaires", () => {
     expect(c.action).toContain("Un versement du terminal manque en banque");
     expect(c.gap).toBeLessThan(-5000);
   });
-  it("aucun versement du terminal sur les relevés déposés", () => {
+  it("aucun versement du terminal sur les relevés déposés : le test ne conclut pas, il n'invente pas un écart du total (C32)", () => {
     const r = run(world((w) => { w.moves = w.moves.filter((m) => !/SETTLEMENT/.test(m[2])); }));
-    expect(ctl(r, "sales_cards").detail).toContain("Aucun versement du terminal retrouvé");
+    const c = ctl(r, "sales_cards");
+    expect(c.detail).toContain("Aucun versement du terminal retrouvé sur les relevés, ni par son libellé ni par son montant");
+    expect(c.status).toBe("ok"); // la caisse et le terminal concordent ; la banque n'a rien pu dire
+    expect(c.gap).toBeUndefined();
+    expect(r.notCovered).toContainEqual({ cycle: "ventes", test: "Versements du terminal retrouvés en banque", missing: "le relevé du compte qui reçoit les versements du terminal de paiement" });
+  });
+  it("versements du terminal sous un libellé inconnu : retrouvés à leur montant", () => {
+    const r = run(world((w) => { w.moves = w.moves.map((m) => (/SETTLEMENT/.test(m[2]) ? [m[0], m[1], "FPS IN 77810042 HSBC", m[3]] as BankMove : m)); }));
+    const c = ctl(r, "sales_cards");
+    expect(c.status).toBe("ok");
+    expect(c.detail).toContain("versements retrouvés à leur montant, sous un libellé que le moteur ne reconnaît pas (« FPS IN 77810042 HSBC »");
+    expect(r.notCovered.map((n) => n.test)).not.toContain("Versements du terminal retrouvés en banque");
   });
   it("des frais prélevés au-dessus du taux affiché", () => {
     const r = run(world((w) => { for (const p of w.psp) if (p.scheme !== "Octopus") { p.fee = r2(p.gross * 0.025); p.net = r2(p.gross - p.fee); } w.moves = bank(w.psp, w.del, w.days); }));
@@ -202,7 +213,16 @@ describe("cycle ventes : jeu avec erreurs volontaires", () => {
     const c = ctl(r, "sales_delivery");
     expect(c.status).toBe("ecart");
     expect(c.detail).toContain("Keeta : la caisse compte");
-    expect(c.detail).toContain("Foodpanda : aucun versement retrouvé en banque");
+    // Aucun versement Foodpanda sur les relevés (C32) : non couvert, et l'écart reste celui de Keeta seul.
+    expect(c.detail).toContain("Foodpanda : aucun versement retrouvé sur les relevés, ni par son nom ni par son montant");
+    expect(c.gap).toBe(600);
+    expect(r.notCovered.map((n) => n.test)).toContain("Versements de Foodpanda retrouvés en banque");
+  });
+  it("versements d'une plateforme sous un libellé inconnu : retrouvés à leur montant", () => {
+    const r = run(world((w) => { w.moves = w.moves.map((m) => (/FOODPANDA/.test(m[2]) ? [m[0], m[1], "FPS IN DELIVERY HERO HK LTD", m[3]] as BankMove : m)); }));
+    const c = ctl(r, "sales_delivery");
+    expect(c.status).toBe("ok");
+    expect(c.detail).toContain("Foodpanda : versements retrouvés à leur montant");
   });
   it("une commission au-dessus du taux affiché", () => {
     const r = run(world((w) => { for (const x of w.del) if (x.platform === "Foodpanda") { x.fee = r2(x.gross * 0.36); x.net = r2(x.gross - x.fee); } w.moves = bank(w.psp, w.del, w.days); }));
