@@ -39,6 +39,7 @@ const DOCTRINE_RESTO = `DOCTRINE DAFTIME — RESTAURATION (prime sur tes habitud
 const DOCTRINE_GENERIC = `DOCTRINE DAFTIME (prime sur tes habitudes d'analyste) :
 - Marge d'abord : le CA n'est jamais l'axe de jugement ; toute conclusion part de la marge réelle.
 - Double lecture : engagement (« je gagne de l'argent ? ») ET trésorerie (« je tiens ? »).
+- Les repères posent une question, ils ne rendent pas un verdict : aucun chiffre n'est bon ou mauvais dans l'absolu.
 - Ton : tutoiement ; jargon comptable proscrit (pas de BFR, DSO, DIO, DPO, CCC) ; distingue fait / hypothèse / recommandation.`;
 
 /** Doctrine injectée dans les prompts de rédaction, selon le secteur du dossier. */
