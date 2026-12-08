@@ -80,4 +80,20 @@ export function profileIssues(c: { currency?: string | null; timezone?: string |
   return out;
 }
 
+/** Conversions d'un mois lu (meta.fx), en une ligne : la source du taux, ce qui a été converti, les hypothèses. */
+export type MonthFx = { reporting?: string; source?: string; day?: string; converted?: string[]; fallback?: string[]; missing?: string[]; detected?: string[] };
+export function fxLine(fx: MonthFx | null | undefined): string {
+  if (!fx) return '';
+  const day = fx.day ? `${fx.day.slice(8, 10)}/${fx.day.slice(5, 7)}/${fx.day.slice(0, 4)}` : '';
+  const src = String(fx.source ?? '');
+  const rate = src.startsWith('BCE') ? `cours BCE${day ? ` du ${day}` : ''}` : src === 'repli' ? 'taux de secours' : src ? `taux ${src}` : '';
+  const parts = [`Reporting ${fx.reporting ?? '—'}`];
+  if (fx.converted) parts.push(fx.converted.length ? `converties (${rate}) : ${fx.converted.join(', ')}` : 'aucune conversion');
+  else if (rate) parts.push(rate);
+  if (fx.fallback?.length) parts.push(`taux de secours, hypothèse : ${fx.fallback.join(', ')}`);
+  if (fx.missing?.length) parts.push(`sans taux, comptées telles quelles : ${fx.missing.join(', ')}`);
+  if (fx.detected?.length) parts.push(`détectées : ${fx.detected.join(', ')}`);
+  return parts.join(' · ');
+}
+
 export { LOCATIONS };

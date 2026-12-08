@@ -50,7 +50,7 @@ describe("montants fragiles du rapport", () => {
 
 describe("rendu de la fiabilité", () => {
   const M = (id: string, value: number, unit = "EUR") => ({ value, label: id.toUpperCase(), unit, change_pct: null });
-  const ctx = { client: "Test", period: "2026-07-01", currency: "EUR", activity: "ecommerce",
+  const ctx = { client: "Test", period: "2026-07-01", currency: "EUR", activity: "ecommerce", fxRate: 3.97, fxSource: "BCE",
     metrics: { ca: M("ca", 347_320), cogs: M("cogs", 116_752), payroll: M("payroll", 25_245), cash_end: M("cash_end", 139_675), ads_total: M("ads_total", 110_370) },
     history: { months: ["juil. 26"], series: {}, labels: {} } };
   const plan = { pages: [

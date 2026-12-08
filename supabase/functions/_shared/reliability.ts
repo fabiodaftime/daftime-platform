@@ -8,6 +8,7 @@ import { isWeakFigure, materialityOf, proofOf, validPost, type AuditReview, type
 import { estimateRange, rangeSwingPct } from "./estimateRange.ts";
 import { CONTROL_ROW } from "./auditPlan.ts";
 import { isSoft, monthVerdict } from "./verdict.ts";
+import { fxHypotheses } from "./fx.ts";
 
 export type WeakProof = Extract<Proof, "estime" | "declare" | "sans_piece" | "lu_ia" | "conflit">;
 /** Fourchette d'un montant estimé : bornes, et écart le plus grand avec le montant en % du chiffre d'affaires. */
@@ -15,7 +16,8 @@ export interface FigureRange { low: number; high: number; swing: number | null }
 /** « ecart » : le montant repose sur une pièce, mais un test du mois relève un écart qui le rend incertain. */
 export type FragileKind = WeakProof | "ecart";
 export interface FragileFigure { id: string; label: string; value: number; unit: string; proof: FragileKind; why: string; range?: FigureRange }
-export interface Reliability { figures: FragileFigure[]; cash: string[] }
+/** `fx` : hypothèses de conversion du mois (taux de secours, devise sans taux), dites sur chaque page (audit C8). */
+export interface Reliability { figures: FragileFigure[]; cash: string[]; fx?: string[] }
 
 /** Mot court affiché à côté du chiffre. */
 export const FRAGILE_TAGS: Record<FragileKind, string> = { estime: "estimé", declare: "déclaré", sans_piece: "à justifier", lu_ia: "lu par l'IA", conflit: "à trancher", ecart: "à confirmer" };
@@ -42,7 +44,7 @@ const WHY_BY_ID: Record<string, Partial<Record<WeakProof, string>>> = {
 const CASH_CONTROLS: Record<string, string> = { cash: "Écart avec les relevés bancaires", psp_payouts: "Encaissements absents des relevés" };
 const plain = (s: string) => s.replace(/\s+[—–]\s+/g, " : ").replace(/\s+/g, " ").trim();
 
-type SdData = { sections?: { rows?: Row[] }[]; controls?: { id?: string; label?: string; status?: string; detail?: string; action?: string; gap?: number; nature?: string }[]; flags?: { id?: string; label?: string }[];
+type SdData = { meta?: { fx?: Parameters<typeof fxHypotheses>[0] }; sections?: { rows?: Row[] }[]; controls?: { id?: string; label?: string; status?: string; detail?: string; action?: string; gap?: number; nature?: string }[]; flags?: { id?: string; label?: string }[];
   audit_coverage?: { conclusion?: { level?: string } | null; not_covered?: { cycle?: string; test: string; missing: string }[] } | null };
 
 /** Chiffres fragiles du mois et notes de trésorerie. `null` quand rien n'est à signaler. pct : seuil du dossier. */
@@ -87,7 +89,8 @@ export function reportReliability(sdData: unknown, currency: string, review?: Au
   figures.sort((a, b) => Math.abs(b.value) - Math.abs(a.value));
   const cash = (d.controls ?? []).filter((c) => c.status === "ecart" && c.id && CASH_CONTROLS[c.id] && c.detail)
     .map((c) => `${CASH_CONTROLS[c.id!]} : ${plain(String(c.detail)).replace(/\.$/, "")}.`);
-  return figures.length || cash.length ? { figures, cash } : null;
+  const fx = fxHypotheses(d.meta?.fx);
+  return figures.length || cash.length || fx.length ? { figures, cash, ...(fx.length ? { fx } : {}) } : null;
 }
 
 /** Fourchette d'un chiffre en conflit : du plus petit au plus grand montant lu dans les pièces. */
@@ -111,10 +114,11 @@ export function rangeText(f: FragileFigure, money: (n: number) => string = (n) =
 
 /** Consigne jointe aux chiffres envoyés à l'IA. Chaîne vide quand rien n'est à signaler. */
 export function reliabilityBrief(rel: Reliability | null | undefined): string {
-  if (!rel || (!rel.figures.length && !rel.cash.length)) return "";
+  if (!rel || (!rel.figures.length && !rel.cash.length && !rel.fx?.length)) return "";
   const lines = [
     ...rel.figures.map((f) => `- ${f.id} (${f.label}) : ${f.why}${f.range ? `. ${rangeText(f)}` : ""}`),
     ...rel.cash.map((c) => `- trésorerie : ${c}`),
+    ...(rel.fx ?? []).map((c) => `- conversion : ${c} Les montants concernés sont des hypothèses : ne les présente pas comme des faits.`),
   ];
   return "FIABILITÉ DES CHIFFRES (le rapport marque déjà ces montants à côté du chiffre : tes textes doivent dire la même chose) :\n" +
     lines.join("\n") +
@@ -124,7 +128,7 @@ export function reliabilityBrief(rel: Reliability | null | undefined): string {
     "Une mention courte suffit, ne recopie pas cette liste. Les autres chiffres se commentent normalement.";
 }
 
-const QUALIFIED = /estim|d[ée]clar|justifi|sans pi[èe]ce|non rapproch|[àa] confirmer|[àa] trancher|lu par l'IA|sous r[ée]serve|incertain|provisoire/i;
+const QUALIFIED = /estim|d[ée]clar|justifi|sans pi[èe]ce|non rapproch|[àa] confirmer|[àa] trancher|lu par l'IA|sous r[ée]serve|incertain|provisoire|hypoth[èe]se|taux de secours/i;
 const lowerFirst = (s: string) => (/^[A-ZÀ-Ý][a-zà-ÿ]/.test(s) ? s[0].toLowerCase() + s.slice(1) : s);
 
 /** Montants cités dans un texte, en valeur (« 116 752 € », « 116,8 k€ », « 1,2 M€ »). */

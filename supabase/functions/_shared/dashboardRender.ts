@@ -30,6 +30,8 @@ export interface RenderCtx {
   breakdowns?: Record<string, Breakdown>;
   targets?: Record<string, number>;
   fxRate?: number; // unités de la devise locale (AED, HKD) pour 1 EUR (bascule devise) — injecté par renderDashboardWithFx ; repli constant sinon
+  fxSource?: string; // source du taux de la bascule (« BCE » ou « repli ») : un taux de secours est dit « hypothèse » (audit C8)
+  fxDay?: string;    // jour du cours BCE de la bascule
   bridge?: Bridge | null;      // pont d'écarts de marge (déterministe) — widget "bridge"
   cashForecast?: CashOutlook | null; // trésorerie à 13 semaines (relevés bancaires, ou comptabilité à défaut) — widget "cash_forecast"
   paymentLevers?: PaymentLevers | null; // argent avancé + leviers de décalage — widget "payment_levers"
@@ -1116,14 +1118,16 @@ export function renderDashboard(ctx: RenderCtx, plan: DashPlan): string {
   const anyCashWidget = (plan.pages ?? []).some((p) => (p.widgets ?? []).some((w) => CASH_WIDGETS.has(w.type)));
   const pageNote = (shown: Widget[]): string => {
     const rel = ctx.reliability;
-    if (!rel) return "";
+    if (!rel || !shown.length) return "";
     const ids = new Set(shown.flatMap((w) => [...(w.items?.map((i) => i.metric) ?? []), ...(w.metrics ?? []), ...(w.line ? [w.line] : [])]).filter(has));
     const figs = rel.figures.filter((f) => ids.has(f.id));
     const cash = shown.some((w) => CASH_WIDGETS.has(w.type)) || (!anyCashWidget && ids.has("cash_end")) ? rel.cash : [];
-    if (!figs.length && !cash.length) return "";
+    // Hypothèses de conversion (taux de secours, devise sans taux) : elles touchent tous les montants, dites sur chaque page.
+    const fx = rel.fx ?? [];
+    if (!figs.length && !cash.length && !fx.length) return "";
     const lines = figs.map((f) => `${f.label} (${fmtPlain(f.value, f.unit, ctx.currency)}) : ${f.why}.${f.range ? ` ${rangeOf(f)}.` : ""}`);
     if (figs.some((f) => !/^cash_/.test(f.id))) lines.push("Les marges et les ratios calculés avec ces montants portent la même incertitude.");
-    return `<div class="rel"><div class="rel-t">Fiabilité des chiffres</div>${[...lines, ...cash].map((l) => `<div>${esc(l)}</div>`).join("")}</div>`;
+    return `<div class="rel"><div class="rel-t">Fiabilité des chiffres</div>${[...lines, ...cash, ...fx].map((l) => `<div>${esc(l)}</div>`).join("")}</div>`;
   };
   const rendered = (plan.pages ?? [])
     .map((p) => {
@@ -1140,10 +1144,19 @@ export function renderDashboard(ctx: RenderCtx, plan: DashPlan): string {
   // Bascule devise (indicatif) : entre l'euro et la devise locale du dossier (AED, HKD) ; sinon affichage simple.
   const fxOther = fxPairOf(ctx.currency);
   const altCur = !fxOther ? null : ctx.currency === "EUR" ? fxOther : "EUR";
-  const fxRate = typeof ctx.fxRate === "number" && isFinite(ctx.fxRate) && ctx.fxRate > 0 ? ctx.fxRate : (FX_FALLBACK[fxOther ?? "AED"] ?? 3.9663);
-  const curTitle = `1 EUR ≈ ${fxRate.toLocaleString("fr-FR", { maximumFractionDigits: 3 })} ${fxOther ?? "AED"} — conversion indicative`;
+  // Taux de la bascule : cours BCE du mois ; sans lui (BCE injoignable, ou taux non fourni), taux de secours dit
+  // « hypothèse » à côté de la bascule, jamais présenté comme un cours (audit C8).
+  const fxKnown = typeof ctx.fxRate === "number" && isFinite(ctx.fxRate) && ctx.fxRate > 0;
+  const fxRate = fxKnown ? ctx.fxRate! : (FX_FALLBACK[fxOther ?? "AED"] ?? 3.9663);
+  const fxHyp = !fxKnown || (ctx.fxSource != null && !String(ctx.fxSource).startsWith("BCE"));
+  const fxNum = fxRate.toLocaleString("fr-FR", { maximumFractionDigits: 4 });
+  const curTitle = fxHyp
+    ? `1 EUR ≈ ${fxNum} ${fxOther ?? "AED"} — taux de secours, le cours du mois n'a pas pu être lu : conversion supposée (hypothèse)`
+    : String(ctx.fxSource ?? "").startsWith("BCE")
+    ? `1 EUR = ${fxNum} ${fxOther ?? "AED"} — cours BCE${ctx.fxDay ? ` du ${ctx.fxDay.slice(8, 10)}/${ctx.fxDay.slice(5, 7)}/${ctx.fxDay.slice(0, 4)}` : " du mois"}, conversion indicative`
+    : `1 EUR ≈ ${fxNum} ${fxOther ?? "AED"} — conversion indicative`; // taux fourni par l'appelant, source non dite
   const curToggle = altCur
-    ? `<div class="cur-switch" title="${esc(curTitle)}"><button data-cur="${esc(ctx.currency)}" class="on">${esc(ctx.currency)}</button><button data-cur="${esc(altCur)}">${esc(altCur)}</button></div>`
+    ? `<div class="cur-switch" title="${esc(curTitle)}"><button data-cur="${esc(ctx.currency)}" class="on">${esc(ctx.currency)}</button><button data-cur="${esc(altCur)}">${esc(altCur)}</button>${fxHyp ? `<span class="fra" title="${esc(curTitle)}">hypothèse</span>` : ""}</div>`
     : `<div class="hero-cur">${esc(ctx.currency)}</div>`;
 
   const bgCss = th.background === "gradient"
@@ -1259,6 +1272,7 @@ header.hero h1{margin:0;font-size:clamp(21px,1.5vw+1rem,28px);font-weight:700;le
 .cur-switch{display:inline-flex;gap:2px;margin-top:6px;background:rgba(255,255,255,.14);border-radius:999px;padding:3px;vertical-align:middle}
 .cur-switch button{border:0;background:transparent;color:inherit;opacity:.6;font:inherit;font-size:11px;font-weight:700;letter-spacing:.04em;padding:4px 11px;border-radius:999px;cursor:pointer;transition:all .15s}
 .cur-switch button.on{background:#fff;color:#141a45;opacity:1}
+.cur-switch .fra{align-self:center;background:#fff;margin:0 4px 0 3px}
 .tabs{display:flex;gap:7px;flex-wrap:wrap;margin:0 0 22px}
 .tab{border:1px solid var(--bd);background:var(--card);padding:8px 16px;font:inherit;font-size:13px;font-weight:600;color:var(--mut);cursor:pointer;border-radius:999px;transition:all .15s}
 .tab:hover{color:var(--ink);border-color:var(--mut)} .tab.on{color:#fff;background:var(--p);border-color:var(--p);box-shadow:0 4px 13px ${primary}40}
@@ -1395,13 +1409,13 @@ export function fxPairOf(currency: string): string | null {
 // Variante async : calcule le taux EUR / devise locale (BCE + parités USD via fx.ts) puis rend.
 // À utiliser depuis les edge functions (generate-dashboard, restyle-dashboard, dashboard-chat).
 export async function renderDashboardWithFx(ctx: RenderCtx, plan: DashPlan): Promise<string> {
-  let fxRate = ctx.fxRate;
+  let { fxRate, fxSource, fxDay } = ctx;
   const other = fxPairOf(ctx.currency);
   if (fxRate == null && other) {
     try {
-      const { factor } = await ratesToReporting(ctx.period, other); // factor.EUR = unités de la devise locale pour 1 EUR
-      if (typeof factor.EUR === "number" && isFinite(factor.EUR) && factor.EUR > 0) fxRate = factor.EUR;
-    } catch { /* repli : constante embarquée dans le rendu */ }
+      const r = await ratesToReporting(ctx.period, other); // factor.EUR = unités de la devise locale pour 1 EUR
+      if (typeof r.factor.EUR === "number" && isFinite(r.factor.EUR) && r.factor.EUR > 0) { fxRate = r.factor.EUR; fxSource = r.source; fxDay = r.day; }
+    } catch { /* taux de secours embarqué dans le rendu, dit « hypothèse » */ }
   }
-  return renderDashboard({ ...ctx, fxRate }, plan);
+  return renderDashboard({ ...ctx, fxRate, fxSource, fxDay }, plan);
 }
