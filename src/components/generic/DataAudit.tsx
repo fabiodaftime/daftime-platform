@@ -6,6 +6,7 @@ import { ShieldCheck, Info, CircleHelp, GitMerge, FunctionSquare, Copy, Check, S
 import { SourceRefChips } from './SourceDocViewer';
 import type { FileLite } from '../../../supabase/functions/_shared/provenance';
 import type { Candidate } from './RowDecision';
+import { fxLine, type MonthFx } from '@/lib/clientProfile';
 
 interface Trace { src: string; value: number }
 interface Row {
@@ -42,7 +43,7 @@ export function DataAudit({ data, files = [] }: { data: any; activity?: string; 
   const sections: { key?: string; label: string; rows: Row[] }[] = Array.isArray(data?.sections) ? data.sections : [];
   const flags: { id?: string; label: string; severity: string }[] = Array.isArray(data?.flags) ? data.flags : [];
   const meta = data?.meta ?? {};
-  const fx = meta.fx as { reporting?: string; source?: string; detected?: string[] } | undefined;
+  const fx = meta.fx as MonthFx | undefined;
   const breakdowns: Record<string, { label?: string; rows?: { label: string; value: number }[] }> = data?.breakdowns ?? {};
 
   const valById = useMemo(() => {
@@ -90,7 +91,7 @@ export function DataAudit({ data, files = [] }: { data: any; activity?: string; 
         {meta.currency && <span className="text-muted-foreground">Devise {meta.currency}</span>}
         <span className="text-muted-foreground">{allRows.length} indicateurs</span>
         {typeof meta.sources_count === 'number' && <span className="text-muted-foreground">{meta.sources_count} source(s)</span>}
-        {fx && <span className="text-muted-foreground">Reporting {fx.reporting} · taux {fx.source}{fx.detected?.length ? ` · détecté : ${fx.detected.join(', ')}` : ''}</span>}
+        {fx && <span className="text-muted-foreground">{fxLine(fx)}</span>}
         {meta.validation && (
           <span className={`px-2 py-0.5 rounded-full ${meta.validation.ok ? 'bg-good/15 text-good' : 'bg-bad/15 text-bad'}`}>
             {meta.validation.ok ? '✓ validable' : 'bloquant'}

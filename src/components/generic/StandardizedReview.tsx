@@ -6,6 +6,7 @@ import { SourceRefChips, rowRefs } from './SourceDocViewer';
 import type { FileLite, SourceRef } from '../../../supabase/functions/_shared/provenance';
 import { formulaInWords, isDecided, needsCheck } from '../../../supabase/functions/_shared/dataGuide';
 import type { CheckCtx } from '../../../supabase/functions/_shared/verdict';
+import { fxLine, type MonthFx } from '@/lib/clientProfile';
 import { proofOf, type Row as AuditRow } from '../../../supabase/functions/_shared/audit';
 import { rowAction } from '@/lib/a11y';
 
@@ -93,7 +94,7 @@ export function StandardizedReview({
   const infos = flags.filter((f) => f.severity === 'info');
   const meta = data?.meta ?? {};
   const classif: Classif[] = Array.isArray(meta.classification) ? meta.classification : [];
-  const fx = meta.fx as { reporting?: string; source?: string; detected?: string[] } | undefined;
+  const fx = meta.fx as MonthFx | undefined;
 
   // Valeurs et libellés par id (pour écrire les calculs en clair).
   const valById: Record<string, number> = {};
@@ -218,7 +219,7 @@ export function StandardizedReview({
             ))}
             {fx && (
               <div className="px-3 py-2 text-xs text-muted-foreground">
-                Devise de reporting : <b>{fx.reporting}</b> · taux {fx.source}{fx.detected?.length ? ` · devises détectées : ${fx.detected.join(', ')}` : ''}
+                {fxLine(fx)}
               </div>
             )}
           </div>

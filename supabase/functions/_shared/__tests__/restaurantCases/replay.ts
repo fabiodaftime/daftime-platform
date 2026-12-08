@@ -16,7 +16,7 @@ import type { FileExtract } from "../../reconcile.ts";
 import { getCatalog, inputLines } from "../../templates.ts";
 import { RESTAURANT_CATALOG } from "../../restaurantCatalog.ts";
 import { feedsOf, guessKind, isDocKind, lineSources, type DocKind } from "../../docKinds.ts";
-import { ratesToReporting } from "../../fx.ts";
+import { ratesToReporting, trackConversions } from "../../fx.ts";
 import { sanitizeFlowMap } from "../../flowMap.ts";
 import { rulesFromMap, treasuryPerimeter } from "../../flowRules.ts";
 import { carriesItemCosts } from "../../materialsCross.ts";
@@ -85,7 +85,8 @@ async function replayMonth(base: CaseBase, texts: Record<string, string>, period
   };
 
   // Taux de change : sans réseau, la table de repli du moteur (pièces toutes dans la devise du dossier ici).
-  const { factor, source: fxSource } = await ratesToReporting(period, currency);
+  const { factor: monthRates, source: fxSource, day: fxDay } = await ratesToReporting(period, currency);
+  const factor = trackConversions(monthRates, currency); // comme standardize-data : le mois dit ce qu'il a converti
   const flowMap = base.flow_map ? sanitizeFlowMap(base.flow_map) : null;
   const perimeter = treasuryPerimeter(flowMap);
   const asRule = (r: { match: string; category: string; amount?: number }) => ({ match: r.match, category: r.category, ...(typeof r.amount === "number" ? { amount: r.amount } : {}) });
@@ -143,7 +144,7 @@ async function replayMonth(base: CaseBase, texts: Record<string, string>, period
   }
 
   const finalized = finalizeMonth({ tpl, customRatios: ctx.custom_ratios, activity, currency, period, entity: base.entity,
-    merged, llmExtracts, accountingDocs: [], accountingNotes: [], accountingConn: [], factor, fxSource, skipped: [],
+    merged, llmExtracts, accountingDocs: [], accountingNotes: [], accountingConn: [], factor, fxSource, fxDay, skipped: [],
     establishment: sectorOf(activity) === "restaurant" ? (costParams as { restaurant?: never } | null)?.restaurant : null,
     expectedBreakdowns: RESTAURANT_CATALOG.expected_breakdowns as { key: string; label: string }[],
     sectorTable: !!sectorTable, files: files.map((f) => ({ id: f.name, original_name: f.name })), prev });

@@ -20,7 +20,7 @@ import { MISSING_CONTENT, readClientFiles, readOneFile, filesToContentBlocks, ty
 import { getCatalog, inputLines, type CatalogLine } from "../_shared/templates.ts";
 import { type FileExtract } from "../_shared/reconcile.ts";
 import { ACCOUNTING_PNL_LABELS, restaurantLinesFromAccounts, type PnlAccount } from "../_shared/accountingPnl.ts";
-import { ratesToReporting } from "../_shared/fx.ts";
+import { ratesToReporting, trackConversions } from "../_shared/fx.ts";
 import { clientCurrency, NO_CURRENCY } from "../_shared/clientProfile.ts";
 import { classifyDebit, parseFile, pennylaneTransactions, type ParsedExtract } from "../_shared/parsers.ts";
 import { API_BANK_LABELS, API_BANK_SOURCES, bankRows, bankTxsToPennylaneCsv, extractToFacts, isApiBankSource, preferDirectBank, readFacts, type Fact } from "../_shared/registry.ts";
@@ -382,7 +382,10 @@ Deno.serve(async (req) => {
         ads_spend?: Record<string, AdsSpend> };
       // Taux de change : BCE (ou repli) seulement. L'ancienne clé `fx_rates` de la fiche de contexte, lue ici sans
       // que rien ne l'écrive (absente des 85 fiches le 7 déc. 2026), a été retirée (audit de production C54).
-      const { factor, source: fxSource } = await ratesToReporting(period, currency);
+      const { factor: monthRates, source: fxSource, day: fxDay } = await ratesToReporting(period, currency);
+      // Table suivie : chaque conversion faite par les lecteurs et l'arbitrage est notée, le mois dit ce qu'il a converti
+      // (audit C8). Mêmes clés, même empreinte du cache des lectures (le suivi n'est pas une clé).
+      const factor = trackConversions(monthRates, currency);
       // CARTE DES FLUX publiée (relue par le conseiller) : périmètre de trésorerie, règles, leviers, contrôle.
       const { data: fmRow } = await admin.from("client_flow_maps").select("data").eq("client_id", client_id).eq("status", "published").maybeSingle();
       const flowMap: FlowMap | null = fmRow?.data ? sanitizeFlowMap(fmRow.data) : null;
@@ -400,7 +403,7 @@ Deno.serve(async (req) => {
       const pctx = { reporting: currency, factor, period, activity, categoryRules, bankAnchors, treasuryPerimeter: perimeter };
       // Empreinte à 2 niveaux : les règles bancaires / soldes de référence n'invalident QUE les relevés
       // bancaires (une nouvelle règle « paypal → pub » ne relit pas les 34 fichiers).
-      const baseHash = await sha1(JSON.stringify({ ENGINE_VERSION, currency, factor }));
+      const baseHash = await sha1(JSON.stringify({ ENGINE_VERSION, currency, factor: monthRates }));
       // bankParser : version du lecteur de relevés (nouvelles données extraites → relecture des seuls relevés).
       const bankHash = await sha1(JSON.stringify({ baseHash, categoryRules, bankAnchors: bankAnchors ?? null, perimeter: perimeter ?? null, bankParser: "moves-2" }));
       const fpOf = (f: FileRow, bank = false) => `${f.updated_at ?? ""}|${bank ? bankHash : baseHash}`;
@@ -717,7 +720,7 @@ Deno.serve(async (req) => {
       // cockpit propose de relire celui-ci (C27).
       const { data: prevSd } = await admin.from("standardized_data").select("id, data").eq("client_id", client_id).eq("period", prevP).eq("is_current", true).maybeSingle();
       const finalized = finalizeMonth({ tpl, customRatios: (ctx?.data as { custom_ratios?: unknown } | null)?.custom_ratios, activity, currency, period,
-        entity: (client as { name?: string }).name ?? null, merged, llmExtracts, accountingDocs, accountingNotes, accountingConn, factor, fxSource, skipped, duplicates,
+        entity: (client as { name?: string }).name ?? null, merged, llmExtracts, accountingDocs, accountingNotes, accountingConn, factor, fxSource, fxDay, skipped, duplicates,
         establishment: sectorOf(activity) === "restaurant" ? costParams?.restaurant : null,
         expectedBreakdowns: (at?.config as { expected_breakdowns?: { key: string; label: string }[] })?.expected_breakdowns,
         sectorTable: !!sectorTable, files: files.map((f) => ({ id: f.id, original_name: f.original_name })), prev: prevSd ? prevSd.data : null });

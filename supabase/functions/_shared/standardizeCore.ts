@@ -7,6 +7,7 @@ import { reconcile, type FileExtract, type ReadBy } from "./reconcile.ts";
 import { buildStandardized, EXPECTED_BREAKDOWNS, inputLines, type Catalog } from "./templates.ts";
 import { classifyGap } from "./conceptSources.ts";
 import { KIND_LABELS, lineSources, type DocKind } from "./docKinds.ts";
+import { conversionsOf, fxSummary } from "./fx.ts";
 
 export interface SkuCost { sku: string; name?: string; product_cost?: number; packaging?: number; inbound_transport?: number; duties?: number }
 export interface CostParams {
@@ -479,6 +480,8 @@ export function netShippingBilled(m: Merged, reporting: string): void {
 export interface FinalizeInput {
   tpl: Catalog; activity: string; currency: string; period: string; entity: string | null;
   merged: Merged; llmExtracts: FileExtract[]; factor: Record<string, number>; fxSource: string;
+  /** Jour du cours BCE retenu pour le mois (absent : taux de secours). */
+  fxDay?: string;
   skipped: { name: string; reason: string }[];
   duplicates?: { file: string; same_as: string }[];
   expectedBreakdowns?: { key: string; label: string }[];
@@ -579,7 +582,10 @@ export function finalize(inp: FinalizeInput): { data: Record<string, unknown>; m
     flags.push({ id: "_skipped", severity: "warn", label: `Fichiers non lus (${inp.skipped.length}) — ${[...byReason.entries()].map(([r, ns]) => `${r} : ${ns.join(", ")}`).join(" · ")}.` });
   }
   if (inp.duplicates?.length) flags.push({ id: "_duplicates", severity: "info", label: `Pièces en double, même contenu sous un autre nom (${inp.duplicates.length}), lues une seule fois : ${inp.duplicates.map((d) => `${d.file} = ${d.same_as}`).join(" · ")}.` });
-  flags.push({ id: "_fx", severity: "info", label: `Devises converties vers ${currency} (taux ${inp.fxSource}).` });
+  // Conversions du mois : ce qui a vraiment été converti, au cours BCE de quel jour, ou à un taux de secours
+  // (hypothèse, marquée dans le rapport) ; les devises sans taux sont dites (audit C8). Table suivie par trackConversions.
+  const fx = fxSummary({ reporting: currency, source: inp.fxSource, day: inp.fxDay, factor: inp.factor, used: conversionsOf(inp.factor) });
+  flags.push(...fx.flags);
   const uniq = (xs: string[]) => xs.filter((x, i, a) => a.indexOf(x) === i).join(", ") || "—";
   const byRole = (role: string) => uniq(m.kept.filter((e) => m.effRoleOf(e) === role && role !== "revenue").map((e) => e.parser));
   if (table) {
@@ -610,7 +616,7 @@ export function finalize(inp: FinalizeInput): { data: Record<string, unknown>; m
   const completeness = expected.length ? { expected: expected.map((e) => e.key), present: expected.filter((e) => breakdowns[e.key]).map((e) => e.key), missing: expected.filter((e) => !breakdowns[e.key]).map((e) => e.key) } : undefined;
   if (completeness?.missing.length) flags.push({ id: "_completeness", severity: "info", label: `Vues sectorielles manquantes ce mois : ${expected.filter((e) => !breakdowns[e.key]).map((e) => e.label).join(", ")}.` });
   data.flags = flags;
-  data.meta = { ...(data.meta ?? {}), fx: { reporting: currency, source: inp.fxSource, factor: inp.factor },
+  data.meta = { ...(data.meta ?? {}), fx: fx.meta,
     classification: m.kept.map((e) => ({ parser: e.parser, file: e.file, role: e.role, effRole: m.effRoleOf(e), revenueCandidate: e.revenueCandidate ?? null, note: e.note })),
     ...(table ? { documents: inp.llmExtracts.map((e) => ({ file: e.file, kind: e.kind ?? null, type: e.type, lines: Object.keys(e.values) })) } : {}),
     // Pièces du mois restées sans lecture (contenu absent, lecture par l'IA impossible…) : le mois le dit, pièce par pièce.

@@ -100,7 +100,8 @@ export interface FinalizeMonthInput {
   llmExtracts: FileExtract[];
   /** Comptabilité connectée rangée par poste (restauration), ses notes, et les extraits de connecteur comptable. */
   accountingDocs: FileExtract[]; accountingNotes: string[]; accountingConn: ParsedExtract[];
-  factor: Record<string, number>; fxSource: string; skipped: { name: string; reason: string }[];
+  /** Table des taux du mois, suivie par trackConversions (fx.ts) : le mois dit ce qu'il a converti. */
+  factor: Record<string, number>; fxSource: string; fxDay?: string; skipped: { name: string; reason: string }[];
   /** Pièces au contenu identique à une autre pièce du mois : écartées avant lecture (duplicates.ts). */
   duplicates?: Duplicate[];
   establishment?: EstablishmentParams | null; expectedBreakdowns?: { key: string; label: string }[];
@@ -133,7 +134,7 @@ export function finalizeMonth(inp: FinalizeMonthInput): FinalizedMonth {
   for (const n of accountingNotes) merged.flags.push({ id: "_accounting_excluded", severity: "info", label: n });
   guardComponents(docExtracts, merged.values, merged.flags, currency);
   const out = finalize({ tpl: withCustomRatios(tpl, inp.customRatios)!, activity, currency, period, entity: inp.entity,
-    merged, llmExtracts: docExtracts, factor, fxSource: inp.fxSource, skipped: inp.skipped, duplicates: inp.duplicates,
+    merged, llmExtracts: docExtracts, factor, fxSource: inp.fxSource, fxDay: inp.fxDay, skipped: inp.skipped, duplicates: inp.duplicates,
     establishment: inp.establishment ?? null,
     expectedBreakdowns: inp.expectedBreakdowns });
   // Origine des chiffres : chaque ligne garde le fichier (identifiant), la page, la feuille ou la ligne qui l'ont donnée.

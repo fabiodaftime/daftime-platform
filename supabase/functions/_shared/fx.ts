@@ -28,7 +28,8 @@ const DAY_MS = 86400000;
 const isoDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 
 type EurRates = Record<string, number>; // 1 EUR = x unités
-export type MonthRates = { factor: Record<string, number>; source: string };
+/** Taux d'un mois. `day` : jour du cours BCE retenu (absent si la BCE n'a pas répondu : taux de secours). */
+export type MonthRates = { factor: Record<string, number>; source: string; day?: string };
 
 // Jours de cotation d'un fichier BCE entre `from` et `to` (inclus), du plus récent au plus ancien. Seuls ces jours
 // sont détaillés : l'historique complet pèse plusieurs Mo.
@@ -60,9 +61,9 @@ function ecbFile(url: string): Promise<string | null> {
 }
 export function clearEcbCache() { files.clear(); }
 
-// Cours BCE (1 EUR = x) du dernier jour de cotation au plus tard à chaque date demandée ; null si la BCE n'a pas
-// répondu (ou ne couvre pas une des dates).
-async function ecbRatesAt(dates: string[]): Promise<Record<string, EurRates> | null> {
+// Cours BCE (1 EUR = x) du dernier jour de cotation au plus tard à chaque date demandée, avec ce jour ; null si la
+// BCE n'a pas répondu (ou ne couvre pas une des dates).
+async function ecbRatesAt(dates: string[]): Promise<Record<string, { d: string; rates: EurRates }> | null> {
   if (!dates.length) return {};
   const sorted = [...dates].sort();
   const from = isoDay(Date.parse(`${sorted[0]}T00:00:00Z`) - 10 * DAY_MS), to = sorted[sorted.length - 1];
@@ -71,8 +72,8 @@ async function ecbRatesAt(dates: string[]): Promise<Record<string, EurRates> | n
     const xml = await ecbFile(url);
     if (!xml) continue;
     const days = parseEcbDays(xml, from, to);
-    const out: Record<string, EurRates> = {};
-    for (const d of dates) { const day = days.find((x) => x.d <= d); if (day) out[d] = day.rates; }
+    const out: Record<string, { d: string; rates: EurRates }> = {};
+    for (const d of dates) { const day = days.find((x) => x.d <= d); if (day) out[d] = day; }
     if (dates.every((d) => out[d])) return out;
   }
   return null;
@@ -111,9 +112,9 @@ export async function ratesForMonths(periods: string[], reporting: string, overr
   const inter = overrides && Object.keys(overrides).length ? "+interne" : "";
   const out: Record<string, MonthRates> = {};
   for (const p of ps) {
-    const eur = ecb?.[rateDate(p, today)] ?? null;
-    const { factor, repKnown } = toReporting(eur ?? FALLBACK_EUR, rep, overrides);
-    out[p] = { factor, source: `${!repKnown ? `aucun taux pour ${rep}` : eur ? "BCE" : "repli"}${inter}` };
+    const q = ecb?.[rateDate(p, today)] ?? null;
+    const { factor, repKnown } = toReporting(q?.rates ?? FALLBACK_EUR, rep, overrides);
+    out[p] = { factor, source: `${!repKnown ? `aucun taux pour ${rep}` : q ? "BCE" : "repli"}${inter}`, ...(q && repKnown ? { day: q.d } : {}) };
   }
   return out;
 }
@@ -122,7 +123,7 @@ export async function ratesToReporting(
   period: string,
   reporting: string,
   overrides?: Record<string, number>,
-): Promise<{ factor: Record<string, number>; source: string }> {
+): Promise<MonthRates> {
   const key = /^\d{4}-\d{2}/.test(period) ? period : isoDay(Date.now());
   return (await ratesForMonths([key], reporting, overrides))[key];
 }
@@ -156,6 +157,90 @@ export async function monthFactors(periods: string[], currency: string | null | 
 
 // Convertit un montant d'une devise vers la devise de reporting via la table de facteurs.
 export function convert(amount: number, currency: string | undefined, factor: Record<string, number>): number {
-  const f = currency ? factor[currency.toUpperCase()] : undefined;
-  return typeof f === "number" ? amount * f : amount; // devise inconnue → on laisse tel quel (signalé ailleurs)
+  const cur = currency ? currency.toUpperCase() : "";
+  const f = cur ? factor[cur] : undefined;
+  const seen = (factor as Tracked)[SEEN];
+  if (seen && cur && cur !== seen.rep) (typeof f === "number" ? seen.converted : seen.missing).add(cur);
+  return typeof f === "number" ? amount * f : amount; // devise inconnue → on laisse tel quel (dit par fxSummary)
+}
+
+// --- Ce que la lecture du mois a converti (audit de production, chantier P7, constat C8) -------------------------
+// La table de facteurs d'une lecture porte, hors de ses clés (symbole non énuméré : ni JSON, ni Object.entries, ni
+// copie par décomposition ne le voient, l'empreinte du cache des lectures ne change donc pas), la liste des devises
+// effectivement converties et de celles rencontrées sans taux. Le mois dit ainsi ce qu'il a fait, pas ce qu'il
+// aurait pu faire : « aucune devise étrangère », « USD converti au cours BCE du 28 », « taux de secours : hypothèse ».
+
+const SEEN = Symbol("fx-seen");
+type Seen = { rep: string; converted: Set<string>; missing: Set<string> };
+type Tracked = Record<string, number> & { [SEEN]?: Seen };
+
+/** Copie de la table de facteurs qui note les devises converties (et celles sans taux) à chaque `convert`. */
+export function trackConversions(factor: Record<string, number>, reporting: string): Record<string, number> {
+  const t: Tracked = { ...factor };
+  Object.defineProperty(t, SEEN, { value: { rep: String(reporting ?? "").trim().toUpperCase(), converted: new Set(), missing: new Set() }, enumerable: false });
+  return t;
+}
+
+/** Note une conversion faite hors de `convert` (lecture directe d'un facteur). */
+export function noteConversion(factor: Record<string, number>, currency: string, ok: boolean): void {
+  const seen = (factor as Tracked)[SEEN]; const cur = String(currency ?? "").toUpperCase();
+  if (seen && cur && cur !== seen.rep) (ok ? seen.converted : seen.missing).add(cur);
+}
+
+/** Devises converties et devises sans taux depuis `trackConversions` ; null si la table n'est pas suivie. */
+export function conversionsOf(factor: Record<string, number> | null | undefined): { converted: string[]; missing: string[] } | null {
+  const seen = factor ? (factor as Tracked)[SEEN] : undefined;
+  return seen ? { converted: [...seen.converted].sort(), missing: [...seen.missing].sort() } : null;
+}
+
+/** Taux de secours qui ne sont pas des parités fixes : ceux-là sont des hypothèses. */
+export function fallbackCurrencies(converted: string[], reporting: string, source: string): string[] {
+  const rep = String(reporting ?? "").toUpperCase();
+  if (String(source ?? "").startsWith("BCE")) return [];
+  return converted.filter((c) => !(FIXED_USD.has(c) && FIXED_USD.has(rep)));
+}
+
+const rate = (x: number) => x.toLocaleString("fr-FR", { maximumFractionDigits: x >= 100 ? 2 : 4 });
+const frDay = (d: string) => `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}`;
+
+export interface FxSummary {
+  /** Signalements du mois : `_fx` (ce qui a été converti, et comment), `_fx_missing` (devises sans taux). */
+  flags: { id: string; severity: "info" | "warn"; label: string }[];
+  /** meta.fx du mois : la source, le jour du cours, les devises converties, celles converties à un taux de secours. */
+  meta: { reporting: string; source: string; day?: string; factor: Record<string, number>; converted?: string[]; fallback?: string[]; missing?: string[] };
+}
+
+/** Ce que la lecture du mois dit de ses conversions. `used` null (table non suivie) : l'ancien libellé, sans liste. */
+export function fxSummary(inp: { reporting: string; source: string; day?: string; factor: Record<string, number>; used: { converted: string[]; missing: string[] } | null }): FxSummary {
+  const rep = String(inp.reporting ?? "").toUpperCase();
+  const factor = { ...inp.factor };
+  const meta: FxSummary["meta"] = { reporting: rep, source: inp.source, ...(inp.day ? { day: inp.day } : {}), factor };
+  if (!inp.used) return { flags: [{ id: "_fx", severity: "info", label: `Devises converties vers ${rep} (taux ${inp.source}).` }], meta };
+  const { converted, missing } = inp.used;
+  const fallback = fallbackCurrencies(converted, rep, inp.source);
+  const flags: FxSummary["flags"] = [];
+  const pair = (c: string) => `1 ${c} = ${rate(factor[c])} ${rep}`;
+  if (!converted.length) {
+    flags.push({ id: "_fx", severity: "info", label: missing.length ? "Aucune conversion ce mois."
+      : `Aucune conversion ce mois : aucune devise étrangère repérée dans les pièces ; celles qui ne disent pas leur devise sont comptées en ${rep}, la devise du dossier.` });
+  } else if (fallback.length) {
+    flags.push({ id: "_fx", severity: "warn", label: `Taux de secours pour ${fallback.map(pair).map((x) => x.replace(" = ", " ≈ ")).join(", ")} : la BCE n'a pas répondu, les montants convertis reposent sur un taux supposé (hypothèse, marquée dans le rapport). Relance la lecture du mois pour prendre le cours du mois.` });
+  } else {
+    const how = inp.day ? `au cours BCE du ${frDay(inp.day)}` : String(inp.source).startsWith("BCE") ? "au cours BCE du mois" : "à parité fixe avec le dollar";
+    flags.push({ id: "_fx", severity: "info", label: `Devises converties vers ${rep} ${how} : ${converted.map(pair).join(", ")}.` });
+  }
+  if (missing.length) flags.push({ id: "_fx_missing", severity: "warn",
+    label: `Montants en ${missing.join(", ")} comptés tels quels, sans conversion : aucun taux connu vers ${rep}. Vérifie ces pièces ou saisis le montant converti.` });
+  return { flags, meta: { ...meta, ...(converted.length ? { converted } : {}), ...(fallback.length ? { fallback } : {}), ...(missing.length ? { missing } : {}) } };
+}
+
+/** Hypothèses de conversion à dire dans le rapport (taux de secours, devises sans taux), depuis meta.fx du mois. */
+export function fxHypotheses(fx: { reporting?: string; factor?: Record<string, number>; fallback?: string[]; missing?: string[] } | null | undefined): string[] {
+  if (!fx) return [];
+  const rep = String(fx.reporting ?? "").toUpperCase();
+  const out: string[] = [];
+  const fb = (fx.fallback ?? []).filter((c) => typeof fx.factor?.[c] === "number");
+  if (fb.length) out.push(`Hypothèse : les montants en ${fb.join(", ")} sont convertis en ${rep} à un taux de secours (${fb.map((c) => `1 ${c} ≈ ${rate(fx.factor![c])} ${rep}`).join(", ")}), le cours du mois n'ayant pas pu être lu.`);
+  if (fx.missing?.length) out.push(`Hypothèse : des montants en ${fx.missing.join(", ")} sont comptés comme s'ils étaient en ${rep}, faute de taux de change connu.`);
+  return out;
 }
