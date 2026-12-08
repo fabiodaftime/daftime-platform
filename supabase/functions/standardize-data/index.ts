@@ -30,6 +30,9 @@ import { sectorOf } from "../_shared/sector.ts";
 import { mergeParsed, type AdsSpend, type CostParams } from "../_shared/standardizeCore.ts";
 import { auditFailedFlag, auditMonth, completeMerged, finalizeMonth, previousPeriod } from "../_shared/monthCore.ts";
 import { carryUsed } from "../_shared/auditPlan.ts";
+import { materialityPct, parsePct } from "../_shared/materiality.ts";
+import { mergeCostParam } from "../_shared/connectorWrites.ts";
+import type { CashEvent } from "../_shared/cashEvents.ts";
 import { contentDuplicates, storageHashes } from "../_shared/duplicates.ts";
 import { MONTH_TARGET, engineValue, loadDecisions, markStaleDecisions, num, overridesFrom, recordDecisions, reviewFrom, rowOf, type MonthDecision } from "../_shared/decisions.ts";
 import { diffSummary, referenceDiff } from "../_shared/referenceDiff.ts";
@@ -230,11 +233,13 @@ Deno.serve(async (req) => {
       const txt = (x: unknown) => String(x ?? "").trim().slice(0, 1000);
       const key = (x: string) => /^[a-z0-9_]{1,64}$/.test(x);
       const rows: Omit<MonthDecision, "client_id">[] = [];
-      if ("materiality" in patch) {
-        const m = Number(patch.materiality);
-        rows.push(patch.materiality == null || !(m > 0)
-          ? { ...base, scope: "materiality", target: MONTH_TARGET, kind: "retrait" }
-          : { ...base, scope: "materiality", target: MONTH_TARGET, kind: "seuil", value: m });
+      // Seuil de signification : un seul par dossier (C29, choix n° 5 du 8 déc. 2026), en % du CA, rangé dans
+      // cost_params.materiality sans réécrire le reste des paramètres (merge_cost_param). null : retour au 1 % par défaut.
+      let materiality: Record<string, unknown> | undefined;
+      if ("materiality_pct" in patch) {
+        const pct = patch.materiality_pct == null ? null : parsePct(patch.materiality_pct);
+        if (patch.materiality_pct != null && pct == null) return json({ error: "seuil de signification : un pourcentage du CA entre 0,1 et 5" }, 400);
+        materiality = await mergeCostParam(admin, client_id, "materiality", { pct, by: base.author_name, at: new Date().toISOString() });
       }
       let sdNow: unknown;
       for (const part of ["posts", "analytics", "checks"] as const) {
@@ -264,7 +269,7 @@ Deno.serve(async (req) => {
       }
       await recordDecisions(admin, client_id, rows);
       const review = reviewFrom(await loadDecisions(admin, client_id, [period]), period);
-      return json({ ok: true, review: review ?? {}, recorded: rows.length });
+      return json({ ok: true, review: review ?? {}, recorded: rows.length, ...(materiality ? { materiality } : {}) });
     }
 
     const { data: filesRaw } = await admin
@@ -557,7 +562,8 @@ Deno.serve(async (req) => {
       // Chiffres tranchés par l'équipe (month_decisions) pour ce mois et le précédent (trésorerie de début) : ils
       // remplacent la copie figée de la fiche de contexte. Une lecture impossible arrête tout : sans elles, le mois
       // sortirait faux sans le dire.
-      const overrides = overridesFrom(await loadDecisions(admin, client_id, [period, previousPeriod(period)]));
+      const decisionsNow = await loadDecisions(admin, client_id, [period, previousPeriod(period)]);
+      const overrides = overridesFrom(decisionsNow);
       completeMerged(merged, { costParams, currency, period, ctx: { ...ctxData, value_overrides: overrides } });
       const prevP = previousPeriod(period);
 
@@ -751,9 +757,24 @@ Deno.serve(async (req) => {
         controls.push(ctl);
       }
       // PROGRAMME D'AUDIT (restauration), cycle par cycle, puis fiabilité et couverture : _shared/monthCore.ts.
+      // Verdict unique (C28, C29) : seuil du dossier, notes du mois, deux mois de plus pour les recoupements des chiffres
+      // (coût horaire, loyer) et échéances du dossier (loyer payé d'avance). Une lecture impossible ne fait que les priver.
+      const older: unknown[] = [];
+      try {
+        const p2 = previousPeriod(prevP), p3 = previousPeriod(p2);
+        const { data: olderRows } = await admin.from("standardized_data").select("period, sections:data->sections").eq("client_id", client_id).in("period", [p2, p3]).eq("is_current", true);
+        for (const p of [p2, p3]) { const r = (olderRows ?? []).find((x) => String(x.period).slice(0, 7) === p.slice(0, 7)); if (r) older.push({ sections: r.sections }); else break; }
+      } catch (e) { console.warn("mois précédents (recoupements) :", e instanceof Error ? e.message : String(e)); }
+      let cashEvents: CashEvent[] = [];
+      try {
+        const { data: ev } = await admin.from("client_cash_events").select("label, amount, direction, first_date, every_months, until_date, spread_months").eq("client_id", client_id);
+        cashEvents = ((ev ?? []) as CashEvent[]).map((e) => ({ ...e, amount: Number(e.amount) }));
+      } catch (e) { console.warn("échéances du dossier (recoupements) :", e instanceof Error ? e.message : String(e)); }
       const { controlsOut, auditCarry, reliability, coverage, failed: auditFailed } = auditMonth({ sectorTable: !!sectorTable, activity, currency, period, factor,
         merged, llmExtracts, finalized, controls, prev: prevSd ? prevSd.data : null, registryTxs: txsUsed,
-        establishment: costParams?.restaurant as { service_charge_pct?: number; rent?: number } | undefined });
+        establishment: costParams?.restaurant as { service_charge_pct?: number; rent?: number } | undefined,
+        pct: materialityPct(costParams), review: reviewFrom(decisionsNow, period),
+        prevMonths: prevSd ? [prevSd.data, ...older] : [], cashEvents });
       // Un cycle d'audit qui a planté (C30) : les autres sont gardés, et le mois le dit en clair.
       if (auditFailed.length) (out.data as { flags?: unknown[] }).flags = [...(((out.data as { flags?: unknown[] }).flags) ?? []), auditFailedFlag(auditFailed)];
       // 7) TRÉSORERIE À 13 SEMAINES (registre : flux au jour) — seulement si la trésorerie de fin de mois est connue.
@@ -810,7 +831,7 @@ Deno.serve(async (req) => {
           if (lv) { if (cashForecast) lv.scenario = leverScenario(cashForecast as CashForecast, lv.total); paymentLv = lv; }
         } catch (e) { console.warn("trésorerie 13 semaines :", e instanceof Error ? e.message : String(e)); }
       }
-      dataToSave = { ...out.data, controls: controlsOut, reliability, ...(coverage ? { audit_coverage: coverage } : {}), ...(auditCarry ? { audit_carry: auditCarry } : {}), ...(cashForecast ? { cash_forecast: cashForecast } : {}), ...(paymentLv ? { payment_levers: paymentLv } : {}), meta: { ...(out.data.meta as Record<string, unknown>), engine: ENGINE_VERSION, files_period: filesPeriod, registry_check: registryCheck, audit_carry_used: carryUsed(prevP, prevSd ?? null),
+      dataToSave = { ...out.data, controls: controlsOut, reliability, ...(coverage ? { audit_coverage: coverage } : {}), ...(auditCarry ? { audit_carry: auditCarry } : {}), ...(cashForecast ? { cash_forecast: cashForecast } : {}), ...(paymentLv ? { payment_levers: paymentLv } : {}), meta: { ...(out.data.meta as Record<string, unknown>), engine: ENGINE_VERSION, files_period: filesPeriod, registry_check: registryCheck, audit_carry_used: carryUsed(prevP, prevSd ?? null), row_checks: true,
         ...(merged.cogsMissingProducts?.length ? { cogs_missing_products: merged.cogsMissingProducts.slice(0, 60) } : {}),
         ...(bankAccounts.length ? { bank_accounts: bankAccounts } : {}) } };
       // Chiffres tranchés dont le moteur, seul, ne retient plus la même valeur qu'au moment de la décision : « à revoir ».

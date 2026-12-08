@@ -1,11 +1,13 @@
 // CONTRÔLE QUALITÉ du mois (ancien « Audit ») : la relecture avant d'envoyer le rapport au client. Rien ne s'y corrige :
-// chaque point renvoie au chiffre dans Données › Vérifier. Verdict (fiabilité /100, cible 90), contrôles croisés, points
-// signalés par le moteur, variations inhabituelles sur 4 mois, journal des décisions, documents lus, détails techniques.
+// chaque point renvoie au chiffre dans Données › Vérifier. Verdict unique du mois (verdict.ts : fiabilité /100, cible 90,
+// complétude dite à part), contrôles notés avec le seuil du dossier, points signalés par le moteur, variations
+// inhabituelles sur 4 mois, journal des décisions, documents lus, détails techniques.
 import { AlertTriangle, ArrowRight, CheckCircle2, FileText, History, ListChecks, TrendingUp, Undo2, Wrench } from 'lucide-react';
 import { ControlsPanel, reliabilityTone } from './ControlsPanel';
 import { DataAudit } from './DataAudit';
 import { dateFr, decisionReason, type DecisionMeta } from './RowDecision';
-import { isDecided, monthDrift, needsCheck, qcVerdict } from '../../../supabase/functions/_shared/dataGuide';
+import { isDecided, monthDrift } from '../../../supabase/functions/_shared/dataGuide';
+import type { MonthVerdict } from '../../../supabase/functions/_shared/verdict';
 import { KIND_LABELS, isDocKind, type DocKind } from '../../../supabase/functions/_shared/docKinds';
 import type { FileLite } from '../../../supabase/functions/_shared/provenance';
 
@@ -29,8 +31,10 @@ function Block({ icon, title, hint, children }: { icon: React.ReactNode; title: 
   );
 }
 
-export function QualityCheck({ data, period, prevMonths, decisions, activity, files, busy, onOpenRow, onRevert, onGoCheck }: {
+export function QualityCheck({ data, period, prevMonths, decisions, activity, files, verdict, busy, onOpenRow, onRevert, onGoCheck }: {
   data: any;
+  /** Verdict unique du mois (monthVerdict), calculé par la page avec le seuil et les notes du dossier. */
+  verdict: MonthVerdict | null;
   period: string;
   /** Les mois précédents déjà lus, du plus récent au plus ancien (3 au plus). */
   prevMonths: { period: string; data: any }[];
@@ -44,12 +48,10 @@ export function QualityCheck({ data, period, prevMonths, decisions, activity, fi
   onGoCheck: () => void;
 }) {
   const rows = rowsOf(data);
-  const reliability = data?.reliability as { score: number; missing: string[] } | undefined;
-  const controls = (data?.controls ?? []) as { status: string }[];
-  const gaps = controls.filter((c) => c.status === 'ecart').length;
+  const controls = verdict?.checks ?? [];
   const flags = ((data?.flags ?? []) as { label: string; severity: string }[]).filter((f) => f.severity === 'error' || f.severity === 'warn');
-  const blocking = (data?.meta?.validation?.blocking ?? []) as string[];
-  const toCheck = rows.filter(needsCheck);
+  const toCheckIds = new Set(verdict?.toCheck ?? []);
+  const toCheck = rows.filter((r) => toCheckIds.has(r.id));
   const decided = rows.filter(isDecided);
   const ca = rows.find((r) => r.id === 'ca')?.value;
   const prevRows = prevMonths[0] ? rowsOf(prevMonths[0].data) : [];
@@ -61,43 +63,56 @@ export function QualityCheck({ data, period, prevMonths, decisions, activity, fi
   // Pièces au contenu identique à une autre (même fichier sous un autre nom) : lues une seule fois.
   const duplicates = (data?.meta?.duplicates ?? []) as { file: string; same_as: string }[];
 
-  const score = reliability?.score ?? null;
-  const ready = qcVerdict(data).ready; // même verdict que le fil du mois du dossier
+  const score = verdict?.score ?? null;
+  const ready = !!verdict?.ready; // même verdict que le fil du mois, l'audit approfondi et le rapport
   const todo: React.ReactNode[] = [];
-  if (toCheck.length) todo.push(<button key="c" type="button" onClick={onGoCheck} className="underline">{toCheck.length} chiffre{toCheck.length > 1 ? 's' : ''} à trancher dans Données</button>);
-  if (gaps) todo.push(<span key="g">{gaps} contrôle{gaps > 1 ? 's' : ''} en écart (détail plus bas)</span>);
-  if (score != null && score < 90) todo.push(<span key="s">fiabilité sous 90{reliability?.missing?.length ? <> : il manque {reliability.missing.join(', ')}</> : ''}</span>);
+  if (toCheck.length) todo.push(<button key="c" type="button" onClick={onGoCheck} className="underline">{toCheck.length} chiffre{toCheck.length > 1 ? 's' : ''} à vérifier dans Données</button>);
+  // Les autres points du verdict, tels quels (le détail des contrôles est plus bas).
+  for (const [i, t] of (verdict?.issues ?? []).entries()) {
+    if (/chiffres? à vérifier$/.test(t) || /cycles? d'audit non tourné/.test(t) || /points? bloquants?$/.test(t)) continue;
+    todo.push(<span key={`i${i}`}>{t}</span>);
+  }
+  const blocking = (data?.meta?.validation?.blocking ?? []) as string[];
   if (blocking.length) todo.push(<span key="b">points bloquants : {blocking.join(' · ')}</span>);
   const failedCycles = ((data?.audit_coverage?.failed ?? []) as { cycle: string }[]);
   if (failedCycles.length) todo.push(<span key="f">{failedCycles.length > 1 ? `${failedCycles.length} cycles d'audit n'ont` : "un cycle d'audit n'a"} pas tourné (erreur du moteur) : relance la lecture</span>);
   if (unread.length) todo.push(<span key="u">{unread.length} pièce{unread.length > 1 ? 's' : ''} non lue{unread.length > 1 ? 's' : ''} : {unread.map((u) => `${u.file} (${u.reason})`).join(' · ')} — relance la lecture</span>);
+  // Complétude, dite à part du score (choix n° 5 du 8 déc. 2026) : une pièce absente ne baisse plus la fiabilité.
+  const missing = verdict?.completeness.missing ?? [];
+  const notCovered = verdict?.completeness.notCovered ?? 0;
+  const tested = verdict?.scoreParts.tested ?? 0;
 
   return (
     <div className="space-y-5">
       {/* Verdict */}
       <section className={`surface p-5 flex flex-wrap items-center gap-5 border-l-4 ${ready ? 'border-l-emerald-500' : 'border-l-amber-500'}`}>
-        {score != null && (
-          <div className={`rounded-lg border px-4 py-2 text-center ${reliabilityTone(score)}`}>
-            <div className="text-[11px] uppercase tracking-wide">Fiabilité</div>
-            <div className="text-3xl font-semibold num leading-tight">{score}<span className="text-sm font-normal">/100</span></div>
-            <div className="text-[11px]">cible 90</div>
-          </div>
-        )}
+        <div className={`rounded-lg border px-4 py-2 text-center ${score != null ? reliabilityTone(score) : 'text-muted-foreground border-border'}`}
+          title={score != null ? `Note des ${tested} contrôles qui ont tourné, avec le seuil du dossier et les explications de l'équipe. Les pièces absentes et les tests non couverts n'y entrent pas : ils sont dits à part.` : "Aucun contrôle n'a pu tourner ce mois : pas de score."}>
+          <div className="text-[11px] uppercase tracking-wide">Fiabilité</div>
+          <div className="text-3xl font-semibold num leading-tight">{score ?? '—'}{score != null && <span className="text-sm font-normal">/100</span>}</div>
+          <div className="text-[11px]">cible 90</div>
+        </div>
         <div className="flex-1 min-w-[260px]">
           {ready
             ? <p className="font-semibold flex items-center gap-2 text-good"><CheckCircle2 className="w-5 h-5" />Prêt à envoyer au client</p>
             : <p className="font-semibold flex items-center gap-2 text-warn"><AlertTriangle className="w-5 h-5" />Pas encore prêt à envoyer</p>}
           {todo.length > 0 && <ul className="mt-1.5 text-sm text-muted-foreground list-disc pl-5 space-y-0.5">{todo.map((t, i) => <li key={i}>{t}</li>)}</ul>}
           <p className="mt-1.5 text-xs text-muted-foreground">
-            {rows.filter((r) => !r.derived && !needsCheck(r)).length} chiffres sûrs · {decided.length} tranché{decided.length > 1 ? 's' : ''} à la main · {controls.length} contrôle{controls.length > 1 ? 's' : ''} croisé{controls.length > 1 ? 's' : ''}
+            {rows.filter((r) => !r.derived && !toCheckIds.has(r.id)).length} chiffres sûrs · {decided.length} tranché{decided.length > 1 ? 's' : ''} à la main · {tested} contrôle{tested > 1 ? 's' : ''} qui {tested > 1 ? 'ont' : 'a'} tourné
+            {verdict?.materiality && <> · seuil du dossier {verdict.materiality.basis.split(' (')[0].split(',')[0]}</>}
           </p>
+          {(missing.length > 0 || notCovered > 0) && (
+            <p className="mt-1 text-xs text-muted-foreground">
+              Complétude, à part du score : {[missing.length ? `il manque ${missing.join(', ')}` : '', notCovered ? `${notCovered} test${notCovered > 1 ? 's' : ''} non couvert${notCovered > 1 ? 's' : ''} faute de pièce` : ''].filter(Boolean).join(' · ')}.
+            </p>
+          )}
         </div>
       </section>
 
       {/* Contrôles croisés */}
       {(controls.length > 0 || flags.length > 0) && (
         <Block icon={<ListChecks className="w-4 h-4" />} title="Contrôles du mois" hint="Les chiffres se recoupent-ils entre eux ? Les écarts sont ouverts, un contrôle qui concorde se déplie au clic. Un écart se règle dans Données : pièce manquante, poste à trancher ou correction.">
-          <ControlsPanel controls={data?.controls} reliability={null} coverage={data?.audit_coverage} bare compact />
+          <ControlsPanel controls={controls} coverage={data?.audit_coverage} conclusion={verdict?.conclusion} bare compact />
           {flags.length > 0 && (
             <div className="space-y-1.5">
               {flags.map((f, i) => (

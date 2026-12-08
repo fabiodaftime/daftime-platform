@@ -196,7 +196,13 @@ describe("postes en écart du programme d'audit", () => {
   it("petit écart : rien, sauf quand les écarts du mois passent ensemble le seuil", () => {
     const small = { id: "stock_count", status: "ecart", detail: "…", gap: -2_000 };
     expect(reportReliability(resto([small]), "HKD")).toBeNull();
-    expect(reportReliability(resto([small], "ecarts_significatifs"), "HKD")!.figures.map((f) => [f.id, f.proof])).toEqual([["food_cost", "ecart"]]);
+    // Le verdict du mois se recalcule (seuil du dossier, 10 000 HKD ici) : 2 000 + 9 000 passent ensemble le seuil, quel
+    // que soit le niveau rangé avec le mois. Le test de paiement compte dans le cumul sans marquer de poste.
+    const big = { id: "pay_bank", status: "ecart", detail: "…", gap: 9_000 };
+    expect(reportReliability(resto([small, big]), "HKD")!.figures.map((f) => [f.id, f.proof])).toEqual([["food_cost", "ecart"]]);
+    expect(reportReliability(resto([small], "ecarts_significatifs"), "HKD")).toBeNull();
+    // Un seuil réglé plus haut pour le dossier (1,5 % du CA) : le cumul reste dessous.
+    expect(reportReliability(resto([small, big]), "HKD", null, 1.5)).toBeNull();
   });
   it("plusieurs tests sur le même poste : le plus gros écart est dit ; un test de paiement ne marque rien", () => {
     const rel = reportReliability(resto([payGap, { id: "pay_register", status: "ecart", detail: "…", gap: -20_000 }, { id: "pay_bank", status: "ecart", detail: "…", gap: 50_000 }]), "HKD")!;

@@ -7,6 +7,7 @@
 import { isWeakFigure, materialityOf, proofOf, validPost, type AuditReview, type Proof, type Row } from "./audit.ts";
 import { estimateRange, rangeSwingPct } from "./estimateRange.ts";
 import { CONTROL_ROW } from "./auditPlan.ts";
+import { isSoft, monthVerdict } from "./verdict.ts";
 
 export type WeakProof = Extract<Proof, "estime" | "declare" | "sans_piece" | "lu_ia" | "conflit">;
 /** Fourchette d'un montant estimé : bornes, et écart le plus grand avec le montant en % du chiffre d'affaires. */
@@ -44,11 +45,11 @@ const plain = (s: string) => s.replace(/\s+[—–]\s+/g, " : ").replace(/\s+/g,
 type SdData = { sections?: { rows?: Row[] }[]; controls?: { id?: string; status?: string; detail?: string; gap?: number }[]; flags?: { id?: string; label?: string }[];
   audit_coverage?: { conclusion?: { level?: string } | null } | null };
 
-/** Chiffres fragiles du mois et notes de trésorerie. `null` quand rien n'est à signaler. */
-export function reportReliability(sdData: unknown, currency: string, review?: AuditReview | null): Reliability | null {
+/** Chiffres fragiles du mois et notes de trésorerie. `null` quand rien n'est à signaler. pct : seuil du dossier. */
+export function reportReliability(sdData: unknown, currency: string, review?: AuditReview | null, pct?: number): Reliability | null {
   const d = (sdData ?? {}) as SdData;
   const rows = (d.sections ?? []).flatMap((s) => s.rows ?? []).filter((r) => r && r.id);
-  const m = materialityOf(rows, currency, review?.materiality);
+  const m = materialityOf(rows, currency, pct);
   const ca = rows.find((r) => r.id === "ca" && r.unit === currency)?.value;
   const revenue = typeof ca === "number" ? ca : null;
   const figures: FragileFigure[] = rows
@@ -64,12 +65,15 @@ export function reportReliability(sdData: unknown, currency: string, review?: Au
         ...(rg ? { range: { low: rg.low, high: rg.high, swing: rangeSwingPct(value, rg, revenue) } } : {}) };
     });
   // Tests du mois en écart : le poste qu'ils portent est dit « à confirmer » quand l'écart pèse (seuil de travail), ou
-  // dès qu'il dépasse l'écart négligeable quand les écarts du mois, ensemble, passent le seuil de signification.
-  const allGaps = d.audit_coverage?.conclusion?.level === "ecarts_significatifs";
+  // dès qu'il dépasse l'écart négligeable quand les écarts du mois, ensemble, passent le seuil de signification. Même
+  // verdict que le Contrôle qualité (verdict.ts) : un écart que l'équipe a expliqué ne marque plus le chiffre.
+  const verdict = d.audit_coverage ? monthVerdict(sdData, { review, pct, currency }) : null; // dossiers suivis par le programme d'audit
+  const allGaps = verdict?.conclusion.level === "ecarts_significatifs";
   const byRow = new Map<string, number>();
-  for (const c of d.audit_coverage ? d.controls ?? [] : []) { // dossiers suivis par le programme d'audit
-    const row = c.id ? CONTROL_ROW[c.id] : undefined, g = typeof c.gap === "number" && isFinite(c.gap) ? Math.abs(c.gap) : 0;
-    if (!row || c.status !== "ecart" || !(g >= m.performance || (allGaps && g > m.trivial))) continue;
+  for (const c of verdict?.checks ?? []) {
+    const row = CONTROL_ROW[c.id] ?? (c.measure === "amount" && !isSoft(c) ? c.row : undefined);
+    const g = typeof c.gap === "number" && isFinite(c.gap) ? Math.abs(c.gap) : 0;
+    if (!row || c.status !== "ecart" || c.explained || !(g >= m.performance || (allGaps && g > m.trivial))) continue;
     byRow.set(row, Math.max(byRow.get(row) ?? 0, g));
   }
   for (const [id, g] of byRow) {
@@ -179,8 +183,8 @@ const askOf = (id: string) => ASK_OF[id] ?? (/^ads_/.test(id) ? "ads" : null);
 const ASKS_OF_CONTROL: Record<string, ("bank" | "psp")[]> = { cash: ["bank"], psp_payouts: ["psp", "bank"] };
 
 /** Pièces à demander au client pour justifier les montants fragiles du mois, la plus utile d'abord. */
-export function piecesToRequest(sdData: unknown, currency: string, review: AuditReview | null | undefined, month: string): PieceAsk[] {
-  const rel = reportReliability(sdData, currency, review);
+export function piecesToRequest(sdData: unknown, currency: string, review: AuditReview | null | undefined, month: string, pct?: number): PieceAsk[] {
+  const rel = reportReliability(sdData, currency, review, pct);
   if (!rel) return [];
   const controls = (((sdData ?? {}) as SdData).controls ?? []).filter((c) => c.status === "ecart" && c.id && ASKS_OF_CONTROL[c.id]);
   const ads = rel.figures.map((f) => ADS_NAMES[f.id]).filter(Boolean);

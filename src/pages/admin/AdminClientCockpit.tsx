@@ -29,7 +29,9 @@ import { StandardizedTableEditor } from '@/components/generic/StandardizedTableE
 import { DataStepBar, SectorChecklist, StepDot } from '@/components/generic/DataGuide';
 import { SourcesChangedNotice } from '@/components/generic/SourcesChangedNotice';
 import { SourceDocPane, rowRefs } from '@/components/generic/SourceDocViewer';
-import { currentStep, defaultView, monthGuide, monthKinds, monthThread, monthViews, needsCheck, qcVerdict, sectorCoverage, viewOfStep, type DataViewKey, type GuideStep, type ThreadStep } from '../../../supabase/functions/_shared/dataGuide';
+import { currentStep, defaultView, monthGuide, monthKinds, monthThread, monthViews, needsCheck, sectorCoverage, viewOfStep, type DataViewKey, type GuideStep, type ThreadStep } from '../../../supabase/functions/_shared/dataGuide';
+import { monthVerdict, type CheckCtx } from '../../../supabase/functions/_shared/verdict';
+import { materialityPct } from '../../../supabase/functions/_shared/materiality';
 import { StandardizedReview } from '@/components/generic/StandardizedReview';
 import { DashboardChat } from '@/components/generic/DashboardChat';
 import { DashboardFrame } from '@/components/generic/DashboardFrame';
@@ -863,14 +865,28 @@ export default function AdminClientCockpit() {
   // Vue Vérifier : les postes du mois, ceux à vérifier (figés à la lecture, pour qu'une ligne corrigée ne disparaisse
   // pas), le chiffre ouvert à côté et le suivant à vérifier.
   const reviewRows = useMemo(() => ((editData?.sections ?? []) as any[]).flatMap((s) => (s.rows ?? []) as any[]), [editData]);
-  const checkIds = useMemo(() => new Set<string>(((sd?.data?.sections ?? []) as any[]).flatMap((s) => (s.rows ?? []) as any[]).filter(needsCheck).map((r) => r.id)), [sd]);
-  const liveToCheck = reviewRows.filter(needsCheck).length;
   // Chiffres lus par l'IA dans une seule pièce, pas encore confirmés : marqués « lu par l'IA » dans le rapport (audit C33).
   const iaIds = useMemo(() => new Set<string>(((sd?.data?.sections ?? []) as any[]).flatMap((s) => (s.rows ?? []) as any[])
     .filter((r) => !r.derived && proofOf(r as AuditRow) === 'lu_ia').map((r) => r.id)), [sd]);
   const missingEssential = (sectorRows ?? []).filter((r) => r.essential && r.state === 'missing').length;
   const selected = selRow ? reviewRows.find((r) => r.id === selRow.id) ?? null : null;
   const selectedRefs = useMemo(() => (selected ? rowRefs(selected, pieces) : []), [selected, pieces]);
+  // Décisions du mois (journal month_decisions) : qui a tranché, quand, pourquoi ; revues et notes de l'audit.
+  const decisionsMeta = useMemo(() => (overridesFrom(monthDecisions)[`${period.slice(0, 7)}-01`] ?? {}) as Record<string, DecisionMeta>, [monthDecisions, period]);
+  const ctxAudit = useMemo(() => reviewFrom(monthDecisions, period), [monthDecisions, period]);
+  const auditReview = auditLocal !== undefined ? auditLocal : ctxAudit;
+  // Verdict unique du mois (audit C28) : seuil du dossier, notes et décisions de l'équipe, contrôles rangés par le
+  // moteur. Le fil du mois, Vérifier, le Contrôle qualité et l'audit approfondi lisent tous celui-ci.
+  const matPct = materialityPct(client?.cost_params);
+  const verdictInput = useMemo(() => ({
+    review: auditReview, pct: matPct, currency: client?.currency ?? 'EUR', period,
+    // Mois précédents et échéances du mois affiché seulement (pas ceux du mois quitté, le temps du chargement).
+    prev: qcInputsFor === period ? prevMonths.map((m) => m.data) : [], cashEvents,
+  }), [auditReview, matPct, client?.currency, period, prevMonths, cashEvents, qcInputsFor]);
+  const verdict = useMemo(() => (sd?.data ? monthVerdict(sd.data, verdictInput) : null), [sd?.data, verdictInput]);
+  const checkCtx: CheckCtx | null = verdict?.materiality ? { currency: client?.currency ?? 'EUR', performance: verdict.materiality.performance } : null;
+  const checkIds = useMemo(() => new Set<string>(verdict?.toCheck ?? []), [verdict]);
+  const liveToCheck = reviewRows.filter((r) => needsCheck(r, checkCtx)).length;
   const nextToCheck = useMemo(() => {
     const order = reviewRows.filter((r) => checkIds.has(r.id));
     if (!order.length) return null;
@@ -878,10 +894,6 @@ export default function AdminClientCockpit() {
     const next = order[(i + 1) % order.length];
     return next.id === selRow?.id ? null : next;
   }, [reviewRows, checkIds, selRow]);
-  // Décisions du mois (journal month_decisions) : qui a tranché, quand, pourquoi ; revues et notes de l'audit.
-  const decisionsMeta = useMemo(() => (overridesFrom(monthDecisions)[`${period.slice(0, 7)}-01`] ?? {}) as Record<string, DecisionMeta>, [monthDecisions, period]);
-  const ctxAudit = useMemo(() => reviewFrom(monthDecisions, period), [monthDecisions, period]);
-  const auditReview = auditLocal !== undefined ? auditLocal : ctxAudit;
   const qcView = (searchParams.get('qc') === 'deep' ? 'deep' : 'check') as 'check' | 'deep';
   const setQcView = (v: 'check' | 'deep') => setSearchParams((prev) => { const p = new URLSearchParams(prev); if (v === 'deep') p.set('qc', 'deep'); else p.delete('qc'); return p; }, { replace: true });
   // Audit approfondi : les notes de l'équipe (revue des postes, explications, avis), gardées avec le mois. Aucun chiffre
@@ -889,6 +901,11 @@ export default function AdminClientCockpit() {
   // l'équipe les a notées (une ligne par décision). En cas d'échec, l'écran revient à l'état enregistré.
   const saveAudit = (patch: AuditPatch) => {
     const stamp = { by: (user?.user_metadata as { full_name?: string } | undefined)?.full_name || user?.email?.split('@')[0], at: new Date().toISOString() };
+    // Seuil du dossier (clients.cost_params.materiality) : affiché tout de suite, enregistré par le serveur.
+    if (patch.materiality_pct !== undefined) {
+      const pct = patch.materiality_pct;
+      setClient((c: any) => (c ? { ...c, cost_params: { ...(c.cost_params ?? {}), materiality: pct == null ? null : { pct, by: stamp.by, at: stamp.at } } } : c));
+    }
     setAuditLocal((prev) => applyAuditPatch(prev !== undefined ? prev : ctxAudit, patch, stamp));
     auditPending.current += 1;
     const p = period, fp = stdFilesPeriod();
@@ -910,8 +927,8 @@ export default function AdminClientCockpit() {
   // Contrôle qualité → le chiffre dans Données › Vérifier, ouvert à côté de sa pièce.
   // Pièces à demander au client pour justifier les chiffres fragiles du mois (même règle que les marques du rapport).
   const pieceAsks = useMemo(
-    () => (sd?.data ? piecesToRequest(sd.data, client?.currency ?? 'EUR', auditReview, periodLabel(period)) : []),
-    [sd?.data, client?.currency, auditReview, period],
+    () => (sd?.data ? piecesToRequest(sd.data, client?.currency ?? 'EUR', auditReview, periodLabel(period), matPct) : []),
+    [sd?.data, client?.currency, auditReview, period, matPct],
   );
   const [asksFocus, setAsksFocus] = useState(false);
   const asksShown = useCallback(() => setAsksFocus(false), []);
@@ -953,9 +970,10 @@ export default function AdminClientCockpit() {
     </div>
   ) : null;
 
-  // Contrôle qualité : les trois mois précédents déjà lus, pour les variations.
+  // Les trois mois précédents déjà lus (variations, recoupements d'un mois à l'autre), le prévisionnel et les échéances :
+  // chargés pour tout le dossier, car le fil du mois lit le même verdict que le Contrôle qualité.
   useEffect(() => {
-    if (tab !== 'audit' || !id) return;
+    if (!id) return;
     let gone = false;
     (async () => {
       const { data } = await supabase.from('standardized_data' as any).select('period, data').eq('client_id', id).eq('is_current', true)
@@ -972,7 +990,7 @@ export default function AdminClientCockpit() {
       if (!ev.error) setCashEvents(cleanEvents(ev.data ?? []));
     })().catch(() => {}).finally(() => { if (!gone) setQcInputsFor(period); });
     return () => { gone = true; };
-  }, [tab, id, period, sd]);
+  }, [id, period, sd]);
   // À l'ouverture de Vérifier : le premier chiffre à vérifier (sinon le premier) s'ouvre à côté.
   useEffect(() => {
     if (dataView !== 'review' || selected || !reviewRows.length) return;
@@ -999,7 +1017,7 @@ export default function AdminClientCockpit() {
   // Lecture, Vérifier et valider, Contrôle qualité (consultatif), Rapport, Publication. Une seule « étape suivante ».
   type Tab = typeof tab;
   const thread = monthThread({
-    steps: guideSteps, qc: sd?.data ? qcVerdict(sd.data) : null, published, liveVersion: olderLive?.version ?? null,
+    steps: guideSteps, qc: verdict ? { ready: verdict.ready, issues: verdict.issues } : null, published, liveVersion: olderLive?.version ?? null,
     // Rapport plus ancien que la version courante des chiffres (relus, corrigés ou validés depuis) : à régénérer.
     report: dash ? { version: dash.version, stale: !!sd && String((sd as any).created_at ?? '') > String(dash.created_at ?? '') } : null,
   });
@@ -1550,7 +1568,7 @@ export default function AdminClientCockpit() {
                       <p className="mb-3 text-xs rounded-md border border-bad/30 bg-bad/[0.07] text-bad px-3 py-2">
                         Validation bloquée tant que ces points ne sont pas réglés : {(sd.data.meta.validation.blocking ?? []).join(' · ')}
                       </p>)}
-                    <StandardizedReview data={editData} onInputChange={setInputValue} files={pieces}
+                    <StandardizedReview data={editData} onInputChange={setInputValue} files={pieces} checkCtx={checkCtx}
                       onlyIds={figFilter === 'check' && checkIds.size ? checkIds : figFilter === 'ia' && iaIds.size ? iaIds : null}
                       selectedId={selRow?.id ?? null}
                       onSelect={(r) => setSelRow((cur) => (cur?.id === r.id ? cur : { id: r.id, ref: 0 }))}
@@ -1590,7 +1608,7 @@ export default function AdminClientCockpit() {
             {dataView === 'review' && sd && (
               <div className="sticky bottom-0 z-20 surface px-4 py-3 flex items-center gap-x-4 gap-y-2 flex-wrap shadow-[0_-6px_16px_-8px_rgba(0,0,0,0.15)]">
                 <span className="text-sm text-muted-foreground mr-auto">
-                  <b className="text-foreground num">{reviewRows.filter((r: any) => !r.derived && !needsCheck(r)).length}</b> chiffres sûrs
+                  <b className="text-foreground num">{reviewRows.filter((r: any) => !r.derived && !needsCheck(r, checkCtx)).length}</b> chiffres sûrs
                   {' · '}<b className={liveToCheck ? 'text-warn num' : 'text-foreground num'}>{liveToCheck}</b> à vérifier
                   {missingEssential > 0 && <> · <button type="button" className="text-destructive underline" onClick={() => setDataView('pieces')}>{missingEssential} pièce{missingEssential > 1 ? 's' : ''} essentielle{missingEssential > 1 ? 's' : ''} manquante{missingEssential > 1 ? 's' : ''}</button></>}
                 </span>
@@ -1656,10 +1674,10 @@ export default function AdminClientCockpit() {
                   )
                   : sd?.data && qcView === 'deep'
                   ? <AuditDeep data={sd.data} period={period} prevMonths={prevMonths} activity={activitySlug} currency={client?.currency ?? 'EUR'}
-                      forecast={forecastMonth} cashEvents={cashEvents} benchOverrides={(client as any)?.benchmarks ?? {}} review={auditReview}
+                      forecast={forecastMonth} cashEvents={cashEvents} benchOverrides={(client as any)?.benchmarks ?? {}} review={auditReview} pct={matPct}
                       files={pieces} busy={!!busy} onSave={saveAudit} onOpenRow={openRow} />
                   : sd?.data
-                  ? <QualityCheck data={sd.data} period={period} prevMonths={prevMonths} decisions={decisionsMeta} activity={activitySlug} files={pieces}
+                  ? <QualityCheck data={sd.data} period={period} prevMonths={prevMonths} decisions={decisionsMeta} activity={activitySlug} files={pieces} verdict={verdict}
                       busy={!!busy} onOpenRow={openRow} onRevert={(rowId) => decideValue(rowId, null, '')} onGoCheck={goCheck} />
                   : (
                     <div className="surface p-8 text-sm text-muted-foreground flex items-center gap-3 flex-wrap">

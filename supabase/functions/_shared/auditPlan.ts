@@ -8,6 +8,7 @@
 
 import type { Control } from "./controls.ts";
 import type { AssertionKey } from "./audit.ts";
+import { FLOOR, materiality } from "./materiality.ts";
 
 export type AuditCycle = "ventes" | "achats" | "personnel" | "charges" | "tresorerie" | "ensemble";
 export const CYCLE_ORDER: AuditCycle[] = ["ventes", "achats", "personnel", "charges", "tresorerie", "ensemble"];
@@ -37,17 +38,21 @@ export function tagControls(controls: Control[]): Control[] {
   return controls.map((c) => (c.cycle || !TAGS[c.id] ? c : { ...c, ...TAGS[c.id] }));
 }
 
-/** Seuils du mois, alignés sur l'audit approfondi : seuil de signification = 1 % du CA, écart négligeable = 5 % du
- *  seuil. null sans CA : chaque test garde alors sa seule tolérance relative. */
+/** Seuils du mois pour les tests des cycles : le seuil unique du dossier (materiality.ts), pris sur le CA. null sans
+ *  CA : chaque test garde alors sa seule tolérance relative. */
 export type Thresholds = { overall: number; trivial: number };
-export function thresholdsOf(ca: number | null | undefined): Thresholds | null {
+export function thresholdsOf(ca: number | null | undefined, pct?: number): Thresholds | null {
   if (typeof ca !== "number" || !isFinite(ca) || ca <= 0) return null;
-  return { overall: ca * 0.01, trivial: ca * 0.0005 };
+  const m = materiality({ ca }, pct);
+  return m ? { overall: m.overall, trivial: m.trivial } : null;
 }
+/** Contrôles du moteur qui signalent une variation d'un mois à l'autre (ou une couverture), pas deux montants qui
+ *  devraient être égaux : à expliquer, jamais cumulés dans les écarts. */
+export const ENGINE_VARIATIONS = new Set(["history", "returns", "ticket", "food_cost", "payroll", "rent", "logistics", "cogs_cov", "sales_reductions", "cost_family"]);
 /** Deux montants concordent-ils ? Oui sous la tolérance relative du test, ou sous l'écart négligeable du mois. */
 export function agrees(a: number, b: number, tol: number, t?: Thresholds | null): boolean {
   const gap = Math.abs(a - b);
-  return gap <= Math.max(Math.abs(b) * tol, 1) || (!!t && gap <= t.trivial);
+  return gap <= Math.max(Math.abs(b) * tol, FLOOR) || (!!t && gap <= t.trivial);
 }
 
 /** Ce qu'un mois laisse au suivant pour que les tests se suivent d'un mois sur l'autre : encaissements partis mais pas
@@ -140,9 +145,12 @@ export type AuditConclusion = {
   title: string; text: string;
   /** Seuil de signification du mois (null sans CA) et cumul des écarts chiffrés. */
   threshold: number | null; total: number;
-  gaps: { id: string; label: string; cycle?: AuditCycle; gap: number | null }[];
+  gaps: { id: string; label: string; cycle?: AuditCycle; gap: number | null; explained?: boolean }[];
+  /** Variations encore à expliquer. */
   variations: string[];
   tests: { done: number; not_covered: number };
+  /** Écarts expliqués par l'équipe (hors du cumul face au seuil) : combien, et leur cumul. */
+  explained?: { count: number; total: number };
   /** Cycles qui n'ont pas tourné (erreur du moteur) : la conclusion ne les couvre pas. */
   failed?: AuditCycle[];
   /** Charges du mois : appuyées par un test passé, par un test en écart, ou sans test (pièce manquante). */

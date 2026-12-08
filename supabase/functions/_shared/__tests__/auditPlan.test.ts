@@ -59,15 +59,19 @@ describe("audit approfondi : écarts chiffrés des contrôles du moteur", () => 
   const ctl = (id: string, gap?: number): Control => ({ id, label: id, status: "ecart", detail: "écart", ...(gap != null ? { gap } : {}) });
 
   it("mesure l'écart au seuil : négligeable, mineur ou significatif", () => {
-    const f = audit([ctl("t1", 200), ctl("t2", -5_000), ctl("t3", 9_000), ctl("t4")]);
-    const st = (id: string) => f.checks.find((c) => c.id === `ctl_${id}`)!;
+    // Verdict unique (C28) : un écart est significatif au-delà du seuil de signification du dossier, partout pareil.
+    const f = audit([ctl("t1", 200), ctl("t2", -5_000), ctl("t3", 9_000), ctl("t6", 12_000), ctl("t4")]);
+    const st = (id: string) => f.checks.find((c) => c.id === id)!;
     expect(f.materiality.overall).toBe(10_000);
-    expect(st("t1").status).toBe("ok");        // 200 ≤ 500
-    expect(st("t2").status).toBe("minor");     // 5 000 ≤ 7 500
+    expect(st("t1").status).toBe("ok");        // 200 ≤ 500 : négligeable
+    expect(st("t1").grade).toBe("negligible");
+    expect(st("t2").status).toBe("minor");     // 5 000 ≤ 10 000
     expect(st("t2").kind).toBe("amount");
     expect(st("t2").gap).toBe(-5_000);
-    expect(st("t3").status).toBe("material");  // 9 000 > 7 500
-    expect(st("t4").status).toBe("material");  // non chiffré : inchangé
+    expect(st("t3").status).toBe("minor");     // 9 000 ≤ 10 000 (le seuil de travail ne note plus les écarts)
+    expect(st("t6").status).toBe("material");  // 12 000 > 10 000
+    expect(st("t4").status).toBe("material");  // non chiffré : à trancher
+    expect(st("t4").grade).toBe("open");
     expect(st("t4").kind).toBe("engine");
   });
 
@@ -76,7 +80,7 @@ describe("audit approfondi : écarts chiffrés des contrôles du moteur", () => 
     expect(one.opinion).not.toBe("defavorable");
     const two = suggestOpinion(audit([ctl("t2", -5_000), ctl("t5", 6_000)]), null);
     expect(two.opinion).toBe("defavorable");
-    expect(two.reasons[0].replace(/[\u202f\u00a0]/g, " ")).toContain("Écarts cumulés de 11 000 sur 2 recoupements");
+    expect(two.reasons[0].replace(/[\u202f\u00a0]/g, " ")).toContain("Écarts non expliqués de 11 000 au total, au-dessus du seuil de signification (10 000)");
   });
 });
 

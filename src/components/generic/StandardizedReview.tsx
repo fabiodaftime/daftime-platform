@@ -5,6 +5,7 @@ import { AlertTriangle, Info, ShieldCheck, CircleHelp, GitMerge, FileText, Funct
 import { SourceRefChips, rowRefs } from './SourceDocViewer';
 import type { FileLite, SourceRef } from '../../../supabase/functions/_shared/provenance';
 import { formulaInWords, isDecided, needsCheck } from '../../../supabase/functions/_shared/dataGuide';
+import type { CheckCtx } from '../../../supabase/functions/_shared/verdict';
 import { proofOf, type Row as AuditRow } from '../../../supabase/functions/_shared/audit';
 import { rowAction } from '@/lib/a11y';
 
@@ -68,8 +69,11 @@ export function StandardizedReview({
   selectedId = null,
   onSelect,
   onOpenSource,
+  checkCtx = null,
 }: {
   data: any;
+  /** Seuil de travail du dossier : un montant lu par l'IA au-dessus est « à vérifier » (même règle que le verdict). */
+  checkCtx?: CheckCtx | null;
   onInputChange: (id: string, value: number | null) => void;
   /** Pièces du mois : rendent l'origine de chaque chiffre cliquable (ouverture de la pièce à la bonne page). */
   files?: FileLite[];
@@ -137,7 +141,7 @@ export function StandardizedReview({
               {section.rows.map((row, ri) => {
                 const conf = confOf(row);
                 const sel = selectedId === row.id;
-                const check = needsCheck(row);
+                const check = needsCheck(row, checkCtx);
                 return (
                   <tr key={`${row.id}-${ri}`} {...rowAction(onSelect ? () => onSelect(row) : undefined)}
                     className={`border-b last:border-0 align-top ${onSelect ? 'cursor-pointer hover:bg-muted/40' : ''} ${sel ? 'bg-primary/[0.07] shadow-[inset_3px_0_0_hsl(var(--primary))]' : ''} ${row.type === 'total' ? 'font-semibold' : ''}`}>

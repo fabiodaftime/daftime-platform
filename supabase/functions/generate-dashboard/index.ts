@@ -15,6 +15,7 @@ import { busyMessage, engineTrace, generationFailure, standardizedMismatch, toke
 import { renderDashboardWithFx, type DashPlan, type Metric, type Widget } from "../_shared/dashboardRender.ts";
 import { qualifyReading, reliabilityBrief, reportReliability } from "../_shared/reliability.ts";
 import { loadDecisions, reviewFrom } from "../_shared/decisions.ts";
+import { materialityPct } from "../_shared/materiality.ts";
 import { assess } from "../_shared/benchmarks.ts";
 import type { Bridge } from "../_shared/marginBridge.ts";
 import { prepareReport } from "../_shared/reportData.ts";
@@ -448,7 +449,8 @@ Deno.serve(async (req) => {
     try {
       // Revues du mois : journal des décisions (month_decisions). Une revue dont le chiffre a changé depuis ne lève plus la marque.
       const review = reviewFrom(await loadDecisions(admin, client_id, [period!]), period!);
-      reliability = reportReliability(sd.data, (client as { currency?: string } | null)?.currency ?? "EUR", review);
+      // Seuil unique du dossier (C29) : le même que le Contrôle qualité et l'audit approfondi.
+      reliability = reportReliability(sd.data, (client as { currency?: string } | null)?.currency ?? "EUR", review, materialityPct((client as { cost_params?: unknown } | null)?.cost_params));
     } catch (e) { console.warn("fiabilité des chiffres ignorée", e instanceof Error ? e.message : String(e)); }
     const relBrief = reliabilityBrief(reliability); // consigne pour les textes de l'IA : mêmes montants que les marques du rapport
     const series = history.series;

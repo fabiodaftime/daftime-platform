@@ -224,22 +224,35 @@
    "ok tresorerie bank_roll",
    "ok tresorerie bank_transfers",
    "ok tresorerie bank_receipts",
-   "ok tresorerie bank_unusual"
+   "ok tresorerie bank_unusual",
+   "ok ventes ca_bridge",
+   "ok ventes sales_mix",
+   "ok ventes open_days",
+   "ok ventes capacity",
+   "ok ventes psp_rate",
+   "ok ventes delivery_rate",
+   "ok ventes service_rate"
   ],
   "non_couverts": [
    "tresorerie Solde de début de chaque compte = solde de fin du mois précédent : les relevés du mois précédent",
    "ensemble Passage du résultat à la variation de trésorerie : le mois précédent lu avec ses pièces : encaissements en attente, dettes fournisseurs, stock, paie à verser"
   ],
   "fiabilite": {
-   "score": 98,
+   "score": 100,
    "completeness": 1,
-   "controls": 0.98,
+   "controls": 1,
    "classified": 1,
-   "missing": []
+   "missing": [],
+   "tested": 34,
+   "base": {
+    "ca": 1365000,
+    "costs": 1365300
+   },
+   "pct": 1
   },
   "couverture": {
    "cycles": [
-    "ventes ok 7 · écart 0 · non contrôlable 1 · non couvert 0",
+    "ventes ok 14 · écart 0 · non contrôlable 1 · non couvert 0",
     "achats ok 6 · écart 0 · non contrôlable 0 · non couvert 0",
     "personnel ok 4 · écart 0 · non contrôlable 0 · non couvert 0",
     "charges ok 4 · écart 0 · non contrôlable 1 · non couvert 0",
@@ -468,7 +481,16 @@
    "ok tresorerie bank_transfers",
    "ok tresorerie bank_receipts",
    "ok tresorerie bank_unusual",
-   "ecart ensemble cash_bridge"
+   "ecart ensemble cash_bridge",
+   "ok ventes ca_bridge",
+   "ok ventes sales_mix",
+   "ok ventes open_days",
+   "ok ventes capacity",
+   "ok personnel hourly_cost",
+   "ok personnel cost_per_fte",
+   "ok ventes psp_rate",
+   "ok ventes delivery_rate",
+   "ok ventes service_rate"
   ],
   "non_couverts": [],
   "fiabilite": {
@@ -476,13 +498,19 @@
    "completeness": 1,
    "controls": 0.99,
    "classified": 1,
-   "missing": []
+   "missing": [],
+   "tested": 40,
+   "base": {
+    "ca": 1452000,
+    "costs": 1393700
+   },
+   "pct": 1
   },
   "couverture": {
    "cycles": [
-    "ventes ok 8 · écart 0 · non contrôlable 0 · non couvert 0",
+    "ventes ok 15 · écart 0 · non contrôlable 0 · non couvert 0",
     "achats ok 6 · écart 0 · non contrôlable 0 · non couvert 0",
-    "personnel ok 4 · écart 0 · non contrôlable 0 · non couvert 0",
+    "personnel ok 6 · écart 0 · non contrôlable 0 · non couvert 0",
     "charges ok 5 · écart 0 · non contrôlable 0 · non couvert 0",
     "tresorerie ok 6 · écart 0 · non contrôlable 0 · non couvert 0",
     "ensemble ok 1 · écart 1 · non contrôlable 0 · non couvert 0"
@@ -738,7 +766,16 @@
    "ok tresorerie bank_transfers",
    "ok tresorerie bank_receipts",
    "ok tresorerie bank_unusual",
-   "ok ensemble cash_bridge"
+   "ok ensemble cash_bridge",
+   "ok ventes ca_bridge",
+   "ok ventes sales_mix",
+   "ok ventes open_days",
+   "ok ventes capacity",
+   "ok personnel hourly_cost",
+   "ok personnel cost_per_fte",
+   "ok ventes psp_rate",
+   "ok ventes delivery_rate",
+   "ok ventes service_rate"
   ],
   "non_couverts": [],
   "fiabilite": {
@@ -746,13 +783,19 @@
    "completeness": 1,
    "controls": 1,
    "classified": 1,
-   "missing": []
+   "missing": [],
+   "tested": 41,
+   "base": {
+    "ca": 1540000,
+    "costs": 1425100
+   },
+   "pct": 1
   },
   "couverture": {
    "cycles": [
-    "ventes ok 8 · écart 0 · non contrôlable 0 · non couvert 0",
+    "ventes ok 15 · écart 0 · non contrôlable 0 · non couvert 0",
     "achats ok 6 · écart 0 · non contrôlable 0 · non couvert 0",
-    "personnel ok 4 · écart 0 · non contrôlable 0 · non couvert 0",
+    "personnel ok 6 · écart 0 · non contrôlable 0 · non couvert 0",
     "charges ok 6 · écart 0 · non contrôlable 0 · non couvert 0",
     "tresorerie ok 6 · écart 0 · non contrôlable 0 · non couvert 0",
     "ensemble ok 2 · écart 0 · non contrôlable 0 · non couvert 0"
@@ -1005,7 +1048,16 @@
    "ok tresorerie bank_transfers",
    "ok tresorerie bank_receipts",
    "ok tresorerie bank_unusual",
-   "ok ensemble cash_bridge"
+   "ok ensemble cash_bridge",
+   "ok ventes ca_bridge",
+   "ok ventes sales_mix",
+   "ok ventes open_days",
+   "ok ventes capacity",
+   "ok personnel hourly_cost",
+   "ok personnel cost_per_fte",
+   "ok ventes psp_rate",
+   "ok ventes delivery_rate",
+   "ok ventes service_rate"
   ],
   "non_couverts": [],
   "fiabilite": {
@@ -1013,13 +1065,19 @@
    "completeness": 1,
    "controls": 1,
    "classified": 1,
-   "missing": []
+   "missing": [],
+   "tested": 40,
+   "base": {
+    "ca": 1460000,
+    "costs": 1427500
+   },
+   "pct": 1
   },
   "couverture": {
    "cycles": [
-    "ventes ok 8 · écart 0 · non contrôlable 0 · non couvert 0",
+    "ventes ok 15 · écart 0 · non contrôlable 0 · non couvert 0",
     "achats ok 6 · écart 0 · non contrôlable 0 · non couvert 0",
-    "personnel ok 4 · écart 0 · non contrôlable 0 · non couvert 0",
+    "personnel ok 6 · écart 0 · non contrôlable 0 · non couvert 0",
     "charges ok 5 · écart 0 · non contrôlable 0 · non couvert 0",
     "tresorerie ok 6 · écart 0 · non contrôlable 0 · non couvert 0",
     "ensemble ok 2 · écart 0 · non contrôlable 0 · non couvert 0"

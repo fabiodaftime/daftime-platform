@@ -8,15 +8,26 @@ import { sectorOf } from "./sector.ts";
 import { isNotMonthlyCost, type PnlAccount } from "./accountingPnl.ts";
 import { materialsControl, type MaterialMeasures } from "./materialsCross.ts";
 import type { AuditCycle } from "./auditPlan.ts";
-import type { AssertionKey } from "./audit.ts";
+import type { AssertionKey, AuditReview } from "./audit.ts";
+import type { Materiality } from "./materiality.ts";
+import { gradeControls, scoreOf } from "./verdict.ts";
 
 export type ControlStatus = "ok" | "ecart" | "non_controlable";
 /** cycle, assertions : rangement dans le programme d'audit (auditPlan.ts). gap : écart en montant, quand le contrôle
  *  compare deux montants : l'audit approfondi le mesure au seuil de signification du mois. gap_parts : les montants
  *  qui le composent quand il y en a plusieurs, pour qu'une erreur vue par deux tests ne soit cumulée qu'une fois. */
 export interface Control { id: string; label: string; status: ControlStatus; detail: string; action?: string;
-  cycle?: AuditCycle; assertions?: AssertionKey[]; gap?: number; gap_parts?: number[] }
-export interface Reliability { score: number; completeness: number; controls: number; classified: number; missing: string[] }
+  cycle?: AuditCycle; assertions?: AssertionKey[]; gap?: number; gap_parts?: number[];
+  /** Variation ou vraisemblance (à expliquer), pas deux montants qui devraient être égaux : jamais cumulé dans les
+   *  écarts. Les contrôles historiques du moteur le disent par leur identifiant (ENGINE_VARIATIONS). */
+  soft?: boolean;
+  /** Recoupements des chiffres du mois (rowChecks.ts) : ce qui était attendu, ce qui est lu, dans quelle unité, et le
+   *  chiffre du mois que le recoupement vérifie. */
+  measure?: "amount" | "ratio"; expected?: number | null; actual?: number | null; unit?: string; row?: string }
+/** score : le verdict unique (verdict.ts), null quand aucun contrôle n'a pu tourner. completeness et missing : la
+ *  complétude des pièces, dite à part (elle ne baisse plus le score). base et pct : la base du seuil du dossier. */
+export interface Reliability { score: number | null; completeness: number; controls: number | null; classified: number; missing: string[];
+  tested?: number; base?: { ca: number | null; costs: number }; pct?: number }
 
 type V = Record<string, number | undefined>;
 const num = (x: unknown): number | null => (typeof x === "number" && isFinite(x) ? x : null);
@@ -370,14 +381,16 @@ function runRestaurantControls(v: V, prev: V | null, kept: ParsedExtract[], curr
 const CORE: [string, string][] = [["ca", "CA"], ["cogs", "coût des marchandises"], ["shipping_cost", "logistique"], ["ads_total", "pub"], ["orders", "commandes"], ["cash_end", "trésorerie"]];
 const CORE_RESTO: [string, string][] = [["ca", "CA"], ["food_cost", "matières"], ["payroll", "personnel"], ["rent", "loyer"], ["covers", "couverts"], ["cash_end", "trésorerie"]];
 
-export function reliabilityIndex(v: V, controls: Control[], kept: ParsedExtract[], activity?: string): Reliability {
+/** Fiabilité du mois : score du verdict unique (contrôles qui ont tourné × débits classés), et complétude à part.
+ *  Décision de Fabio du 8 déc. 2026 (choix n° 5) : une pièce absente ne baisse plus le score. */
+export function reliabilityIndex(v: V, controls: Control[], kept: ParsedExtract[], activity?: string,
+  opts: { m?: Materiality | null; review?: AuditReview | null } = {}): Reliability {
   const core = sectorOf(activity) === "restaurant" ? CORE_RESTO : CORE;
   const missing = core.filter(([k]) => num(v[k]) == null).map(([, l]) => l);
   const completeness = (core.length - missing.length) / core.length;
-  const w = { ok: 1, ecart: 0.6, non_controlable: 0.8 } as const;
-  const ctl = controls.length ? controls.reduce((s, c) => s + w[c.status], 0) / controls.length : 0.8;
   const debits = auxOf(kept, "totalDebits"), unq = auxOf(kept, "unqualifiedTotal") ?? 0;
   const classified = debits && debits > 0 ? Math.max(0, 1 - unq / debits) : 1;
   const r = (x: number) => Math.round(x * 100) / 100;
-  return { score: Math.round(100 * completeness * ctl * classified), completeness: r(completeness), controls: r(ctl), classified: r(classified), missing };
+  const sc = scoreOf(gradeControls(controls, opts.m ?? null, opts.review), r(classified));
+  return { score: sc.score, completeness: r(completeness), controls: sc.controls, classified: r(classified), missing, tested: sc.tested };
 }

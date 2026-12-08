@@ -46,8 +46,10 @@ describe("seuil de signification", () => {
   it("vaut 1 % du CA, 75 % pour le seuil de travail, 5 % pour les écarts négligeables", () => {
     expect(materialityOf(nov, "HKD")).toMatchObject({ overall: 14600, performance: 11000, trivial: 730, custom: false });
   });
-  it("garde le seuil fixé par l'équipe", () => {
-    expect(materialityOf(nov, "HKD", 20000)).toMatchObject({ overall: 20000, custom: true });
+  it("applique le pourcentage réglé pour le dossier", () => {
+    expect(materialityOf(nov, "HKD", 1.5)).toMatchObject({ overall: 21900, performance: 16400, trivial: 1100, custom: true, pct: 1.5 });
+    // Un réglage hors bornes (0,1 à 5 %) revient au 1 % par défaut.
+    expect(materialityOf(nov, "HKD", 20000)).toMatchObject({ overall: 14600, custom: false });
   });
 });
 
@@ -153,13 +155,15 @@ describe("revue analytique et avis", () => {
 describe("notes d'audit appliquées à l'écran", () => {
   it("ajoute, remplace et efface comme le serveur", () => {
     const at = "2026-12-06T12:00:00Z";
-    let r = applyAuditPatch(null, { posts: { ca: { status: "ok", note: "  vu " } }, materiality: 20000 }, { by: "Fabio", at });
-    expect(r).toEqual({ materiality: 20000, posts: { ca: { status: "ok", note: "vu", by: "Fabio", at } } });
+    let r = applyAuditPatch(null, { posts: { ca: { status: "ok", note: "  vu " } } }, { by: "Fabio", at });
+    expect(r).toEqual({ posts: { ca: { status: "ok", note: "vu", by: "Fabio", at } } });
     r = applyAuditPatch(r, { posts: { ca: null }, analytics: { prime_cost_rate: { note: "saison" } }, conclusion: { opinion: "avec_reserves" } }, { at });
     expect(r.posts).toBeUndefined();
     expect(r.analytics).toEqual({ prime_cost_rate: { note: "saison", at } });
     expect(r.conclusion).toEqual({ opinion: "avec_reserves", at });
-    expect(applyAuditPatch(r, { materiality: null, analytics: { prime_cost_rate: { note: " " } }, conclusion: null }, { at })).toEqual({});
+    expect(applyAuditPatch(r, { analytics: { prime_cost_rate: { note: " " } }, conclusion: null }, { at })).toEqual({});
+    // Le seuil n'est plus une note du mois : il se règle pour le dossier (clients.cost_params.materiality), côté serveur.
+    expect(applyAuditPatch(null, { materiality_pct: 1.5 }, { at })).toEqual({});
   });
   it("décrit un recoupement juste sans jargon", () => {
     const a = runAudit(base);
@@ -213,10 +217,13 @@ describe("e-commerce : recoupements adaptés au secteur", () => {
     expect(c("psp_rate").detail).toMatch(/vente en ligne/);
   });
   it("sépare les variations des écarts de recoupement", () => {
-    expect(c("ctl_cash")).toMatchObject({ kind: "engine", status: "material", action: "Un compte manque au relevé." });
-    expect(c("ctl_returns")).toMatchObject({ kind: "variation", status: "minor" });
-    expect(c("ctl_history")).toMatchObject({ kind: "variation", status: "minor" });
-    expect(openPoints(a, null).checks.map((x) => x.id)).toEqual(["ctl_cash"]);
+    expect(c("cash")).toMatchObject({ kind: "engine", status: "material", action: "Un compte manque au relevé." });
+    expect(c("returns")).toMatchObject({ kind: "variation", status: "minor" });
+    expect(c("history")).toMatchObject({ kind: "variation", status: "minor" });
+    // Écart sans montant et variations : tous à traiter, comme au Contrôle qualité (verdict unique).
+    expect(openPoints(a, null).checks.map((x) => x.id)).toEqual(["cash", "returns", "history"]);
+    expect(c("cash").grade).toBe("open");
+    expect(c("returns").grade).toBe("variation");
   });
 });
 
@@ -273,7 +280,7 @@ describe("origine des recoupements : ce qui est comparé, depuis quelles pièces
   });
   it("retrouve les pièces d'un contrôle du moteur par leur type, et le chiffre qui les porte", () => {
     const b = runAudit({ ...base, controls: [{ id: "sales_cards", label: "Cartes : caisse, terminal, banque", status: "ecart", detail: "écart", gap: 5000, cycle: "ventes" }] });
-    const x = c("ctl_sales_cards", b);
+    const x = c("sales_cards", b);
     expect(x.nature).toBe("croise");
     expect(x.sources).toEqual([
       { file: POS, kind: "pos", rowId: "ca" },
@@ -285,8 +292,8 @@ describe("origine des recoupements : ce qui est comparé, depuis quelles pièces
   it("ne prête pas à un contrôle une pièce qu'il ne lit pas quand la sienne manque", () => {
     // Le grand livre d'achats n'est pas déposé : le coût matières vient de l'inventaire, que ce contrôle ne lit pas.
     const b = runAudit({ ...base, controls: [{ id: "purch_ledger", label: "Grand livre d'achats", status: "ok", detail: "ok", cycle: "achats" }] });
-    expect(c("ctl_purch_ledger", b).sources).toEqual([]);
-    expect(c("ctl_purch_ledger", b).rows!.map((r) => r.id)).toEqual(["food_cost"]);
+    expect(c("purch_ledger", b).sources).toEqual([]);
+    expect(c("purch_ledger", b).rows!.map((r) => r.id)).toEqual(["food_cost"]);
   });
   it("reconnaît les relevés bancaires déposés, lus à part, sans rien changer d'autre à l'audit", () => {
     const controls = [{ id: "cash", label: "Trésorerie vs flux bancaire", status: "ok", detail: "ok", cycle: "tresorerie" },
@@ -294,44 +301,48 @@ describe("origine des recoupements : ce qui est comparé, depuis quelles pièces
     const BANK = "04_Bank-statement_current-account_2026-11.csv", SAV = "05_Bank-statement_savings-account_2026-11.csv";
     const noBank = docs.filter((d) => d.kind !== "bank");
     const without = runAudit({ ...base, documents: noBank, controls });
-    expect(c("ctl_cash_in", without).sources!.map((x) => x.file)).toEqual([POS]);
+    expect(c("cash_in", without).sources!.map((x) => x.file)).toEqual([POS]);
     const b = runAudit({ ...base, documents: noBank, controls, pieces: [{ file: BANK, kind: "bank" }, { file: SAV, kind: "bank" }, { file: POS, kind: null }] });
-    expect(c("ctl_cash_in", b).sources).toEqual([{ file: POS, kind: "pos", rowId: "ca" }, { file: BANK, kind: "bank" }, { file: SAV, kind: "bank" }]);
-    expect(c("ctl_cash", b).sources).toEqual([{ file: BANK, kind: "bank", rowId: "cash_end" }, { file: SAV, kind: "bank" }]);
-    expect(c("ctl_cash", b).nature).toBe("interne");   // trésorerie lue sur le relevé lui-même
+    expect(c("cash_in", b).sources).toEqual([{ file: POS, kind: "pos", rowId: "ca" }, { file: BANK, kind: "bank" }, { file: SAV, kind: "bank" }]);
+    expect(c("cash", b).sources).toEqual([{ file: BANK, kind: "bank", rowId: "cash_end" }, { file: SAV, kind: "bank" }]);
+    expect(c("cash", b).nature).toBe("interne");   // trésorerie lue sur le relevé lui-même
     expect(b.posts).toEqual(without.posts);
     expect(b.checks.map((x) => [x.id, x.status])).toEqual(without.checks.map((x) => [x.id, x.status]));
   });
   it("dossier ancien : le relevé repéré par son rôle s'ajoute aux pièces qui portent les chiffres", () => {
     const e = runAudit({ ...eshop, pieces: [{ file: "PENNYLANE_transaction_banking.xlsx", kind: "bank" }] });
     // La trésorerie est saisie à la main et comparée au relevé : deux sources, pas un calcul refait dans une pièce.
-    expect(c("ctl_cash", e).nature).toBe("croise");
-    expect(c("ctl_cash", e).sources).toEqual([{ file: "PENNYLANE_transaction_banking.xlsx", kind: "bank" },
+    expect(c("cash", e).nature).toBe("croise");
+    expect(c("cash", e).sources).toEqual([{ file: "PENNYLANE_transaction_banking.xlsx", kind: "bank" },
       { file: "Chiffre saisi à la main", kind: "dossier", rowId: "cash_start" }]);
     // Sans relevé au dossier, rien à croiser : le contrôle garde sa nature.
-    expect(c("ctl_cash", runAudit(eshop)).nature).toBe("interne");
-    expect(c("ctl_returns", e).sources!.map((x) => x.file)).toEqual(["Total sales over time - 2026-01-01 - 2026-08-31.csv", "Lecture du mois précédent"]);
+    expect(c("cash", runAudit(eshop)).nature).toBe("interne");
+    expect(c("returns", e).sources!.map((x) => x.file)).toEqual(["Total sales over time - 2026-01-01 - 2026-08-31.csv", "Lecture du mois précédent"]);
   });
   it("sans type de pièce connu, renvoie vers les pièces qui portent les chiffres (e-commerce)", () => {
     const e = runAudit(eshop);
-    expect(c("ctl_returns", e).sources).toEqual([
+    expect(c("returns", e).sources).toEqual([
       { file: "Total sales over time - 2026-01-01 - 2026-08-31.csv", kind: null, rowId: "refunds" },
       { file: "Lecture du mois précédent", kind: "historique" },
     ]);
     // Trésorerie déclarée à la main : aucune pièce, mais les deux chiffres à ouvrir pour agir.
-    expect(c("ctl_cash", e).sources).toEqual([]);
-    expect(c("ctl_cash", e).rows!.map((r) => r.id)).toEqual(["cash_start", "cash_end"]);
+    expect(c("cash", e).sources).toEqual([]);
+    expect(c("cash", e).rows!.map((r) => r.id)).toEqual(["cash_start", "cash_end"]);
   });
   it("un écart significatif expliqué est traité, mais pèse toujours sur l'avis", () => {
     const e = runAudit(eshop);
     const before = openPoints(e, null).checks.map((x) => x.id);
-    expect(before).toContain("ctl_cash");
+    expect(before).toContain("cash");
     const review = applyAuditPatch(null, { checks: Object.fromEntries(before.map((id) => [id, { note: " compte Qonto absent du relevé " }])) }, { by: "Fabio", at: "2026-12-07T10:00:00Z" });
-    expect(review.checks!.ctl_cash).toEqual({ note: "compte Qonto absent du relevé", by: "Fabio", at: "2026-12-07T10:00:00Z" });
+    expect(review.checks!.cash).toEqual({ note: "compte Qonto absent du relevé", by: "Fabio", at: "2026-12-07T10:00:00Z" });
     expect(openPoints(e, review).checks).toHaveLength(0);
-    const s = suggestOpinion(e, review);
+    // L'audit relu avec ces notes : les écarts sont expliqués dans le verdict, et l'avis le dit.
+    const e2 = runAudit({ ...eshop, review });
+    expect(e2.checks.find((x) => x.id === "cash")!.explained).toBe(true);
+    expect(openPoints(e2, review).checks).toHaveLength(0);
+    const s = suggestOpinion(e2, review);
     expect(s.opinion).not.toBe("sans_reserve");
-    expect(s.reasons.join(" ")).toMatch(/en écart significatif \(\d+ expliqués?, non corrigés?\)/);
+    expect(s.reasons.join(" ")).toMatch(/\d+ écarts? expliqués?, non corrigés?/);
     expect(applyAuditPatch(review, { checks: Object.fromEntries(before.map((id) => [id, null])) }, { at: "x" }).checks).toBeUndefined();
   });
 });

@@ -223,7 +223,13 @@
    "ecart charges overheads (écart -159803.45)",
    "ecart tresorerie bank_roll (écart 154202.37)",
    "ok tresorerie bank_transfers",
-   "ok tresorerie bank_receipts"
+   "ok tresorerie bank_receipts",
+   "ok ventes ca_bridge",
+   "ok ventes sales_mix",
+   "ok ventes open_days",
+   "ok ventes psp_rate",
+   "ok ventes delivery_rate",
+   "ok ventes service_rate"
   ],
   "non_couverts": [
    "ventes Livraison : caisse, plateformes, versements en banque : le relevé des plateformes de livraison (ventes, commission, versements)",
@@ -233,15 +239,21 @@
    "ensemble Passage du résultat à la variation de trésorerie : le mois précédent lu avec ses pièces : encaissements en attente, dettes fournisseurs, stock, paie à verser"
   ],
   "fiabilite": {
-   "score": 76,
+   "score": 81,
    "completeness": 1,
-   "controls": 0.76,
+   "controls": 0.81,
    "classified": 1,
-   "missing": []
+   "missing": [],
+   "tested": 27,
+   "base": {
+    "ca": 448887.78,
+    "costs": 353483.22000000003
+   },
+   "pct": 1
   },
   "couverture": {
    "cycles": [
-    "ventes ok 1 · écart 5 · non contrôlable 1 · non couvert 1",
+    "ventes ok 7 · écart 5 · non contrôlable 1 · non couvert 1",
     "achats ok 2 · écart 2 · non contrôlable 0 · non couvert 1",
     "personnel ok 1 · écart 3 · non contrôlable 0 · non couvert 0",
     "charges ok 2 · écart 1 · non contrôlable 1 · non couvert 0",

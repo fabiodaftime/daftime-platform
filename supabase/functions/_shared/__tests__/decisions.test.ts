@@ -44,7 +44,8 @@ describe("décisions en vigueur", () => {
     expect(r.checks?.cash).toMatchObject({ note: "virement du 31 arrivé le 2", value: 16_524 });
     expect(r.analytics?.ads_share).toMatchObject({ note: "soldes" });
     expect(r.analytics?.ads_share.value).toBeUndefined();
-    expect(r.materiality).toBe(5000);
+    // Le seuil « du mois » ne s'applique plus : un seul seuil par dossier (clients.cost_params.materiality).
+    expect((r as Record<string, unknown>).materiality).toBeUndefined();
     expect(r.conclusion).toMatchObject({ opinion: "avec_reserves", note: "trésorerie à confirmer" });
     expect(reviewFrom([], "2026-10-01")).toBeNull();
   });

@@ -6,9 +6,12 @@
 // les chiffres ici : un chiffre faux se règle dans Données.
 import { useMemo, useRef, useState } from 'react';
 import { AlertTriangle, ArrowRight, Check, CheckCircle2, ChevronDown, ChevronRight, CircleDashed, FileText, Gavel, Link2, ListChecks, Scale, ShieldCheck, TrendingUp, XCircle } from 'lucide-react';
-import { ASSERTIONS, OPINION_HINTS, OPINION_LABELS, PROOF_HINTS, PROOF_LABELS, RISK_LABELS, isWeakProof, needsReview, openPoints, runAudit, staleNote, suggestOpinion, validPost, withJudgedValues,
+import { ASSERTIONS, OPINION_HINTS, OPINION_LABELS, PROOF_HINTS, PROOF_LABELS, RISK_LABELS, isVariation, isWeakProof, needsReview, openPoints, runAudit, staleNote, suggestOpinion, validPost, withJudgedValues,
   type AnalyticLine, type AuditPatch, type AuditPost, type AuditReview, type CheckSource, type CheckStatus, type CrossCheck, type Level, type Opinion, type Proof } from '../../../supabase/functions/_shared/audit';
 import { CYCLE_LABELS, CYCLE_ORDER, NATURE_LABELS, type CheckNature } from '../../../supabase/functions/_shared/auditPlan';
+import { checkNote } from '../../../supabase/functions/_shared/verdict';
+import { hasRowChecks } from '../../../supabase/functions/_shared/rowChecks';
+import { DEFAULT_MATERIALITY_PCT, MATERIALITY_PCT_MAX, MATERIALITY_PCT_MIN, parsePct } from '../../../supabase/functions/_shared/materiality';
 import { KIND_LABELS as DOC_KIND_LABELS, isDocKind } from '../../../supabase/functions/_shared/docKinds';
 import type { BenchOverride } from '../../../supabase/functions/_shared/benchmarks';
 import type { CashEvent } from '../../../supabase/functions/_shared/cashEvents';
@@ -38,7 +41,8 @@ const CHECK: Record<CheckStatus, { cls: string; label: string }> = {
   na: { cls: 'bg-muted text-muted-foreground border-border', label: 'non contrôlable' },
 };
 // Une variation d'un mois à l'autre n'est pas un écart de recoupement : elle s'explique, elle ne se corrige pas.
-const checkLabel = (c: CrossCheck) => (c.kind === 'variation' && c.status === 'minor' ? 'à expliquer' : CHECK[c.status].label);
+// Libellé d'après la note du verdict unique : une variation « à expliquer », un écart sans montant « à trancher ».
+const checkLabel = (c: CrossCheck) => (isVariation(c) && c.status === 'minor' ? 'à expliquer' : c.grade === 'open' ? 'à trancher' : CHECK[c.status].label);
 const PROOF_ORDER: Proof[] = ['recoupe', 'piece', 'arbitre', 'tranche', 'lu_ia', 'conflit', 'estime', 'declare', 'sans_piece'];
 /** Libellé au pluriel : « 3 recoupés », « 2 lus par l'IA », « 2 en conflit ». */
 const proofPlural = (k: Proof, n: number) => (n < 2 ? PROOF_LABELS[k] : k === 'lu_ia' ? 'lus par l\'IA'
@@ -65,7 +69,7 @@ function Block({ icon, title, hint, right, children }: { icon: React.ReactNode; 
   );
 }
 
-export function AuditDeep({ data, period, prevMonths, activity, currency, forecast, cashEvents, benchOverrides, review, files, busy, onSave, onOpenRow }: {
+export function AuditDeep({ data, period, prevMonths, activity, currency, forecast, cashEvents, benchOverrides, review, pct, files, busy, onSave, onOpenRow }: {
   data: any;
   period: string;
   prevMonths: { period: string; data: any }[];
@@ -75,6 +79,8 @@ export function AuditDeep({ data, period, prevMonths, activity, currency, foreca
   cashEvents?: CashEvent[];
   benchOverrides?: Record<string, BenchOverride>;
   review: AuditReview | null;
+  /** Seuil du dossier, en % du CA (clients.cost_params.materiality.pct). */
+  pct: number;
   busy?: boolean;
   onSave: (patch: AuditPatch) => Promise<void> | void;
   onOpenRow: (id: string, file?: string) => void;
@@ -84,13 +90,16 @@ export function AuditDeep({ data, period, prevMonths, activity, currency, foreca
   const [doc, setDoc] = useState<{ file_id: string; file: string } | null>(null);
   const fileId = (name: string) => files?.find((f) => f.original_name === name)?.id;
   const openFile = (name: string) => { const id = fileId(name); if (id) setDoc({ file_id: id, file: name }); };
+  // Verdict unique (C28) : les contrôles rangés par le moteur, notés avec le seuil du dossier et les notes de l'équipe,
+  // comme au Contrôle qualité. Rien n'est re-noté ici.
   const file = useMemo(() => runAudit({
     rows: rowsOf(data), period, activity, currency,
     prev: prevMonths.map((m) => ({ period: m.period, rows: rowsOf(m.data) })),
-    forecast, cashEvents, benchOverrides, controls: data?.controls, documents: data?.meta?.documents, flags: data?.flags, materiality: review?.materiality,
+    forecast, cashEvents, benchOverrides, controls: data?.controls, rowChecksStored: hasRowChecks(data), documents: data?.meta?.documents, flags: data?.flags,
+    pct, review, notCovered: data?.audit_coverage?.not_covered, failed: data?.audit_coverage?.failed,
     // Les relevés bancaires sont lus à part : leur type vient de la pièce déposée (ou de son rôle, sur les dossiers anciens).
     pieces: (files ?? []).filter((f) => f.original_name && f.doc_role !== 'ignore').map((f) => ({ file: f.original_name as string, kind: f.detected?.kind ?? (f.doc_role === 'bank' ? 'bank' : null) })),
-  }), [data, period, activity, currency, prevMonths, forecast, cashEvents, benchOverrides, review?.materiality, files]);
+  }), [data, period, activity, currency, prevMonths, forecast, cashEvents, benchOverrides, pct, review, files]);
   const open = openPoints(file, review);
   const suggestion = suggestOpinion(file, review);
   const toReview = file.posts.filter(needsReview);
@@ -114,7 +123,7 @@ export function AuditDeep({ data, period, prevMonths, activity, currency, foreca
   const m = file.materiality;
   // Étapes : ce qu'il reste à faire dans chacune, et celle qui s'ouvre (la première où il reste du travail).
   const gapChecks = file.checks.filter((c) => c.status === 'material' || c.status === 'minor');
-  const toldChecks = file.checks.filter((c) => c.status === 'material').length - open.checks.length;   // écarts significatifs déjà expliqués
+  const toldChecks = file.checks.filter((c) => c.explained).length;   // écarts et variations déjà expliqués (verdict unique)
   const left: Record<Part, number> = { posts: open.posts.length, ratios: open.analytics.length, checks: open.checks.length, opinion: concl ? 0 : 1 };
   const leftText: Record<Part, string> = {
     posts: open.posts.length ? `${open.posts.length} à revoir` : toReview.length ? 'tous revus' : 'rien à revoir',
@@ -128,9 +137,11 @@ export function AuditDeep({ data, period, prevMonths, activity, currency, foreca
   const go = (k: Part) => { setPart(k); barRef.current?.scrollIntoView({ block: 'start' }); };
   const next = PARTS[PARTS.findIndex((x) => x.key === part) + 1];
 
+  // Seuil du dossier : un pourcentage du CA, le même pour tous les mois et tous les écrans (choix n° 5 du 8 déc. 2026).
+  const matPct = matEdit == null ? null : parsePct(matEdit);
   const saveMat = async () => {
-    const x = Number(String(matEdit ?? '').replace(/\s/g, '').replace(',', '.'));
-    await save({ materiality: matEdit != null && matEdit.trim() && x > 0 ? x : null });
+    if (matEdit == null || matPct == null) return;
+    await save({ materiality_pct: matPct === DEFAULT_MATERIALITY_PCT ? null : matPct });
     setMatEdit(null);
   };
 
@@ -152,16 +163,18 @@ export function AuditDeep({ data, period, prevMonths, activity, currency, foreca
           <div className="text-[11px] uppercase tracking-wide text-muted-foreground flex items-center gap-1.5"><Scale className="w-3.5 h-3.5" />Seuil de signification</div>
           {matEdit == null
             ? <p className="mt-1 text-lg font-semibold num">{fmt(m.overall, currency)}
-                <button type="button" onClick={() => setMatEdit(String(m.overall))} className="ml-2 text-xs font-normal text-primary hover:underline">modifier</button></p>
+                <button type="button" onClick={() => setMatEdit(String(m.pct).replace('.', ','))} className="ml-2 text-xs font-normal text-primary hover:underline">modifier</button></p>
             : (
-              <div className="mt-1 flex items-center gap-1.5">
-                <input value={matEdit} onChange={(e) => setMatEdit(e.target.value)} inputMode="decimal" className="w-28 bg-background border rounded px-2 py-1 text-sm num" />
-                <button type="button" disabled={busy} onClick={saveMat} className="text-xs px-2 py-1 rounded bg-primary text-primary-foreground disabled:opacity-50">OK</button>
-                {m.custom && <button type="button" disabled={busy} onClick={async () => { await save({ materiality: null }); setMatEdit(null); }} className="text-xs text-muted-foreground hover:underline">défaut</button>}
+              <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                <input value={matEdit} onChange={(e) => setMatEdit(e.target.value)} inputMode="decimal" aria-label="Seuil en % du CA" className="w-20 bg-background border rounded px-2 py-1 text-sm num" />
+                <span className="text-sm">% du CA</span>
+                <button type="button" disabled={busy || matPct == null} onClick={saveMat} className="text-xs px-2 py-1 rounded bg-primary text-primary-foreground disabled:opacity-50">OK</button>
+                {m.custom && <button type="button" disabled={busy} onClick={async () => { await save({ materiality_pct: null }); setMatEdit(null); }} className="text-xs text-muted-foreground hover:underline">défaut (1 %)</button>}
                 <button type="button" onClick={() => setMatEdit(null)} className="text-xs text-muted-foreground hover:underline">annuler</button>
+                {matPct == null && <span className="w-full text-[11px] text-warn">Entre {String(MATERIALITY_PCT_MIN).replace('.', ',')} et {MATERIALITY_PCT_MAX} % du CA.</span>}
               </div>
             )}
-          <p className="text-xs text-muted-foreground">{m.basis}</p>
+          <p className="text-xs text-muted-foreground">{m.basis}. Vaut pour tous les mois du dossier : Contrôle qualité, conclusion, audit approfondi et rapport.</p>
           <p className="mt-1 text-xs text-muted-foreground num">Seuil de travail {fmt(m.performance, currency)} · écart négligeable sous {fmt(m.trivial, currency)}</p>
         </div>
         <div className="min-w-0">
@@ -247,7 +260,7 @@ export function AuditDeep({ data, period, prevMonths, activity, currency, foreca
 
       {/* Revue analytique, recoupements */}
       {part === 'ratios' && <RatiosView lines={file.analytics} saved={(id) => noteOf(review?.analytics?.[id], file.analytics.find((a) => a.id === id)?.value)} period={period} notes={notes} setNotes={setNotes} busy={busy} onSave={save} />}
-      {part === 'checks' && <ChecksView checks={file.checks} saved={(id) => noteOf(review?.checks?.[id], file.checks.find((c) => c.id === id)?.gap)} notes={notes} setNotes={setNotes} busy={busy} onSave={save} onOpenRow={onOpenRow}
+      {part === 'checks' && <ChecksView checks={file.checks} saved={(id) => noteOf(checkNote(review, id), file.checks.find((c) => c.id === id)?.gap)} notes={notes} setNotes={setNotes} busy={busy} onSave={save} onOpenRow={onOpenRow}
         hasFile={(name) => !!fileId(name)} onOpenFile={openFile} />}
       <SourceDocViewer open={!!doc} onOpenChange={(o) => !o && setDoc(null)} refs={doc ? [{ ...doc, role: 'retenu' }] : []} index={0} title={doc?.file} />
 
@@ -574,7 +587,9 @@ function ChecksView({ checks, saved, notes, setNotes, busy, onSave, onOpenRow, h
   const toggle = (id: string) => setOpened((s) => { const t = new Set(s); if (t.has(id)) t.delete(id); else t.add(id); return t; });
   const cell = (c: CrossCheck, x: number | null) => (c.kind === 'engine' || c.kind === 'variation' || x == null ? '' : fmt(x, c.unit));
   const gapOf = (c: CrossCheck) => (c.gap == null || Math.abs(c.gap) < 0.005 ? '' : `${c.gap > 0 ? '+' : '−'}${fmt(Math.abs(c.gap), c.unit)}`);
-  const told = (c: CrossCheck) => !!saved(c.id)?.note?.trim() && !saved(c.id)?.stale;
+  const told = (c: CrossCheck) => !!c.explained || (!!saved(c.id)?.note?.trim() && !saved(c.id)?.stale);
+  // À expliquer : un écart significatif ou une variation ; un écart mineur peut l'être, sans obligation.
+  const mustExplain = (c: CrossCheck) => c.status === 'material' || isVariation(c);
   const main = (c: CrossCheck) => c.rowId ?? c.rows?.[0]?.id;
   const summary = (items: CrossCheck[]) => {
     const g = items.filter((c) => c.status === 'material' || c.status === 'minor').length, na = items.filter((c) => c.status === 'na').length, ok = items.length - g - na;
@@ -582,12 +597,12 @@ function ChecksView({ checks, saved, notes, setNotes, busy, onSave, onOpenRow, h
   };
   return (
     <Block icon={<Link2 className="w-4 h-4" />} title="Recoupements"
-      hint="Des chiffres qui doivent se tenir entre eux, rangés par cycle. Chaque recoupement dit ce qu'il compare et depuis quelles pièces. Sous le seuil négligeable, un écart concorde ; au-delà du seuil de travail, il est significatif : ouvre la pièce ou le chiffre pour le corriger dans Données, ou explique-le ici. Un poste qui bouge d'un mois à l'autre est seulement à expliquer."
+      hint="Des chiffres qui doivent se tenir entre eux, rangés par cycle. Chaque recoupement dit ce qu'il compare et depuis quelles pièces. Sous l'écart négligeable (5 % du seuil), un écart concorde ; au-delà du seuil de signification du dossier, il est significatif : ouvre la pièce ou le chiffre pour le corriger dans Données, ou explique-le ici. Un poste qui bouge d'un mois à l'autre est seulement à expliquer. Le même classement sert au Contrôle qualité et au score."
       right={<Toggle<'gap' | 'all'> value={show} onPick={setShow} options={[['gap', `À regarder (${gaps.length})`], ['all', `Tous (${checks.length})`]]} />}>
       <div className="flex flex-wrap items-center gap-2">
         <Pill n={n((c) => c.status === 'material')} label="écart significatif" cls={CHECK.material.cls} />
-        <Pill n={n((c) => c.status === 'minor' && c.kind !== 'variation')} label="écart mineur" cls={CHECK.minor.cls} />
-        <Pill n={n((c) => c.status === 'minor' && c.kind === 'variation')} label="à expliquer" cls={CHECK.minor.cls} />
+        <Pill n={n((c) => c.status === 'minor' && !isVariation(c))} label="écart mineur" cls={CHECK.minor.cls} />
+        <Pill n={n((c) => c.status === 'minor' && isVariation(c))} label="à expliquer" cls={CHECK.minor.cls} />
         <Pill n={n((c) => c.status === 'na')} label="non contrôlable" cls="bg-muted/40 text-foreground border-border" />
         <Pill n={n((c) => c.status === 'ok')} label={n((c) => c.status === 'ok') > 1 ? 'concordent' : 'concorde'} cls={CHECK.ok.cls} />
         {n((c) => c.status === 'material' && told(c)) > 0 && <span className="text-xs text-good inline-flex items-center gap-1"><CheckCircle2 className="w-3.5 h-3.5" />{n((c) => c.status === 'material' && told(c))} écart{n((c) => c.status === 'material' && told(c)) > 1 ? 's' : ''} significatif{n((c) => c.status === 'material' && told(c)) > 1 ? 's' : ''} expliqué{n((c) => c.status === 'material' && told(c)) > 1 ? 's' : ''}</span>}
@@ -637,7 +652,7 @@ function ChecksView({ checks, saved, notes, setNotes, busy, onSave, onOpenRow, h
                         <Origin c={c} onOpenRow={onOpenRow} hasFile={hasFile} onOpenFile={onOpenFile} />
                         {(c.status === 'material' || c.status === 'minor') && (
                           <div className="mt-1.5">
-                            <Explain id={c.id} part="checks" st={told(c) ? 'done' : c.status === 'material' ? 'todo' : 'none'} saved={saved(c.id)} notes={notes} setNotes={setNotes} busy={busy} onSave={onSave}
+                            <Explain id={c.id} part="checks" st={told(c) ? 'done' : mustExplain(c) ? 'todo' : 'none'} saved={saved(c.id)} notes={notes} setNotes={setNotes} busy={busy} onSave={onSave}
                               placeholder="L'écart ne se corrige pas ? Dis pourquoi : décalage de date, pièce à venir, erreur de la pièce…" offer="Expliquer cet écart" />
                           </div>
                         )}
