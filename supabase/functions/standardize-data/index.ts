@@ -21,6 +21,7 @@ import { getCatalog, inputLines, type CatalogLine } from "../_shared/templates.t
 import { type FileExtract } from "../_shared/reconcile.ts";
 import { ACCOUNTING_PNL_LABELS, restaurantLinesFromAccounts, type PnlAccount } from "../_shared/accountingPnl.ts";
 import { ratesToReporting } from "../_shared/fx.ts";
+import { clientCurrency, NO_CURRENCY } from "../_shared/clientProfile.ts";
 import { classifyDebit, parseFile, pennylaneTransactions, type ParsedExtract } from "../_shared/parsers.ts";
 import { API_BANK_LABELS, API_BANK_SOURCES, bankRows, bankTxsToPennylaneCsv, extractToFacts, isApiBankSource, preferDirectBank, readFacts, type Fact } from "../_shared/registry.ts";
 import { connectorFactsToExtract } from "../_shared/shopifyql.ts";
@@ -291,7 +292,10 @@ Deno.serve(async (req) => {
 
     const at = (client as { activity_types?: { slug?: string; config?: Record<string, unknown> } }).activity_types;
     const activity = at?.slug ?? "inconnu";
-    const currency = (client as { currency?: string }).currency ?? "EUR";
+    // Devise de reporting du dossier : jamais supposée (audit C21). Sans elle, la lecture s'arrête plus bas, avant
+    // toute lecture de pièce (les modes qui ne lisent aucun montant restent possibles).
+    const reporting = clientCurrency(client as { currency?: string | null });
+    const currency = reporting ?? "";
     const tpl = getCatalog(at?.config);
     // NATURE de chaque document (classement) : décidée à la main ou par le bouton « Classer », sinon devinée par le nom.
     const sectorTable = lineSources(activity);
@@ -359,6 +363,9 @@ Deno.serve(async (req) => {
       // Les fichiers du lot que l'IA n'a pas su lire ne sont pas redemandés : le front s'arrête quand rien n'avance.
       return json({ ok: true, classified: done, remaining: Math.max(0, targets.length - batch.length), unreadable: batch.length - done.length });
     }
+    // Sans devise du dossier, rien n'est lu : les montants ne pourraient être ni convertis ni additionnés, et une lecture
+    // faite quand même serait à refaire (donc à repayer) une fois la devise choisie. Le mois en base ne bouge pas.
+    if (!reporting) return json({ error: NO_CURRENCY, code: "no_currency" }, 409);
     const manualByName = new Map<string, { role?: string; note?: string }>();
     for (const f of files) if (f.original_name) manualByName.set(f.original_name, { role: f.doc_role ?? undefined, note: f.doc_note ?? undefined });
 

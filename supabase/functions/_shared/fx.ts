@@ -7,6 +7,9 @@
 // Repli (BCE injoignable) : taux internes fournis (overrides) puis constantes de secours, avec source « repli »
 // pour que l'appelant le signale ; les connecteurs n'enregistrent rien sur un taux de secours (voir monthFactors).
 // Renvoie factor[CUR] = nombre d'unités de la devise de reporting pour 1 unité de CUR.
+// Sans devise de reporting (dossier sans devise), rien n'est converti et rien n'est supposé : jamais l'euro par défaut
+// (audit C21).
+import { NO_CURRENCY_SYNC } from "./clientProfile.ts";
 
 const PEG_USD_AED = 3.6725;
 // Le dollar de Hong Kong est arrimé au dollar US dans une bande 7,75 – 7,85 : le milieu sert de repli
@@ -100,9 +103,10 @@ function toReporting(eurIn: EurRates, rep: string, overrides?: Record<string, nu
 
 // Taux de plusieurs mois d'un coup (une seule lecture BCE) : période « AAAA-MM-01 » → { factor, source }.
 export async function ratesForMonths(periods: string[], reporting: string, overrides?: Record<string, number>): Promise<Record<string, MonthRates>> {
-  const rep = (reporting || "EUR").toUpperCase();
+  const rep = String(reporting ?? "").trim().toUpperCase();
   const today = isoDay(Date.now());
   const ps = [...new Set(periods.filter((p) => /^\d{4}-\d{2}/.test(p)))];
+  if (!rep) return Object.fromEntries(ps.map((p) => [p, { factor: {}, source: "aucune devise du dossier" }]));
   const ecb = await ecbRatesAt([...new Set(ps.map((p) => rateDate(p, today)))]);
   const inter = overrides && Object.keys(overrides).length ? "+interne" : "";
   const out: Record<string, MonthRates> = {};
@@ -128,7 +132,8 @@ export async function ratesToReporting(
 // conversion en dépend (hors parités fixes USD / AED / SAR) : l'appelant n'enregistre alors rien.
 export async function monthFactors(periods: string[], currency: string | null | undefined, reporting: string):
   Promise<{ factorOf: (period: string) => number; factors: Record<string, number>; problem: string | null }> {
-  const cur = String(currency ?? "").toUpperCase(), rep = String(reporting || "EUR").toUpperCase();
+  const cur = String(currency ?? "").toUpperCase(), rep = String(reporting ?? "").trim().toUpperCase();
+  if (!rep) return { factors: {}, problem: NO_CURRENCY_SYNC, factorOf: () => { throw new Error(NO_CURRENCY_SYNC); } };
   if (!cur || cur === rep || !periods.length) return { factorOf: () => 1, factors: {}, problem: null };
   const rates = await ratesForMonths(periods, rep);
   const factors: Record<string, number> = {};

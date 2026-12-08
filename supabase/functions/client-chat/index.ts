@@ -9,6 +9,7 @@ import { corsHeaders, json } from "../_shared/cors.ts";
 import { requireDossierAccess } from "../_shared/guard.ts";
 import { callAnthropic, MODELS, type AnthropicMessage } from "../_shared/anthropic.ts";
 import { latestPerPeriod } from "../_shared/publishedReport.ts";
+import { clientCurrency } from "../_shared/clientProfile.ts";
 
 const SYSTEM = `Tu es l'assistant chiffres de l'espace client Daftime Advisory.
 Tu tutoies le client (jamais de « vous »). Tu réponds à des questions FACTUELLES sur les chiffres fournis (un poste de charge, un indicateur, une valeur, une évolution).
@@ -103,7 +104,7 @@ Deno.serve(async (req) => {
       return json({ answer: "Aucun rapport publié pour l'instant : je ne peux pas encore répondre à ta question." });
     }
 
-    const currency = client.currency ?? "EUR";
+    const currency = clientCurrency(client) ?? "non renseignée"; // jamais l'euro supposé (audit C21)
     const context = figuresToText(periods, currency);
 
     const messages: AnthropicMessage[] = [

@@ -20,6 +20,7 @@ import {
 } from "../_shared/accountingBank.ts";
 import { monthRanges, pnlFacts, pnlSkeleton, qboPnl, qboPnlCurrency, sameEveryMonth, xeroPnl, zohoPnl, type PnlMonth } from "../_shared/accountingPnl.ts";
 import { monthFactors } from "../_shared/fx.ts";
+import { clientCurrency } from "../_shared/clientProfile.ts";
 import { clientTimeZone, localDate, monthStartLocal, type ZoneClient } from "../_shared/clientZone.ts";
 import { fetchRetry } from "../_shared/httpRetry.ts";
 import { mergeBankAnchors, replaceBankTransactions, replaceFacts } from "../_shared/connectorWrites.ts";
@@ -196,7 +197,7 @@ async function accountingPnl(src: PnlSource, label: string, admin: any, client_i
     if (sameEveryMonth(byMonth)) return { months: [], warning: `${label} : le compte de résultat renvoie le même total chaque mois (dates ignorées), ventes non lues.` };
     const cur = (await src.currency()).toUpperCase();
     const { data: client } = await admin.from("clients").select("currency").eq("id", client_id).maybeSingle();
-    const reporting = String((client as { currency?: string } | null)?.currency ?? "EUR").toUpperCase();
+    const reporting = clientCurrency(client as { currency?: string | null } | null) ?? ""; // sans devise du dossier : rien n'est écrit
     // Taux BCE de CHAQUE mois (historique complet) ; sans taux fiable, le compte de résultat n'est pas enregistré.
     const fx = await monthFactors(Object.keys(byMonth), cur, reporting);
     if (fx.problem) return { months: [], warning: `${label} : ${fx.problem.charAt(0).toLowerCase()}${fx.problem.slice(1)}` };

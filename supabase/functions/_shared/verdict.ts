@@ -12,6 +12,7 @@
 //    variation 0,8 ; au-dessus du seuil ou sans montant 0,6), × la part des débits bancaires classée. Un contrôle
 //    non couvert faute de pièce ne compte pas : une pièce absente ne baisse plus le score. La complétude est dite à part.
 
+import { moneyIn } from "./clientProfile.ts";
 import type { Control } from "./controls.ts";
 import type { AuditNote, AuditReview, Opinion } from "./audit.ts";
 import { proofOf, type Row } from "./proof.ts";
@@ -209,7 +210,8 @@ type Data = { sections?: { rows?: Row[] }[]; controls?: Control[]; reliability?:
   audit_coverage?: { not_covered?: NotCovered[]; failed?: FailedCycle[] } | null;
   meta?: { currency?: string; period?: string; validation?: { blocking?: string[] }; documents?: { file: string; kind?: string | null }[] } };
 const rowsOf = (d: unknown): Row[] => ((d as Data | null)?.sections ?? []).flatMap((s) => s?.rows ?? []).filter((r) => r && r.id);
-const moneyOf = (currency: string) => (x: number) => { try { return new Intl.NumberFormat("fr-FR", { style: "currency", currency, maximumFractionDigits: 0 }).format(x); } catch { return `${Math.round(x).toLocaleString("fr-FR")} ${currency}`; } };
+// Montant dans la devise du mois ; sans devise connue, le nombre seul (jamais l'euro supposé, audit C21).
+const moneyOf = (currency: string) => moneyIn(currency);
 
 /** Les contrôles du mois : ceux rangés par le moteur, plus les recoupements des chiffres quand le mois a été lu avant
  *  qu'ils ne soient rangés (calculés alors avec la même fonction). Chacun dit ce qu'il prouve, ses pièces et son geste
@@ -217,7 +219,7 @@ const moneyOf = (currency: string) => (x: number) => { try { return new Intl.Num
 export function monthControls(data: unknown, inp: Pick<VerdictInput, "pct" | "currency" | "period" | "prev" | "cashEvents" | "pieces"> = {}): Control[] {
   const d = (data ?? {}) as Data;
   const stored = [...(d.controls ?? [])];
-  const rows = rowsOf(data), currency = inp.currency ?? d.meta?.currency ?? "EUR";
+  const rows = rowsOf(data), currency = inp.currency || d.meta?.currency || "";
   let controls = stored;
   if (!hasRowChecks(data) && inp.period) {
     const m = materiality(materialityBase(rows, currency), inp.pct);
@@ -232,7 +234,7 @@ export function monthControls(data: unknown, inp: Pick<VerdictInput, "pct" | "cu
 export function monthVerdict(data: unknown, inp: VerdictInput = {}): MonthVerdict {
   const d = (data ?? {}) as Data;
   const rows = rowsOf(data);
-  const currency = inp.currency ?? d.meta?.currency ?? "EUR";
+  const currency = inp.currency || d.meta?.currency || "";
   // Sans les chiffres (accueil, qui ne charge que les contrôles), la base rangée par le moteur avec la fiabilité.
   const m = materiality(rows.length ? materialityBase(rows, currency) : (d.reliability?.base ?? {}), inp.pct);
   const checks = gradeControls(monthControls(data, { ...inp, currency }), m, inp.review);

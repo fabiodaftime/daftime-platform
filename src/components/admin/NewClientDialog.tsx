@@ -9,6 +9,7 @@ import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { CURRENCIES } from '@/lib/currencies';
 import { LOCATIONS } from '@/lib/staff';
+import { COUNTRY_DEFAULTS, TIMEZONES } from '@/lib/clientProfile';
 
 const SELECT = 'w-full h-10 rounded-md border bg-background px-3 text-sm';
 
@@ -21,8 +22,11 @@ export function NewClientDialog({ open, onOpenChange }: { open: boolean; onOpenC
   const [activityTypes, setActivityTypes] = useState<{ id: string; name: string }[]>([]);
   const [name, setName] = useState('');
   const [activityTypeId, setActivityTypeId] = useState('');
-  const [currency, setCurrency] = useState('EUR');
-  const [location, setLocation] = useState('dubai');
+  // Pays, devise et fuseau : choisis à la création, jamais posés par défaut (audit C21). Le pays propose sa devise et
+  // son fuseau, que l'équipe peut changer (comptes tenus en dollars, par exemple).
+  const [currency, setCurrency] = useState('');
+  const [location, setLocation] = useState('');
+  const [timezone, setTimezone] = useState('');
   const [requiresSupervision, setRequiresSupervision] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -33,9 +37,15 @@ export function NewClientDialog({ open, onOpenChange }: { open: boolean; onOpenC
       .then(({ data }) => setActivityTypes((data as { id: string; name: string }[] | null) ?? []));
   }, [open, activityTypes.length]);
 
+  const pickCountry = (loc: string) => {
+    setLocation(loc);
+    const d = COUNTRY_DEFAULTS[loc];
+    if (d) { setCurrency(d.currency); setTimezone(d.timezone); }
+  };
+
   const create = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim()) return;
+    if (!name.trim() || !currency || !location || !timezone) return;
     setBusy(true); setError(null);
     const { data, error } = await supabase.from('clients' as never).insert({
       name: name.trim(),
@@ -43,6 +53,7 @@ export function NewClientDialog({ open, onOpenChange }: { open: boolean; onOpenC
       activity_type_id: activityTypeId || null,
       currency,
       location,
+      timezone,
       requires_supervision: requiresSupervision,
     } as never).select('id').single();
     setBusy(false);
@@ -73,18 +84,28 @@ export function NewClientDialog({ open, onOpenChange }: { open: boolean; onOpenC
               </select>
             </div>
             <div className="space-y-1.5">
+              <Label htmlFor="nc-loc">Implantation</Label>
+              <select id="nc-loc" className={SELECT} value={location} required onChange={(e) => pickCountry(e.target.value)}>
+                <option value="" disabled>Choisis le pays</option>
+                {LOCATIONS.map((l) => <option key={l.key} value={l.key}>{l.flag} {l.label}</option>)}
+              </select>
+            </div>
+            <div className="space-y-1.5">
               <Label htmlFor="nc-cur">Devise</Label>
-              <select id="nc-cur" className={SELECT} value={currency} onChange={(e) => setCurrency(e.target.value)}>
+              <select id="nc-cur" className={SELECT} value={currency} required onChange={(e) => setCurrency(e.target.value)}>
+                <option value="" disabled>Choisis la devise</option>
                 {CURRENCIES.map((c) => <option key={c.code} value={c.code}>{c.label}</option>)}
               </select>
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="nc-loc">Implantation</Label>
-              <select id="nc-loc" className={SELECT} value={location} onChange={(e) => setLocation(e.target.value)}>
-                {LOCATIONS.map((l) => <option key={l.key} value={l.key}>{l.flag} {l.label}</option>)}
+              <Label htmlFor="nc-tz">Fuseau horaire</Label>
+              <select id="nc-tz" className={SELECT} value={timezone} required onChange={(e) => setTimezone(e.target.value)}>
+                <option value="" disabled>Choisis le fuseau</option>
+                {TIMEZONES.map((t) => <option key={t.code} value={t.code}>{t.label}</option>)}
               </select>
             </div>
-            <label className="flex items-center gap-2 text-sm sm:mt-7">
+            <p className="sm:col-span-2 -mt-2 text-xs text-muted-foreground">Le pays propose sa devise et son fuseau ; change-les si les comptes sont tenus autrement. Le fuseau décide du mois de chaque vente et de chaque mouvement bancaire lus en direct.</p>
+            <label className="flex items-center gap-2 text-sm sm:col-span-2">
               <input type="checkbox" checked={requiresSupervision} onChange={(e) => setRequiresSupervision(e.target.checked)} />
               Supervision avant publication
             </label>
@@ -92,7 +113,7 @@ export function NewClientDialog({ open, onOpenChange }: { open: boolean; onOpenC
           </div>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>Annuler</Button>
-            <Button type="submit" disabled={busy || !name.trim()}>{busy ? 'Création…' : 'Créer le dossier'}</Button>
+            <Button type="submit" disabled={busy || !name.trim() || !currency || !location || !timezone}>{busy ? 'Création…' : 'Créer le dossier'}</Button>
           </DialogFooter>
         </form>
       </DialogContent>

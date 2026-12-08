@@ -57,7 +57,7 @@ export function prepareReport(inp: ReportInput): ReportData {
   const cat = withCustomRatios(getCatalog(inp.activityConfig), inp.customRatios);
   const sector = sectorOf(inp.activity ?? cat?.slug);
   const resto = sector === "restaurant";
-  if (cat) for (const m of monthsRaw) m.map = { ...flatValues(buildStandardized(cat, m.map, {}, "EUR").data), ...m.map };
+  if (cat) for (const m of monthsRaw) m.map = { ...flatValues(buildStandardized(cat, m.map, {}, currency).data), ...m.map }; // devise du dossier (audit C21)
   // Dérivés « par commande » de l'e-commerce : sans objet pour un restaurant (son catalogue porte les siens).
   if (!resto) for (const m of monthsRaw) m.map = { ...deriveUnit(m.map), ...m.map };
   const curMap = monthsRaw[monthsRaw.length - 1].map;

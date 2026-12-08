@@ -16,6 +16,7 @@ import { renderDashboardWithFx, type DashPlan, type Metric, type Widget } from "
 import { qualifyReading, reliabilityBrief, reportReliability } from "../_shared/reliability.ts";
 import { loadDecisions, reviewFrom } from "../_shared/decisions.ts";
 import { materialityPct } from "../_shared/materiality.ts";
+import { clientCurrency, NO_CURRENCY } from "../_shared/clientProfile.ts";
 import { assess } from "../_shared/benchmarks.ts";
 import type { Bridge } from "../_shared/marginBridge.ts";
 import { prepareReport } from "../_shared/reportData.ts";
@@ -389,6 +390,9 @@ Deno.serve(async (req) => {
     const { data: client } = await admin.from("clients")
       .select("name, currency, brand, dashboard_guidance, benchmarks, forced_widgets, cost_params, activity_types:activity_type_id(slug, config)").eq("id", client_id).maybeSingle();
     const clientBench = ((client as { benchmarks?: Record<string, unknown> } | null)?.benchmarks ?? {}) as Record<string, import("../_shared/benchmarks.ts").BenchOverride>;
+    // Devise du rapport = devise du dossier, jamais supposée (audit C21) : sans elle, pas de rapport.
+    const reporting = clientCurrency(client as { currency?: string | null } | null);
+    if (!reporting) return json({ error: NO_CURRENCY, code: "no_currency" }, 409);
 
     const meta = (sd.data as { meta?: { template?: string; validated?: boolean; validation?: { ok?: boolean; blocking?: string[] } } })?.meta;
     if (meta?.template && !meta?.validated) {
@@ -439,7 +443,7 @@ Deno.serve(async (req) => {
       ? { ...sdBase.payment_levers, scenario: shiftScenario(sdBase.payment_levers.scenario, outlook) } : sdBase.payment_levers;
     const sdData = { ...sdBase, cash_forecast: outlook, payment_levers: levers ?? null };
 
-    const rep = prepareReport({ period: period!, currency: (client as { currency?: string } | null)?.currency ?? "EUR",
+    const rep = prepareReport({ period: period!, currency: reporting,
       activityConfig: (client as { activity_types?: { config?: unknown } } | null)?.activity_types?.config,
       activity: activitySlug, sdData, history: hist, objectives, customRatios: (ctxRow?.data as { custom_ratios?: unknown } | null)?.custom_ratios });
     const { sections, metrics, history, breakdowns, targets, bridgePrev, bridgeAvg, mainBridge, pointFacts, cashForecast, paymentLevers } = rep;
@@ -450,7 +454,7 @@ Deno.serve(async (req) => {
       // Revues du mois : journal des décisions (month_decisions). Une revue dont le chiffre a changé depuis ne lève plus la marque.
       const review = reviewFrom(await loadDecisions(admin, client_id, [period!]), period!);
       // Seuil unique du dossier (C29) : le même que le Contrôle qualité et l'audit approfondi.
-      reliability = reportReliability(sd.data, (client as { currency?: string } | null)?.currency ?? "EUR", review, materialityPct((client as { cost_params?: unknown } | null)?.cost_params));
+      reliability = reportReliability(sd.data, reporting, review, materialityPct((client as { cost_params?: unknown } | null)?.cost_params));
     } catch (e) { console.warn("fiabilité des chiffres ignorée", e instanceof Error ? e.message : String(e)); }
     const relBrief = reliabilityBrief(reliability); // consigne pour les textes de l'IA : mêmes montants que les marques du rapport
     const series = history.series;
@@ -527,7 +531,7 @@ Deno.serve(async (req) => {
     const variety = VARIETY_FAMILIES[Math.floor(Math.random() * VARIETY_FAMILIES.length)];
 
     const planMsg = [{ role: "user" as const, content:
-      `Activité : ${activity}. Client : ${client?.name ?? ""}. Mois : ${period} (devise ${client?.currency ?? "EUR"}).\n\n` +
+      `Activité : ${activity}. Client : ${client?.name ?? ""}. Mois : ${period} (devise ${reporting}).\n\n` +
       `DONNÉES DISPONIBLES (id, libellé, valeur, évolution) :\n${metricsText}\n\n` +
       `HISTORIQUE : ${history.months.length} mois (${history.months.join(", ")}). Tendances possibles sur : ${trendText}.\n\n` +
       `BREAKDOWNS (alimentent map/ranking/treemap/rose/polar/sunburst/pictorial/lollipop/share/histogram/calendar) : ${breakdowns && Object.keys(breakdowns).length ? Object.entries(breakdowns).map(([k, v]) => `${k} — ${v.label}`).join(" ; ") : "aucun"}.\n` +
@@ -617,7 +621,7 @@ Deno.serve(async (req) => {
       // Thème : le système « rapport » (clair, marque) s'applique à tous ; seules les icônes viennent de l'IA.
       let theme: Record<string, unknown> = {};
       const composeMsg = [{ role: "user" as const, content:
-        `Activité : ${activity}. Client : ${client?.name ?? ""}. Mois : ${period} (devise ${client?.currency ?? "EUR"}).\n\n` +
+        `Activité : ${activity}. Client : ${client?.name ?? ""}. Mois : ${period} (devise ${reporting}).\n\n` +
         `DONNÉES DISPONIBLES (par section — id, libellé, valeur, variation) :\n${metricsText}\n\n` +
         `BREAKDOWNS : ${breakdowns && Object.keys(breakdowns).length ? Object.entries(breakdowns).map(([k, v]) => `${k} — ${v.label}`).join(" ; ") : "aucun"}.\n` +
         `CIBLES : ${Object.keys(targets).length ? Object.keys(targets).join(", ") : "aucune"}.\n\n` +
@@ -741,10 +745,10 @@ ARGENT AVANCÉ CE MOIS (fait) ET LEVIERS DE DÉCALAGE (hypothèse : +30 j de dé
         }
       } catch (e) { console.warn("modèle du dossier ignoré", e instanceof Error ? e.message : String(e)); }
       const html = await renderDashboardWithFx(
-        { client: client?.name ?? "", period, currency: client?.currency ?? "EUR", activity, benchmarks: clientBench, brand: client?.brand as any, theme: theme as any, metrics, history, breakdowns, targets, bridge: mainBridge, points, cashForecast, paymentLevers, forecast, reliability },
+        { client: client?.name ?? "", period, currency: reporting, activity, benchmarks: clientBench, brand: client?.brand as any, theme: theme as any, metrics, history, breakdowns, targets, bridge: mainBridge, points, cashForecast, paymentLevers, forecast, reliability },
         plan,
       );
-      const clientData = { client: client?.name ?? "", period, currency: client?.currency ?? "EUR", activity, benchmarks: clientBench, sections, history, plan, theme, breakdowns, targets,
+      const clientData = { client: client?.name ?? "", period, currency: reporting, activity, benchmarks: clientBench, sections, history, plan, theme, breakdowns, targets,
         points, bridge: { vs_prev: bridgePrev, vs_avg3: bridgeAvg }, cash_forecast: cashForecast, payment_levers: paymentLevers, forecast, reliability, standard_plan: { pages: standardPages }, model: modelInfo, tailoring: { kpis: tailoring.kpis, extras: tailoring.extras },
         // C40 : avec quel moteur, quelles données et quels modèles IA ce rapport a été fait.
         engine: engineTrace({ sd, models: MODELS, aiCalls, generationId }) };

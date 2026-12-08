@@ -1,7 +1,7 @@
 // Dossier essai d'un prospect (phase 58) : règles pures, sans accès à la base (testées dans __tests__/trialRules.test.ts).
 // Ce que le prospect a dit de lui (établissement, type d'activité, ville) donne au dossier son nom, son secteur, son
-// implantation et sa devise. Rien n'est inventé : sans indice sûr, le champ garde sa valeur par défaut et le
-// directeur financier le règle dans le dossier.
+// implantation et sa devise. Rien n'est inventé : sans indice sûr, le champ reste vide (devise, fuseau) ou garde sa
+// valeur par défaut (implantation), et le directeur financier le règle dans le dossier (alerte dans le cockpit).
 
 const fold = (s: string | null | undefined) =>
   (s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();

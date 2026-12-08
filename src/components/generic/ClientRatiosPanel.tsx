@@ -20,12 +20,12 @@ const field = 'h-9 w-full rounded-md border bg-background px-2.5 text-sm focus:o
 const OPS: { v: Draft['op']; label: string }[] = [{ v: '/', label: '÷' }, { v: '-', label: '−' }, { v: '+', label: '+' }, { v: '*', label: '×' }];
 const MAX_PINS = 6;
 
-const fmt = (v: number | null | undefined, unit = '', currency = 'EUR') => {
+const fmt = (v: number | null | undefined, unit = '', currency = '') => {
   if (typeof v !== 'number') return 'n/d';
   if (unit === '%') return `${v.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} %`;
   if (unit === 'x') return `${v.toLocaleString('fr-FR', { maximumFractionDigits: 2 })}×`;
   if (unit === 'j') return `${Math.round(v).toLocaleString('fr-FR')} j`;
-  if (unit === 'CUR' || unit.length === 3) return `${Math.round(v).toLocaleString('fr-FR')} ${unit === 'CUR' ? currency : unit}`;
+  if (unit === 'CUR' || unit.length === 3) return `${Math.round(v).toLocaleString('fr-FR')}${unit === 'CUR' ? (currency ? ` ${currency}` : '') : ` ${unit}`}`;
   return v.toLocaleString('fr-FR', { maximumFractionDigits: 2 });
 };
 const emptyDraft = (rows: MetricRow[]): Draft => ({ label: '', mode: 'guided', a: rows[0]?.id ?? '', op: '/', b: rows[1]?.id ?? '', pct: true, formula: '', unit: '%', note: '' });

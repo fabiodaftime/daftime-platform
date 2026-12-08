@@ -28,13 +28,14 @@ export interface Ecosystem {
 }
 
 // Devise d'affichage de la carte : posée une fois par FlowMapView, lue par les graphes (évite de la passer à chaque niveau).
-export const FlowCurrency = createContext('EUR');
-/** Montant abrégé dans la devise du dossier : « 12 k€ », « 12 k HKD », « 850 AED ». */
-export const kAmount = (x: number, currency = 'EUR') => {
-  const unit = currency === 'EUR' ? '€' : ` ${currency}`;
+// Sans devise choisie pour le dossier : aucune unité (jamais l'euro supposé, audit C21).
+export const FlowCurrency = createContext<string>('');
+/** Montant abrégé dans la devise du dossier : « 12 k€ », « 12 k HKD », « 850 AED » ; « 12 k » sans devise. */
+export const kAmount = (x: number, currency?: string | null) => {
+  const unit = currency === 'EUR' ? '€' : currency ? ` ${currency}` : '';
   return Math.abs(x) >= 1000 ? `${Math.round(x / 1000).toLocaleString('fr-FR')} k${unit}` : `${Math.round(x)}${unit === '€' ? ' €' : unit}`;
 };
-export const kMonth = (x: number, currency = 'EUR') => `${kAmount(x, currency)}/mois`;
+export const kMonth = (x: number, currency?: string | null) => `${kAmount(x, currency)}/mois`;
 export const cut = (s: string, n = 24) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
 export function buildEcosystem(map: FlowMap): Ecosystem {
