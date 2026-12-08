@@ -6,6 +6,7 @@
 // standardize-data (prod) et les cas de test restauration (rejeu à partir de lectures figées) appellent ces mêmes
 // fonctions : un écart de comportement du moteur se voit donc dans les tests. Code déplacé tel quel depuis
 // standardize-data/index.ts (7 déc. 2026), sans changement de comportement.
+import type { CountryLex } from "./countryParams.ts";
 import { attachRefs } from "./provenance.ts";
 import type { Candidate, FileExtract } from "./reconcile.ts";
 import type { BankMove, ParsedExtract, StatementFacts } from "./parsers.ts";
@@ -188,6 +189,9 @@ export interface AuditMonthInput {
   /** Caisses lues ticket par ticket (Eats365, Loyverse) : contrôle de lecture des tickets du mois (C10). */
   posChecks?: PosTicketCheck[];
   cashEvents?: CashEvent[];
+  /** Paramètres du pays du dossier (acquéreurs de cartes, organismes sociaux, impôts) : table country_params, repli
+   *  sur le code ; sans eux, les termes de tous les pays (chantier P7, lot 4). */
+  country?: CountryLex;
 }
 export interface AuditedMonth {
   controls: Control[]; controlsOut: Control[]; notCovered: NotCovered[]; auditCarry: AuditCarry | null;
@@ -243,7 +247,7 @@ export function auditMonth(inp: AuditMonthInput): AuditedMonth {
         : inp.registryTxs.filter((t) => t.tx_date.slice(0, 7) === ymA).map((t): BankMove => [t.tx_date, t.amount, `${t.label ?? ""} ${t.counterparty ?? ""}`.trim(), t.account ?? ""]);
       const pieces = llmExtracts.filter((e) => e.facts).map((e) => ({ file: e.file, facts: convertFacts(e.facts!, (x) => convert(x, e.currency, factor)) }));
       const prevV = inp.prev ? flatValues(inp.prev as never) : null, carry = (inp.prev as { audit_carry?: AuditCarry } | null)?.audit_carry ?? null;
-      return { v: cur, prev: prevV, period, pieces, moves, hasBank: moves.length > 0, carry, money, t: thresholdsOf(cur.ca, inp.pct) };
+      return { v: cur, prev: prevV, period, pieces, moves, hasBank: moves.length > 0, carry, money, t: thresholdsOf(cur.ca, inp.pct), country: inp.country };
     });
     if (!common) { const error = failed[0].error; failed.length = 0; for (const cycle of CYCLE_ORDER) failed.push({ cycle, error }); }
     else {

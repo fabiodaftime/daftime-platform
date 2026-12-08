@@ -7,6 +7,7 @@
 //   6. Remises, offerts et annulations : niveau du mois et jours inhabituels.
 // Chaque test ne tourne que si ses pièces sont là ; sinon il est listé « non couvert » avec la pièce qui manque.
 
+import { ANY_COUNTRY, type CountryLex } from "./countryParams.ts";
 import type { Control } from "./controls.ts";
 import type { BankMove } from "./parsers.ts";
 import type { DayFacts, DeliveryRow, PieceFacts, PspRow } from "./pieceFacts.ts";
@@ -67,6 +68,8 @@ export type SalesAuditInput = {
   /** Caisses lues ticket par ticket (Eats365, Loyverse) : le contrôle de lecture des tickets du mois, rangé par la
    *  synchro sur la connexion (src_connections.meta.read_checks). */
   posChecks?: PosTicketCheck[];
+  /** Paramètres du pays du dossier (country_params, repli sur le code) ; sans eux, les termes de tous les pays. */
+  country?: CountryLex;
 };
 export type PosTicketCheck = { source: string; lus: number; ecarts: number; sans_lignes: number; exemples: string[] };
 
@@ -79,7 +82,7 @@ const CASH = /cash|espece|liquide/;
 /** Tests des encaissements qui lisent les modes de paiement de la caisse. */
 const TENDER_TESTS = new Set(["sales_tenders", "sales_cards", "sales_cash"]);
 const CASH_DEPOSIT = /cash dep|depot|versement esp|remise esp|especes|\bcdm\b|cash in\b|atm dep/;
-const CARD_SETTLEMENT = /merchant|settlement|acquir|\bcards?\b|\bcartes?\b|\bcb\b|telecollecte|stripe|adyen|worldline|sumup|zettle|square|global payments|payme|octopus|alipay|wechat|e-?wallet|network international|checkout|telr|payfort|mamo|viva wallet|mypos|edenred|swile/;
+// Règlements de cartes (acquéreurs, portefeuilles) : liste du pays du dossier (countryParams.ts, lot 4 du chantier P7).
 const NOT_A_SETTLEMENT = /rental|location|charges|\bfees?\b|frais|payout|refund|rembours/;
 const platformKey = (name: string) => nrm(name).split(/[^a-z0-9]+/).find((w) => w.length >= 4) ?? nrm(name).trim();
 type Credit = { date: string; amount: number; label: string; raw: string };
@@ -104,6 +107,7 @@ const quoteLabel = (cs: Credit[]) => `« ${cs[0].raw.trim().slice(0, 60)} »${cs
 const ASSERT = { exact: ["exactitude"], full: ["exhaustivite", "exactitude"], real: ["existence", "periode"] } as const;
 
 export function salesAudit(inp: SalesAuditInput): { controls: Control[]; notCovered: NotCovered[]; carry: AuditCarry } {
+  const CARD_SETTLEMENT = (inp.country ?? ANY_COUNTRY).cards;
   const { v, money, t } = inp;
   const ym = inp.period.slice(0, 7), inMonth = (d: string | undefined) => !!d && d.slice(0, 7) === ym, after = (d: string | undefined) => !!d && d.slice(0, 7) > ym;
   const signed = (x: number) => `${x >= 0 ? "+" : "−"}${money(Math.abs(x))}`;

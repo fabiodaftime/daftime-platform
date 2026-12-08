@@ -13,6 +13,7 @@ import { insertVersion } from "../_shared/versioning.ts";
 import { writeContext } from "../_shared/contextWrite.ts";
 import { busyMessage, engineTrace, generationFailure, standardizedMismatch, tokensOf, type AiCall } from "../_shared/generation.ts";
 import { renderDashboardWithFx, type DashPlan, type Metric, type Widget } from "../_shared/dashboardRender.ts";
+import { loadCountryLex } from "../_shared/countryParams.ts";
 import { qualifyReading, reliabilityBrief, reportReliability } from "../_shared/reliability.ts";
 import { loadDecisions, reviewFrom } from "../_shared/decisions.ts";
 import { materialityPct } from "../_shared/materiality.ts";
@@ -388,7 +389,7 @@ Deno.serve(async (req) => {
     if (mismatch) return json({ error: mismatch.error }, mismatch.status);
 
     const { data: client } = await admin.from("clients")
-      .select("name, currency, brand, dashboard_guidance, benchmarks, forced_widgets, cost_params, activity_types:activity_type_id(slug, config)").eq("id", client_id).maybeSingle();
+      .select("name, currency, location, brand, dashboard_guidance, benchmarks, forced_widgets, cost_params, activity_types:activity_type_id(slug, config)").eq("id", client_id).maybeSingle();
     const clientBench = ((client as { benchmarks?: Record<string, unknown> } | null)?.benchmarks ?? {}) as Record<string, import("../_shared/benchmarks.ts").BenchOverride>;
     // Devise du rapport = devise du dossier, jamais supposée (audit C21) : sans elle, pas de rapport.
     const reporting = clientCurrency(client as { currency?: string | null } | null);
@@ -745,8 +746,10 @@ ARGENT AVANCÉ CE MOIS (fait) ET LEVIERS DE DÉCALAGE (hypothèse : +30 j de dé
           }
         }
       } catch (e) { console.warn("modèle du dossier ignoré", e instanceof Error ? e.message : String(e)); }
+      // Bascule de devise : la paire du pays du dossier (country_params, repli sur le code), jamais supposée (C41).
+      const { fxPair } = await loadCountryLex(admin, (client as { location?: string | null } | null)?.location);
       const html = await renderDashboardWithFx(
-        { client: client?.name ?? "", period, currency: reporting, activity, benchmarks: clientBench, brand: client?.brand as any, theme: theme as any, metrics, history, breakdowns, targets, bridge: mainBridge, points, cashForecast, paymentLevers, forecast, reliability },
+        { client: client?.name ?? "", period, currency: reporting, activity, benchmarks: clientBench, brand: client?.brand as any, theme: theme as any, metrics, history, breakdowns, targets, bridge: mainBridge, points, cashForecast, paymentLevers, forecast, reliability, fxPair },
         plan,
       );
       const clientData = { client: client?.name ?? "", period, currency: reporting, activity, benchmarks: clientBench, sections, history, plan, theme, breakdowns, targets,

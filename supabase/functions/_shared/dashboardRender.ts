@@ -2,6 +2,7 @@
 // Graphes premium via ECharts ; carte choroplèthe pour les breakdowns par pays.
 // Les chiffres viennent de la data (zéro hallucination).
 
+import type { FxPair } from "./countryParams.ts";
 import { type Theme, contrast, resolveTheme, iconFor, iconSvg } from "./dashboardTheme.ts";
 import { assess, type BenchOverride } from "./benchmarks.ts";
 import { ratesToReporting } from "./fx.ts";
@@ -32,6 +33,9 @@ export interface RenderCtx {
   fxRate?: number; // unités de la devise locale (AED, HKD) pour 1 EUR (bascule devise) — injecté par renderDashboardWithFx ; repli constant sinon
   fxSource?: string; // source du taux de la bascule (« BCE » ou « repli ») : un taux de secours est dit « hypothèse » (audit C8)
   fxDay?: string;    // jour du cours BCE de la bascule
+  /** Paire de la bascule de devise, d'après le pays du dossier (country_params, chantier P7 lot 4) ; null = pas de
+   *  bascule ; absente = pays inconnu, la devise décide (AED ou HKD avec l'euro, rien pour un dossier en euros). */
+  fxPair?: FxPair | null;
   bridge?: Bridge | null;      // pont d'écarts de marge (déterministe) — widget "bridge"
   cashForecast?: CashOutlook | null; // trésorerie à 13 semaines (relevés bancaires, ou comptabilité à défaut) — widget "cash_forecast"
   paymentLevers?: PaymentLevers | null; // argent avancé + leviers de décalage — widget "payment_levers"
@@ -1141,12 +1145,13 @@ export function renderDashboard(ctx: RenderCtx, plan: DashPlan): string {
     `<section class="page ${i === 0 ? "on" : ""}" data-i="${i}"><div class="page-h"><h2>${esc(p.title)}</h2><span class="page-meta">${esc(periodLabel(ctx.period))}</span></div><div class="grid">${p.cells}</div></section>`).join("");
   const ACT: Record<string, string> = { ecommerce: "E-commerce", ecommerce_marketplace: "E-commerce multicanal", immobilier: "Immobilier", coaching: "Coaching", formation: "Formation", saas: "SaaS", hotellerie: "Hôtellerie", restauration: "Restauration", restaurant: "Restauration" };
   const eyebrow = ACT[ctx.activity ?? ""] ?? "Rapport financier";
-  // Bascule devise (indicatif) : entre l'euro et la devise locale du dossier (AED, HKD) ; sinon affichage simple.
-  const fxOther = fxPairOf(ctx.currency);
-  const altCur = !fxOther ? null : ctx.currency === "EUR" ? fxOther : "EUR";
+  // Bascule devise (indicatif) : la paire du pays du dossier, si sa devise en fait partie ; sinon affichage simple.
+  const fxOther = fxPairOf(ctx.currency, ctx.fxPair);
   // Taux de la bascule : cours BCE du mois ; sans lui (BCE injoignable, ou taux non fourni), taux de secours dit
   // « hypothèse » à côté de la bascule, jamais présenté comme un cours (audit C8).
   const fxKnown = typeof ctx.fxRate === "number" && isFinite(ctx.fxRate) && ctx.fxRate > 0;
+  // Sans cours lu ni taux de secours connu pour cette devise : pas de bascule plutôt qu'un taux inventé.
+  const altCur = !fxOther || (!fxKnown && !(fxOther in FX_FALLBACK)) ? null : ctx.currency === "EUR" ? fxOther : "EUR";
   const fxRate = fxKnown ? ctx.fxRate! : (FX_FALLBACK[fxOther ?? "AED"] ?? 3.9663);
   const fxHyp = !fxKnown || (ctx.fxSource != null && !String(ctx.fxSource).startsWith("BCE"));
   const fxNum = fxRate.toLocaleString("fr-FR", { maximumFractionDigits: 4 });
@@ -1398,19 +1403,24 @@ ${th.report ? reportCss(th, headFont) + kpiGridCss() : ""}</style></head><body c
 </body></html>`;
 }
 
-// Bascule devise : la paire est toujours (EUR, devise locale). Dossier en euros → AED (historique) ; dossier en
-// AED ou HKD → sa propre devise ; toute autre devise → pas de bascule (null).
+// Bascule devise : la paire vient du pays du dossier (table country_params, repli sur le code ; chantier P7 lot 4),
+// toujours (EUR, devise locale) puisque le cours est celui de la BCE. Elle ne s'affiche que si la devise du dossier en
+// fait partie. Pays inconnu (paire non fournie) : la devise décide — AED ou HKD → bascule avec l'euro ; un dossier en
+// euros n'a plus de bascule supposée vers le dirham (audit C41 : la paire suit le dossier, ce n'est pas une hypothèse).
+// Renvoie la devise locale de la paire (FXO du script), ou null sans bascule.
 const FX_FALLBACK: Record<string, number> = { AED: 3.9663, HKD: 8.42 }; // unités pour 1 EUR, repli si la BCE ne répond pas
-export function fxPairOf(currency: string): string | null {
-  const c = (currency || "EUR").toUpperCase();
-  return c === "EUR" ? "AED" : c in FX_FALLBACK ? c : null;
+export function fxPairOf(currency: string, pair?: FxPair | null): string | null {
+  const c = String(currency ?? "").trim().toUpperCase();
+  const p: string[] | null = pair === undefined ? (c in FX_FALLBACK ? [c, "EUR"] : null) : pair;
+  if (!c || !p || !p.includes(c) || !p.includes("EUR") || p[0] === p[1]) return null;
+  return p[0] === "EUR" ? p[1] : p[0];
 }
 
 // Variante async : calcule le taux EUR / devise locale (BCE + parités USD via fx.ts) puis rend.
 // À utiliser depuis les edge functions (generate-dashboard, restyle-dashboard, dashboard-chat).
 export async function renderDashboardWithFx(ctx: RenderCtx, plan: DashPlan): Promise<string> {
   let { fxRate, fxSource, fxDay } = ctx;
-  const other = fxPairOf(ctx.currency);
+  const other = fxPairOf(ctx.currency, ctx.fxPair);
   if (fxRate == null && other) {
     try {
       const r = await ratesToReporting(ctx.period, other); // factor.EUR = unités de la devise locale pour 1 EUR

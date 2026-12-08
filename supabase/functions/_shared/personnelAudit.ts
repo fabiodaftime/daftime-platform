@@ -7,6 +7,7 @@
 // Aucune règle de pays n'est imposée : le taux et le plafond de cotisation sont déduits du document.
 // Chaque test ne tourne que si ses pièces sont là ; sinon il est listé « non couvert » avec la pièce qui manque.
 
+import { ANY_COUNTRY, type CountryLex } from "./countryParams.ts";
 import type { Control } from "./controls.ts";
 import type { BankMove } from "./parsers.ts";
 import type { PieceFacts, StaffRow } from "./pieceFacts.ts";
@@ -20,15 +21,18 @@ export type PersonnelAuditInput = {
   moves: BankMove[]; hasBank: boolean;
   carry?: AuditCarry | null;
   money: (x: number) => string; t?: Thresholds | null;
+  /** Paramètres du pays du dossier (country_params, repli sur le code) ; sans eux, les termes de tous les pays. */
+  country?: CountryLex;
 };
 
 const CASUAL = /casual|extras?\b|part.?time|temps partiel|vacataire|vacation|interim|saisonnier|journalier/;
 const SALARY = /payroll|salar|salaire|\bpaie\b|wages|remuneration|\bpaye\b/;
-const CONTRIB = /\bmpf\b|pension|trustee|urssaf|cotis|social security|securite sociale|retraite|cnss|gosi|\bcpf\b|prevoyance|charges sociales/;
+// Organismes sociaux (cotisations) : liste du pays du dossier (countryParams.ts, lot 4 du chantier P7).
 const cut = (xs: string[], max = 3) => `${xs.slice(0, max).join(" ; ")}${xs.length > max ? ` ; et ${xs.length - max} autre${xs.length - max > 1 ? "s" : ""}` : ""}`;
 const who = (r: StaffRow) => [r.name, r.id, !r.name ? r.role : ""].filter(Boolean).join(" ") || "salarié";
 
 export function personnelAudit(inp: PersonnelAuditInput): { controls: Control[]; notCovered: NotCovered[]; carry: Partial<AuditCarry> } {
+  const CONTRIB = (inp.country ?? ANY_COUNTRY).social;
   const { v, money, t } = inp;
   const ym = inp.period.slice(0, 7), inMonth = (d: string | undefined) => !!d && d.slice(0, 7) === ym;
   const signed = (x: number) => `${x >= 0 ? "+" : "−"}${money(Math.abs(x))}`;

@@ -14,6 +14,7 @@ import { callAnthropic, extractJson, MODELS, type AnthropicMessage } from "../_s
 import { saveEditedDashboard } from "../_shared/versioning.ts";
 import { planPages } from "../_shared/reportModel.ts";
 import { renderDashboardWithFx, type Metric, type DashPlan } from "../_shared/dashboardRender.ts";
+import { loadCountryLex } from "../_shared/countryParams.ts";
 import { type Theme } from "../_shared/dashboardTheme.ts";
 import { reliabilityBrief, type Reliability } from "../_shared/reliability.ts";
 import { clientCurrency } from "../_shared/clientProfile.ts";
@@ -76,15 +77,17 @@ Deno.serve(async (req) => {
       client?: string; period?: string; currency?: string; activity?: string; sections?: any[]; history?: any; plan?: DashPlan; theme?: Theme; breakdowns?: Record<string, { label: string; rows: unknown[] }>; targets?: Record<string, number>;
     };
 
-    const { data: client } = await admin.from("clients").select("name, currency, brand, benchmarks").eq("id", (dash as any).client_id).maybeSingle();
+    const { data: client } = await admin.from("clients").select("name, currency, location, brand, benchmarks").eq("id", (dash as any).client_id).maybeSingle();
     const benchmarks = ((client as { benchmarks?: any } | null)?.benchmarks) ?? (dj as { benchmarks?: any }).benchmarks ?? {};
+    // Bascule de devise du rapport : la paire du pays du dossier (country_params, repli sur le code ; C41).
+    const { fxPair } = await loadCountryLex(admin, (client as { location?: string | null } | null)?.location);
 
     const metrics = idVal(dj.sections ?? []);
 
     // MISE EN PAGE modifiée à la main dans le cockpit (pages, blocs, titres) : re-rendu sans IA, mêmes chiffres, même thème.
     // Re-rendu sans IA d'un rapport retouché à la main : mêmes chiffres, même thème, seuls les pages ou les points changent.
     const rerender = (pages: unknown, points: unknown) => renderDashboardWithFx(
-      { client: dj.client ?? client?.name ?? "", period: dj.period ?? (dash as any).period, currency: dj.currency || clientCurrency(client) || "", activity: dj.activity, benchmarks,
+      { client: dj.client ?? client?.name ?? "", period: dj.period ?? (dash as any).period, currency: dj.currency || clientCurrency(client) || "", activity: dj.activity, benchmarks, fxPair,
         brand: client?.brand as any, theme: dj.theme ?? {}, metrics, history: dj.history ?? { months: [], series: {}, labels: {} }, breakdowns: dj.breakdowns as any, targets: dj.targets,
         points: points as any, bridge: (dj as any).bridge?.vs_prev ?? (dj as any).bridge?.vs_avg3 ?? null, cashForecast: (dj as any).cash_forecast ?? null, paymentLevers: (dj as any).payment_levers ?? null, forecast: (dj as any).forecast ?? null, reliability: (dj as any).reliability ?? null },
       { pages: pages as any, theme: dj.theme ?? {} },
@@ -169,7 +172,7 @@ Deno.serve(async (req) => {
 
     const theme: Theme = { ...(dj.theme ?? {}), ...(parsed.theme ?? {}), icons: { ...((dj.theme ?? {}).icons ?? {}), ...((parsed.theme ?? {}).icons ?? {}) } };
     const html = await renderDashboardWithFx(
-      { client: dj.client ?? client?.name ?? "", period: dj.period ?? (dash as any).period, currency: dj.currency || clientCurrency(client) || "", activity: dj.activity, benchmarks,
+      { client: dj.client ?? client?.name ?? "", period: dj.period ?? (dash as any).period, currency: dj.currency || clientCurrency(client) || "", activity: dj.activity, benchmarks, fxPair,
         brand: client?.brand as any, theme, metrics, history: dj.history ?? { months: [], series: {}, labels: {} }, breakdowns: dj.breakdowns as any, targets: dj.targets,
         points: (dj as any).points ?? null, bridge: (dj as any).bridge?.vs_prev ?? (dj as any).bridge?.vs_avg3 ?? null, cashForecast: (dj as any).cash_forecast ?? null, paymentLevers: (dj as any).payment_levers ?? null, forecast: (dj as any).forecast ?? null, reliability: (dj as any).reliability ?? null },
       { pages: plan.pages as any, theme },

@@ -27,6 +27,7 @@ import { prepareReport, type ReportData } from "../../reportData.ts";
 import { buildRestaurantPlan } from "../../restaurant.ts";
 import { cashOutlook } from "../../cashOutlook.ts";
 import { cleanEvents } from "../../cashEvents.ts";
+import { countryLex } from "../../countryParams.ts";
 import { actualsFromStandardized, forecastLines, monthKey, type ByMonth } from "../../forecast.ts";
 
 type Llm = { kind?: string; type?: string; currency?: string; values?: Record<string, number>; sources?: Record<string, string> };
@@ -35,6 +36,8 @@ export type CaseFile = { name: string; role?: string; note?: string; kind?: stri
   parsed_values?: { parser: string; values: Record<string, number> } };
 export type CaseBase = {
   case: string; currency: string; activity: string; entity: string;
+  /** Implantation du dossier (clients.location) ; à défaut, déduite de la devise (HKD → Hong Kong, AED → Émirats). */
+  location?: string;
   cost_params: CostParams | Record<string, never>;
   context: { value_overrides?: Record<string, Record<string, { value: number; source: string }>>; custom_ratios?: unknown;
     objectives?: Record<string, number>; bank_rules?: { match: string; category: string; amount?: number; source?: string }[];
@@ -151,7 +154,9 @@ async function replayMonth(base: CaseBase, texts: Record<string, string>, period
   const audited = auditMonth({ sectorTable: !!sectorTable, activity, currency, period, factor, merged, llmExtracts, finalized,
     controls: finalized.controls, prev, registryTxs: [],
     establishment: (costParams as { restaurant?: { service_charge_pct?: number; rent?: number } } | null)?.restaurant,
-    prevMonths, cashEvents: cleanEvents(base.cash_events) });
+    prevMonths, cashEvents: cleanEvents(base.cash_events),
+    // Comme standardize-data : les listes du pays du dossier (graines de country_params = repli du code).
+    country: countryLex(base.location ?? ({ HKD: "hong_kong", AED: "dubai" } as Record<string, string>)[currency] ?? null) });
   const data = { ...finalized.out.data, meta: { ...(finalized.out.data.meta as Record<string, unknown>), row_checks: true }, controls: audited.controlsOut, reliability: audited.reliability,
     ...(audited.coverage ? { audit_coverage: audited.coverage } : {}), ...(audited.auditCarry ? { audit_carry: audited.auditCarry } : {}) };
   return { period, merged, llmExtracts, parsedFiles: parsed.map((p) => String(p.file)), finalized, audited, data };

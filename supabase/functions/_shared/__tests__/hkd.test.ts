@@ -57,16 +57,20 @@ describe("lecture des montants avec symbole ou code de devise", () => {
 
 describe("rapport en HKD", () => {
   const M = (id: string, value: number, unit = "HKD") => ({ value, label: id, unit, change_pct: null });
-  const render = (currency: string, fxRate?: number) => renderDashboard({
-    client: "Test", period: "2026-11-01", currency, activity: "restaurant", fxRate,
+  const render = (currency: string, fxRate?: number, fxPair?: [string, string] | null) => renderDashboard({
+    client: "Test", period: "2026-11-01", currency, activity: "restaurant", fxRate, fxPair,
     metrics: { ca: M("Chiffre d'affaires", 1_250_000, currency) }, history: { months: ["nov. 26"], series: {}, labels: {} },
   }, { pages: [{ title: "Le mois", widgets: [{ type: "kpi_row", items: [{ metric: "ca" }] }] }] });
 
-  it("paire de bascule : euro ⇄ devise locale", () => {
+  it("paire de bascule : celle du pays du dossier ; sans pays, la devise décide (plus d'EUR → AED supposé)", () => {
     expect(fxPairOf("HKD")).toBe("HKD");
     expect(fxPairOf("AED")).toBe("AED");
-    expect(fxPairOf("EUR")).toBe("AED");
+    expect(fxPairOf("EUR")).toBeNull();                       // dossier en euros sans pays : pas de dirham supposé (C41)
     expect(fxPairOf("USD")).toBeNull();
+    expect(fxPairOf("EUR", ["AED", "EUR"])).toBe("AED");        // dossier en euros implanté à Dubaï
+    expect(fxPairOf("HKD", ["HKD", "EUR"])).toBe("HKD");
+    expect(fxPairOf("EUR", null)).toBeNull();                 // Portugal, France : pas de bascule
+    expect(fxPairOf("USD", ["AED", "EUR"])).toBeNull();       // devise du dossier hors de la paire
   });
   it("montants en HKD et bascule HKD ⇄ EUR au taux fourni", () => {
     const html = render("HKD", 8.4);
@@ -76,8 +80,8 @@ describe("rapport en HKD", () => {
     expect(html).toMatch(/1 EUR ≈ 8,4 HKD/);
     expect(html).toContain("Restauration");                    // surtitre du secteur (slug « restaurant »)
   });
-  it("dossiers existants inchangés : EUR ⇄ AED", () => {
-    const html = render("EUR", 3.97);
+  it("dossier en euros implanté à Dubaï : EUR ⇄ AED, comme avant", () => {
+    const html = render("EUR", 3.97, ["AED", "EUR"]);
     expect(html).toContain(`<button data-cur="EUR" class="on">EUR</button><button data-cur="AED">AED</button>`);
     expect(html).toContain(`var FXR=3.97;var FXO="AED";`);
   });
