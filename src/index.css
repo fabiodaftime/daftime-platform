@@ -168,6 +168,9 @@
     linear-gradient(160deg, hsl(237 54% 24%) 0%, hsl(238 58% 14%) 100%);
   box-shadow: 0 24px 50px -24px hsl(237 60% 15% / 0.55);
 }
+/* Le bandeau reste bleu nuit dans les deux thèmes : les tons d'état y prennent leur version claire (celle du mode
+   sombre), et --panel-ink (son bleu nuit) sert au texte posé sur un bouton blanc et à l'anneau des pastilles. */
+.v2 .brand-panel { --good: 152 55% 55%; --warn: 38 90% 62%; --bad: 0 82% 68%; --info: 210 85% 70%; --panel-ink: 238 58% 16%; }
 .v2 .brand-panel::after {
   content: ''; position: absolute; inset: 0; pointer-events: none; opacity: .18; mix-blend-mode: overlay;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
@@ -215,7 +218,8 @@ html.v2-dark body { background: hsl(var(--background)); }
 html.v2-dark .v2 .logo-auto { filter: brightness(0) invert(1); }
 html.v2-dark .v2 .brand-panel { box-shadow: 0 0 0 1px hsl(0 0% 100% / 0.06), 0 24px 50px -24px rgb(0 0 0 / 0.8); }
 /* Couleurs claires écrites en dur dans des pages existantes → équivalents lisibles sur fond sombre. */
-html.v2-dark .v2 .bg-white { background-color: hsl(var(--card)); }
+/* Sauf dans le bandeau bleu nuit, identique dans les deux thèmes : son bouton blanc à texte bleu nuit y reste blanc. */
+html.v2-dark .v2 .bg-white:not(.brand-panel *) { background-color: hsl(var(--card)); }
 html.v2-dark .v2 .bg-emerald-50, html.v2-dark .v2 .bg-emerald-100 { background-color: hsl(152 60% 45% / 0.14); }
 html.v2-dark .v2 .text-emerald-600, html.v2-dark .v2 .text-emerald-700 { color: hsl(152 55% 62%); }
 html.v2-dark .v2 .bg-amber-50, html.v2-dark .v2 .bg-amber-100 { background-color: hsl(38 90% 55% / 0.14); }

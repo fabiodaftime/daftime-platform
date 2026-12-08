@@ -8,6 +8,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { ArrowLeft, Save, Trash2 } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
+import { askConfirm } from '@/components/common/ConfirmDialog';
 import { Database } from '@/integrations/supabase/types';
 import { CURRENCIES } from '@/lib/currencies';
 
@@ -134,7 +135,12 @@ export default function CompanyForm() {
   };
 
   const handleDelete = async () => {
-    if (!confirm('Êtes-vous sûr de vouloir supprimer ce client ? Cette action est irréversible.')) {
+    if (!(await askConfirm({
+      title: 'Supprimer ce dossier ?',
+      description: 'Cette action est irréversible.',
+      confirmLabel: 'Supprimer le dossier',
+      danger: true,
+    }))) {
       return;
     }
 
