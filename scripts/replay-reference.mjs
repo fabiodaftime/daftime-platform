@@ -5,8 +5,9 @@
 //   node scripts/replay-reference.mjs 2026-07     → seulement les cas dont le mois ou le libellé contient ce texte
 // Env : DAFTIME_ACCESS_TOKEN (obligatoire), SUPABASE_PROJECT_REF (défaut : projet partagé).
 // Sortie : une ligne par cas, puis le détail des écarts. Code de sortie 1 s'il y a un écart ou une erreur.
-// Le jeton n'est jamais affiché. Rien n'est écrit dans les chiffres du dossier : seule la mise en cache de la
-// lecture des fichiers est alimentée, comme pour toute lecture.
+// Le jeton n'est jamais affiché. Rien n'est écrit (essai à blanc, audit C22) : ni version, ni faits du mois, ni registre
+// bancaire, ni cache des lectures, ni fiche de contexte, et aucun appel IA. Une pièce pas encore lue par le moteur
+// n'est pas relue : elle est listée sous « pas encore lue » (lancer d'abord une vraie lecture du mois).
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -43,6 +44,8 @@ for (const c of picked) {
   }
   const d = out.compare;
   console.log(`${d.identical ? "✓" : "✗"} ${c.label} (v${c.version}, moteur ${d.engine_ref ?? "?"} → ${d.engine_now}) : ${d.summary}`);
+  for (const x of out.dry_run_not_read ?? []) console.log(`    pas encore lue  ${x.name}`);
+  if (out.dry_run_unqualified_debits) console.log(`    débits non qualifiés (pas d'IA dans un essai) : ${out.dry_run_unqualified_debits}`);
   if (c.ignore?.length) console.log(`    écart connu, non comparé : ${c.ignore.join(", ")}${c.ignore_reason ? ` (${c.ignore_reason})` : ""}`);
   if (d.identical) continue;
   failed = true;

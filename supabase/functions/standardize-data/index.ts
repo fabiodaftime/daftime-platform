@@ -69,6 +69,8 @@ const WALL_BUDGET_MS = 45_000;
 const LLM_CALL_MAX_MS = 90_000;
 const LLM_PHASE_END_MS = 130_000;
 const LLM_MIN_START_MS = 30_000;
+// Essai à blanc : une pièce que le moteur n'a pas encore lue n'est pas lue (rien n'est écrit, aucun appel IA).
+const DRY_NOT_READ = "pas encore lue : un essai à blanc ne relit que les pièces déjà lues (lance une vraie lecture d'abord)";
 
 async function mapLimit<T, R>(arr: T[], limit: number, fn: (t: T) => Promise<R>): Promise<R[]> {
   const out: R[] = new Array(arr.length);
@@ -126,16 +128,19 @@ async function registerBankFile(admin: Admin, client_id: string, f: FileRow, tex
     }
   } catch (e) { console.warn("registre (transactions) :", e instanceof Error ? e.message : String(e)); }
 }
-async function registerFacts(admin: Admin, client_id: string, period: string, parsed: ParsedExtract[], files: FileRow[], mergedValues: Record<string, number>, connectorFacts: Fact[] = []) {
+// write = false (essai à blanc, audit C22) : même contrôle « registre = fusion », calculé en mémoire, rien n'est écrit.
+async function registerFacts(admin: Admin, client_id: string, period: string, parsed: ParsedExtract[], files: FileRow[], mergedValues: Record<string, number>, connectorFacts: Fact[] = [], write = true) {
   try {
     const idOf = new Map(files.map((f) => [f.original_name ?? f.id, f.id]));
     const facts = parsed.flatMap((e) => extractToFacts(e, { client_id, period, file_id: idOf.get(e.file ?? "") ?? null, file_name: e.file ?? "" }))
       .map((x) => ({ ...x, engine: ENGINE_VERSION }));
     // Les faits « fichiers » du mois sont entièrement dérivés des fichiers présents : on les remplace
     // (un fichier supprimé ne laisse pas de fait orphelin). Les faits des connecteurs (file_id nul) restent.
-    await admin.from("std_facts").delete().eq("client_id", client_id).eq("period", period).not("file_id", "is", null);
     const uniq = [...new Map(facts.map((x) => [x.dedup_key, x])).values()];
-    if (uniq.length) { const { error } = await admin.from("std_facts").upsert(uniq, { onConflict: "dedup_key" }); if (error) throw error; }
+    if (write) {
+      await admin.from("std_facts").delete().eq("client_id", client_id).eq("period", period).not("file_id", "is", null);
+      if (uniq.length) { const { error } = await admin.from("std_facts").upsert(uniq, { onConflict: "dedup_key" }); if (error) throw error; }
+    }
     const read = readFacts([...facts, ...connectorFacts.filter((f) => !f.concept.startsWith("_"))]);
     // Validation d'un connecteur : même poste vu par l'API et par un export → écart mesuré.
     const fileRead = readFacts(facts);
@@ -174,6 +179,13 @@ Deno.serve(async (req) => {
     const refreshSince: string | null = body.refresh !== true ? null
       : typeof body.refresh_since === "string" && /^\d{4}-\d{2}-\d{2}T/.test(body.refresh_since) ? body.refresh_since : new Date(tStart).toISOString();
     const partialOf = (o: Record<string, unknown>) => json({ ok: true, partial: true, ...o, ...(refreshSince ? { refresh_since: refreshSince } : {}) });
+    // ESSAI À BLANC (dry_run, audit C22) : le mois est recalculé à partir de ce qui est DÉJÀ lu, et rien n'est écrit —
+    // ni version, ni faits du mois (std_facts), ni registre bancaire, ni cache des lectures, ni fiche de contexte, ni
+    // dictionnaire commun — et aucun appel IA n'est fait (qualification des débits, lecture d'une pièce). Une pièce pas
+    // encore lue n'est pas lue : la réponse le dit (dry_run_not_read), sans jamais bloquer.
+    const dry = !!body.dry_run;
+    const dryNotRead: { name: string; reason: string }[] = [];
+    let dryUnqualified = 0;
     if (!client_id || !period) return json({ error: "client_id et period (YYYY-MM-01) requis" }, 400);
     const forbidden = await forbidClient(guard, client_id); if (forbidden) return forbidden;
 
@@ -398,9 +410,18 @@ Deno.serve(async (req) => {
       let spent = 0, doneNow = 0;
       for (const f of todo) {
         const name = f.original_name ?? f.id;
-        if ((spent >= PARSE_BUDGET_MS || Date.now() - tStart > WALL_BUDGET_MS) && doneNow > 0) { pending.push(name); continue; }
-        const r = await readOneFile(admin, f, { allowEdgeXlsx: doneNow === 0 });
-        if ("kind" in r) { if (r.kind === "prepare") toPrepare.push({ id: f.id, name }); else pending.push(name); continue; }
+        if ((spent >= PARSE_BUDGET_MS || Date.now() - tStart > WALL_BUDGET_MS) && doneNow > 0) {
+          if (dry) dryNotRead.push({ name, reason: DRY_NOT_READ });
+          else pending.push(name);
+          continue;
+        }
+        // Essai à blanc : un Excel sans CSV préparé n'est pas converti ici (la conversion dépose le CSV dans le stockage).
+        const r = await readOneFile(admin, f, { allowEdgeXlsx: !dry && doneNow === 0 });
+        if ("kind" in r) {
+          if (dry) dryNotRead.push({ name, reason: DRY_NOT_READ });
+          else if (r.kind === "prepare") toPrepare.push({ id: f.id, name }); else pending.push(name);
+          continue;
+        }
         if (r.item.kind === "skipped" && r.item.reason === MISSING_CONTENT) { missingContent.add(f.id); continue; }
         const t0 = performance.now();
         let row: CacheRow;
@@ -410,12 +431,14 @@ Deno.serve(async (req) => {
           if (p) {
             p.file = name; row = { file_id: f.id, fingerprint: fpOf(f, isBank(p)), status: "parsed", extract: p, reason: null };
             // REGISTRE (double écriture) : transactions bancaires BRUTES, une seule fois par version du fichier.
-            if (p.parser === "pennylane_bank") await registerBankFile(admin, client_id, f, r.item.content);
+            if (p.parser === "pennylane_bank" && !dry) await registerBankFile(admin, client_id, f, r.item.content);
           } else row = { file_id: f.id, fingerprint: fpOf(f), status: "llm", extract: null, reason: "format non reconnu → IA" };
         } else row = { file_id: f.id, fingerprint: fpOf(f), status: "llm", extract: null, reason: "PDF/image → IA" };
         spent += performance.now() - t0 + r.cpuMs; doneNow++;
-        await admin.from("std_file_extracts").delete().eq("file_id", f.id).eq("period", period).neq("fingerprint", row.fingerprint);
-        await admin.from("std_file_extracts").upsert({ client_id, period, ...row }, { onConflict: "file_id,period,fingerprint" });
+        if (!dry) {
+          await admin.from("std_file_extracts").delete().eq("file_id", f.id).eq("period", period).neq("fingerprint", row.fingerprint);
+          await admin.from("std_file_extracts").upsert({ client_id, period, ...row }, { onConflict: "file_id,period,fingerprint" });
+        }
         cache.set(f.id, row);
       }
       if (pending.length || toPrepare.length) {
@@ -431,7 +454,7 @@ Deno.serve(async (req) => {
       const accountingNotes: string[] = [];
       for (const f of files) {
         const c = cache.get(f.id); const name = f.original_name ?? f.id;
-        if (!c) { skipped.push({ name, reason: missingContent.has(f.id) ? MISSING_CONTENT : "non lu" }); continue; }
+        if (!c) { skipped.push({ name, reason: missingContent.has(f.id) ? MISSING_CONTENT : dryNotRead.find((x) => x.name === name)?.reason ?? "non lu" }); continue; }
         if (c.status === "parsed" && c.extract) { c.extract.file = name; if (manualByName.get(name)?.role !== "ignore") parsed.push(c.extract); }
         else if (c.status === "llm") { if (manualByName.get(name)?.role !== "ignore") llmFiles.push(f); }
         else skipped.push({ name, reason: c.reason ?? "non lu" });
@@ -483,9 +506,9 @@ Deno.serve(async (req) => {
       let merged = mergeParsed(parsed, manualByName, labelOf, currency, proposals);
       // REGISTRE (double écriture) : faits du mois + contrôle « lecture du registre = fusion » au centime.
       const registryCheck = await registerFacts(admin, client_id, period, fileParsed, files, merged.values,
-        ((connFacts ?? []) as Fact[]).filter((f) => !(sectorTable && ACCOUNTING_PNL_LABELS[f.source])));
+        ((connFacts ?? []) as Fact[]).filter((f) => !(sectorTable && ACCOUNTING_PNL_LABELS[f.source])), !dry);
       // Rattrapage : relevé déjà en cache (lu avant le registre) → ses transactions sont enregistrées une fois.
-      for (const f of files) {
+      if (!dry) for (const f of files) {
         if (cache.get(f.id)?.extract?.parser !== "pennylane_bank") continue;
         await registerBankFile(admin, client_id, f, async () => {
           const r = await readOneFile(admin, f, { allowEdgeXlsx: false });
@@ -497,7 +520,8 @@ Deno.serve(async (req) => {
       //  ≥ 90 % → règle du dossier « IA » (appliquée, révocable) puis re-lecture du relevé ; sinon proposition.
       const unq = merged.kept.flatMap((e) => (e.aux?.unqualifiedDebits as { label: string; value: number }[] | undefined) ?? []);
       const asked = toClassify(unq, [...categoryRules.map((r) => r.match), ...proposals.map((p) => p.match), ...(ctxData.bank_rules_rejected ?? [])]).slice(0, 40);
-      if (asked.length && body.no_ai_rules !== true) {
+      if (dry) dryUnqualified = asked.length;
+      if (asked.length && body.no_ai_rules !== true && !dry) {
         try {
           const { input } = await callAnthropicTool({ model: MODELS.fast, system: CLASSIFY_SYSTEM(activity),
             messages: [{ role: "user", content: classifyUserText(asked, currency) }], tool: CLASSIFY_TOOL, max_tokens: 4000, signal: AbortSignal.timeout(60_000) });
@@ -508,31 +532,29 @@ Deno.serve(async (req) => {
           const unknown: Proposal[] = asked.filter((a) => !got.has(a.label)).map((a) => ({ match: a.label.toLowerCase().replace(/\s+/g, " ").trim(),
             category: "other" as CpCategory, label: a.label, confidence: 0, amount: a.value, period, reason: "non qualifiable automatiquement" }));
           qualification = { auto: split.auto, proposals: [...split.proposals, ...unknown] };
-          if (!body.dry_run) {
-            // Fiche relue au moment d'écrire (la qualification a pris du temps) : une règle validée ou une proposition
-            // écartée pendant ce temps est gardée ; seules les règles et propositions changent (contextWrite.ts).
-            const newProps = qualification.proposals;
-            await writeContext(admin, client_id, (fresh) => {
-              const rules = (fresh.bank_rules as BankRule[] | undefined) ?? [];
-              const props = (fresh.bank_rule_proposals as Proposal[] | undefined) ?? [];
-              const known = new Set([...rules.map((r) => normMatch(r.match)), ...props.map((p) => normMatch(p.match)),
-                ...((fresh.bank_rules_rejected as string[] | undefined) ?? []).map(normMatch)]);
-              return setKeys({ bank_rules: mergeRules(rules, split.auto), bank_rule_proposals: [...props, ...newProps.filter((p) => !known.has(normMatch(p.match)))] });
-            }, { createdBy: user.id });
-            // Contrepartie universelle selon l'IA : PROPOSÉE au dictionnaire commun, appliquée nulle part avant
-            // validation par l'équipe (le dossier garde sa propre règle « IA » ci-dessus). Déjà connue → simple compteur.
-            for (const u of split.universal) {
-              const row = aiSharedProposal(u);
-              const { data: cur } = await admin.from("std_counterparties").select("id, hits").eq("match", row.match).maybeSingle();
-              if (cur) await admin.from("std_counterparties").update({ hits: ((cur as { hits: number }).hits ?? 0) + 1, updated_at: new Date().toISOString() }).eq("id", (cur as { id: string }).id);
-              else await admin.from("std_counterparties").insert(row);
-            }
-            // Nouvelles règles → le relevé doit être relu (empreinte bancaire changée) : on rend la main au front.
-            if (split.auto.length) {
-              const bankNames = files.filter((f) => isBank(cache.get(f.id)?.extract)).map((f) => f.original_name ?? f.id);
-              return partialOf({ total: files.length, done: files.length - bankNames.length, pending: bankNames,
-                step: `Débits qualifiés par l'IA : ${split.auto.length}`, auto_rules: split.auto.length });
-            }
+          // Fiche relue au moment d'écrire (la qualification a pris du temps) : une règle validée ou une proposition
+          // écartée pendant ce temps est gardée ; seules les règles et propositions changent (contextWrite.ts).
+          const newProps = qualification.proposals;
+          await writeContext(admin, client_id, (fresh) => {
+            const rules = (fresh.bank_rules as BankRule[] | undefined) ?? [];
+            const props = (fresh.bank_rule_proposals as Proposal[] | undefined) ?? [];
+            const known = new Set([...rules.map((r) => normMatch(r.match)), ...props.map((p) => normMatch(p.match)),
+              ...((fresh.bank_rules_rejected as string[] | undefined) ?? []).map(normMatch)]);
+            return setKeys({ bank_rules: mergeRules(rules, split.auto), bank_rule_proposals: [...props, ...newProps.filter((p) => !known.has(normMatch(p.match)))] });
+          }, { createdBy: user.id });
+          // Contrepartie universelle selon l'IA : PROPOSÉE au dictionnaire commun, appliquée nulle part avant
+          // validation par l'équipe (le dossier garde sa propre règle « IA » ci-dessus). Déjà connue → simple compteur.
+          for (const u of split.universal) {
+            const row = aiSharedProposal(u);
+            const { data: cur } = await admin.from("std_counterparties").select("id, hits").eq("match", row.match).maybeSingle();
+            if (cur) await admin.from("std_counterparties").update({ hits: ((cur as { hits: number }).hits ?? 0) + 1, updated_at: new Date().toISOString() }).eq("id", (cur as { id: string }).id);
+            else await admin.from("std_counterparties").insert(row);
+          }
+          // Nouvelles règles → le relevé doit être relu (empreinte bancaire changée) : on rend la main au front.
+          if (split.auto.length) {
+            const bankNames = files.filter((f) => isBank(cache.get(f.id)?.extract)).map((f) => f.original_name ?? f.id);
+            return partialOf({ total: files.length, done: files.length - bankNames.length, pending: bankNames,
+              step: `Débits qualifiés par l'IA : ${split.auto.length}`, auto_rules: split.auto.length });
           }
           proposals = [...proposals, ...qualification.proposals];
           merged = mergeParsed(parsed, manualByName, labelOf, currency, proposals);
@@ -626,9 +648,11 @@ Deno.serve(async (req) => {
             // Lecture gardée sous l'ancienne clé (qui comprenait tout le contexte du dossier) et toujours valable : reprise
             // et rangée sous la nouvelle clé, pour qu'une retouche du contexte ne la fasse plus relire.
             if (hit?.llm && fresh && hit.llm_key === await sha1(JSON.stringify({ v: 1, ids: want.map((l) => l.id), kind: known, ctx: ctxText, period, ...(sectorTable ? { facts: FACTS_VERSION } : {}) }))) {
-              await admin.from("std_file_extracts").update({ extract: { ...hit, llm_key: llmKey } as LlmCache }).eq("file_id", f.id).eq("period", period).eq("fingerprint", fpOf(f));
+              if (!dry) await admin.from("std_file_extracts").update({ extract: { ...hit, llm_key: llmKey } as LlmCache }).eq("file_id", f.id).eq("period", period).eq("fingerprint", fpOf(f));
               return hit.llm;
             }
+            // Essai à blanc : pas de lecture par l'IA (payante, et sans cache elle serait à repayer à chaque essai).
+            if (dry) { dryNotRead.push({ name, reason: DRY_NOT_READ }); aiFailed.push({ name, reason: DRY_NOT_READ }); return null; }
             // Temps qu'il reste au passage : sous le minimum, la lecture attend le passage suivant (rien n'est perdu).
             const left = tStart + LLM_PHASE_END_MS - Date.now();
             if (left < LLM_MIN_START_MS) { deferred.push(name); return null; }
@@ -837,18 +861,20 @@ Deno.serve(async (req) => {
       usage = { parsers: merged.kept.length, llm: llmExtracts.length, files: files.length };
     }
 
-    // Diagnostic : calcule tout SANS enregistrer de version (le cache d'extraction, lui, est alimenté).
+    // Diagnostic (essai à blanc) : calcule tout à partir de ce qui est déjà lu, SANS rien écrire (voir `dry` plus haut).
     // Avec `compare_version` (cas de test réel) : la relecture est comparée à cette version figée du même mois, et
     // seule la liste des écarts est renvoyée. `ignore` : chiffres à ne pas comparer (écarts connus du cas de test).
+    // Ce que l'essai n'a pas fait, dit en clair : pièces pas encore lues, débits laissés sans qualification par l'IA.
+    const dryNotes = () => ({ ...(dryNotRead.length ? { dry_run_not_read: dryNotRead } : {}), ...(dryUnqualified ? { dry_run_unqualified_debits: dryUnqualified } : {}) });
     if (body.dry_run && body.compare_version != null) {
       const { data: ref } = await admin.from("standardized_data").select("version, data, created_at")
         .eq("client_id", client_id).eq("period", period).eq("version", Number(body.compare_version)).maybeSingle();
       if (!ref) return json({ error: `version ${body.compare_version} introuvable pour ce mois` }, 404);
       const diff = referenceDiff(ref.data, dataToSave, Array.isArray(body.ignore) ? body.ignore.slice(0, 200) : null);
-      return json({ ok: true, dry_run: true, usage, compare: { version: ref.version, saved_at: ref.created_at,
+      return json({ ok: true, dry_run: true, usage, ...dryNotes(), compare: { version: ref.version, saved_at: ref.created_at,
         engine_ref: (ref.data as { meta?: { engine?: string } } | null)?.meta?.engine ?? null, engine_now: ENGINE_VERSION, summary: diffSummary(diff), ...diff } });
     }
-    if (body.dry_run) return json({ ok: true, partial: false, dry_run: true, data: dataToSave, missing_items: missing, usage, qualification });
+    if (body.dry_run) return json({ ok: true, partial: false, dry_run: true, data: dataToSave, missing_items: missing, usage, qualification, ...dryNotes() });
 
     const saved = await insertVersion(admin, "standardized_data", { client_id, period }, {
       activity_type_id: client.activity_type_id,
