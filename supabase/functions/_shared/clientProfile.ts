@@ -18,6 +18,13 @@ export function clientCurrency(c: { currency?: string | null } | null | undefine
 /** Phrase affichée quand la devise du dossier manque (lecture du mois, rapport, connecteurs). */
 export const NO_CURRENCY = "Devise du dossier non renseignée : choisis-la dans « Réglages du dossier ». Sans elle, aucun montant n'est converti ni additionné (rien n'est supposé en euros).";
 
+/**
+ * Phrase affichée quand le dossier n'a pas de type d'activité (ou un type sans catalogue d'indicateurs) : la lecture du
+ * mois s'arrête (audit de production C20). Sans catalogue, le mois n'aurait ni structure, ni calcul, ni contrôle : l'IA
+ * écrirait seule tout le compte de résultat. Rien n'est lu, rien n'est enregistré, le mois en base ne bouge pas.
+ */
+export const NO_ACTIVITY = "Aucun type d'activité sur ce dossier : choisis-le dans « Réglages du dossier ». Sans lui, le mois n'a ni structure de compte de résultat, ni calcul, ni contrôle : rien n'est lu et le mois en base ne bouge pas.";
+
 /** Même phrase, pour un connecteur : rien n'est enregistré tant que la devise manque. */
 export const NO_CURRENCY_SYNC = "Devise du dossier non renseignée (Réglages du dossier) : chiffres non enregistrés.";
 

@@ -13,15 +13,15 @@
 
 import { corsHeaders, json } from "../_shared/cors.ts";
 import { forbidClient, requireStaff } from "../_shared/guard.ts";
-import { aiFailureReason, callAnthropic, callAnthropicTool, extractJson, MODELS, type AnthropicMessage } from "../_shared/anthropic.ts";
+import { aiFailureReason, callAnthropicTool, MODELS, type AnthropicMessage } from "../_shared/anthropic.ts";
 import { insertVersion, poorerStandardized } from "../_shared/versioning.ts";
 import { setKeys, writeContext } from "../_shared/contextWrite.ts";
-import { MISSING_CONTENT, readClientFiles, readOneFile, filesToContentBlocks, type FileItem } from "../_shared/readFiles.ts";
+import { MISSING_CONTENT, readOneFile, filesToContentBlocks, type FileItem } from "../_shared/readFiles.ts";
 import { getCatalog, inputLines, type CatalogLine } from "../_shared/templates.ts";
 import { type FileExtract } from "../_shared/reconcile.ts";
 import { ACCOUNTING_PNL_LABELS, restaurantLinesFromAccounts, type PnlAccount } from "../_shared/accountingPnl.ts";
 import { ratesToReporting, trackConversions } from "../_shared/fx.ts";
-import { clientCurrency, NO_CURRENCY } from "../_shared/clientProfile.ts";
+import { clientCurrency, NO_ACTIVITY, NO_CURRENCY } from "../_shared/clientProfile.ts";
 import { classifyDebit, parseFile, pennylaneTransactions, type ParsedExtract } from "../_shared/parsers.ts";
 import { API_BANK_LABELS, API_BANK_SOURCES, bankRows, bankTxsToPennylaneCsv, extractToFacts, isApiBankSource, preferDirectBank, readFacts, type Fact } from "../_shared/registry.ts";
 import { connectorFactsToExtract } from "../_shared/shopifyql.ts";
@@ -69,36 +69,6 @@ const WALL_BUDGET_MS = 45_000;
 const LLM_CALL_MAX_MS = 90_000;
 const LLM_PHASE_END_MS = 130_000;
 const LLM_MIN_START_MS = 30_000;
-
-// Repères métier par type d'activité (chemin générique, activités sans catalogue).
-const ACTIVITY_GUIDE: Record<string, string> = {
-  ecommerce: "KPIs : chiffre d'affaires, marge brute, coût d'acquisition (CAC/MER/ROAS), panier moyen, taux de marge. Charges typiques : achats/COGS, publicité, frais de plateforme (Shopify/Stripe), logistique.",
-  coach: "KPIs : chiffre d'affaires, nombre de clients/sessions, taux de remplissage, panier moyen. Charges typiques : outils, marketing, sous-traitance.",
-  restaurant: "Restaurant. Le CA est le chiffre d'affaires NET hors taxes du rapport de caisse (Z de clôture ou export de la caisse), après remises et offerts, service charge inclus s'il reste à l'établissement — jamais les encaissements bancaires. Les couverts sont ceux servis sur place. Matières = achats de nourriture ET de boissons du mois (corrigés de l'inventaire s'il existe). Personnel = salaires, charges patronales (MPF à Hong Kong), extras, logement. Loyer = loyer, charges, management fee, taxes foncières, part variable sur le CA. Les ventes en livraison s'entendent AVANT commission ; les commissions des plateformes (Foodpanda, Keeta, Deliveroo, Talabat, Uber Eats) sont une charge à part. Ne calcule aucun ratio : ils sont dérivés par le code.",
-  holding: "Structure : remontées par filiale, dividendes reçus, frais de holding, consolidation simple. KPIs : résultat consolidé, trésorerie par entité.",
-  services: "KPIs : chiffre d'affaires, taux journalier moyen, taux d'occupation/staffing, créances clients. Charges typiques : masse salariale, sous-traitance, frais généraux.",
-};
-
-const SYSTEM = (activity: string, guide: string) => `Tu es un analyste financier qui standardise les données mensuelles d'un client.
-Type d'activité du client : "${activity}".
-À partir du CONTEXTE et des FICHIERS fournis (qui peuvent inclure des PDF et des images : relevés, factures, exports comptables), produis un jeu de données standardisé, cohérent et exploitable.
-
-RÈGLES ABSOLUES :
-- N'invente JAMAIS un chiffre. Si une donnée nécessaire est absente ou ambiguë, NE la devine pas.
-- Toute information manquante doit être listée dans "missing_items" (libellé clair de ce qu'il faut demander au client).
-- Réponds UNIQUEMENT avec un objet JSON valide, sans texte autour.
-
-STRUCTURE CIBLE (à adapter aux données réelles, ne rien inventer) :
-- Section "pnl" (Compte de résultat) avec, dans l'ordre : Chiffre d'affaires, Coût des ventes (COGS), Marge brute, les postes de Charges d'exploitation détaillés, EBITDA, Résultat d'exploitation, Résultat net.
-  Marque CHAQUE ligne de total/sous-total avec "type":"total" (ex. Marge brute, EBITDA, Résultat d'exploitation, Résultat net).
-- Section "tresorerie" si l'information est disponible : solde de trésorerie de fin de mois, variation sur le mois.
-${guide ? `- Spécificités du métier : ${guide}` : ""}
-
-Format attendu (STRICT, structure tabulaire) :
-{
-  "data": { "sections": [ { "key": "pnl", "label": "Compte de résultat", "rows": [ { "label": "Chiffre d'affaires", "value": 12000, "unit": "EUR" } ] } ] },
-  "missing_items": [ "ce qu'il faut demander au client" ]
-}`;
 
 async function mapLimit<T, R>(arr: T[], limit: number, fn: (t: T) => Promise<R>): Promise<R[]> {
   const out: R[] = new Array(arr.length);
@@ -367,6 +337,9 @@ Deno.serve(async (req) => {
     // Sans devise du dossier, rien n'est lu : les montants ne pourraient être ni convertis ni additionnés, et une lecture
     // faite quand même serait à refaire (donc à repayer) une fois la devise choisie. Le mois en base ne bouge pas.
     if (!reporting) return json({ error: NO_CURRENCY, code: "no_currency" }, 409);
+    // Sans type d'activité (ou sans catalogue d'indicateurs), rien n'est lu (audit C20) : l'ancien chemin « générique »
+    // laissait l'IA écrire seule tout le compte de résultat, sans calcul ni contrôle. Le mois en base ne bouge pas.
+    if (!tpl) return json({ error: NO_ACTIVITY, code: "no_activity_type" }, 409);
     const manualByName = new Map<string, { role?: string; note?: string }>();
     for (const f of files) if (f.original_name) manualByName.set(f.original_name, { role: f.doc_role ?? undefined, note: f.doc_note ?? undefined });
 
@@ -375,7 +348,7 @@ Deno.serve(async (req) => {
     let usage: unknown;
     let qualification: { auto: BankRule[]; proposals: Proposal[] } | null = null;
 
-    if (tpl) {
+    {
       const costParams = ((client as { cost_params?: CostParams }).cost_params ?? null) as CostParams | null;
       const ctxData = (ctx?.data ?? {}) as { bank_rules?: BankRule[]; playbook?: { bank_rules?: { match: string; category: string }[] };
         value_overrides?: Record<string, Record<string, { value: number; source: string }>>;
@@ -862,27 +835,6 @@ Deno.serve(async (req) => {
       markStaleDecisions(dataToSave, overrides[period]);
       missing = out.missing;
       usage = { parsers: merged.kept.length, llm: llmExtracts.length, files: files.length };
-    } else {
-      // GÉNÉRIQUE (activités sans catalogue) : l'IA produit directement la structure.
-      const docs = await readClientFiles(admin, files);
-      const configGuide = at?.config && Object.keys(at.config).length ? JSON.stringify(at.config) : "";
-      const guide = [ACTIVITY_GUIDE[activity] ?? "", configGuide].filter(Boolean).join(" ");
-      const ctxBlock = { type: "text", text: `CONTEXTE CLIENT:\n${JSON.stringify(ctx?.data ?? {}, null, 2)}\n\nFICHIERS DU MOIS (${docs.length}) :` };
-      const fileBlocks = docs.length ? filesToContentBlocks(docs) : [{ type: "text", text: "(aucun fichier déposé pour ce mois)" }];
-      const content: unknown[] = [ctxBlock, ...fileBlocks, { type: "text", text: "Produis maintenant le JSON standardisé selon les règles." }];
-      // Délai maximal sous la coupure de la fonction : une réponse d'erreur claire plutôt qu'une coupure muette.
-      const res = await callAnthropic({ model: MODELS.fast, system: SYSTEM(activity, guide), messages: [{ role: "user", content } as AnthropicMessage], max_tokens: 8000,
-        signal: AbortSignal.timeout(Math.max(LLM_MIN_START_MS, tStart + LLM_PHASE_END_MS - Date.now())) });
-      usage = res.usage;
-      const parsed = extractJson<{ data?: unknown; missing_items?: unknown[] }>(res.text);
-      dataToSave = parsed.data ?? {};
-      missing = parsed.missing_items ?? [];
-      if (activity && activity !== "inconnu") {
-        console.warn(`standardize-data: chemin générique pour activité « ${activity} » (pas de catalogue)`);
-        const d = dataToSave as { flags?: unknown[] };
-        d.flags = [...(Array.isArray(d.flags) ? d.flags : []),
-          { id: "_degraded", severity: "warn", label: `Extraction en mode générique (pas de catalogue pour l'activité « ${activity} ») — données appauvries. Vérifie la configuration de l'activité.` }];
-      }
     }
 
     // Diagnostic : calcule tout SANS enregistrer de version (le cache d'extraction, lui, est alimenté).
