@@ -60,7 +60,8 @@ export type ChargesAuditInput = {
   moves: BankMove[]; hasBank: boolean;
   carry?: AuditCarry | null;
   money: (x: number) => string; t?: Thresholds | null;
-  rentParts?: RentParts | null;
+  /** Composantes du loyer lues sur l'avis. ai : lues par l'IA, le croisement le dit (repère à confirmer). */
+  rentParts?: (RentParts & { ai?: boolean }) | null;
   /** Loyer connu au dossier (paramètres de l'établissement), et s'il a servi de valeur du mois faute d'avis. */
   establishment?: { rent?: number } | null; rentFromDossier?: boolean;
 };
@@ -142,7 +143,11 @@ export function chargesAudit(inp: ChargesAuditInput): { controls: Control[]; not
         actions.push(R > rent ? "Le paiement dépasse l'avis : dépôt de garantie, régularisation de charges ou rappel à isoler du loyer du mois." : "Le paiement est inférieur à l'avis : paiement partiel, ou une composante de l'avis n'est pas payée."); }
       carry.rentBalance = sum2([before ?? 0, rent, -R]);
     }
-    if (tested) emit("rent_notice", "Loyer : avis, dossier et banque", ["exactitude", "existence"], parts, issues, actions, gap, notes);
+    if (tested) {
+      emit("rent_notice", "Loyer : avis, dossier et banque", ["exactitude", "existence"], parts, issues, actions, gap, notes);
+      // Composantes du loyer lues par l'IA dans l'avis (PDF, photo) : le croisement le dit, le repère est à confirmer (C33).
+      if (rp?.ai && comps.length >= 2) controls[controls.length - 1].ai_read = [rp.file];
+    }
   }
 
   // 2) Énergie et fluides : factures ↔ banque, d'un mois sur l'autre.

@@ -13,7 +13,7 @@ const money = (x: number) => `${Math.round(x)} HKD`;
 type Oh = { date: string; supplier: string; ref: string; type: string; desc: string; amount: number; paidOn: string };
 type Asset = { date: string; supplier: string; ref: string; asset: string; amount: number; paidOn: string };
 type World = { oh: Oh[]; assets: Asset[]; moves: BankMove[]; v: Record<string, number | undefined>; prev: Record<string, number | undefined> | null; carry: AuditCarry | null;
-  rentParts: RentParts | null; establishment: { rent?: number } | null; rentFromDossier?: boolean };
+  rentParts: (RentParts & { ai?: boolean }) | null; establishment: { rent?: number } | null; rentFromDossier?: boolean };
 const RENT = "AUTOPAY HARBOUR PROPERTIES LTD RENT MAR26", LOAN = "LOAN REPAYMENT TL-0098231 RENOVATION LOAN", INSUR = "DIRECT DEBIT ZURICH INSURANCE POLICY 7781 MAR26";
 function world(tweak?: (w: World) => void): World {
   const oh: Oh[] = [
@@ -124,6 +124,10 @@ describe("cycle charges — loyer", () => {
   it("un libellé muet : retrouvé au montant exact ; la location du terminal n'est pas un loyer", () => {
     const c = run((w) => { w.moves[0][2] = "FPS OUT 77811204"; }).get("rent_notice")!;
     expect(c.status).toBe("ok"); expect(c.detail).toContain("payé en banque le 2 mars");
+  });
+  it("composantes du loyer lues par l'IA dans l'avis : le test le dit (repère à confirmer)", () => {
+    expect(run((w) => { w.rentParts = { ...w.rentParts!, ai: true }; }).get("rent_notice")!.ai_read).toEqual(["10_Rent.pdf"]);
+    expect(run().get("rent_notice")!.ai_read).toBeUndefined();
   });
   it("une part variable est rapportée au chiffre d'affaires", () => {
     const c = run((w) => { w.rentParts = { base: 120000, charges: 20000, variable: 10000, file: "avis.pdf" }; }).get("rent_notice")!;

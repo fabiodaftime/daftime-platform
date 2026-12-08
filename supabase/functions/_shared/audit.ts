@@ -11,8 +11,8 @@
 //     face à l'échéance notée au dossier, coût horaire, capacité de la salle…).
 //  5. Conclusion : un avis proposé d'après ce qui précède ; l'équipe le confirme ou le change.
 import { assess, effectiveBench, type BenchOverride } from "./benchmarks.ts";
-import { CONTROL_ORIGIN, ENGINE_VARIATIONS, type AuditConclusion, type CheckNature, type FailedCycle, type NotCovered } from "./auditPlan.ts";
-export { ENGINE_VARIATIONS, NATURE_LABELS, type CheckNature } from "./auditPlan.ts";
+import { ENGINE_VARIATIONS, type AuditConclusion, type CheckNature, type CheckSource, type FailedCycle, type Gesture, type NotCovered } from "./auditPlan.ts";
+export { ENGINE_VARIATIONS, GESTURE_LABELS, NATURE_LABELS, type CheckNature, type CheckSource, type Gesture } from "./auditPlan.ts";
 import { estimateRange, rangeSwingPct, type EstimateRange } from "./estimateRange.ts";
 import type { CashEvent } from "./cashEvents.ts";
 import { KIND_LABELS, isDocKind, lineSources, type DocKind } from "./docKinds.ts";
@@ -22,7 +22,6 @@ export { isWeakProof, proofOf, type Proof, type Row } from "./proof.ts";
 import { DEFAULT_MATERIALITY_PCT, materialityOfRows, type Materiality } from "./materiality.ts";
 export type { Materiality } from "./materiality.ts";
 import type { Control } from "./controls.ts";
-import { ROW_CHECK_ORIGIN } from "./rowChecks.ts";
 import { checkNote, conclusionOf, gradeControls, isSoft, monthControls, type Grade, type Graded } from "./verdict.ts";
 
 export type Level = "ok" | "warn" | "ko" | "na";
@@ -92,9 +91,9 @@ export interface CrossCheck { id: string; kind: "amount" | "ratio" | "engine" | 
   /** Les sources à l'origine du recoupement : pièces du mois (avec leur type) et références hors pièce (mois précédent, dossier). */
   sources?: CheckSource[];
   /** Les chiffres du mois mis en jeu : à ouvrir à côté de leur pièce pour agir sur un écart. */
-  rows?: { id: string; label: string }[] }
-/** rowId : le chiffre du mois qui porte cette pièce (pour l'ouvrir à côté de lui). kind : type de pièce, ou « historique » / « dossier » hors pièce. */
-export interface CheckSource { file: string; kind?: string | null; rowId?: string }
+  rows?: { id: string; label: string }[];
+  /** Le geste attendu (demander la pièce, trancher, expliquer) et les pièces dont un repère lu par l'IA nourrit le contrôle. */
+  gesture?: Gesture; ai_read?: string[] }
 export type Opinion = "sans_reserve" | "avec_reserves" | "defavorable" | "impossible";
 export const OPINION_LABELS: Record<Opinion, string> = {
   sans_reserve: "Sans réserve", avec_reserves: "Avec réserves", defavorable: "Défavorable", impossible: "Impossibilité de conclure",
@@ -385,46 +384,10 @@ export function runAudit(inp: AuditInput): AuditFile {
 
   // --- Recoupements : les contrôles du mois tels que le moteur les a rangés (cycles et recoupements des chiffres),
   // notés par le verdict unique (verdict.ts) avec le seuil du dossier et les notes de l'équipe. Rien n'est re-noté ici.
-  const PREV: CheckSource = { file: "Lecture du mois précédent", kind: "historique" };
-  const DOSSIER: CheckSource = { file: "Échéance notée au dossier", kind: "dossier" };
-  // Type de chaque pièce connue du mois : celles lues par le moteur, complétées par celles déposées (relevés bancaires).
-  const known = new Map<string, DocKind | null>();
-  for (const d of [...(inp.documents ?? []), ...(inp.pieces ?? [])]) if (d.file && !known.get(d.file)) known.set(d.file, isDocKind(d.kind) ? d.kind : null);
-  const pieceKind = (file: string) => known.get(file) ?? null;
-  const filesOf = (r: Row) => [...new Set((r.refs?.length ? r.refs.map((x) => x.file ?? "") : sourcesOf(r).map((x) => x.file)).filter(Boolean))];
-  // Deux pièces ne sont indépendantes que si elles ne sortent pas du même système (le détail de la caisse et son rapport n'en font qu'un).
-  const systemOf = (s: CheckSource) => (s.kind === "pos_detail" ? "pos" : s.kind || s.file);
-  // Origine d'un recoupement des chiffres : les chiffres mis en jeu, les pièces qui les portent, et ce que la comparaison
-  // prouve. Sans nature imposée : « entre sources » dès que deux pièces différentes portent les chiffres, sinon « cohérence d'une source ».
-  const origin = (ids: string[], nature?: CheckNature, extra: CheckSource[] = [], keepEmpty = false): Pick<CrossCheck, "nature" | "sources" | "rows"> => {
-    const used = ids.map((id) => by.get(id)).filter((r): r is Row => !!r && (keepEmpty || num(r.value) != null));
-    const sources: CheckSource[] = [];
-    for (const r of used) for (const file of filesOf(r)) if (!sources.some((s) => s.file === file)) sources.push({ file, kind: pieceKind(file), rowId: r.id });
-    const independent = new Set(sources.map(systemOf)).size >= 2;
-    return { nature: nature ?? (independent ? "croise" : "interne"), sources: [...sources, ...extra], rows: used.map((r) => ({ id: r.id, label: r.label })) };
-  };
-  // Origine d'un contrôle du moteur : les pièces du mois des familles qu'il lit, plus celles qui portent ses chiffres.
-  const engineOrigin = (id: string): Pick<CrossCheck, "nature" | "sources" | "rows"> | Record<string, never> => {
-    const ro = ROW_CHECK_ORIGIN[id];
-    if (ro) return origin(ro.rows, ro.nature, ro.extra === "prev" ? [PREV] : ro.extra === "dossier" ? [DOSSIER] : []);
-    const o = CONTROL_ORIGIN[id];
-    if (!o) return {};
-    const fromRows = origin(o.rows, o.nature, [], true);
-    const carried = new Map((fromRows.sources ?? []).map((s) => [s.file, s.rowId]));
-    // Les pièces du mois des familles que le contrôle lit, puis celles qui portent ses chiffres quand leur type n'est
-    // pas connu (dossier ancien). Une pièce d'une autre famille n'est pas citée : le contrôle ne la lit pas.
-    const byKind: CheckSource[] = [...known].filter(([, kind]) => !!kind && o.kinds.includes(kind))
-      .map(([file, kind]) => ({ file, kind, ...(carried.get(file) ? { rowId: carried.get(file) } : {}) }));
-    const untyped = (fromRows.sources ?? []).filter((s) => !isDocKind(s.kind));
-    // Un calcul « dans une même pièce » dont un chiffre est saisi à la main (trésorerie déclarée face au relevé) compare
-    // en réalité deux sources : la saisie et la pièce.
-    const hand = o.nature === "interne" && byKind.length
-      ? o.rows.map((x) => by.get(x)).find((r) => !!r && num(r.value) != null && r.confidence === "manual" && !filesOf(r).length) : undefined;
-    const sources = [...byKind, ...untyped, ...(hand ? [{ file: "Chiffre saisi à la main", kind: "dossier", rowId: hand.id }] : []), ...(o.nature === "historique" ? [PREV] : [])];
-    return { nature: hand ? "croise" : o.nature, sources, rows: fromRows.rows };
-  };
-  const controls = monthControls({ sections: [{ rows }], controls: inp.controls ?? [], meta: { currency, ...(inp.rowChecksStored ? { row_checks: true } : {}) } },
-    { pct: inp.pct, currency, period, prev: inp.prev.map((p) => ({ sections: [{ rows: p.rows }] })), cashEvents: inp.cashEvents });
+  // Chaque contrôle dit ce qu'il prouve, ses pièces et son geste (règle (b), controlOrigin.ts) : rangés par le moteur,
+  // ou calculés avec la même fonction pour un mois lu avant le 8 déc. 2026.
+  const controls = monthControls({ sections: [{ rows }], controls: inp.controls ?? [], meta: { currency, documents: inp.documents ?? [], ...(inp.rowChecksStored ? { row_checks: true } : {}) } },
+    { pct: inp.pct, currency, period, prev: inp.prev.map((p) => ({ sections: [{ rows: p.rows }] })), cashEvents: inp.cashEvents, pieces: inp.pieces });
   const graded = gradeControls(controls, m.overall > 0 ? m : null, inp.review);
   const STATUS_OF: Record<Grade, CheckStatus> = { ok: "ok", negligible: "ok", minor: "minor", variation: "minor", material: "material", open: "material", not_covered: "na" };
   const checks: CrossCheck[] = graded.map((c) => {
@@ -435,7 +398,8 @@ export function runAudit(inp: AuditInput): AuditFile {
     return { id: c.id, kind, label: c.label, expected: c.expected ?? null, actual: c.actual ?? null, gap: g, ...(c.unit ? { unit: c.unit } : g != null ? { unit: currency } : {}),
       status: STATUS_OF[c.grade], grade: c.grade, explained: c.explained, detail: c.detail, ...(c.status !== "ok" && c.action ? { action: c.action } : {}),
       ...(c.row ? { rowId: c.row } : {}), ...(c.cycle ? { cycle: c.cycle } : {}), ...(g != null && c.gap_parts?.length ? { parts: c.gap_parts } : {}),
-      ...engineOrigin(c.id) };
+      ...(c.nature ? { nature: c.nature } : {}), ...(c.sources ? { sources: c.sources } : {}), ...(c.rows ? { rows: c.rows } : {}),
+      ...(c.gesture ? { gesture: c.gesture } : {}), ...(c.ai_read?.length ? { ai_read: c.ai_read } : {}) };
   });
   // Cycle d'audit de chaque recoupement : celui du contrôle du moteur, sinon celui du poste qu'il vérifie.
   for (const c of checks) if (!c.cycle && c.rowId && ROW_CYCLE[c.rowId]) c.cycle = ROW_CYCLE[c.rowId];
@@ -482,15 +446,26 @@ const ROW_CYCLE: Record<string, string> = { ca: "ventes", gross_sales: "ventes",
 /** Avis proposé : impossibilité si le CA manque, défavorable quand le verdict du mois dit les écarts non expliqués
  *  au-dessus du seuil du dossier, réserves s'il reste des points ouverts, réservés ou des écarts expliqués mais non
  *  corrigés, sinon sans réserve. */
-export function suggestOpinion(file: AuditFile, review: AuditReview | null | undefined): { opinion: Opinion; reasons: string[] } {
+/** Ce que l'avis ne couvre pas : tests qui n'ont pas pu tourner faute de pièce, contrôles non contrôlables, cycles en
+ *  échec (C31). Dit à part des raisons : il ne change pas l'avis proposé, mais un « sans réserve » le dit aussi. */
+export function opinionScope(file: AuditFile): string | null {
+  const plural = (n: number, one: string, many: string) => `${n} ${n > 1 ? many : one}`;
+  const nc = file.conclusion.tests?.not_covered ?? 0, na = file.checks.filter((x) => x.status === "na").length, down = file.conclusion.failed?.length ?? 0;
+  const parts = [nc ? plural(nc, "test non réalisé faute de pièce", "tests non réalisés faute de pièce") : "",
+    na ? plural(na, "contrôle non contrôlable", "contrôles non contrôlables") : "",
+    down ? plural(down, "cycle d'audit qui n'a pas tourné", "cycles d'audit qui n'ont pas tourné") : ""].filter(Boolean);
+  return parts.length ? `L'avis ne couvre pas : ${parts.join(", ")}.` : null;
+}
+export function suggestOpinion(file: AuditFile, review: AuditReview | null | undefined): { opinion: Opinion; reasons: string[]; scope: string | null } {
   const o = openPoints(file, review);
   const reasons: string[] = [];
+  const scope = opinionScope(file);
   const ca = file.posts.find((p) => p.id === "ca");
-  if (!ca || ca.value == null) return { opinion: "impossible", reasons: ["Le CA du mois n'est pas lu : il manque le rapport de ventes."] };
+  if (!ca || ca.value == null) return { opinion: "impossible", reasons: ["Le CA du mois n'est pas lu : il manque le rapport de ventes."], scope };
   const c = file.conclusion;
   if (c.level === "ecarts_significatifs") {
     const todo = c.gaps.filter((g) => g.gap != null && !g.explained);
-    return { opinion: "defavorable", reasons: [`Écarts non expliqués de ${nf(c.total)} au total, au-dessus du seuil de signification (${nf(file.materiality.overall)}) : ${todo.map((g) => g.label).join(", ")}.`] };
+    return { opinion: "defavorable", reasons: [`Écarts non expliqués de ${nf(c.total)} au total, au-dessus du seuil de signification (${nf(file.materiality.overall)}) : ${todo.map((g) => g.label).join(", ")}.`], scope };
   }
   if (o.weak.length) reasons.push(`Preuve insuffisante sur ${o.weak.map((p) => `${p.label} (${PROOF_LABELS[p.proof]})`).join(", ")}.`);
   if (o.missing.length) reasons.push(`${o.missing.length} poste${o.missing.length > 1 ? "s" : ""} sans pièce : ${o.missing.map((p) => p.label).join(", ")}.`);
@@ -502,7 +477,7 @@ export function suggestOpinion(file: AuditFile, review: AuditReview | null | und
   if (o.reserved.length) reasons.push(`Réserve sur ${o.reserved.map((p) => p.label).join(", ")}.`);
   if (o.analytics.length) reasons.push(`${o.analytics.length} ratio${o.analytics.length > 1 ? "s" : ""} hors repère sans explication.`);
   if (o.posts.length) reasons.push(`${o.posts.length} poste${o.posts.length > 1 ? "s" : ""} à revoir.`);
-  return { opinion: reasons.length ? "avec_reserves" : "sans_reserve", reasons };
+  return { opinion: reasons.length ? "avec_reserves" : "sans_reserve", reasons, scope };
 }
 
 /** Une modification des notes d'audit, telle que l'écran l'envoie (null efface). */

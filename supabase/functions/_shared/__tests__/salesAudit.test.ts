@@ -253,6 +253,17 @@ describe("cycle ventes : pièces manquantes, jamais bloquant", () => {
     expect(status(r)).toEqual({ sales_tenders: "ok", sales_cards: "ok", sales_cash: "ok" });
     const short = salesAudit({ v: { ca, delivery_sales: del }, period: PERIOD, moves: w.moves, hasBank: true, money, tenders: { cards: r2(full("cards") + full("octopus")), cash: full("cash") - 9000 }, pieces: [] });
     expect(short.controls.find((c) => c.id === "sales_tenders")!.status).toBe("ecart");
+    // Lus par l'IA : chaque croisement qui s'en sert le dit (repère à confirmer, C33). Lus par le code : rien à dire.
+    const ia = salesAudit({ v: { ca, delivery_sales: del }, period: PERIOD, moves: w.moves, hasBank: true, money, t: thresholdsOf(ca),
+      tenders: { cards: r2(full("cards") + full("octopus")), cash: full("cash"), file: "01_Z-report.pdf", ai: true }, pieces: [{ file: "06", facts: pieceFacts("psp", pspCsv(w.psp))! }] });
+    expect(ia.controls.filter((c) => c.ai_read).map((c) => c.id).sort()).toEqual(["sales_cards", "sales_cash", "sales_tenders"]);
+    expect(ia.controls.find((c) => c.id === "sales_tenders")!.ai_read).toEqual(["01_Z-report.pdf"]);
+    expect(r.controls.some((c) => c.ai_read)).toBe(false);
+  });
+  it("modes de paiement jour par jour lus dans un tableau : le repère de l'IA ne sert pas, rien n'est marqué", () => {
+    const w = world();
+    const r = run(w, { tenders: { cards: 1, cash: 1, file: "01_Z-report.pdf", ai: true } });
+    expect(r.controls.some((c) => c.ai_read)).toBe(false);
   });
 });
 

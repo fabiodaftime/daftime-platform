@@ -179,6 +179,13 @@ export const CONTROL_ROW: Record<string, string> = {
  *  (la pièce se tient, mais rien d'autre ne la confirme). historique : face aux mois précédents. plausibilite : face
  *  à une borne usuelle du métier, sans pièce en face. */
 export type CheckNature = "croise" | "interne" | "historique" | "plausibilite";
+/** Une pièce à l'origine d'un contrôle. rowId : le chiffre du mois qui la porte (pour l'ouvrir à côté de lui). kind : type
+ *  de pièce, ou « historique » / « dossier » hors pièce. */
+export interface CheckSource { file: string; kind?: string | null; rowId?: string }
+/** Le geste attendu sur un contrôle qui n'est pas juste (règle (b)) : demander la pièce qui manque, trancher entre deux
+ *  sources (ouvrir le chiffre à côté de sa pièce), ou expliquer une variation. */
+export type Gesture = "piece" | "trancher" | "expliquer";
+export const GESTURE_LABELS: Record<Gesture, string> = { piece: "Demander la pièce", trancher: "Trancher", expliquer: "Expliquer" };
 /** what : ce que le contrôle compare. proves : ce qu'une concordance prouve, et ce qu'elle ne prouve pas. */
 export const NATURE_LABELS: Record<CheckNature, { label: string; hint: string; what: string; proves: string }> = {
   croise: { label: "entre sources", hint: "Des sources indépendantes doivent dire la même chose : c'est le contrôle le plus fort.",
@@ -214,7 +221,8 @@ export const CONTROL_ORIGIN: Record<string, { nature: CheckNature; kinds: string
   purch_ledger: { nature: "interne", kinds: ["purchases"], rows: ["food_cost"] },
   purch_bank: { nature: "croise", kinds: ["purchases", "bank"], rows: ["food_cost"] },
   stock_count: { nature: "interne", kinds: ["inventory"], rows: ["food_cost"] },
-  cost_family: { nature: "croise", kinds: ["inventory", "purchases", "pos_detail"], rows: ["food_cost", "food_sales", "beverage_sales"] },
+  // Coût matières par famille face aux bornes du métier et au mois précédent : un ordre de grandeur, pas deux sources.
+  cost_family: { nature: "plausibilite", kinds: ["inventory", "purchases", "pos_detail"], rows: ["food_cost", "food_sales", "beverage_sales"] },
   cogs_cov: { nature: "interne", kinds: [], rows: ["cogs"] },
   // Personnel
   payroll: { nature: "plausibilite", kinds: ["payroll"], rows: ["payroll", "ca"] },
@@ -226,6 +234,11 @@ export const CONTROL_ORIGIN: Record<string, { nature: CheckNature; kinds: string
   rent_notice: { nature: "croise", kinds: ["rent", "bank"], rows: ["rent"] },
   energy_bills: { nature: "croise", kinds: ["utilities", "bank"], rows: ["energy"] },
   overheads: { nature: "interne", kinds: ["purchases"], rows: ["other_opex", "marketing"] },
+  // Charges retenues (pièces du mois) face à la comptabilité : deux sources.
+  acc_costs: { nature: "croise", kinds: ["accounting", "purchases", "payroll", "rent", "utilities"], rows: ["food_cost", "payroll", "rent", "energy", "other_opex", "marketing"] },
+  // Immobilisations : un test de classement (dépense durable tenue hors des charges du mois) ; le paiement en banque
+  // n'est qu'un appoint. On ne prétend pas plus que ce que le test prouve.
+  capex: { nature: "interne", kinds: ["purchases", "bank"], rows: ["other_opex"] },
   fixed_debits: { nature: "historique", kinds: ["bank"], rows: [] },
   // Trésorerie et banque
   cash: { nature: "interne", kinds: ["bank"], rows: ["cash_start", "cash_end"] },

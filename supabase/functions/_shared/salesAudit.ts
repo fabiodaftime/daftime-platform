@@ -56,8 +56,9 @@ type V = Record<string, number | undefined>;
 export type SalesAuditInput = {
   v: V; prev?: V | null; period: string;
   pieces: { file: string; facts: PieceFacts }[];
-  /** Modes de paiement lus par l'IA sur un rapport de caisse qui n'est pas un tableau (PDF, photo). */
-  tenders?: Omit<Tenders, "file"> | null;
+  /** Modes de paiement lus sur un rapport de caisse qui n'est pas un tableau (PDF, photo). ai : lus par l'IA, le
+   *  croisement le dit (repère à confirmer). */
+  tenders?: (Omit<Tenders, "file"> & { file?: string; ai?: boolean }) | null;
   moves: BankMove[]; hasBank: boolean;
   establishment?: { service_charge_pct?: number } | null;
   carry?: AuditCarry | null;
@@ -70,6 +71,8 @@ const pct = (x: number, d = 1) => `${(x * 100).toLocaleString("fr-FR", { maximum
 const day = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString("fr-FR", { day: "numeric", month: "short", timeZone: "UTC" });
 const list = (dates: string[], max = 4) => `${dates.slice(0, max).map(day).join(", ")}${dates.length > max ? ` et ${dates.length - max} autre${dates.length - max > 1 ? "s" : ""}` : ""}`;
 const CASH = /cash|espece|liquide/;
+/** Tests des encaissements qui lisent les modes de paiement de la caisse. */
+const TENDER_TESTS = new Set(["sales_tenders", "sales_cards", "sales_cash"]);
 const CASH_DEPOSIT = /cash dep|depot|versement esp|remise esp|especes|\bcdm\b|cash in\b|atm dep/;
 const CARD_SETTLEMENT = /merchant|settlement|acquir|\bcards?\b|\bcartes?\b|\bcb\b|telecollecte|stripe|adyen|worldline|sumup|zettle|square|global payments|payme|octopus|alipay|wechat|e-?wallet|network international|checkout|telr|payfort|mamo|viva wallet|mypos|edenred|swile/;
 const NOT_A_SETTLEMENT = /rental|location|charges|\bfees?\b|frais|payout|refund|rembours/;
@@ -297,6 +300,10 @@ export function salesAudit(inp: SalesAuditInput): { controls: Control[]; notCove
       actions.push("Fais justifier les offerts et annulations de ces jours (qui les a passés, pour quelle table) : c'est le premier signal d'une fraude en caisse."); }
     emit("sales_reductions", "Remises, offerts et annulations", ASSERT.exact, parts, issues, actions);
   }
+  // Sans modes de paiement jour par jour, les tests des encaissements s'appuient sur ceux lus par l'IA dans le rapport de
+  // caisse (PDF, photo) : chaque croisement qui s'en sert le dit, le repère est à confirmer (C33).
+  if (!withT.length && inp.tenders?.ai && inp.tenders.file)
+    for (const c of controls) if (TENDER_TESTS.has(c.id) && c.status !== "non_controlable") c.ai_read = [inp.tenders.file];
   return { controls, notCovered, carry };
 }
 

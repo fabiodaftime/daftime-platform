@@ -4,7 +4,7 @@
 // qu'il reste à faire. Ne bloque pas l'envoi du rapport. Les notes sont gardées avec le mois (journal des décisions,
 // month_decisions), avec le chiffre qu'elles jugent : si ce chiffre change, la note revient « à revoir ». Rien ne change
 // les chiffres ici : un chiffre faux se règle dans Données.
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, ArrowRight, Check, CheckCircle2, ChevronDown, ChevronRight, CircleDashed, FileText, Gavel, Link2, ListChecks, Scale, ShieldCheck, TrendingUp, XCircle } from 'lucide-react';
 import { ASSERTIONS, OPINION_HINTS, OPINION_LABELS, PROOF_HINTS, PROOF_LABELS, RISK_LABELS, isVariation, isWeakProof, needsReview, openPoints, runAudit, staleNote, suggestOpinion, validPost, withJudgedValues,
   type AnalyticLine, type AuditPatch, type AuditPost, type AuditReview, type CheckSource, type CheckStatus, type CrossCheck, type Level, type Opinion, type Proof } from '../../../supabase/functions/_shared/audit';
@@ -69,7 +69,7 @@ function Block({ icon, title, hint, right, children }: { icon: React.ReactNode; 
   );
 }
 
-export function AuditDeep({ data, period, prevMonths, activity, currency, forecast, cashEvents, benchOverrides, review, pct, files, busy, onSave, onOpenRow }: {
+export function AuditDeep({ data, period, prevMonths, activity, currency, forecast, cashEvents, benchOverrides, review, pct, files, busy, onSave, onOpenRow, focus }: {
   data: any;
   period: string;
   prevMonths: { period: string; data: any }[];
@@ -86,6 +86,8 @@ export function AuditDeep({ data, period, prevMonths, activity, currency, foreca
   onOpenRow: (id: string, file?: string) => void;
   /** Pièces déposées du mois : une pièce citée par un recoupement s'ouvre dans le tiroir, sans quitter l'écran. */
   files?: { id: string; original_name: string | null; detected?: { kind?: string | null } | null; doc_role?: string | null }[];
+  /** Recoupement à ouvrir (geste « Expliquer » du Contrôle qualité) : la partie Recoupements s'ouvre sur lui. */
+  focus?: { id: string; at: number } | null;
 }) {
   const [doc, setDoc] = useState<{ file_id: string; file: string } | null>(null);
   const fileId = (name: string) => files?.find((f) => f.original_name === name)?.id;
@@ -135,6 +137,7 @@ export function AuditDeep({ data, period, prevMonths, activity, currency, foreca
   const [part, setPart] = useState<Part>(() => PARTS.find((x) => x.key !== 'opinion' && left[x.key] > 0)?.key ?? (concl ? 'posts' : 'opinion'));
   const barRef = useRef<HTMLDivElement>(null);
   const go = (k: Part) => { setPart(k); barRef.current?.scrollIntoView({ block: 'start' }); };
+  useEffect(() => { if (focus) setPart('checks'); }, [focus]);
   const next = PARTS[PARTS.findIndex((x) => x.key === part) + 1];
 
   // Seuil du dossier : un pourcentage du CA, le même pour tous les mois et tous les écrans (choix n° 5 du 8 déc. 2026).
@@ -157,6 +160,7 @@ export function AuditDeep({ data, period, prevMonths, activity, currency, foreca
           {suggestion.reasons.length > 0
             ? <ul className="mt-1 text-xs text-muted-foreground list-disc pl-4 space-y-0.5">{suggestion.reasons.slice(0, 5).map((r, i) => <li key={i}>{r}</li>)}</ul>
             : <p className="mt-1 text-xs text-muted-foreground">{OPINION_HINTS.sans_reserve}</p>}
+          {suggestion.scope && <p className="mt-1 text-xs text-warn">{suggestion.scope}</p>}
           <p className="mt-2 text-[11px] text-muted-foreground">Vérification interne : l'audit ne bloque pas l'envoi du rapport au client.</p>
         </div>
         <div className="min-w-0">
@@ -261,12 +265,13 @@ export function AuditDeep({ data, period, prevMonths, activity, currency, foreca
       {/* Revue analytique, recoupements */}
       {part === 'ratios' && <RatiosView lines={file.analytics} saved={(id) => noteOf(review?.analytics?.[id], file.analytics.find((a) => a.id === id)?.value)} period={period} notes={notes} setNotes={setNotes} busy={busy} onSave={save} />}
       {part === 'checks' && <ChecksView checks={file.checks} saved={(id) => noteOf(checkNote(review, id), file.checks.find((c) => c.id === id)?.gap)} notes={notes} setNotes={setNotes} busy={busy} onSave={save} onOpenRow={onOpenRow}
-        hasFile={(name) => !!fileId(name)} onOpenFile={openFile} />}
+        hasFile={(name) => !!fileId(name)} onOpenFile={openFile} focus={focus} />}
       <SourceDocViewer open={!!doc} onOpenChange={(o) => !o && setDoc(null)} refs={doc ? [{ ...doc, role: 'retenu' }] : []} index={0} title={doc?.file} />
 
       {/* Conclusion */}
       {part === 'opinion' && <Block icon={<Gavel className="w-4 h-4" />} title="Conclusion de l'audit"
         hint="L'avis est proposé d'après les points encore ouverts ; tu l'arrêtes, avec un commentaire si besoin. Il est gardé avec le mois.">
+        {suggestion.scope && <p className="mb-3 text-xs text-warn">{suggestion.scope} Dis-le dans ton commentaire si l'avis en dépend.</p>}
         <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
           {(Object.keys(OPINION_LABELS) as Opinion[]).map((o) => (
             <button key={o} type="button" onClick={() => setOpinion(o)}
@@ -559,6 +564,14 @@ function Origin({ c, onOpenRow, hasFile, onOpenFile }: { c: CrossCheck; onOpenRo
           : <span key={i} className="break-all">{sourceLabel(s)}</span>).reduce<React.ReactNode[]>((acc, x, i) => (i ? [...acc, <span key={`s${i}`} className="text-muted-foreground/50">·</span>, x] : [x]), [])}
         {c.nature === 'croise' && sources.length === 1 && <span>(seule source retrouvée ce mois pour ce contrôle)</span>}
       </div>
+      {c.ai_read?.length ? (
+        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-warn">
+          <span>Repère lu par l'IA, à confirmer :</span>
+          {c.ai_read.map((f) => hasFile(f)
+            ? <button key={f} type="button" onClick={() => onOpenFile(f)} title="Ouvrir la pièce" className={`${link} text-left break-all`}><FileText className="w-3 h-3 shrink-0" />{f}</button>
+            : <span key={f} className="break-all">{f}</span>)}
+        </div>
+      ) : null}
       {rows.length > 0 && (
         <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
           <span className="text-foreground">{rows.length > 1 ? 'Chiffres en jeu' : 'Chiffre en jeu'} :</span>
@@ -569,14 +582,24 @@ function Origin({ c, onOpenRow, hasFile, onOpenFile }: { c: CrossCheck; onOpenRo
   );
 }
 
-function ChecksView({ checks, saved, notes, setNotes, busy, onSave, onOpenRow, hasFile, onOpenFile }: {
+function ChecksView({ checks, saved, notes, setNotes, busy, onSave, onOpenRow, hasFile, onOpenFile, focus }: {
   checks: CrossCheck[]; saved: (id: string) => SavedNote; notes: Record<string, string>;
   setNotes: React.Dispatch<React.SetStateAction<Record<string, string>>>; busy?: boolean; onSave: (patch: AuditPatch) => Promise<void> | void;
   onOpenRow: (id: string, file?: string) => void; hasFile: (name: string) => boolean; onOpenFile: (name: string) => void;
+  focus?: { id: string; at: number } | null;
 }) {
   const gaps = checks.filter((c) => c.status === 'material' || c.status === 'minor');
   const [show, setShow] = useState<'gap' | 'all'>(gaps.length ? 'gap' : 'all');
   const [opened, setOpened] = useState<Set<string>>(new Set());
+  // Venu du Contrôle qualité (« Expliquer ») : le recoupement est montré, ouvert, au centre de l'écran.
+  useEffect(() => {
+    if (!focus) return;
+    if (!gaps.some((c) => c.id === focus.id)) setShow('all');
+    setOpened((s) => new Set(s).add(focus.id));
+    const t = window.setTimeout(() => document.getElementById(`check-${focus.id}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 60);
+    return () => window.clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focus]);
   const [allOpen, setAllOpen] = useState(false);
   const rank: Record<CheckStatus, number> = { material: 0, minor: 1, na: 2, ok: 3 };
   const list = (show === 'gap' ? gaps : checks).slice().sort((a, b) => rank[a.status] - rank[b.status]);
@@ -632,7 +655,7 @@ function ChecksView({ checks, saved, notes, setNotes, busy, onSave, onOpenRow, h
               {g.items.map((c) => {
                 const fold = c.status === 'ok', isOpen = !fold || allOpen || opened.has(c.id);
                 return (
-                  <li key={c.id} className={`px-3 py-1.5 ${c.status === 'material' ? 'bg-bad/[0.03]' : c.status === 'minor' ? 'bg-warn/[0.03]' : ''}`}>
+                  <li key={c.id} id={`check-${c.id}`} className={`px-3 py-1.5 ${c.status === 'material' ? 'bg-bad/[0.03]' : c.status === 'minor' ? 'bg-warn/[0.03]' : ''} ${focus?.id === c.id ? 'ring-2 ring-primary/30 ring-inset' : ''}`}>
                     <div className={`${CHECK_GRID} items-baseline`}>
                       <span><span className={`text-xs px-1.5 py-0.5 rounded border whitespace-nowrap ${CHECK[c.status].cls}`}>{checkLabel(c)}</span></span>
                       {fold
