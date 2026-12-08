@@ -11,7 +11,7 @@ import type { BankMove, StatementFacts } from "./parsers.ts";
 import type { PieceFacts } from "./pieceFacts.ts";
 import { debitNature } from "./chargesAudit.ts";
 import { labelWords, supplierKey } from "./purchasesAudit.ts";
-import { carryFor, dayText, detailText, gapFields, pctText, plain, sum2, type AuditCarry, type NotCovered, type Thresholds } from "./auditPlan.ts";
+import { agrees, carryFor, dayText, detailText, gapFields, pctText, plain, sum2, type AuditCarry, type NotCovered, type Thresholds } from "./auditPlan.ts";
 
 type V = Record<string, number | undefined>;
 export type CashAuditInput = {
@@ -64,7 +64,19 @@ export function cashAudit(inp: CashAuditInput): { controls: Control[]; notCovere
   // 1) Relevés : soldes et continuité.
   const sts = (inp.statements ?? []).filter((s) => s.end != null || s.start != null);
   if (!sts.length) {
-    if (inp.hasBank) miss("Relevés : solde de début + mouvements = solde de fin, continuité d'un mois sur l'autre", "un relevé bancaire qui porte les soldes (seuls les mouvements sont connus)");
+    if (inp.hasBank) {
+      miss("Relevés : solde de début + mouvements = solde de fin, continuité d'un mois sur l'autre", "un relevé bancaire qui porte les soldes (seuls les mouvements sont connus)");
+      // Sans soldes sur les relevés, la trésorerie retenue (déclarée, ou lue ailleurs) se recoupe au moins avec les
+      // mouvements du mois. C'était l'ancien contrôle « Trésorerie vs flux bancaire » : il vit désormais ici (C34).
+      if (typeof v.cash_end === "number" && typeof v.cash_start === "number") {
+        const net = sum2(moves.map((m) => m.amount)), variation = sum2([v.cash_end, -v.cash_start]), d = sum2([variation, -net]);
+        const ok = agrees(variation, net, 0.005, t);
+        emit("cash", "Trésorerie vs flux bancaire", ["exactitude", "exhaustivite"],
+          [`Variation de la trésorerie retenue ${money(variation)} (fin − début)${ok ? ` = mouvements du mois sur les relevés (${money(net)})` : ""}`],
+          ok ? [] : [`Mouvements du mois sur les relevés ${money(net)} (${signed(-d)})`],
+          ok ? [] : ["Un compte manque aux relevés (terminal de paiement, plateformes de livraison, caisse espèces) ou un compte des relevés n'est pas dans la trésorerie retenue."], d);
+      }
+    }
     else if (typeof v.cash_end === "number") miss("Relevés : solde de début + mouvements = solde de fin, continuité d'un mois sur l'autre", "les relevés bancaires du mois");
   } else {
     const total = sum2(sts.map((s) => s.end ?? 0));

@@ -227,7 +227,19 @@ export function purchasesAudit(inp: PurchasesAuditInput): { controls: Control[];
     return k == null && b == null ? null : { k, b };
   };
   const cur = rate(v), was = rate(inp.prev);
-  if (!cur) { if (typeof v.food_cost === "number") miss("Coût matières par famille (cuisine, boissons)", "les ventes et les matières séparées entre nourriture et boissons (rapport de caisse par famille, inventaire par famille)"); }
+  if (!cur) {
+    if (typeof v.food_cost === "number") {
+      miss("Coût matières par famille (cuisine, boissons)", "les ventes et les matières séparées entre nourriture et boissons (rapport de caisse par famille, inventaire par famille)");
+      // Sans le partage nourriture / boissons, le coût matières global face au CA : l'ancien contrôle « Matières vs CA »,
+      // désormais dans le cycle (C34). Bornes larges du métier, boissons comprises.
+      if (typeof v.ca === "number" && v.ca > 0) {
+        const x = v.food_cost / v.ca, issues: string[] = [], actions: string[] = [];
+        if (x < 0.15 || x > 0.5) { issues.push(`Matières à ${pctText(x)} du CA : hors des bornes plausibles du métier (15 à 50 %)`);
+          actions.push(x > 0.5 ? "Ratio très élevé : achat groupé pour plusieurs mois, stock constitué, facture en double, ou CA incomplet ?" : "Ratio très bas : des factures fournisseurs manquent probablement, ou des achats sont classés ailleurs."); }
+        emit("cost_family", "Coût matières sur le CA", ["classement"], [`Matières ${money(v.food_cost)} pour ${money(v.ca)} de CA (${pctText(x)})`], issues, actions);
+      }
+    }
+  }
   else {
     const parts: string[] = [], issues: string[] = [], actions: string[] = [];
     const one = (label: string, x: number | null, p: number | null | undefined, lo: number, hi: number, usual: string) => {

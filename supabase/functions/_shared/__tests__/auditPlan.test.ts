@@ -20,7 +20,7 @@ describe("contrôles rangés par cycle", () => {
 
   it("tous les contrôles d'un mois de restaurant ont un cycle", () => {
     const cs = tagControls(runControls({ ca: 1_000_000, food_cost: 300_000 }, null, [], "HKD", { activity: "restaurant" }));
-    expect(cs.length).toBeGreaterThan(5);
+    expect(cs.length).toBeGreaterThanOrEqual(2);
     expect(cs.filter((c) => !c.cycle)).toEqual([]);
   });
 

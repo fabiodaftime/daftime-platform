@@ -220,48 +220,8 @@ export function isDecided(row: { confidence?: string | null; source?: string | n
   return row.confidence === "manual" && /^correction du conseiller/.test(String(row.source ?? ""));
 }
 
-/** Variation d'un poste par rapport au mois précédent, jugée inhabituelle. */
-export interface Drift {
-  id: string; label: string; unit?: string; cur: number | null; prev: number; delta: number | null; pct: number | null;
-  gone?: boolean;
-  /** Écart à lire en montant : le mois précédent était trop proche de zéro pour un pourcentage. */
-  abs?: boolean;
-}
-const NON_MONEY_UNITS = new Set(["%", "x", "u", "nb", "ratio", "pts", "j", "jours", "mois", "q", "score", "h", "couverts", "places"]);
-/** Les postes qui bougent nettement d'un mois sur l'autre (Contrôle qualité) : ±40 % et un écart qui compte (montants :
- * 500 et 2 % du CA du mois ; pourcentages : 10 points), signe inversé, ou poste lu le mois précédent et absent ce mois.
- * Un montant dont le mois précédent est proche de zéro (sous ce seuil, ex. variation de trésorerie de −1 718 sur un CA
- * de 1,46 M) n'a pas de pourcentage qui veuille dire quelque chose : on garde l'écart en montant (pct null), signalé
- * s'il dépasse 5 % du CA (au moins 5 000). Les plus fortes variations d'abord. */
-export function monthDrift(
-  cur: { id: string; label: string; unit?: string; value: unknown; derived?: boolean }[],
-  prev: { id: string; value: unknown }[],
-  opts: { ca?: number | null } = {},
-): Drift[] {
-  const pv = new Map(prev.filter((r) => typeof r.value === "number" && isFinite(r.value as number)).map((r) => [r.id, r.value as number]));
-  const floor = Math.max(500, Math.abs(opts.ca ?? 0) * 0.02);
-  const out: Drift[] = [];
-  for (const r of cur) {
-    const b = pv.get(r.id); if (b == null) continue;
-    const a = typeof r.value === "number" && isFinite(r.value) ? r.value : null;
-    const unit = (r.unit ?? "").trim();
-    if (a == null) { if (!r.derived && Math.abs(b) > 0) out.push({ id: r.id, label: r.label, unit, cur: null, prev: b, delta: null, pct: null, gone: true }); continue; }
-    const delta = a - b;
-    if (unit === "%" || unit === "pts") { if (Math.abs(delta) >= 10) out.push({ id: r.id, label: r.label, unit, cur: a, prev: b, delta, pct: null }); continue; }
-    const money = !NON_MONEY_UNITS.has(unit);
-    if (money && Math.abs(b) < floor) {
-      if (Math.abs(delta) >= Math.max(5000, Math.abs(opts.ca ?? 0) * 0.05)) out.push({ id: r.id, label: r.label, unit, cur: a, prev: b, delta, pct: null, abs: true });
-      continue;
-    }
-    if (b === 0) continue;
-    const pct = (delta / Math.abs(b)) * 100;
-    const material = money ? Math.abs(delta) >= floor : Math.abs(delta) >= 1;
-    if (material && (Math.abs(pct) >= 40 || (Math.sign(a) !== Math.sign(b) && a !== 0))) out.push({ id: r.id, label: r.label, unit, cur: a, prev: b, delta, pct });
-  }
-  // Écart en montant (base proche de zéro) : classé comme une variation de 100 % par seuil franchi, plafonné.
-  const weight = (d: Drift) => (d.gone ? 1e9 : d.pct != null ? Math.abs(d.pct) : d.abs ? Math.min(500, (Math.abs(d.delta ?? 0) / floor) * 20) : Math.abs(d.delta ?? 0) * 4);
-  return out.sort((x, y) => weight(y) - weight(x));
-}
+// Variations d'un mois sur l'autre : le détecteur unique (variations.ts), repris ici pour le Contrôle qualité.
+export { monthDrift, type Drift } from "./variations.ts";
 
 const FN_WORDS: Record<string, string> = {
   coalesce: "le premier disponible parmi", present: "présent", min: "le plus petit de", max: "le plus grand de",

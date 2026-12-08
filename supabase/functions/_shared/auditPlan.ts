@@ -210,6 +210,7 @@ export const CONTROL_ORIGIN: Record<string, { nature: CheckNature; kinds: string
   sales_cash: { nature: "croise", kinds: ["pos", "bank"], rows: ["ca"] },
   sales_delivery: { nature: "croise", kinds: ["pos", "delivery", "bank"], rows: ["delivery_sales", "delivery_fees"] },
   sales_reductions: { nature: "historique", kinds: ["pos"], rows: ["discounts", "comps"] },
+  pos_tickets: { nature: "interne", kinds: ["pos"], rows: ["ca"] },
   psp_payouts: { nature: "croise", kinds: ["psp", "bank"], rows: ["payment_fees"] },
   returns: { nature: "historique", kinds: [], rows: ["refunds", "gross_sales"] },
   orders_3pl: { nature: "croise", kinds: [], rows: ["orders", "shipping_cost"] },

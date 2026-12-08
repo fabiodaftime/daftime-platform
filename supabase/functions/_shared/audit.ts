@@ -22,6 +22,7 @@ export { isWeakProof, proofOf, type Proof, type Row } from "./proof.ts";
 import { DEFAULT_MATERIALITY_PCT, materialityOfRows, type Materiality } from "./materiality.ts";
 export type { Materiality } from "./materiality.ts";
 import type { Control } from "./controls.ts";
+import { monthDrift, UNIT_KPIS } from "./variations.ts";
 import { checkNote, conclusionOf, gradeControls, isSoft, monthControls, type Grade, type Graded } from "./verdict.ts";
 
 export type Level = "ok" | "warn" | "ko" | "na";
@@ -279,7 +280,7 @@ const FORECAST_RATIOS: Record<string, [string[], string]> = {
   food_cost_rate: [["food_cost"], "ca"], payroll_rate: [["payroll"], "ca"], rent_rate: [["rent"], "ca"],
   prime_cost_rate: [["food_cost", "payroll"], "ca"], cogs_rate: [["cogs"], "ca"],
 };
-const UNIT_KPIS = new Set(["ticket_moyen", "food_cost_per_cover", "payroll_per_cover", "ca_par_heure", "seat_turnover", "covers_per_day", "revpash", "aov"]);
+// Indicateurs par unité (ticket moyen, coût par couvert…) : liste commune au détecteur des variations (variations.ts).
 
 // ---------------------------------------------------------------------------------------------------------------
 // Entrée principale
@@ -353,7 +354,11 @@ export function runAudit(inp: AuditInput): AuditFile {
     };
   });
 
-  // --- Revue analytique : ratios avec un repère secteur, ratios en %, et indicateurs unitaires.
+  // --- Revue analytique : ratios avec un repère secteur, ratios en %, et indicateurs unitaires. La variation face aux
+  // mois précédents vient du détecteur unique (variations.ts, C34) : même base, mêmes seuils que le Contrôle qualité
+  // et le contrôle « Mois vs mois précédent ».
+  const drifted = new Map(monthDrift(rows.map((r) => ({ id: r.id, label: r.label, unit: r.unit, value: r.value, derived: r.derived })),
+    inp.prev.slice(0, 3).map((p) => p.rows), { threshold: m.overall > 0 ? m.overall : null, ca: v("ca") }).map((d) => [d.id, d]));
   const analytics: AnalyticLine[] = [];
   for (const r of rows) {
     const value = num(r.value);
@@ -374,7 +379,7 @@ export function runAudit(inp: AuditInput): AuditFile {
     const verdict = assess(r.id, value, activity, inp.benchOverrides);
     const why: string[] = [];
     if (verdict && verdict.level !== "good") why.push(`${verdict.level === "bad" ? "Hors repère du secteur" : "En limite du repère du secteur"} (${bench?.ref || "repère"})`);
-    if (gap != null && (pts ? Math.abs(gap) >= 3 : Math.abs(gap) >= 15))
+    if (gap != null && drifted.has(r.id))
       why.push(`${gap > 0 ? "+" : "−"}${nf(Math.abs(gap), 1)} ${pts ? "pts" : "%"} vs ${pastAvg(past.length)}`);
     if (forecast != null && Math.abs(value - forecast) >= 3) why.push(`${value > forecast ? "+" : "−"}${nf(Math.abs(value - forecast), 1)} pts vs le prévisionnel`);
     analytics.push({ id: r.id, label: r.label, value, unit: r.unit, avg3, gap, gapUnit: pts ? "pts" : "%", forecast,

@@ -55,7 +55,8 @@ describe("relevé « retraits / dépôts / solde »", () => {
     expect(a.values.cash_end! + b.values.cash_end! - (a.values.cash_start! + b.values.cash_start!)).toBe(-68000);
     expect(b.aux!.inflow).toBe(0); // virement depuis le compte courant : pas un encaissement
     const v = { cash_start: 655000, cash_end: 587000, ca: 12000 };
-    const cash = runControls(v, null, [a, b], "HKD", { activity: "restaurant" }).find((c) => c.id === "cash")!;
+    // Hors restauration (la restauration le fait dans le cycle trésorerie, cashAudit) : trésorerie face au flux du relevé.
+    const cash = runControls(v, null, [a, b], "HKD").find((c) => c.id === "cash")!;
     expect(cash.status).toBe("ok");
   });
 

@@ -202,13 +202,20 @@ describe("cycle achats : jeu avec erreurs volontaires", () => {
 });
 
 describe("cycle achats : pièces manquantes, jamais bloquant", () => {
-  it("sans aucune pièce en tableau : aucun contrôle, les tests sont listés avec la pièce qui manque", () => {
+  it("sans aucune pièce en tableau : seul le coût matières global tourne, les tests sont listés avec la pièce qui manque", () => {
     const r = purchasesAudit({ v: { ca: 400000, food_cost: 100000 }, period: PERIOD, pieces: [], moves: [], hasBank: false, money });
-    expect(r.controls).toEqual([]);
+    // Sans partage nourriture / boissons : le coût matières global sur le CA (l'ancien « Matières vs CA », C34).
+    expect(r.controls.map((c) => [c.id, c.status, c.label])).toEqual([["cost_family", "ok", "Coût matières sur le CA"]]);
     expect(r.notCovered.map((n) => n.test)).toEqual(["Grand livre d'achats : additions, factures en double, factures d'un autre mois",
       "Inventaire : chaque ligne recalculée, total, coûts unitaires", "Coût matières par famille (cuisine, boissons)"]);
     expect(r.notCovered.every((n) => n.cycle === "achats")).toBe(true);
     expect(r.carry).toEqual({});
+  });
+  it("coût matières global anormalement bas : écart avec la piste des factures manquantes", () => {
+    const r = purchasesAudit({ v: { ca: 400000, food_cost: 40000 }, period: PERIOD, pieces: [], moves: [], hasBank: false, money });
+    expect(ctl(r, "cost_family")).toMatchObject({ status: "ecart" });
+    expect(ctl(r, "cost_family").action).toMatch(/factures fournisseurs manquent/);
+    expect(purchasesAudit({ v: { food_cost: 40000 }, period: PERIOD, pieces: [], moves: [], hasBank: false, money }).controls).toEqual([]); // sans CA : rien
   });
   it("sans relevé bancaire : les dettes sont suivies, la banque est listée non couverte", () => {
     const r = run(world(), { moves: [], hasBank: false });

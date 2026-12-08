@@ -29,15 +29,13 @@ describe("contrôles croisés", () => {
     expect(c2.vat.status).toBe("ecart");
     expect(c2.vat.action).toMatch(/DGFIP/);
   });
-  it("pub doublée vs M-1 = poste qui bouge de plus de 40 %", () => {
-    expect(c.history.status).toBe("ecart");
-    expect(c.history.detail).toMatch(/pub \+100 %/);
+  it("les variations d'un mois sur l'autre ne sont plus ici : détecteur unique, rangé par les recoupements (C34)", () => {
+    expect(c.history).toBeUndefined();
   });
   it("sans relevé : non contrôlable avec la pièce à fournir", () => {
     const n = byId(runControls({ ca: 1 }, null, [], "EUR"));
     expect(n.cash).toMatchObject({ status: "non_controlable" });
     expect(n.cash_in.action).toMatch(/Total sales over time/);
-    expect(n.history.action).toMatch(/Tous les mois/);
   });
 });
 
