@@ -1,0 +1,83 @@
+{
+ "pavillon_demo": {
+  "2026-08-01": {
+   "octets": 121977,
+   "graphiques": 12,
+   "empreinte": "d63ce18b6a53defe9c0d810d447e6a34"
+  },
+  "2026-09-01": {
+   "octets": 137285,
+   "graphiques": 21,
+   "empreinte": "79c70ffdc918ea6381f5dbfdd4840a00"
+  },
+  "2026-10-01": {
+   "octets": 141828,
+   "graphiques": 64,
+   "empreinte": "7c025776d6d6d529132f9cbedae2701c"
+  },
+  "2026-11-01": {
+   "octets": 145670,
+   "graphiques": 64,
+   "empreinte": "539c1e7686001fd382000dadc3eeb111"
+  }
+ },
+ "dar_zefira": {
+  "2026-10-01": {
+   "octets": 100350,
+   "graphiques": 8,
+   "empreinte": "2bf8f0af73fbd2bb14b0612e82aefb48"
+  }
+ },
+ "tous_les_blocs": {
+  "rapport": {
+   "octets": 147282,
+   "graphiques": 65,
+   "empreinte": "75eeb4c81a2e233763a0a42433a89c57"
+  },
+  "rapport_marque": {
+   "octets": 147545,
+   "graphiques": 65,
+   "empreinte": "32d990a7c754dd03ce03cf744564ab22"
+  },
+  "rapport_euros": {
+   "octets": 146692,
+   "graphiques": 65,
+   "empreinte": "9e6b4cf076d7a8ce754a6e703a648590"
+  },
+  "ambiance_aurora": {
+   "octets": 141523,
+   "graphiques": 65,
+   "empreinte": "0452b722b8b2368dc37391f0d24c9186"
+  },
+  "ambiance_ocean": {
+   "octets": 141447,
+   "graphiques": 65,
+   "empreinte": "78a55274445e3e852e97af0078b30d45"
+  },
+  "ambiance_noir": {
+   "octets": 141262,
+   "graphiques": 65,
+   "empreinte": "b4a0ba342fef0e752d11fc80bdfdc78e"
+  },
+  "ambiance_royal": {
+   "octets": 139102,
+   "graphiques": 65,
+   "empreinte": "4a0584e6dc9f6a5ab4f5e4a066930e4f"
+  },
+  "ambiance_pastel": {
+   "octets": 139599,
+   "graphiques": 65,
+   "empreinte": "4b33497b7a5b6027c7f52ef54c63f13c"
+  },
+  "ambiance_editorial": {
+   "octets": 138519,
+   "graphiques": 65,
+   "empreinte": "4d455451b043de229b619d6b7a1cba3a"
+  },
+  "ambiance_glass": {
+   "octets": 141339,
+   "graphiques": 65,
+   "empreinte": "6ac0a64ad636395087505c9938af2fdc"
+  }
+ }
+}
