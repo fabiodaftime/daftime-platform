@@ -196,7 +196,7 @@ describe("cycle achats : jeu avec erreurs volontaires", () => {
   it("un coût cuisine hors des repères, un coût boissons qui bouge de plus de 3 points", () => {
     const c = ctl(run(world(), { v: { ...V, food_cost: 140000 }, prev: { food_cost: 100000, beverage_cost: 36000, food_sales: 215000, beverage_sales: 118000 } }), "cost_family");
     expect(c.status).toBe("ecart");
-    expect(c.detail).toContain("Cuisine à 49,1 % : hors des repères du métier (25 à 38 %)");
+    expect(c.detail).toContain("Cuisine à 49,1 % : hors des bornes plausibles du métier (20 à 42 % ; repère cuisine 28-32 %)"); // bornes et repère : benchmarks.ts (C35)
     expect(c.detail).toContain("Boissons baisse de 3,8 points en un mois");
   });
 });

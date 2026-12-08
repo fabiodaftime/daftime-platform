@@ -16,6 +16,7 @@ import type { DocKind } from "./docKinds.ts";
 import type { FileExtract } from "./reconcile.ts";
 import { convert } from "./fx.ts";
 import { labelWords, ledgerRows, supplierKey } from "./purchasesAudit.ts";
+import { FLOOR, roundingTol } from "./materiality.ts"; // arrondi : une unité de la devise du dossier (C35)
 import { carryFor, dayText, detailText, gapFields, pctText, plain, sum2, type AuditCarry, type NotCovered, type Thresholds } from "./auditPlan.ts";
 
 // Composantes d'un avis de loyer (souvent un PDF) : repères lus par l'IA en plus des postes (identifiants « _… »),
@@ -97,7 +98,7 @@ export function chargesAudit(inp: ChargesAuditInput): { controls: Control[]; not
       detail: detailText(parts, issues, notes),
       ...(actions.length ? { action: [...new Set(actions)].join(" ") } : {}), ...gapFields(issues, gap) });
   // Un loyer ou une facture se paie au montant exact : l'égalité se juge à l'arrondi près, l'écart négligeable au seuil.
-  const exact = (a: number, b: number) => Math.abs(a - b) <= Math.max(1, Math.abs(b) * 0.0005);
+  const exact = (a: number, b: number) => Math.abs(a - b) <= roundingTol(b, 0.0005);
   const trivial = (b: number) => t?.trivial ?? Math.abs(b) * 0.002;
   const debits = inp.moves.filter((m) => m[1] < 0 && inMonth(m[0])).map((m) => ({ date: m[0], amount: -m[1], label: plain(m[2]), words: labelWords(m[2]), raw: m[2] }));
   const ca = num(v.ca) && v.ca > 0 ? v.ca : null;
@@ -112,7 +113,7 @@ export function chargesAudit(inp: ChargesAuditInput): { controls: Control[]; not
     if (comps.length >= 2) {
       tested = true;
       const s = sum2(comps.map((c) => c[1]));
-      if (Math.abs(s - rent) <= Math.max(1, rent * 0.001)) parts.push(`l'avis se décompose en ${comps.map(([l, x]) => `${l} ${money(x)}`).join(", ")}`);
+      if (Math.abs(s - rent) <= roundingTol(rent, 0.001)) parts.push(`l'avis se décompose en ${comps.map(([l, x]) => `${l} ${money(x)}`).join(", ")}`);
       else { gap += rent - s; issues.push(`Les composantes de l'avis (${comps.map(([l, x]) => `${l} ${money(x)}`).join(", ")}) font ${money(s)} pour ${money(rent)} retenus (${signed(rent - s)})`);
         actions.push(rent < s ? "Le loyer retenu oublie une composante de l'avis (charges locatives, taxes refacturées) : corrige-le dans Données, vue Vérifier." : "Le loyer retenu dépasse l'avis : fais préciser ce qui s'ajoute (régularisation de charges, rappel, autre local)."); }
       if (rp?.variable && ca) notes.push(`La part variable (${money(rp.variable)}) représente ${pctText(rp.variable / ca)} du CA : à rapprocher de la clause du bail`);
@@ -121,8 +122,8 @@ export function chargesAudit(inp: ChargesAuditInput): { controls: Control[]; not
     if (inp.rentFromDossier) { parts.push("repris du loyer connu au dossier, faute d'avis ce mois-ci"); miss("Avis de loyer du mois rapproché du loyer connu au dossier", "l'avis de loyer du mois"); }
     else if (num(known) && known > 0) {
       tested = true;
-      if (Math.abs(rent - known) <= Math.max(1, known * 0.005)) parts.push("c'est le loyer connu au dossier");
-      else if (rp?.base && Math.abs(rp.base - known) <= Math.max(1, known * 0.005)) parts.push(`le dossier connaît le loyer de base (${money(known)})`);
+      if (Math.abs(rent - known) <= roundingTol(known, 0.005)) parts.push("c'est le loyer connu au dossier");
+      else if (rp?.base && Math.abs(rp.base - known) <= roundingTol(known, 0.005)) parts.push(`le dossier connaît le loyer de base (${money(known)})`);
       else { gap += rent - known; issues.push(`Loyer retenu ${money(rent)}, loyer connu au dossier ${money(known)} (${signed(rent - known)})`);
         actions.push("Révision de loyer, régularisation ou avis incomplet : fais confirmer, puis mets à jour le loyer dans les paramètres de l'établissement."); }
     }
@@ -235,10 +236,10 @@ export function chargesAudit(inp: ChargesAuditInput): { controls: Control[]; not
     let gap = 0;
     if (assets.length) {
       parts.push(`${assets.length} immobilisation${assets.length > 1 ? "s" : ""} du mois, ${money(sum2(assets.map((a) => a.amount)))} (${cut(assets.map((a) => `${(a.label ?? a.supplier).split(/[(,]/)[0].trim()}, ${a.supplier}`), 2)}), tenue${assets.length > 1 ? "s" : ""} hors des charges du mois`);
-      const twice = assets.filter((a) => rows.some((r) => r.key === supplierKey(a.supplier) && Math.abs(r.amount - a.amount) < 1));
+      const twice = assets.filter((a) => rows.some((r) => r.key === supplierKey(a.supplier) && Math.abs(r.amount - a.amount) < FLOOR));
       if (twice.length) { gap += sum2(twice.map((a) => a.amount)); issues.push(`Immobilisation aussi passée en charges au grand livre : ${cut(twice.map((a) => `${a.supplier} (${money(a.amount)})`))}`); actions.push("Retire la ligne du grand livre des charges : l'équipement ne se compte qu'une fois, en immobilisation."); }
       if (inp.hasBank) {
-        const paid = assets.filter((a) => { const k = supplierKey(a.supplier); return debits.some((d) => (k && d.words.includes(` ${k} `) && Math.abs(d.amount - a.amount) <= Math.max(1, a.amount * 0.02)) || (exact(d.amount, a.amount) && Math.abs(Date.parse(d.date) - Date.parse(a.paidOn ?? a.date)) <= 5 * 86400000)); });
+        const paid = assets.filter((a) => { const k = supplierKey(a.supplier); return debits.some((d) => (k && d.words.includes(` ${k} `) && Math.abs(d.amount - a.amount) <= roundingTol(a.amount, 0.02)) || (exact(d.amount, a.amount) && Math.abs(Date.parse(d.date) - Date.parse(a.paidOn ?? a.date)) <= 5 * 86400000)); });
         if (paid.length === assets.length) parts.push(assets.length > 1 ? "toutes payées en banque" : "payée en banque");
         else notes.push(`${assets.length - paid.length} immobilisation${assets.length - paid.length > 1 ? "s" : ""} non retrouvée${assets.length - paid.length > 1 ? "s" : ""} en banque ce mois-ci : crédit fournisseur, financement ou autre compte`);
       }

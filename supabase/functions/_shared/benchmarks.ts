@@ -55,6 +55,20 @@ const RESTO: Record<string, B> = {
   safety_margin:      { dir: "high", good: 20, warn: 10, ref: "vs ton point mort" },
 };
 
+// BORNES PLAUSIBLES du métier — pas des repères de jugement : un ratio en dehors signale d'abord un chiffre mal lu ou
+// incomplet (facture en double, CA partiel, achats classés ailleurs). Lues par les contrôles et les cycles d'audit ;
+// le repère de jugement, lui, reste dans RESTO ci-dessus (un seul endroit chacun : audit de production C35).
+export const PLAUSIBLE: Record<string, { lo: number; hi: number }> = {
+  food_cost_rate:     { lo: 15, hi: 50 }, // matières sur le CA, cuisine et boissons ensemble
+  kitchen_cost_rate:  { lo: 20, hi: 42 }, // matières cuisine sur les ventes cuisine
+  beverage_cost_rate: { lo: 12, hi: 38 }, // matières boissons sur les ventes boissons
+  payroll_rate:       { lo: 15, hi: 50 }, // personnel sur le CA
+};
+/** Saut du ticket moyen d'un mois à l'autre au-delà duquel les couverts ou le CA sont probablement mal lus (en %). */
+export const TICKET_JUMP_PCT = 25;
+/** « 15 à 50 % » : les bornes plausibles d'un ratio, en clair. */
+export const plausibleText = (id: string): string => { const b = PLAUSIBLE[id]; return b ? `${b.lo} à ${b.hi} %` : ""; };
+
 const TABLES: Record<string, Record<string, B>> = { ecommerce: ECOM, ecommerce_marketplace: ECOM, restaurant: RESTO, restauration: RESTO, default: DEFAULT };
 
 const VERB: Record<"high" | "low", Record<Verdict["level"], string>> = {

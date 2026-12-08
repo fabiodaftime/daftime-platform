@@ -9,8 +9,9 @@ import { isNotMonthlyCost, type PnlAccount } from "./accountingPnl.ts";
 import { materialsControl, type MaterialMeasures } from "./materialsCross.ts";
 import type { AuditCycle, CheckNature, CheckSource, Gesture } from "./auditPlan.ts";
 import type { AssertionKey, AuditReview } from "./audit.ts";
-import type { Materiality } from "./materiality.ts";
+import { FLOOR, roundingTol, type Materiality } from "./materiality.ts";
 import { gradeControls, scoreOf } from "./verdict.ts";
+import { PLAUSIBLE, TICKET_JUMP_PCT } from "./benchmarks.ts";
 
 export type ControlStatus = "ok" | "ecart" | "non_controlable";
 /** cycle, assertions : rangement dans le programme d'audit (auditPlan.ts). gap : écart en montant, quand le contrôle
@@ -45,7 +46,9 @@ const auxOf = (kept: ParsedExtract[], k: string): number | null => {
   return null;
 };
 
-export function runControls(v: V, prev: V | null, kept: ParsedExtract[], currency = "EUR", extra: { cogsMissing?: number; activity?: string } & CrossOpts = {}): Control[] {
+/** extra.threshold : seuil de signification du mois (materiality.ts) ; les tolérances en montant s'y rapportent,
+ *  jamais un plancher fixe en devise (500 dirhams ne valent pas 500 euros : audit C35). */
+export function runControls(v: V, prev: V | null, kept: ParsedExtract[], currency = "EUR", extra: { cogsMissing?: number; activity?: string; threshold?: number | null } & CrossOpts = {}): Control[] {
   return [...runSectorControls(v, prev, kept, currency, extra), ...crossSourceControls(v, kept, currency, extra)];
 }
 
@@ -143,7 +146,7 @@ export function crossSourceControls(v: V, kept: ParsedExtract[], currency: strin
   return out;
 }
 
-function runSectorControls(v: V, prev: V | null, kept: ParsedExtract[], currency: string, extra: { cogsMissing?: number; activity?: string }): Control[] {
+function runSectorControls(v: V, prev: V | null, kept: ParsedExtract[], currency: string, extra: { cogsMissing?: number; activity?: string; threshold?: number | null }): Control[] {
   if (sectorOf(extra.activity) === "restaurant") return runRestaurantControls(v, prev, currency);
   const eur = (x: number) => new Intl.NumberFormat("fr-FR", { style: "currency", currency, maximumFractionDigits: 0 }).format(x);
   const pct = (x: number) => `${Math.round(x)} %`;
@@ -158,7 +161,8 @@ function runSectorControls(v: V, prev: V | null, kept: ParsedExtract[], currency
   else if (netFlow == null) out.push({ id: "cash", label: "Trésorerie vs flux bancaire", status: "non_controlable", detail: "Pas de relevé bancaire complet du mois.", action: "Dépose le relevé bancaire (export Pennylane ou banque) du mois." });
   else {
     const variation = n("cash_end")! - n("cash_start")!, gap = variation - netFlow;
-    const ok = Math.abs(gap) <= Math.max(500, Math.abs(n("cash_start")!) * 0.01);
+    // Tolérance : le seuil du dossier (décalages de fin de mois, arrondis), ou 1 % de la trésorerie de début si plus.
+    const ok = Math.abs(gap) <= Math.max(extra.threshold ?? 0, roundingTol(n("cash_start")!, 0.01));
     out.push({ id: "cash", label: "Trésorerie vs flux bancaire", status: ok ? "ok" : "ecart",
       detail: `Variation de trésorerie ${eur(variation)} vs flux net du relevé ${eur(netFlow)}${ok ? "." : ` : écart ${eur(gap)}.`}`,
       ...(ok ? {} : { action: "Un compte manque au relevé, ou un compte du relevé n'est pas dans la trésorerie (solde Shopify Payments, PayPal, carte)." }) });
@@ -239,7 +243,7 @@ function runSectorControls(v: V, prev: V | null, kept: ParsedExtract[], currency
 
   // 9) Versements du prestataire Shopify Payments retrouvés sur les relevés.
   const spGross = auxOf(kept, "shopifyPaymentsGross");
-  if (spGross != null && spGross >= 1000) {
+  if (spGross != null && spGross >= Math.max(extra.threshold ?? 0, FLOOR)) { // contrôlé dès que le montant compte au seuil du dossier
     const psp = kept.map((e) => e.aux?.pspInflows as Record<string, { net: number }> | undefined).find(Boolean);
     if (psp) {
       const paid = psp["Shopify Payments"]?.net ?? 0, ok = paid >= spGross * 0.8;
@@ -284,25 +288,26 @@ function runRestaurantControls(v: V, prev: V | null, currency: string): Control[
   const out: Control[] = [];
   const ca = n("ca");
 
-  // 1) Ratio personnel plausible (15 à 50 % du CA).
+  // 1) Ratio personnel plausible (bornes du métier : benchmarks.ts, C35).
   const pay = n("payroll");
   if (pay == null || !ca) out.push({ id: "payroll", label: "Personnel vs CA", status: "non_controlable", detail: "Coût du personnel inconnu.", action: "Dépose le journal de paie ou le récapitulatif des salaires du mois (charges et MPF compris)." });
   else {
-    const r = (pay / ca) * 100, ok = r >= 15 && r <= 50;
+    const pb = PLAUSIBLE.payroll_rate, r = (pay / ca) * 100, ok = r >= pb.lo && r <= pb.hi;
     out.push({ id: "payroll", label: "Personnel vs CA", status: ok ? "ok" : "ecart", detail: `Personnel ${money(pay)} pour ${money(ca)} de CA (${dec1(r)} %).`,
-      ...(ok ? {} : { action: r < 15 ? "Ratio très bas : charges patronales, extras ou une partie de l'équipe manquent probablement." : "Ratio très élevé : prime, solde de tout compte, double paie, ou CA incomplet ?" }) });
+      ...(ok ? {} : { action: r < pb.lo ? "Ratio très bas : charges patronales, extras ou une partie de l'équipe manquent probablement." : "Ratio très élevé : prime, solde de tout compte, double paie, ou CA incomplet ?" }) });
   }
 
   // 2) Ticket moyen cohérent d'un mois à l'autre (un saut signale un nombre de couverts ou un CA mal lu).
   const cov = n("covers");
-  if (cov == null || !ca || cov <= 0) out.push({ id: "ticket", label: "Couverts et ticket moyen", status: "non_controlable", detail: "Nombre de couverts inconnu.", action: "Dépose le rapport de caisse avec le nombre de couverts du mois." });
+  // Couverts inconnus : c'est une pièce qui manque (le rapport de caisse), pas un mois précédent → geste « pièce ».
+  if (cov == null || !ca || cov <= 0) out.push({ id: "ticket", label: "Couverts et ticket moyen", status: "non_controlable", detail: "Nombre de couverts inconnu.", action: "Dépose le rapport de caisse avec le nombre de couverts du mois.", gesture: "piece" });
   else {
     const tk = (ca - (n("delivery_sales") ?? 0)) / cov;
     const pc = pv("covers"), pca = pv("ca");
     const ptk = pc && pc > 0 && pca != null ? (pca - (pv("delivery_sales") ?? 0)) / pc : null;
     if (ptk == null || ptk <= 0) out.push({ id: "ticket", label: "Couverts et ticket moyen", status: "non_controlable", detail: `${Math.round(cov).toLocaleString("fr-FR")} couverts, ticket moyen ${money(tk)} ; pas de mois précédent pour comparer.` });
     else {
-      const d = (tk / ptk - 1) * 100, ok = Math.abs(d) <= 25;
+      const d = (tk / ptk - 1) * 100, ok = Math.abs(d) <= TICKET_JUMP_PCT;
       out.push({ id: "ticket", label: "Couverts et ticket moyen", status: ok ? "ok" : "ecart",
         detail: `Ticket moyen ${money(tk)} vs ${money(ptk)} le mois précédent (${d >= 0 ? "+" : ""}${pct(d)}).`,
         ...(ok ? {} : { action: "Saut du ticket moyen : couverts comptés autrement (tables au lieu de couverts, livraison incluse), changement de carte, ou CA partiel ?" }) });

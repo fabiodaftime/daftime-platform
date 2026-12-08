@@ -15,8 +15,11 @@
 //  - indicateur unitaire (ticket moyen, coût par couvert, panier moyen, multiple) : ±15 % ;
 //  - comptage lu (couverts, commandes, heures) : ±40 %.
 // Un poste lu le mois précédent et absent ce mois est signalé (« plus lu »).
-// Sans seuil du dossier (mois sans CA ni charges), le plancher des montants reste celui d'avant (500 et 2 % du CA ;
-// 5 000 et 5 % du CA près de zéro) : des unités de devise, à convertir par le chantier pays-devise (P7).
+// Sans seuil du dossier (mois sans CA ni charges), le plancher se rapporte au mois lui-même : 2 % du CA, à défaut du
+// plus gros montant lu du mois (5 % près de zéro). Jamais un plancher fixe en devise : 500 dirhams ne valent pas
+// 500 euros (audit de production C35).
+
+import { FLOOR } from "./materiality.ts";
 
 /** Variation d'un poste par rapport aux mois précédents, jugée inhabituelle. */
 export interface Drift {
@@ -48,8 +51,10 @@ export function monthDrift(cur: CurRow[], prev: PrevRow[] | PrevRow[][], opts: {
   if (!months.length) return [];
   const maps = months.map((m) => new Map(m.map((r) => [r.id, numOf(r.value)])));
   const T = opts.threshold && opts.threshold > 0 ? opts.threshold : null;
-  const floor = T ?? Math.max(500, Math.abs(opts.ca ?? 0) * 0.02);
-  const near = T ? T * 5 : Math.max(5000, Math.abs(opts.ca ?? 0) * 0.05);
+  const scale = T ? 0 : Math.abs(opts.ca ?? 0) || Math.max(0, ...cur
+    .filter((r) => !NON_MONEY_UNITS.has((r.unit ?? "").trim()) && !UNIT_KPIS.has(r.id)).map((r) => Math.abs(numOf(r.value) ?? 0)));
+  const floor = T ?? Math.max(FLOOR, scale * 0.02);
+  const near = T ? T * 5 : Math.max(FLOOR, scale * 0.05);
   const out: Drift[] = [];
   for (const r of cur) {
     const past = maps.map((m) => m.get(r.id)).filter((x): x is number => x != null);

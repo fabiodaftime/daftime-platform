@@ -445,7 +445,8 @@ Deno.serve(async (req) => {
 
     const rep = prepareReport({ period: period!, currency: reporting,
       activityConfig: (client as { activity_types?: { config?: unknown } } | null)?.activity_types?.config,
-      activity: activitySlug, sdData, history: hist, objectives, customRatios: (ctxRow?.data as { custom_ratios?: unknown } | null)?.custom_ratios });
+      activity: activitySlug, sdData, history: hist, objectives, customRatios: (ctxRow?.data as { custom_ratios?: unknown } | null)?.custom_ratios,
+      pct: materialityPct((client as { cost_params?: unknown } | null)?.cost_params), benchmarks: clientBench }); // seuil et repères du dossier (C35)
     const { sections, metrics, history, breakdowns, targets, bridgePrev, bridgeAvg, mainBridge, pointFacts, cashForecast, paymentLevers } = rep;
     // FIABILITÉ : montants estimés, déclarés ou sans pièce au-dessus du seuil de travail, signalés au lecteur. Une revue
     // d'audit qui justifie le chiffre lève la marque. Sans rien à signaler, le rapport sort comme avant.

@@ -6,6 +6,8 @@
 // Sources de vérité : docs/Doctrine_Pilotage_Econamy_Daftime.md (e-commerce) et
 // docs/Doctrine_Pilotage_Restauration_Daftime.md (restauration).
 
+import { effectiveBench } from "./benchmarks.ts";
+
 export type Sector = "ecommerce" | "restaurant" | "generic";
 
 export function sectorOf(slug?: string | null): Sector {
@@ -23,8 +25,10 @@ const DOCTRINE_ECOM = `DOCTRINE DAFTIME (prime sur tes habitudes d'analyste) :
 - Double lecture : engagement (« je gagne de l'argent ? ») ET trésorerie (« je tiens ? »).
 - Ton : tutoiement, langage e-commerce ; jargon comptable proscrit (pas de BFR, DSO, DIO, DPO, CCC) ; distingue fait / hypothèse / recommandation.`;
 
+// Repère prime cost : celui de benchmarks.ts (un seul endroit, audit C35).
+const PC = effectiveBench("prime_cost_rate", "restaurant") ?? { good: 60, warn: 65 };
 const DOCTRINE_RESTO = `DOCTRINE DAFTIME — RESTAURATION (prime sur tes habitudes d'analyste) :
-- Cascade au cœur : CA net → marge après matières → marge après personnel → résultat avant loyer → résultat d'exploitation. Matières + personnel = PRIME COST : c'est LE chiffre que le restaurateur pilote (repère : 60 à 65 % du CA au plus).
+- Cascade au cœur : CA net → marge après matières → marge après personnel → résultat avant loyer → résultat d'exploitation. Matières + personnel = PRIME COST : c'est LE chiffre que le restaurateur pilote (repère : ${PC.good} à ${PC.warn} % du CA au plus).
 - Résultat d'abord : une salle pleine ne prouve rien. Le CA et les couverts sont des repères de volume, jamais l'axe de jugement ; toute conclusion part de ce qu'il reste après matières, personnel et loyer.
 - Le remplissage se juge contre le POINT MORT DE L'ÉTABLISSEMENT (couverts par jour à servir pour couvrir les charges fixes, fourni), jamais contre une norme externe.
 - Ordre de raisonnement : (1) le restaurant gagne-t-il de l'argent, et où part le CA ? (2) matières et personnel sont-ils tenus ? (3) le remplissage couvre-t-il les charges fixes ? (4) quoi regarder ce mois-ci ? — jamais le volume avant (1) et (2).

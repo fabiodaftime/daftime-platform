@@ -16,8 +16,16 @@ export const MATERIALITY_PCT_MAX = 5;
 /** Seuil de travail (montant au-dessus duquel un chiffre se vérifie à la main) et écart négligeable, en part du seuil. */
 const PERFORMANCE_SHARE = 0.75;
 const TRIVIAL_SHARE = 0.05;
-/** Un écart d'une unité de devise ou moins ne compte jamais (arrondis). */
+/** Un écart d'une unité de devise ou moins ne compte jamais (arrondis). C'est une tolérance d'ARRONDI (les pièces
+ *  arrondissent au centime, les totaux à l'unité), pas un montant qui pèse : elle vaut pour toutes les devises, et
+ *  tous les tests des cycles la lisent ici (audit de production C35). Ce qui pèse se rapporte au seuil du dossier. */
 export const FLOOR = 1;
+/** Dérive du pont d'écarts assez lourde pour devenir un des 3 points du mois : la moitié du seuil du dossier (0,5 %
+ *  du CA au réglage par défaut). Jamais un plancher fixe en devise (C35). */
+export const pointThreshold = (ca: number | null | undefined, pct: number = DEFAULT_MATERIALITY_PCT): number =>
+  Math.max(FLOOR, (Math.abs(ca ?? 0) * (okPct(pct) ? pct : DEFAULT_MATERIALITY_PCT)) / 100 / 2);
+/** Tolérance d'une comparaison au montant : une part du montant, jamais moins que l'arrondi (FLOOR). */
+export const roundingTol = (amount: number, share = 0): number => Math.max(FLOOR, Math.abs(amount) * share);
 
 export interface Materiality {
   overall: number; performance: number; trivial: number;
