@@ -12,7 +12,7 @@ import type { BankMove } from "./parsers.ts";
 import type { BankFlows } from "./cashAudit.ts";
 import { ENGINE_VARIATIONS } from "./audit.ts";
 import { labelWords, supplierKey } from "./purchasesAudit.ts";
-import { carryFor, cumulGaps, detailText, pctText, sum2, type AuditCarry, type AuditConclusion, type NotCovered, type Thresholds } from "./auditPlan.ts";
+import { carryFor, CYCLE_LABELS, cumulGaps, detailText, pctText, sum2, type AuditCarry, type AuditConclusion, type FailedCycle, type NotCovered, type Thresholds } from "./auditPlan.ts";
 
 type V = Record<string, number | undefined>;
 export type OverallAuditInput = {
@@ -150,7 +150,7 @@ const CHARGE_TESTS: Record<string, { label: string; tests: string[] }> = {
 
 /** Conclusion du mois : les écarts des cycles additionnés face au seuil, les variations à expliquer, ce qui n'a pas pu
  *  être testé et la part des charges appuyée par un test. Un texte pour l'équipe, qui ne bloque rien. */
-export function auditConclusion(controls: Control[], notCovered: NotCovered[], v: V, t: Thresholds | null | undefined, money: (x: number) => string): AuditConclusion {
+export function auditConclusion(controls: Control[], notCovered: NotCovered[], v: V, t: Thresholds | null | undefined, money: (x: number) => string, failed: FailedCycle[] = []): AuditConclusion {
   const trivial = Math.max(t?.trivial ?? 0, 1);
   const hard = controls.filter((c) => c.status === "ecart" && !ENGINE_VARIATIONS.has(c.id));
   const negligible = hard.filter((c) => num(c.gap) && Math.abs(c.gap) <= trivial);
@@ -170,7 +170,8 @@ export function auditConclusion(controls: Control[], notCovered: NotCovered[], v
 
   const over = !!t && (total > t.overall);
   const level: AuditConclusion["level"] = !counted.length && !open.length ? "sans_ecart" : over ? "ecarts_significatifs" : open.length || !t ? "a_trancher" : "ecarts_mineurs";
-  const title = { sans_ecart: "Aucun écart relevé", ecarts_mineurs: "Écarts sous le seuil", ecarts_significatifs: "Écarts au-dessus du seuil", a_trancher: "Écarts à trancher" }[level];
+  const down = [...new Set(failed.map((f) => f.cycle))];
+  const title = { sans_ecart: down.length ? "Aucun écart relevé sur les cycles qui ont tourné" : "Aucun écart relevé", ecarts_mineurs: "Écarts sous le seuil", ecarts_significatifs: "Écarts au-dessus du seuil", a_trancher: "Écarts à trancher" }[level];
   const heavy = cut(counted.map((c) => `${c.label} (${money(Math.abs(c.gap!))})`));
   const s: string[] = [];
   if (level === "sans_ecart") s.push(`${plural(done, "test réalisé", "tests réalisés")}, aucun écart${negligible.length ? ` au-dessus de ${money(trivial)} (${plural(negligible.length, "écart négligeable", "écarts négligeables")})` : ""}.`);
@@ -183,6 +184,8 @@ export function auditConclusion(controls: Control[], notCovered: NotCovered[], v
   }
   if (variations.length) s.push(`${plural(variations.length, "variation", "variations")} à expliquer : ${cut(variations)}.`);
   if (notCovered.length) s.push(`${plural(notCovered.length, "test non réalisé", "tests non réalisés")} faute de pièce, sans effet sur cette conclusion.`);
+  // Un cycle qui n'a pas tourné (erreur du moteur) : la conclusion ne le couvre pas, et le dit (C30).
+  if (down.length) s.push(`${down.length > 1 ? "Les cycles" : "Le cycle"} ${down.map((c) => `« ${CYCLE_LABELS[c]} »`).join(", ")} n'${down.length > 1 ? "ont" : "a"} pas tourné (erreur du moteur) : cette conclusion ne ${down.length > 1 ? "les" : "le"} couvre pas. Relance la lecture du mois.`);
   if (charges && charges.total > 0) {
     const share = (charges.tested + charges.ecart) / charges.total;
     s.push(`${pctText(share, 0)} des charges du mois sont appuyées par un test réalisé${charges.untested_labels.length ? ` ; sans test : ${cut(charges.untested_labels, 4)}` : ""}.`);
@@ -190,5 +193,5 @@ export function auditConclusion(controls: Control[], notCovered: NotCovered[], v
   }
   return { level, title, text: s.join(" "), threshold: t?.overall ?? null, total,
     gaps: [...counted, ...open].map((c) => ({ id: c.id, label: c.label, ...(c.cycle ? { cycle: c.cycle } : {}), gap: num(c.gap) ? c.gap : null })),
-    variations, tests: { done, not_covered: notCovered.length }, ...(charges ? { charges } : {}) };
+    variations, tests: { done, not_covered: notCovered.length }, ...(down.length ? { failed: down } : {}), ...(charges ? { charges } : {}) };
 }

@@ -170,7 +170,10 @@ export function qcVerdict(data: any): { ready: boolean; issues: string[] } {
   const toCheck = rows.filter(needsCheck).length;
   const gaps = ((data?.controls ?? []) as { status?: string }[]).filter((c) => c.status === "ecart").length;
   const blocking = ((data?.meta?.validation?.blocking ?? []) as string[]).length;
+  // Un cycle d'audit qui n'a pas tourné (erreur du moteur, C30) : le mois n'est pas contrôlé en entier.
+  const failed = ((data?.audit_coverage?.failed ?? []) as unknown[]).length;
   const issues = [
+    failed ? plural(failed, "cycle d'audit non tourné", "cycles d'audit non tournés") : "",
     toCheck ? `${plural(toCheck, "chiffre")} à vérifier` : "",
     gaps ? `${plural(gaps, "contrôle")} en écart` : "",
     score != null && score < 90 ? `fiabilité ${score} sur 100` : "",

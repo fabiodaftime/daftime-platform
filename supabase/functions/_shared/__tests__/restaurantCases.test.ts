@@ -64,7 +64,7 @@ describe("cas de test restauration (rejeu sans IA)", () => {
     const base = load<CaseBase & { expected: Record<string, Record<string, number>> }>("pavillon-demo.base.json");
     const { months, reports } = await replayCase(base, load<CaseTexts>("pavillon-demo.texts.json"));
     expect(months.map((m) => m.period)).toEqual(["2026-08-01", "2026-09-01", "2026-10-01", "2026-11-01"]);
-    for (const m of months) expect(m.audited.auditError, `${m.period} : programme d'audit interrompu`).toBeUndefined();
+    for (const m of months) expect(m.audited.failed, `${m.period} : cycle d'audit interrompu`).toEqual([]);
 
     // Chiffres attendus (simulation) : tout écart doit être connu, et un écart connu qui disparaît doit être retiré.
     const gaps: Record<string, string> = {};
@@ -84,7 +84,7 @@ describe("cas de test restauration (rejeu sans IA)", () => {
     const base = load<CaseBase>("dar-zefira.base.json");
     const { months, reports } = await replayCase(base, load<CaseTexts>("dar-zefira.texts.json"));
     expect(months.map((m) => m.period)).toEqual(["2026-10-01"]);
-    expect(months[0].audited.auditError, "programme d'audit interrompu").toBeUndefined();
+    expect(months[0].audited.failed, "cycle d'audit interrompu").toEqual([]);
     // La relecture locale des pièces lues sans IA donne ce que la prod a lu (même lecteur, mêmes valeurs).
     for (const f of base.months["2026-10-01"].filter((x) => x.parsed_values)) {
       const kept = months[0].merged.kept.find((e) => e.file === f.name);

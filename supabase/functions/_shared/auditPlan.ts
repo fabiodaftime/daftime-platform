@@ -131,6 +131,8 @@ export const dayText = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDat
 
 /** Test qui n'a pas pu tourner faute de pièce : nommé, jamais compté comme un écart. */
 export type NotCovered = { cycle: AuditCycle; test: string; missing: string };
+/** Cycle d'audit qui n'a pas tourné à cause d'une erreur du moteur (pas faute de pièce) : dit, jamais passé sous silence. */
+export type FailedCycle = { cycle: AuditCycle; error: string };
 
 /** Conclusion du mois (revue d'ensemble) : écarts additionnés face au seuil, variations, étendue des tests. */
 export type AuditConclusion = {
@@ -141,14 +143,18 @@ export type AuditConclusion = {
   gaps: { id: string; label: string; cycle?: AuditCycle; gap: number | null }[];
   variations: string[];
   tests: { done: number; not_covered: number };
+  /** Cycles qui n'ont pas tourné (erreur du moteur) : la conclusion ne les couvre pas. */
+  failed?: AuditCycle[];
   /** Charges du mois : appuyées par un test passé, par un test en écart, ou sans test (pièce manquante). */
   charges?: { total: number; tested: number; ecart: number; untested: number; untested_labels: string[] };
 };
 
 export type AuditCoverage = {
-  cycles: { cycle: AuditCycle; label: string; ok: number; ecart: number; non_controlable: number; not_covered: number }[];
+  cycles: { cycle: AuditCycle; label: string; ok: number; ecart: number; non_controlable: number; not_covered: number; failed?: string }[];
   not_covered: NotCovered[];
   conclusion?: AuditConclusion;
+  /** Cycles qui n'ont pas tourné, avec le message de l'erreur (C30). */
+  failed?: FailedCycle[];
 };
 
 /** Poste du rapport qu'un test en écart rend incertain (le lecteur du rapport en est averti). Les tests de paiement
@@ -226,12 +232,16 @@ export const CONTROL_ORIGIN: Record<string, { nature: CheckNature; kinds: string
   cash_bridge: { nature: "croise", kinds: ["bank", "pos", "psp", "delivery", "purchases", "payroll"], rows: ["cash_end", "cash_start"] },
 };
 
-/** Couverture du mois par cycle : tests passés, en écart, non contrôlables, et tests non réalisés faute de pièce. */
-export function auditCoverage(controls: Control[], notCovered: NotCovered[] = [], conclusion?: AuditConclusion | null): AuditCoverage {
+/** Couverture du mois par cycle : tests passés, en écart, non contrôlables, tests non réalisés faute de pièce, et
+ *  cycles qui n'ont pas tourné (erreur du moteur, un par cycle). */
+export function auditCoverage(controls: Control[], notCovered: NotCovered[] = [], conclusion?: AuditConclusion | null, failed: FailedCycle[] = []): AuditCoverage {
+  const fails = failed.filter((f, i) => failed.findIndex((x) => x.cycle === f.cycle) === i);
   const cycles = CYCLE_ORDER.map((cycle) => {
     const cs = controls.filter((c) => c.cycle === cycle);
+    const error = fails.find((f) => f.cycle === cycle)?.error;
     return { cycle, label: CYCLE_LABELS[cycle], ok: cs.filter((c) => c.status === "ok").length, ecart: cs.filter((c) => c.status === "ecart").length,
-      non_controlable: cs.filter((c) => c.status === "non_controlable").length, not_covered: notCovered.filter((n) => n.cycle === cycle).length };
-  }).filter((c) => c.ok + c.ecart + c.non_controlable + c.not_covered > 0);
-  return { cycles, not_covered: notCovered, ...(conclusion ? { conclusion } : {}) };
+      non_controlable: cs.filter((c) => c.status === "non_controlable").length, not_covered: notCovered.filter((n) => n.cycle === cycle).length,
+      ...(error != null ? { failed: error } : {}) };
+  }).filter((c) => c.ok + c.ecart + c.non_controlable + c.not_covered > 0 || c.failed != null);
+  return { cycles, not_covered: notCovered, ...(conclusion ? { conclusion } : {}), ...(fails.length ? { failed: fails } : {}) };
 }

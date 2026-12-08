@@ -68,6 +68,8 @@ export function QualityCheck({ data, period, prevMonths, decisions, activity, fi
   if (gaps) todo.push(<span key="g">{gaps} contrôle{gaps > 1 ? 's' : ''} en écart (détail plus bas)</span>);
   if (score != null && score < 90) todo.push(<span key="s">fiabilité sous 90{reliability?.missing?.length ? <> : il manque {reliability.missing.join(', ')}</> : ''}</span>);
   if (blocking.length) todo.push(<span key="b">points bloquants : {blocking.join(' · ')}</span>);
+  const failedCycles = ((data?.audit_coverage?.failed ?? []) as { cycle: string }[]);
+  if (failedCycles.length) todo.push(<span key="f">{failedCycles.length > 1 ? `${failedCycles.length} cycles d'audit n'ont` : "un cycle d'audit n'a"} pas tourné (erreur du moteur) : relance la lecture</span>);
   if (unread.length) todo.push(<span key="u">{unread.length} pièce{unread.length > 1 ? 's' : ''} non lue{unread.length > 1 ? 's' : ''} : {unread.map((u) => `${u.file} (${u.reason})`).join(' · ')} — relance la lecture</span>);
 
   return (
