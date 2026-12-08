@@ -126,7 +126,7 @@ function KpiCard({ k }: { k: Kpi }) {
       {k.sub && <div className="text-xs text-muted-foreground mt-2">{k.sub}</div>}
       <div className="mt-auto pt-4 flex flex-wrap items-center gap-2">
         {k.status && (
-          <span className={`text-[11px] font-medium px-2 py-0.5 rounded-full border ${k.status.ok ? 'text-[hsl(var(--good))] bg-[hsl(var(--good)/0.08)] border-[hsl(var(--good)/0.2)]' : 'text-[hsl(var(--warn))] bg-[hsl(var(--warn)/0.08)] border-[hsl(var(--warn)/0.25)]'}`}>{k.status.text}</span>
+          <span className={`text-[11px] font-medium px-2 py-0.5 rounded-full border ${k.status.ok ? 'text-good bg-good/[0.08] border-good/20' : 'text-warn bg-warn/[0.08] border-warn/25'}`}>{k.status.text}</span>
         )}
         {k.delta != null && <><Delta d={k.delta} /><span className="text-[11px] text-muted-foreground">vs mois précédent</span></>}
       </div>
@@ -158,11 +158,11 @@ function MonthlyTrend({ series, currency }: { series: Array<{ period: string; va
             <div key={s.period} className="flex-1 flex flex-col items-center gap-2 min-w-0">
               <div className="flex-1 min-h-0 w-full flex items-end justify-center gap-1 sm:gap-1.5">
                 <motion.div className="w-full max-w-7 rounded-t-md bg-primary/20" initial={{ height: 0 }} whileInView={{ height: `${Math.max(((s.values.ca ?? 0) / max) * 100, 2)}%` }} viewport={{ once: true }} transition={{ duration: 0.8, delay: i * 0.05 }} title={`CA : ${money(s.values.ca ?? 0)}`} />
-                <motion.div className={`w-full max-w-7 rounded-t-md ${m >= 0 ? 'bg-primary' : 'bg-[hsl(var(--bad))]'}`} initial={{ height: 0 }} whileInView={{ height: `${Math.max((Math.abs(m) / max) * 100, 2)}%` }} viewport={{ once: true }} transition={{ duration: 0.8, delay: 0.1 + i * 0.05 }} title={`${mLabel} : ${money(m)}`} />
+                <motion.div className={`w-full max-w-7 rounded-t-md ${m >= 0 ? 'bg-primary' : 'bg-bad'}`} initial={{ height: 0 }} whileInView={{ height: `${Math.max((Math.abs(m) / max) * 100, 2)}%` }} viewport={{ once: true }} transition={{ duration: 0.8, delay: 0.1 + i * 0.05 }} title={`${mLabel} : ${money(m)}`} />
               </div>
               <div className="text-center leading-tight">
                 <div className="text-[11px] text-muted-foreground capitalize font-mono">{shortMonth(s.period)}</div>
-                <div className={`num text-[11px] font-medium mt-0.5 hidden sm:block ${m < 0 ? 'text-[hsl(var(--bad))]' : ''}`}>{compactNum(m)}</div>
+                <div className={`num text-[11px] font-medium mt-0.5 hidden sm:block ${m < 0 ? 'text-bad' : ''}`}>{compactNum(m)}</div>
               </div>
             </div>
           );
@@ -210,7 +210,7 @@ function MonthCascade({ dataJson, currency, period, resto = false }: { dataJson:
                 <span className={`num shrink-0 ${last ? 'font-semibold' : 'font-medium'}`}>{money(b.v)}</span>
               </div>
               <div className="h-2.5 rounded-full bg-muted overflow-hidden">
-                <GrowBar pct={(Math.abs(b.v) / max) * 100} delay={i * 0.08} className={`h-full rounded-full ${b.v < 0 ? 'bg-[hsl(var(--bad))]' : last ? 'bg-[hsl(var(--accent))]' : 'bg-primary'}`} />
+                <GrowBar pct={(Math.abs(b.v) / max) * 100} delay={i * 0.08} className={`h-full rounded-full ${b.v < 0 ? 'bg-bad' : last ? 'bg-[hsl(var(--accent))]' : 'bg-primary'}`} />
               </div>
             </div>
           );
@@ -599,7 +599,7 @@ export default function ClientSpace() {
     </Stagger>
   );
 
-  const dot = (t?: string) => (t === 'good' ? 'bg-emerald-400' : t === 'warn' ? 'bg-amber-400' : 'bg-sky-300');
+  const dot = (t?: string) => (t === 'good' ? 'bg-good' : t === 'warn' ? 'bg-warn' : 'bg-info');
   const docPeriods = [...new Set([shiftPeriod(currentPeriod(), 0), shiftPeriod(currentPeriod(), -1), shiftPeriod(currentPeriod(), -2), shiftPeriod(currentPeriod(), -3), docPeriod, ...availablePeriods])]
     .sort((a, b) => (a < b ? 1 : -1));
 
@@ -643,16 +643,16 @@ export default function ClientSpace() {
                           <CountUp value={hero.raw} format={hero.fmt} duration={1.4} className="num block text-[40px] sm:text-6xl font-semibold tracking-tight mt-1 leading-none" />
                           <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-white/70">
                             <span>{hero.key === 'cm3' ? 'avant tes charges fixes' : ''}{hero.sub ? `${hero.key === 'cm3' ? ' · ' : ''}${hero.sub}` : ''}</span>
-                            {hero.delta != null && (() => { const x = deltaOf(hero.delta); return <span className={`font-medium ${x.tone === 'good' ? 'text-emerald-300' : x.tone === 'bad' ? 'text-rose-300' : 'text-white/70'}`}>{x.text} vs mois précédent</span>; })()}
+                            {hero.delta != null && (() => { const x = deltaOf(hero.delta); return <span className={`font-medium ${x.tone === 'good' ? 'text-good' : x.tone === 'bad' ? 'text-bad' : 'text-white/70'}`}>{x.text} vs mois précédent</span>; })()}
                           </div>
                           {hero.key === 'cm3' && ebitdaNow != null && (
                             <div className="mt-4 inline-flex flex-wrap items-baseline gap-x-2 gap-y-1 rounded-lg bg-white/[0.07] ring-1 ring-white/10 px-3 py-2 text-sm">
                               <span className="text-white/65">Après tes charges fixes, il te reste</span>
-                              <span className={`num font-semibold ${ebitdaNow < 0 ? 'text-rose-300' : 'text-emerald-300'}`}>{money(ebitdaNow)}</span>
+                              <span className={`num font-semibold ${ebitdaNow < 0 ? 'text-bad' : 'text-good'}`}>{money(ebitdaNow)}</span>
                               <span className="text-white/50 text-xs">résultat d'exploitation</span>
                             </div>
                           )}
-                          <button onClick={() => go('dashboard')} disabled={!dash} className="mt-6 inline-flex items-center gap-1.5 h-10 px-4 rounded-lg bg-white text-[hsl(238_58%_16%)] text-sm font-semibold hover:bg-white/90 transition disabled:opacity-60">
+                          <button onClick={() => go('dashboard')} disabled={!dash} className="mt-6 inline-flex items-center gap-1.5 h-10 px-4 rounded-lg bg-white text-[hsl(var(--panel-ink))] text-sm font-semibold hover:bg-white/90 transition disabled:opacity-60">
                             Lire le rapport complet <ArrowRight className="w-4 h-4" />
                           </button>
                         </div>
@@ -665,7 +665,7 @@ export default function ClientSpace() {
                           {points.map((p, i) => (
                             <li key={i} className="flex gap-3 text-[14.5px] leading-snug text-white/90">
                               <span className="mt-[3px] relative flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-white/10 text-[11px] font-semibold font-mono">{i + 1}
-                                <span className={`absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full ring-2 ring-[hsl(238_58%_16%)] ${dot(p.tone)}`} /></span>
+                                <span className={`absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full ring-2 ring-[hsl(var(--panel-ink))] ${dot(p.tone)}`} /></span>
                               <span>{p.text}</span>
                             </li>
                           ))}
@@ -769,14 +769,14 @@ export default function ClientSpace() {
                 {results.length > 0 && (
                   <ul className="mt-3 space-y-1 text-sm" aria-live="polite">
                     {results.map((r, i) => (
-                      <li key={`${r.name}-${i}`} className={`flex items-start gap-1.5 ${r.ok ? 'text-[hsl(var(--good))]' : 'text-destructive'}`}>
+                      <li key={`${r.name}-${i}`} className={`flex items-start gap-1.5 ${r.ok ? 'text-good' : 'text-destructive'}`}>
                         {r.ok ? <CheckCircle2 className="w-4 h-4 mt-0.5 shrink-0" /> : <XCircle className="w-4 h-4 mt-0.5 shrink-0" />}
                         <span className="min-w-0 break-words">{r.name}{r.ok ? (r.stored ? ` : envoyé sous le nom « ${r.stored} »` : ' : envoyé') : " : pas passé"}</span>
                       </li>
                     ))}
                   </ul>
                 )}
-                {sent && <motion.div initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} className="mt-2 text-sm text-[hsl(var(--good))] inline-flex items-center gap-1.5"><CheckCircle2 className="w-4 h-4" /> {results.length > 1 ? 'Tout est' : 'C\'est'} bien arrivé chez {advisorName}.</motion.div>}
+                {sent && <motion.div initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} className="mt-2 text-sm text-good inline-flex items-center gap-1.5"><CheckCircle2 className="w-4 h-4" /> {results.length > 1 ? 'Tout est' : 'C\'est'} bien arrivé chez {advisorName}.</motion.div>}
               </section>
 
               {askedDocs.length > 0 ? (
@@ -785,15 +785,15 @@ export default function ClientSpace() {
                   <h2 className="font-semibold mt-1">{askedMissing.length ? `${askedMissing.length} pièce${askedMissing.length > 1 ? 's' : ''} à envoyer` : 'Tout est arrivé, merci'}</h2>
                   <ul className="mt-4 space-y-2">
                     {askedDocs.map((r) => (
-                      <li key={r.id} className={`flex items-start gap-2.5 text-sm rounded-lg border px-3 py-2.5 ${r.status === 'a_refaire' ? 'border-rose-200 bg-rose-50/60' : 'bg-background'}`}>
-                        {r.status === 'recu' ? <CheckCircle2 className="w-4 h-4 mt-0.5 shrink-0 text-[hsl(var(--good))]" aria-hidden />
-                          : r.status === 'a_refaire' ? <AlertCircle className="w-4 h-4 mt-0.5 shrink-0 text-rose-600" aria-hidden />
+                      <li key={r.id} className={`flex items-start gap-2.5 text-sm rounded-lg border px-3 py-2.5 ${r.status === 'a_refaire' ? 'border-bad/30 bg-bad/5' : 'bg-background'}`}>
+                        {r.status === 'recu' ? <CheckCircle2 className="w-4 h-4 mt-0.5 shrink-0 text-good" aria-hidden />
+                          : r.status === 'a_refaire' ? <AlertCircle className="w-4 h-4 mt-0.5 shrink-0 text-bad" aria-hidden />
                           : <Circle className="w-4 h-4 mt-0.5 shrink-0 text-muted-foreground/60" aria-hidden />}
                         <span className="min-w-0 flex-1">
                           <span className={r.status === 'recu' ? 'text-muted-foreground' : 'font-medium'}>{r.label}</span>
                           {!r.required && isMissing(r) && <span className="text-muted-foreground"> (si tu l'as)</span>}
                           <span className="block text-xs text-muted-foreground">
-                            {r.status === 'recu' ? 'Reçue' : r.status === 'a_refaire' ? <span className="text-rose-700">À renvoyer{r.redo_reason ? ` : ${r.redo_reason}` : ''}</span> : (r.note || (r.required ? 'Attendue' : 'Facultative'))}
+                            {r.status === 'recu' ? 'Reçue' : r.status === 'a_refaire' ? <span className="text-bad">À renvoyer{r.redo_reason ? ` : ${r.redo_reason}` : ''}</span> : (r.note || (r.required ? 'Attendue' : 'Facultative'))}
                           </span>
                         </span>
                         {isMissing(r) && (
@@ -832,7 +832,7 @@ export default function ClientSpace() {
                       <li key={f.id} className="text-sm flex items-center gap-2.5 px-3 py-2.5">
                         {f.ignored
                           ? <MinusCircle className="w-4 h-4 shrink-0 text-muted-foreground" aria-label="Reçu, pas retenu" />
-                          : <CheckCircle2 className="w-4 h-4 shrink-0 text-[hsl(var(--good))]" aria-label="Reçu" />}
+                          : <CheckCircle2 className="w-4 h-4 shrink-0 text-good" aria-label="Reçu" />}
                         <span className="truncate flex-1 min-w-0">{f.original_name}</span>
                         {f.ignored && <span className="text-xs text-muted-foreground shrink-0">pas retenu pour le rapport</span>}
                         {f.created_at && <span className="text-xs text-muted-foreground font-mono shrink-0">{new Date(f.created_at).toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' })}</span>}
@@ -882,7 +882,7 @@ export default function ClientSpace() {
                 <section className="surface p-5 text-sm">
                   <span className="eyebrow">Bon à savoir</span>
                   <ul className="mt-3 space-y-2 text-muted-foreground">
-                    <li className="flex gap-2"><CheckCircle2 className="w-4 h-4 mt-0.5 shrink-0 text-[hsl(var(--good))]" /> L'assistant lit tes rapports publiés : il te donne un chiffre, compare deux mois, explique un indicateur.</li>
+                    <li className="flex gap-2"><CheckCircle2 className="w-4 h-4 mt-0.5 shrink-0 text-good" /> L'assistant lit tes rapports publiés : il te donne un chiffre, compare deux mois, explique un indicateur.</li>
                     <li className="flex gap-2"><MessageCircle className="w-4 h-4 mt-0.5 shrink-0" /> Pour une décision (embauche, prix, investissement), parle-en à {advisorName}.</li>
                   </ul>
                 </section>

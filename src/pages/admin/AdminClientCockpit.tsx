@@ -745,7 +745,7 @@ export default function AdminClientCockpit() {
 
   // Le client voit une version publiée plus ancienne que celle affichée ici (brouillon ou revue en cours).
   const olderLive = clientSees && dash && clientSees.id !== dash.id ? clientSees : null;
-  const changeStatus = (to: string) => {
+  const changeStatus = async (to: string) => {
     // Publier = le client le voit tout de suite : on demande confirmation (c'était un simple changement de liste). Rien
     // ne bloque, mais la confirmation dit ce qui n'est pas prêt : mois non validé, rapport plus ancien que les chiffres,
     // relecture du Contrôle qualité pas encore au vert.
@@ -755,11 +755,20 @@ export default function AdminClientCockpit() {
         threadStep('report')?.state === 'warn' ? 'ce rapport a été généré avant la dernière version des chiffres' : '',
         threadStep('qc')?.state === 'warn' ? `le contrôle qualité dit : ${threadStep('qc')!.detail.replace(/\.$/, '').toLowerCase()}` : '',
       ].filter(Boolean);
-      const ask = `${warns.length ? `Attention : ${warns.join(' ; ')}.\n\nPublier quand même ?` : 'Publier ce rapport ?'} Le client le verra immédiatement dans son espace${olderLive ? `, à la place de la version ${olderLive.version}` : ''}.`;
-      if (!window.confirm(ask)) return;
+      const sees = `Le client le verra immédiatement dans son espace${olderLive ? `, à la place de la version ${olderLive.version}` : ''}.`;
+      if (!(await askConfirm({
+        title: warns.length ? 'Publier quand même ?' : 'Publier ce rapport ?',
+        description: warns.length ? <><p>Attention : {warns.join(' ; ')}.</p><p>{sees}</p></> : sees,
+        confirmLabel: warns.length ? 'Publier quand même' : 'Publier',
+      }))) return;
     }
     // Dépublier = le client n'a plus de rapport pour ce mois.
-    if (dash.status === 'publie' && to !== 'publie' && !window.confirm('Retirer ce rapport de l\'espace client ? Le client ne verra plus de rapport pour ce mois tant qu\'il n\'est pas republié.')) return;
+    if (dash.status === 'publie' && to !== 'publie' && !(await askConfirm({
+      title: 'Retirer ce rapport de l\'espace client ?',
+      description: 'Le client ne verra plus de rapport pour ce mois tant qu\'il n\'est pas republié.',
+      confirmLabel: 'Retirer le rapport',
+      danger: true,
+    }))) return;
     return changeStatusNow(to);
   };
   // Publier, dépublier, changer le statut : un seul geste côté serveur (fonction set_dashboard_status). Elle vérifie
@@ -776,9 +785,14 @@ export default function AdminClientCockpit() {
   });
 
   // Retirer de l'espace client la version publiée encore en ligne pendant qu'une version plus récente est en préparation.
-  const withdrawLive = () => {
+  const withdrawLive = async () => {
     if (!olderLive) return;
-    if (!window.confirm(`Retirer la version ${olderLive.version} de l'espace client ? Le client ne verra plus de rapport pour ce mois tant que la nouvelle version n'est pas publiée.`)) return;
+    if (!(await askConfirm({
+      title: `Retirer la version ${olderLive.version} de l'espace client ?`,
+      description: 'Le client ne verra plus de rapport pour ce mois tant que la nouvelle version n\'est pas publiée.',
+      confirmLabel: 'Retirer cette version',
+      danger: true,
+    }))) return;
     return run('status', async () => { await setStatusOnServer(olderLive.id, 'valide', 'Retirée de l\'espace client'); await loadDashboard(); });
   };
 
