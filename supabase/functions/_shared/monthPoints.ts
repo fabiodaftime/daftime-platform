@@ -119,19 +119,22 @@ export function selectMonthPoints(v: V, bridge: Bridge | null, currency = "EUR",
   }
 
   const cand: { impact: number; point: MonthPoint }[] = [];
-  // Retours qui dérapent : marge perdue ≈ retours en plus × taux de CM1 (le produit revient en stock).
+  // Retours qui dérapent : marge perdue ≈ retours en plus × taux de CM1 du mois (le produit revient en stock).
+  // Sans CM1 du mois, aucune marge n'est supposée (audit C41 : plus de 60 % pris pour un fait) : le point dit les
+  // ventes reprises en plus, un fait, et que la marge perdue n'est pas chiffrée.
   const refunds = n("refunds"), gross = n("gross_sales"), prf = p("refunds"), pgr = p("gross_sales");
   if (refunds != null && gross && prf != null && pgr) {
     const rate = (refunds / gross) * 100, prate = (prf / pgr) * 100;
     if (rate > prate * 1.5 && rate - prate >= 3) {
-      const cm1r = n("cm1") != null && n("ca") ? n("cm1")! / n("ca")! : 0.6;
-      const lost = ((rate - prate) / 100) * gross * cm1r;
+      const extra = ((rate - prate) / 100) * gross;
+      const cm1r = n("cm1") != null && n("ca") ? n("cm1")! / n("ca")! : null;
+      const lost = cm1r != null ? extra * cm1r : extra; // sans marge connue : rangé sur les ventes reprises (le connu)
       const reasons = (bk.returns_by_reason?.rows ?? []).slice().sort((a, b) => b.value - a.value);
       const totR = reasons.reduce((s, r) => s + r.value, 0);
       const worst = (bk.returns_by_product?.rows ?? []).filter((r) => (r.values?.sold ?? 0) >= 30 && r.values?.rate != null)
         .sort((a, b) => b.values!.rate! - a.values!.rate!).slice(0, 2);
       cand.push({ impact: lost, point: { key: "retours", tone: "warn",
-        text: `Tes retours ont dérapé : ${pct(rate)} de tes ventes brutes contre ${pct(prate)} le mois dernier, soit environ ${eur(lost)} de marge perdue.` +
+        text: `Tes retours ont dérapé : ${pct(rate)} de tes ventes brutes contre ${pct(prate)} le mois dernier, ${cm1r != null ? `soit environ ${eur(lost)} de marge perdue.` : `soit environ ${eur(extra)} de ventes reprises en plus (ta marge du mois n'est pas connue : la marge perdue n'est pas chiffrée).`}` +
           (reasons[0] && totR ? ` Motif n°1 : « ${reasons[0].label.toLowerCase()} » (${pct((reasons[0].value / totR) * 100)} des retours)` : "") +
           (worst.length ? `, surtout sur ${worst.map((r) => `${r.label} (${pct(r.values!.rate!)})`).join(" et ")}` : "") +
           (reasons[0] && /petit|grand|taille/i.test(reasons[0].label) ? " — revois le guide des tailles." : ".") } });
