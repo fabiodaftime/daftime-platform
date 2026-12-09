@@ -2,14 +2,14 @@
 // Secrets : CLOUDBEDS_CLIENT_ID, CLOUDBEDS_CLIENT_SECRET (appli Daftime du compte partenaire Cloudbeds, « App Details ») ;
 // CLOUDBEDS_REDIRECT_URI (défaut : la fonction cloudbeds-callback du projet, à déclarer dans l'appli Cloudbeds) ;
 // CLOUDBEDS_SCOPES (défaut : read:hotel read:payment read:room, passés dans l'adresse d'autorisation) ;
-// CLOUDBEDS_GRANT (« authorization_code » par défaut, « api_key » quand Cloudbeds a passé l'appli en clés API).
+// CLOUDBEDS_GRANT (« api_key » par défaut ; « authorization_code » pour une appli restée en OAuth 2.0).
 //
 // Après l'accord de l'hôtel, Cloudbeds renvoie le navigateur vers cloudbeds-callback avec un code (10 minutes, usage
-// unique), échangé ici. Deux réglages de l'appli, faits par l'équipe Cloudbeds (rien à cocher dans App Details) :
-//  - OAuth 2.0 (appli de test au 9 déc. 2026) : jeton d'accès d'une heure + jeton de renouvellement, renouvelé ici
-//    avant chaque lecture ;
-//  - clés API à livraison automatique : clé « cbat_… » qui n'expire pas tant qu'elle sert une fois tous les 30 jours
-//    (la synchro de nuit l'utilise chaque jour).
+// unique), échangé ici. Deux réglages possibles de l'appli (App Details → API key delivery) :
+//  - clés API à livraison « Automatic » (appli Daftime au 9 déc. 2026) : clé « cbat_… » qui n'expire pas tant qu'elle
+//    sert une fois tous les 30 jours (la synchro de nuit l'utilise chaque jour) ;
+//  - OAuth 2.0 (anciennes applis) : jeton d'accès d'une heure + jeton de renouvellement, renouvelé ici avant chaque lecture.
+// Si Cloudbeds refuse le type d'échange demandé, l'autre est tenté.
 // Le mode se lit sur la réponse (une clé commence par « cbat_ »). Accès gardé dans Supabase Vault, jamais renvoyé au navigateur.
 import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { fetchRetry } from "./httpRetry.ts";
@@ -84,7 +84,7 @@ const grantRefused = (e: unknown) => e instanceof CloudbedsError && e.status < 5
 /** Code d'autorisation → accès de l'hôtel (clé API ou jetons OAuth) et établissements qu'il couvre. */
 export async function exchangeCode(code: string): Promise<{ token: CbToken; properties: string[] }> {
   const wanted = (Deno.env.get("CLOUDBEDS_GRANT") ?? "").trim().toLowerCase();
-  const grants = wanted === "api_key" || wanted === KEY_GRANT ? [KEY_GRANT, OAUTH_GRANT] : [OAUTH_GRANT, KEY_GRANT];
+  const grants = wanted === "authorization_code" || wanted === "oauth" ? [OAUTH_GRANT, KEY_GRANT] : [KEY_GRANT, OAUTH_GRANT];
   let j: Obj | null = null;
   for (const [i, grant_type] of grants.entries()) {
     try { j = await tokenCall({ grant_type, redirect_uri: CLOUDBEDS_REDIRECT_URI, code }); break; }

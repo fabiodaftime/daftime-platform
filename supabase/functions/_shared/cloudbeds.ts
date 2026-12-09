@@ -28,9 +28,10 @@ export const cloudbedsDoc = (propertyId: string) => `cloudbeds:${propertyId}`;
 // Droits demandés dans l'adresse d'autorisation (format de la page App Details : séparés par des espaces).
 export const CLOUDBEDS_SCOPES = "read:hotel read:payment read:room";
 
-// Accès d'un hôtel. Deux réglages possibles de l'appli chez Cloudbeds (réglage interne, fait par leur équipe) :
-//  - « key »   : clé API à livraison automatique (cbat_…), sans expiration tant qu'elle sert une fois tous les 30 jours ;
-//  - « oauth » : OAuth 2.0, jeton d'accès d'une heure + jeton de renouvellement (appli de test au 9 déc. 2026).
+// Accès d'un hôtel, selon le réglage « API key delivery » de l'appli chez Cloudbeds :
+//  - « key »   : clé API à livraison automatique (cbat_…), sans expiration tant qu'elle sert une fois tous les 30 jours
+//                (appli Daftime au 9 déc. 2026) ;
+//  - « oauth » : OAuth 2.0, jeton d'accès d'une heure + jeton de renouvellement.
 // Rangé dans Vault : la clé seule, ou le JSON des jetons OAuth.
 export type CbToken = { mode: "key"; key: string } | { mode: "oauth"; access_token: string; refresh_token: string | null; expires_at: string | null };
 
