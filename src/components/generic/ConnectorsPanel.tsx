@@ -13,6 +13,7 @@ import { Button } from '@/components/ui/button';
 import { Loader2 } from 'lucide-react';
 import { startFoodicsConnect } from '@/lib/foodicsConnect';
 import { startAirwallexConnect } from '@/lib/airwallexConnect';
+import { startCloudbedsConnect } from '@/lib/cloudbedsConnect';
 import { LOYVERSE_TOKEN_PAGE } from '@/lib/loyverse';
 import { LeanBankCard, type LeanConn } from '@/components/generic/LeanBankCard';
 import { FinverseBankCard } from '@/components/generic/FinverseBankCard';
@@ -40,6 +41,7 @@ const BEHAVIOUR: Record<string, Behaviour> = {
   foodics: { direct: true },
   eats365: { direct: true, grant: true },
   loyverse: { direct: true, token: true },
+  cloudbeds: { direct: true, removable: true },
 };
 const PROVIDERS: Provider[] = CONNECTORS.map((c) => ({ key: c.key, short: c.short, doc: c, ...(BEHAVIOUR[c.key] ?? {}) }));
 type Pending = { id: string; provider: string; shop: string | null; nango_connection_id: string; created_at: string };
@@ -177,7 +179,7 @@ export function ConnectorsPanel({ clientId, clientMode = false }: { clientId: st
 
   const startDirect = async (provider: string) => {
     setBusy(provider); setMsg(null);
-    const start = provider === 'airwallex' ? startAirwallexConnect : startFoodicsConnect;
+    const start = provider === 'airwallex' ? startAirwallexConnect : provider === 'cloudbeds' ? startCloudbedsConnect : startFoodicsConnect;
     try { await start(clientId, window.location.pathname + window.location.search); }
     catch (e) { setMsg({ kind: 'err', text: e instanceof Error ? e.message : String(e) }); setBusy(null); }
   };
@@ -254,7 +256,7 @@ export function ConnectorsPanel({ clientId, clientMode = false }: { clientId: st
   };
 
   const unlink = async (p: Provider) => {
-    if (!(await askConfirm({ title: `Délier ${p.short} ?`, description: `${p.bank ? 'Ses mouvements et soldes lus' : 'Ses ventes lues'} seront retirés du dossier.`, confirmLabel: 'Délier', danger: true }))) return;
+    if (!(await askConfirm({ title: `Délier ${p.short} ?`, description: `${p.bank ? 'Ses mouvements et soldes lus' : p.doc.kind === 'pms' ? 'Ses journées et chiffres lus' : 'Ses ventes lues'} seront retirés du dossier.`, confirmLabel: 'Délier', danger: true }))) return;
     setBusy(`remove:${p.key}`); setMsg(null);
     try {
       const r = await invokeFn<{ ok?: boolean; error?: string }>(`${p.key}-connect`, { action: 'remove', client_id: clientId });
@@ -295,7 +297,7 @@ export function ConnectorsPanel({ clientId, clientMode = false }: { clientId: st
       let r = await invokeFn<SyncRes>(p.sync ?? `${provider}-sync`, { client_id: clientId, ...(p.body ?? {}), ...(org && !p.grant ? { org } : {}) });
       const allMonths = new Set(r?.months ?? []); let read = r?.read ?? 0;
       for (let pass = 1; r?.more && !r?.error && pass < 40; pass++) {
-        setMsg({ kind: 'ok', text: `Lecture des ventes… ${read.toLocaleString('fr-FR')} tickets lus, ça continue.` });
+        setMsg({ kind: 'ok', text: p.doc.kind === 'pms' ? `Lecture de l'hôtel… ${allMonths.size} mois lus, ça continue.` : `Lecture des ventes… ${read.toLocaleString('fr-FR')} tickets lus, ça continue.` });
         r = await invokeFn<SyncRes>(p.sync ?? `${provider}-sync`, { client_id: clientId });
         (r?.months ?? []).forEach((m) => allMonths.add(m)); read += r?.read ?? 0;
       }
@@ -307,7 +309,7 @@ export function ConnectorsPanel({ clientId, clientMode = false }: { clientId: st
       // Logiciel comptable : dit si les ventes du compte de résultat ont été lues (elles recoupent la caisse et la banque).
       const sales = r?.sales_months?.length ? ` ; ventes du compte de résultat lues sur ${r.sales_months.length} mois` : r?.warnings?.length ? ` ; ${r.warnings.find((w) => /ventes/.test(w)) ?? r.warnings[0]}` : '';
       setMsg({ kind: 'ok', text: clientMode
-        ? `${who}c'est bon, ${p.bank ? 'ton compte est relié' : p.direct ? 'ta caisse est reliée' : 'tes comptes sont reliés'}${ms.length ? ` (${ms.length} mois récupérés)` : ''}. Ton conseiller s'en sert pour ton prochain rapport.`
+        ? `${who}c'est bon, ${p.bank ? 'ton compte est relié' : p.doc.kind === 'pms' ? 'ton hôtel est relié' : p.direct ? 'ta caisse est reliée' : 'tes comptes sont reliés'}${ms.length ? ` (${ms.length} mois récupérés)` : ''}. Ton conseiller s'en sert pour ton prochain rapport.`
         : who + (ms.length ? `${ms.length} mois synchronisés (${ms[0].slice(0, 7)} → ${ms[ms.length - 1].slice(0, 7)})${sales}. Relance la standardisation d'un mois pour l'utiliser.` : `synchronisé, rien de nouveau sur la période${sales}.`) });
       await load();
     } catch (e) { setMsg({ kind: 'err', text: e instanceof Error ? e.message : String(e) }); }

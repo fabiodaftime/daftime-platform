@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CONNECTORS, KIND_LABELS, KIND_ORDER, connectorDoc, connectorTitle, guideText, type Guide } from '../connectorCatalog';
 
-const FAMILY: Record<string, string> = { bank: 'Banque en direct · ', accounting: 'Comptabilité · ', pos: 'Caisse · ', shop: 'Boutique · ' };
+const FAMILY: Record<string, string> = { bank: 'Banque en direct · ', accounting: 'Comptabilité · ', pos: 'Caisse · ', pms: 'Hôtel · ', shop: 'Boutique · ' };
 const complete = (g: Guide) => g.who.length > 20 && g.steps.length >= 3 && g.after.length > 10 && g.stop.length > 10 && g.need.length >= 1;
 
 describe('catalogue des connexions', () => {
@@ -54,6 +54,8 @@ describe('catalogue des connexions', () => {
     expect(t).toMatch(/Les étapes :\n1\. /);
     expect(t).toMatch(/Pour couper l'accès : /);
     expect(guideText(connectorDoc('airwallex')!, 'client').split('\n')[0]).toBe('Relier ton compte Airwallex à ton espace Daftime');
+    expect(guideText(connectorDoc('cloudbeds')!, 'client').split('\n')[0]).toBe('Relier ton logiciel hôtelier Cloudbeds à ton espace Daftime');
+    expect(connectorTitle(connectorDoc('cloudbeds')!, 'team')).toBe('Hôtel · Cloudbeds');
     expect(guideText(connectorDoc('pennylane')!, 'client')).toBe('');
     expect(guideText(connectorDoc('lean')!, 'team')).toMatch(/^Banque en direct · Émirats \(Lean\) : comment connecter/);
   });

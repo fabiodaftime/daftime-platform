@@ -487,7 +487,8 @@ export interface FinalizeInput {
   expectedBreakdowns?: { key: string; label: string }[];
   establishment?: EstablishmentParams | null;
 }
-const POS_CONNECTORS = /^(foodics|eats365|loyverse)_api$/;
+// Caisses et logiciel hôtelier connectés en direct : leurs chiffres sont ceux d'un rapport de ventes (nature « pos »).
+const POS_CONNECTORS = /^(foodics|eats365|loyverse|cloudbeds)_api$/;
 export function finalize(inp: FinalizeInput): { data: Record<string, unknown>; missing: string[]; blocking: string[] } {
   const { tpl, currency, merged: m } = inp;
   const lines = inputLines(tpl);
