@@ -11,6 +11,10 @@ Elle **prime sur toute convention générale** de finance ou d'e-commerce.
 couverts par jour, échéances fixes). Les points ci-dessous décrivent la doctrine e-commerce ; pour un restaurant,
 c'est la doctrine restauration qui prime (profil sectoriel : `supabase/functions/_shared/sector.ts`).
 
+**Hôtellerie** : les dossiers d'activité `hotel` suivent **`docs/Doctrine_Pilotage_Hotellerie_Daftime.md`**
+(cascade CA net → après coûts directs → après personnel → GOP → résultat d'exploitation, occupation, ADR, RevPAR ;
+le logiciel hôtelier fait foi pour le CA, la caisse d'un restaurant sert de contrôle).
+
 Points structurants à respecter :
 - **Cascade CM1 → CM2 → CM3** au cœur (pas la marge brute ni l'EBITDA). Un coût mal classé dans la cascade rend l'analyse fausse.
 - **Marge-first** : le CA n'est jamais l'axe de jugement ; toute conclusion part de la marge réelle.

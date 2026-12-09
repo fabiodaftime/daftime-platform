@@ -148,6 +148,7 @@ export function crossSourceControls(v: V, kept: ParsedExtract[], currency: strin
 
 function runSectorControls(v: V, prev: V | null, kept: ParsedExtract[], currency: string, extra: { cogsMissing?: number; activity?: string; threshold?: number | null }): Control[] {
   if (sectorOf(extra.activity) === "restaurant") return runRestaurantControls(v, prev, currency);
+  if (sectorOf(extra.activity) === "hotel") return runHotelControls(v, kept, currency, extra);
   const eur = (x: number) => new Intl.NumberFormat("fr-FR", { style: "currency", currency, maximumFractionDigits: 0 }).format(x);
   const pct = (x: number) => `${Math.round(x)} %`;
   const eur2 = (x: number) => new Intl.NumberFormat("fr-FR", { style: "currency", currency, maximumFractionDigits: 2 }).format(x);
@@ -274,6 +275,53 @@ function runSectorControls(v: V, prev: V | null, kept: ParsedExtract[], currency
   return out;
 }
 
+// CONTRÔLES D'UN HÔTEL (v1, doctrine hôtellerie) : la trésorerie face au relevé, les séjours facturés face aux entrées en
+// banque, les débits qualifiés. Les contrôles de la boutique (logistique, coûts par article, 3PL, Shopify Payments, retours)
+// n'ont pas d'objet ici. Pas encore de programme d'audit par cycle pour l'hôtellerie.
+function runHotelControls(v: V, kept: ParsedExtract[], currency: string, extra: { threshold?: number | null }): Control[] {
+  const eur = (x: number) => { try { return new Intl.NumberFormat("fr-FR", { style: "currency", currency, maximumFractionDigits: 0 }).format(x); } catch { return `${Math.round(x).toLocaleString("fr-FR")} ${currency}`; } };
+  const pct = (x: number) => `${Math.round(x)} %`;
+  const n = (k: string) => num(v[k]);
+  const out: Control[] = [];
+
+  // 1) Trésorerie déclarée / reconstituée vs flux net du relevé.
+  const netFlow = auxOf(kept, "netFlow");
+  if (n("cash_end") == null || n("cash_start") == null) out.push({ id: "cash", label: "Trésorerie vs flux bancaire", status: "non_controlable", detail: "Trésorerie de début et de fin de mois inconnues.", action: "Dépose les relevés bancaires du mois avec leurs soldes, ou renseigne la trésorerie de fin de mois." });
+  else if (netFlow == null) out.push({ id: "cash", label: "Trésorerie vs flux bancaire", status: "non_controlable", detail: "Pas de relevé bancaire complet du mois.", action: "Dépose le relevé bancaire du mois (tous les comptes)." });
+  else {
+    const variation = n("cash_end")! - n("cash_start")!, gap = variation - netFlow;
+    const ok = Math.abs(gap) <= Math.max(extra.threshold ?? 0, roundingTol(n("cash_start")!, 0.01));
+    out.push({ id: "cash", label: "Trésorerie vs flux bancaire", status: ok ? "ok" : "ecart",
+      detail: `Variation de trésorerie ${eur(variation)} vs flux net du relevé ${eur(netFlow)}${ok ? "." : ` : écart ${eur(gap)}.`}`,
+      ...(ok ? {} : { action: "Un compte manque au relevé (compte en devise, compte de la plateforme de paiement), ou un compte du relevé n'est pas dans la trésorerie." }) });
+  }
+
+  // 2) Séjours facturés (logiciel hôtelier, taxes et frais compris) vs entrées sur le relevé. Les acomptes et les
+  //    versements des plateformes de réservation décalent l'encaissement : un écart est à expliquer, pas une erreur.
+  const billed = auxOf(kept, "salesTTC"), inflow = auxOf(kept, "inflow");
+  if (billed == null || inflow == null) out.push({ id: "cash_in", label: "Séjours facturés vs encaissements", status: "non_controlable",
+    detail: billed == null ? "Séjours facturés du mois inconnus." : "Encaissements du mois inconnus.",
+    action: billed == null ? "Connecte le logiciel hôtelier ou dépose son rapport de gestion du mois." : "Dépose le relevé bancaire complet du mois (tous les comptes)." });
+  else {
+    const ratio = billed ? inflow / billed : 0, ok = ratio >= 0.85 && ratio <= 1.15;
+    out.push({ id: "cash_in", label: "Séjours facturés vs encaissements", status: ok ? "ok" : "ecart",
+      detail: `Entrées en banque ${eur(inflow)} pour ${eur(billed)} facturés dans le logiciel hôtelier, taxes et frais compris (${pct(ratio * 100)}).`,
+      ...(ok ? {} : { action: ratio < 0.85
+        ? "Séjours facturés non encaissés sur les comptes : acomptes reçus le mois d'avant, versements des plateformes de réservation en retard ou sur un autre compte, compte absent du relevé, ou commissions retenues à la source."
+        : "Entrées supérieures aux séjours facturés : acomptes pour des séjours à venir, apport, prêt ou virement interne compté comme encaissement ?" }) });
+  }
+
+  // 3) Débits bancaires qualifiés.
+  const debits = auxOf(kept, "totalDebits"), unq = auxOf(kept, "unqualifiedTotal") ?? 0;
+  if (debits != null && debits > 0) {
+    const share = (1 - unq / debits) * 100, ok = share >= 90;
+    out.push({ id: "debits", label: "Débits bancaires qualifiés", status: ok ? "ok" : "ecart",
+      detail: `${pct(share)} des débits classés (${eur(unq)} à qualifier).`,
+      ...(ok ? {} : { action: "Valide les propositions dans « Contreparties » (onglet Données)." }) });
+  }
+  return out;
+}
+
 // CONTRÔLES D'UN RESTAURANT hors cycles d'audit : les deux vraisemblances que les cycles ne font pas (personnel sur le
 // CA, ticket moyen d'un mois à l'autre). Une seule génération de contrôles (audit de production C34) : la trésorerie
 // face au relevé (bank_roll, ou cash quand les relevés n'ont pas de soldes), les encaissements (bank_receipts et les
@@ -319,12 +367,14 @@ function runRestaurantControls(v: V, prev: V | null, currency: string): Control[
 
 const CORE: [string, string][] = [["ca", "CA"], ["cogs", "coût des marchandises"], ["shipping_cost", "logistique"], ["ads_total", "pub"], ["orders", "commandes"], ["cash_end", "trésorerie"]];
 const CORE_RESTO: [string, string][] = [["ca", "CA"], ["food_cost", "matières"], ["payroll", "personnel"], ["rent", "loyer"], ["covers", "couverts"], ["cash_end", "trésorerie"]];
+const CORE_HOTEL: [string, string][] = [["ca", "CA"], ["room_revenue", "CA hébergement"], ["room_nights", "nuitées"], ["payroll", "personnel"], ["rent", "loyer et redevances"], ["cash_end", "trésorerie"]];
 
 /** Fiabilité du mois : score du verdict unique (contrôles qui ont tourné × débits classés), et complétude à part.
  *  Décision de Fabio du 8 déc. 2026 (choix n° 5) : une pièce absente ne baisse plus le score. */
 export function reliabilityIndex(v: V, controls: Control[], kept: ParsedExtract[], activity?: string,
   opts: { m?: Materiality | null; review?: AuditReview | null } = {}): Reliability {
-  const core = sectorOf(activity) === "restaurant" ? CORE_RESTO : CORE;
+  const sector = sectorOf(activity);
+  const core = sector === "restaurant" ? CORE_RESTO : sector === "hotel" ? CORE_HOTEL : CORE;
   const missing = core.filter(([k]) => num(v[k]) == null).map(([, l]) => l);
   const completeness = (core.length - missing.length) / core.length;
   const debits = auxOf(kept, "totalDebits"), unq = auxOf(kept, "unqualifiedTotal") ?? 0;

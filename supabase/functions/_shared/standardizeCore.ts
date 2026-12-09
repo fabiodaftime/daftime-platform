@@ -598,6 +598,7 @@ export function finalize(inp: FinalizeInput): { data: Record<string, unknown>; m
   } else flags.push({ id: "_classif", severity: "info", label: `Documents classés — CA : ${uniq(m.revenueDocs.map((e) => `${e.file}`))} · Banque : ${byRole("bank")} · Charges : ${byRole("expense")}.` });
   if (!m.revenueDocs.length && !(table && values.ca != null)) flags.push({ id: "_no_revenue", severity: "warn", label: /^restau/.test(inp.activity)
     ? "Aucune source de CA (rôle « CA ») — dépose le rapport de caisse du mois (Z de clôture ou export de la caisse), connecte la caisse ou le logiciel comptable, ou classe un document en « CA »."
+    : /^hotel/.test(inp.activity) ? "Aucune source de CA (rôle « CA ») — dépose le rapport de gestion du logiciel hôtelier du mois, connecte le logiciel hôtelier ou le logiciel comptable, ou classe un document en « CA »."
     : "Aucune source de CA (rôle « CA ») — dépose l'export Shopify « Total sales over time », connecte la boutique ou le logiciel comptable, ou classe un document en « CA »." });
   flags.push(...m.flags, ...(recLLM.conflicts.filter((c) => confidence[c.id] !== "manual") as Flag[]));
 

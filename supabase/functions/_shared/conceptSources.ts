@@ -46,7 +46,24 @@ const RESTO: Record<string, ConceptMeta> = {
   cash_end: { source: "client", ask: "relevés bancaires du mois avec le solde de fin de mois, pour chaque compte" },
   cash_start: { source: "client" },
 };
-const BY_SECTOR: Record<string, Record<string, ConceptMeta>> = { restaurant: RESTO, restauration: RESTO };
+// Hôtellerie : seul le CA manquant bloque (pas de rapport sans le rapport de gestion du logiciel hôtelier, ou la connexion).
+// Hébergement, nuitées, commissions, personnel, loyer et trésorerie se DEMANDENT au client, pièce nommée : leur absence
+// ne signale pas un défaut de lecture et ne bloque pas le mois.
+const HOTEL: Record<string, ConceptMeta> = {
+  ca: { source: "export", ask: "rapport de gestion du logiciel hôtelier du mois (CA hébergement et autres revenus hors taxes), ou connexion du logiciel hôtelier" },
+  room_revenue: { source: "client", ask: "rapport de gestion du logiciel hôtelier du mois (room revenue, nuitées, occupation)" },
+  room_nights: { source: "client", ask: "rapport de gestion du logiciel hôtelier du mois (nuitées vendues, chambres disponibles)" },
+  available_room_nights: { source: "client", ask: "nombre de chambres ouvertes à la vente sur le mois (chambres hors service déduites)" },
+  rooms: { source: "onboarding", ask: "nombre de chambres de l'établissement" },
+  distribution_fees: { source: "client", ask: "factures ou relevés des plateformes de réservation du mois (Booking, Expedia, agences : commissions)" },
+  food_cost: { source: "client", ask: "factures fournisseurs de la restauration du mois (nourriture et boissons), inventaire de fin de mois s'il existe" },
+  payroll: { source: "client", ask: "journal de paie ou récapitulatif des salaires du mois (charges, extras et sous-traitance du ménage compris)" },
+  rent: { source: "client", ask: "bail, contrat de gestion ou dernier avis de loyer ou de redevance (0 si l'hôtel est propriétaire et géré en direct)" },
+  pms_payments: { source: "client", ask: "rapport des paiements du logiciel hôtelier du mois" },
+  cash_end: { source: "client", ask: "relevés bancaires du mois avec le solde de fin de mois, pour chaque compte" },
+  cash_start: { source: "client" },
+};
+const BY_SECTOR: Record<string, Record<string, ConceptMeta>> = { restaurant: RESTO, restauration: RESTO, hotel: HOTEL, hotellerie: HOTEL };
 
 const STATUS: Record<ConceptSource, GapStatus> = {
   export: "missing_bug", onboarding: "missing_param", client: "missing_obtainable",
