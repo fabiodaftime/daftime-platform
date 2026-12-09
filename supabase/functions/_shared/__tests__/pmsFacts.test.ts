@@ -25,6 +25,8 @@ describe("journées d'hôtel → mois", () => {
     ]), { client_id: "c1", source: "cloudbeds_api", doc: "cloudbeds:321637", factor: 0.5 });
     const v = Object.fromEntries(facts.map((f) => [f.concept, f.amount]));
     expect(v).toMatchObject({ ca: 725, room_revenue: 700, room_nights: 14, rooms: 10, _sales_ttc: 808.5, _taxes_collected: 73.5, _pms_fees: 10, _pms_payments: 750 });
+    expect(v.pms_payments).toBe(750);                           // encaissements : poste de trésorerie du catalogue hôtellerie
+    expect(v.available_room_nights).toBe(19);                   // capacité qui a servi à l'occupation et au RevPAR (non convertie)
     expect(v.occupancy).toBeCloseTo((14 / 19) * 100, 2);       // nuits disponibles réelles (19), pas 10 × 2
     expect(v.adr).toBe(50);                                     // 1 400 / 14 nuitées × 0,5
     expect(v.revpar).toBeCloseTo((1400 / 19) * 0.5, 2);
@@ -43,6 +45,7 @@ describe("journées d'hôtel → mois", () => {
     expect(nov).toContain("adr");
     expect(nov).not.toContain("occupancy");
     expect(nov).not.toContain("revpar");
+    expect(nov).not.toContain("available_room_nights");
     expect(facts.some((f) => f.period === "2026-10-01")).toBe(false);
   });
 });

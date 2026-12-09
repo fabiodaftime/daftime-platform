@@ -1,7 +1,7 @@
 // Journées d'un HÔTEL (logiciel hôtelier, Cloudbeds) → faits du mois du registre — module PUR.
 // Les journées lues sont rangées dans src_pms_days (une ligne par hôtel et par jour), puis les mois sont recalculés ici.
 //
-// Ce que le mois reçoit (catalogue restauration, section Hôtellerie, et ventes) :
+// Ce que le mois reçoit (catalogue hôtellerie, et catalogue restauration, section Hôtellerie, pour un restaurant avec chambres) :
 //  - ca            : CA net de l'hôtel, HORS taxes et HORS frais = hébergement + articles, suppléments et annulations
 //                    facturées (« Total Revenue » de Cloudbeds). Les frais (taxe de séjour, Tourism Dirham…) sont souvent
 //                    reversés : gardés à part (_pms_fees) ;
@@ -9,6 +9,9 @@
 //                    chambres disponibles sur une nuit du mois) ;
 //  - occupancy, adr, revpar : calculés ICI depuis les chambres disponibles de chaque nuit données par le logiciel,
 //    et non par la formule du catalogue, qui suppose toutes les chambres ouvertes chaque « jour d'ouverture » ;
+//    available_room_nights (chambres-nuits disponibles) : la capacité qui a servi au calcul ;
+//  - pms_payments : encaissements du mois (paiements reçus, acomptes compris), affichés dans la trésorerie du catalogue
+//    hôtellerie — ce n'est pas du CA ;
 //  - hors postes, pour les contrôles croisés : _sales_ttc (tout ce qui est facturé : CA + frais + taxes),
 //    _taxes_collected, _pms_fees, _pms_payments (encaissements).
 // Les jours d'ouverture (open_days) ne sont PAS écrits : ce sont ceux du restaurant (couverts par jour…), que la caisse
@@ -77,6 +80,7 @@ export function pmsFacts(byMonth: Record<string, PmsMonth>, ctx: { client_id: st
     // Capacité connue sur TOUTES les nuits lues du mois : sinon l'occupation serait gonflée.
     const capacity = m.nights_known === m.days && m.rooms_available_nights > 0 ? m.rooms_available_nights : 0;
     if (capacity) {
+      push(period, "available_room_nights", capacity, false);
       push(period, "occupancy", (m.room_nights / capacity) * 100, false);
       push(period, "revpar", m.room_revenue / capacity);
     }
@@ -86,6 +90,7 @@ export function pmsFacts(byMonth: Record<string, PmsMonth>, ctx: { client_id: st
     push(period, "_taxes_collected", m.taxes);
     if (m.fee_revenue) push(period, "_pms_fees", m.fee_revenue);
     push(period, "_pms_payments", m.payments);
+    push(period, "pms_payments", m.payments); // poste de trésorerie du catalogue hôtellerie (visible dans le mois)
   }
   return out;
 }
