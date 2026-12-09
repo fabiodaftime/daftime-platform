@@ -45,6 +45,9 @@ verify_jwt = false
 [functions.finverse-callback]
 verify_jwt = false
 
+[functions.cloudbeds-callback]
+verify_jwt = false
+
 [functions.stripe-advisory-webhook]
 verify_jwt = false
 
@@ -140,6 +143,12 @@ verify_jwt = true
 verify_jwt = true
 
 [functions.foodics-sync]
+verify_jwt = true
+
+[functions.cloudbeds-connect]
+verify_jwt = true
+
+[functions.cloudbeds-sync]
 verify_jwt = true
 
 # ── Partagée avec la prod Lovable : JAMAIS déployée depuis ce dépôt (refusée par le script). Réglage de la prod. ──

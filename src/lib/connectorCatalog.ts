@@ -4,7 +4,7 @@
 // Règle de nom : « Famille · Zone ou logiciel », le prestataire technique entre parenthèses côté cabinet seulement.
 // L'écran Connecteurs (ConnectorsPanel, LeanBankCard, FinverseBankCard) lit tout ici : pas de nom écrit ailleurs.
 
-export type ConnectorKind = 'bank' | 'accounting' | 'pos' | 'shop';
+export type ConnectorKind = 'bank' | 'accounting' | 'pos' | 'pms' | 'shop';
 export type Audience = 'team' | 'client';
 export type Guide = {
   /** Qui fait quoi, en une phrase. */
@@ -38,11 +38,12 @@ export type ConnectorDoc = {
   guide: { team: Guide; client?: Guide };
 };
 
-export const KIND_ORDER: ConnectorKind[] = ['bank', 'accounting', 'pos', 'shop'];
+export const KIND_ORDER: ConnectorKind[] = ['bank', 'accounting', 'pos', 'pms', 'shop'];
 export const KIND_LABELS: Record<ConnectorKind, { team: string; client: string; hint: string }> = {
   bank: { team: 'Banques en direct', client: 'Ta banque', hint: 'le relevé de la banque elle-même, ligne par ligne, avec les soldes' },
   accounting: { team: 'Logiciels comptables', client: 'Ton logiciel comptable', hint: 'la banque telle qu\'elle est saisie dans le logiciel, plus les ventes et les charges du compte de résultat' },
   pos: { team: 'Caisses', client: 'Ta caisse', hint: 'les ventes du restaurant, jour par jour' },
+  pms: { team: 'Logiciels hôteliers', client: 'Ton logiciel hôtelier', hint: 'les nuitées, l\'occupation et le chiffre d\'affaires de l\'hôtel, jour par jour' },
   shop: { team: 'Boutiques en ligne', client: 'Ta boutique en ligne', hint: 'les ventes, les produits et les versements' },
 };
 
@@ -340,6 +341,44 @@ export const CONNECTORS: ConnectorDoc[] = [
         ],
         after: 'Tes ventes sont lues tout de suite. Tu n\'as plus à envoyer tes rapports de caisse.',
         stop: '« Délier », ou supprime le jeton dans Loyverse.',
+      },
+    },
+  },
+  {
+    key: 'cloudbeds', kind: 'pms', label: 'Hôtel · Cloudbeds', clientLabel: 'Mon logiciel hôtelier · Cloudbeds', short: 'Cloudbeds',
+    hint: 'logiciel de gestion hôtelière : CA hébergement, articles et suppléments, taxes, encaissements, nuitées, occupation, ADR et RevPAR, recalculés jour par jour',
+    clientHint: 'ton logiciel hôtelier Cloudbeds : chiffre d\'affaires, nuitées et taux d\'occupation, jour par jour',
+    guide: {
+      team: {
+        who: 'C\'est l\'hôtel qui donne l\'accès, avec un compte Cloudbeds administrateur. Le client le fait depuis son espace (onglet « Mes connexions »), ou tu lances la connexion ici pendant qu\'il est avec toi.',
+        need: ['Une personne de l\'hôtel avec un compte Cloudbeds administrateur de l\'établissement.', 'Un hôtel Cloudbeds par dossier : un groupe de plusieurs hôtels = un dossier par hôtel.'],
+        steps: [
+          'Clique sur « Connecter » : la page Cloudbeds s\'ouvre.',
+          'La personne de l\'hôtel se connecte à Cloudbeds et accepte l\'accès en lecture demandé par Daftime : ses identifiants ne passent pas par Daftime.',
+          'Au retour sur la plateforme, l\'hôtel apparaît dans la carte et ses 13 derniers mois sont lus (la première lecture avance mois par mois : laisse l\'écran ouvert).',
+          'L\'hôtel a relié Daftime depuis la Marketplace Cloudbeds (bouton « Connect App ») ? Une fois connecté à la plateforme, tu choisis son dossier sur la page de retour.',
+        ],
+        after: 'Lecture automatique chaque nuit ; « Synchroniser » relit le mois précédent et le mois en cours. Relance ensuite la lecture du mois dans Données : CA, hébergement, nuitées, occupation, ADR et RevPAR viennent de Cloudbeds.',
+        stop: '« Délier » : l\'application est coupée côté Cloudbeds, les journées et les chiffres Cloudbeds sont retirés du dossier. L\'hôtel peut aussi retirer l\'application dans Cloudbeds (Apps & Marketplace).',
+        watch: [
+          '« révoquée » : l\'hôtel a retiré l\'application, ou la clé n\'a pas servi pendant 30 jours. Refais le parcours avec « Reconnecter ».',
+          'Hôtel qui a aussi une caisse de restaurant connectée : le CA retenu est celui de Cloudbeds (tout l\'hôtel), la caisse sert de contrôle et l\'écart est signalé.',
+          'Les frais (taxe de séjour, Tourism Dirham, ménage facturé…) ne sont pas dans le CA : ils sont souvent reversés. Ils restent visibles à part.',
+          'Occupation : chambres physiques de l\'hôtel aujourd\'hui, appliquées à chaque nuit lue ; une chambre offerte à 0 ne compte pas comme vendue.',
+          NOT_CONFIGURED('Cloudbeds'),
+        ],
+      },
+      client: {
+        who: 'Tu le fais toi-même : tu te connectes à Cloudbeds et tu acceptes l\'accès en lecture. Daftime lit ton chiffre d\'affaires, tes nuitées et ton occupation, et ne peut rien modifier dans Cloudbeds.',
+        need: ['Ton compte Cloudbeds administrateur de l\'hôtel.'],
+        steps: [
+          'Clique sur « Connecter ».',
+          'Connecte-toi à Cloudbeds comme d\'habitude et accepte l\'accès demandé par Daftime : tes identifiants ne passent pas par Daftime.',
+          'Tu reviens ici tout seul : ton hôtel apparaît et ses chiffres sont lus.',
+        ],
+        after: 'Ton chiffre d\'affaires, tes nuitées et ton taux d\'occupation sont lus tout de suite, puis chaque nuit. Tu n\'as plus à envoyer tes rapports Cloudbeds.',
+        stop: '« Délier » ici, ou retire l\'application Daftime dans Cloudbeds (Apps & Marketplace).',
+        watch: ['Si la carte affiche « révoquée », clique sur « Reconnecter » et refais le parcours.'],
       },
     },
   },

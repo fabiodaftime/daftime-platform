@@ -562,7 +562,7 @@ export default function AdminClientCockpit() {
     if (!id) return;
     let gone = false;
     const NAMES: Record<string, string> = { lean: 'Lean', finverse: 'Finverse', airwallex: 'Airwallex', xero: 'Xero', quickbooks: 'QuickBooks', 'zoho-books': 'Zoho Books',
-      pennylane: 'Pennylane', shopify: 'Shopify', foodics: 'Foodics', eats365: 'Eats365', loyverse: 'Loyverse' };
+      pennylane: 'Pennylane', shopify: 'Shopify', foodics: 'Foodics', eats365: 'Eats365', loyverse: 'Loyverse', cloudbeds: 'Cloudbeds' };
     supabase.from('src_connections' as never).select('provider').eq('client_id', id).eq('status', 'active')
       .then(({ data }) => { if (!gone) setLiveSources([...new Set(((data ?? []) as { provider: string }[]).map((c) => NAMES[c.provider] ?? c.provider))]); });
     return () => { gone = true; };
