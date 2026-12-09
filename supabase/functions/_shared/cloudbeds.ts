@@ -25,6 +25,43 @@ export const CLOUDBEDS_HOTELS = "https://hotels.cloudbeds.com/api/v1.3"; // auto
 export const KEY_GRANT = "urn:ietf:params:oauth:grant-type:api-key";
 export const TX_PAGE = 1100; // maximum accepté par l'API Accounting
 export const cloudbedsDoc = (propertyId: string) => `cloudbeds:${propertyId}`;
+// Droits demandés dans l'adresse d'autorisation (format de la page App Details : séparés par des espaces).
+export const CLOUDBEDS_SCOPES = "read:hotel read:payment read:room";
+
+// Accès d'un hôtel. Deux réglages possibles de l'appli chez Cloudbeds (réglage interne, fait par leur équipe) :
+//  - « key »   : clé API à livraison automatique (cbat_…), sans expiration tant qu'elle sert une fois tous les 30 jours ;
+//  - « oauth » : OAuth 2.0, jeton d'accès d'une heure + jeton de renouvellement (appli de test au 9 déc. 2026).
+// Rangé dans Vault : la clé seule, ou le JSON des jetons OAuth.
+export type CbToken = { mode: "key"; key: string } | { mode: "oauth"; access_token: string; refresh_token: string | null; expires_at: string | null };
+
+/** Réponse de access_token → accès rangé. Une clé « cbat_ » est une clé API, le reste un jeton OAuth. */
+export function tokenFromResponse(j: Record<string, unknown>, now = Date.now(), previousRefresh: string | null = null): CbToken | null {
+  const access = String(j.access_token ?? "").trim();
+  if (!access) return null;
+  if (access.startsWith("cbat_")) return { mode: "key", key: access };
+  const secs = Number(j.expires_in);
+  return { mode: "oauth", access_token: access, refresh_token: j.refresh_token ? String(j.refresh_token) : previousRefresh,
+    expires_at: isFinite(secs) && secs > 0 ? new Date(now + secs * 1000).toISOString() : null };
+}
+
+export const serializeToken = (t: CbToken) => (t.mode === "key" ? t.key : JSON.stringify(t));
+
+export function parseStoredToken(raw: string): CbToken {
+  const s = String(raw ?? "").trim();
+  if (s.startsWith("{")) {
+    const j = JSON.parse(s) as Record<string, unknown>;
+    return { mode: "oauth", access_token: String(j.access_token ?? ""), refresh_token: j.refresh_token ? String(j.refresh_token) : null,
+      expires_at: typeof j.expires_at === "string" ? j.expires_at : null };
+  }
+  return { mode: "key", key: s };
+}
+
+export const bearerOf = (t: CbToken) => (t.mode === "key" ? t.key : t.access_token);
+
+/** Jeton OAuth à renouveler : expiré ou expirant dans les 5 minutes (une synchro dure jusqu'à ~100 s). */
+export function needsRefresh(t: CbToken, now = Date.now(), marginMs = 5 * 60_000): boolean {
+  return t.mode === "oauth" && !!t.expires_at && Date.parse(t.expires_at) - now < marginMs;
+}
 
 export type Bucket = "room" | "other" | "tax" | "fee" | "payment" | "ignored";
 const ROOM = new Set(["1000", "1100", "1200"]);

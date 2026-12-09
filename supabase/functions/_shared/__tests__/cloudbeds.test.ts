@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  codeBucket, daysBetween, grantedProperties, monthsToRead, nextMonth, physicalRoomCount, readRedirect, serviceDateFilter, transactionsToDays, txDay,
-  type CbTransaction,
+  bearerOf, codeBucket, daysBetween, grantedProperties, monthsToRead, needsRefresh, nextMonth, parseStoredToken, physicalRoomCount, readRedirect,
+  serializeToken, serviceDateFilter, tokenFromResponse, transactionsToDays, txDay, type CbTransaction,
 } from "../cloudbeds";
 
 describe("codes de transaction Cloudbeds", () => {
@@ -83,5 +83,29 @@ describe("lecture et autorisation", () => {
     expect(grantedProperties([{ type: "property", id: "321637" }, { type: "association", id: "9" }, { type: "property", id: "321637" }])).toEqual(["321637"]);
     expect(grantedProperties(undefined)).toEqual([]);
     expect(physicalRoomCount([{ isVirtual: false }, { isVirtual: true }, { isVirtual: false, archivedAt: "2026-01-01" }, {}])).toBe(2);
+  });
+});
+
+describe("accès d'un hôtel : clé API ou OAuth 2.0", () => {
+  const now = Date.parse("2026-12-09T10:00:00Z");
+  it("reconnaît une clé API et la range telle quelle", () => {
+    const t = tokenFromResponse({ access_token: "cbat_abc", resources: [] }, now);
+    expect(t).toEqual({ mode: "key", key: "cbat_abc" });
+    expect(serializeToken(t!)).toBe("cbat_abc");
+    expect(parseStoredToken("cbat_abc")).toEqual(t);
+    expect(needsRefresh(t!, now)).toBe(false);
+  });
+  it("garde les jetons OAuth avec leur échéance et les renouvelle avant la fin", () => {
+    const t = tokenFromResponse({ access_token: "eyJ.a", refresh_token: "r1", expires_in: 3600 }, now)!;
+    expect(t).toEqual({ mode: "oauth", access_token: "eyJ.a", refresh_token: "r1", expires_at: "2026-12-09T11:00:00.000Z" });
+    expect(parseStoredToken(serializeToken(t))).toEqual(t);
+    expect(bearerOf(t)).toBe("eyJ.a");
+    expect(needsRefresh(t, now)).toBe(false);
+    expect(needsRefresh(t, now + 56 * 60_000)).toBe(true);
+  });
+  it("garde l'ancien jeton de renouvellement si Cloudbeds n'en renvoie pas de nouveau", () => {
+    expect(tokenFromResponse({ access_token: "eyJ.b", expires_in: 3600 }, now, "r1")?.mode === "oauth" &&
+      (tokenFromResponse({ access_token: "eyJ.b", expires_in: 3600 }, now, "r1") as { refresh_token: string }).refresh_token).toBe("r1");
+    expect(tokenFromResponse({}, now)).toBeNull();
   });
 });

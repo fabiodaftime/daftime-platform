@@ -1,17 +1,21 @@
 // Appels à CLOUDBEDS (logiciel hôtelier) et branchement d'un hôtel sur un dossier.
 // Secrets : CLOUDBEDS_CLIENT_ID, CLOUDBEDS_CLIENT_SECRET (appli Daftime du compte partenaire Cloudbeds, « App Details ») ;
 // CLOUDBEDS_REDIRECT_URI (défaut : la fonction cloudbeds-callback du projet, à déclarer dans l'appli Cloudbeds) ;
-// CLOUDBEDS_SCOPES seulement si Cloudbeds demande les droits dans l'adresse d'autorisation (sinon : ceux de l'appli).
+// CLOUDBEDS_SCOPES (défaut : read:hotel read:payment read:room, passés dans l'adresse d'autorisation) ;
+// CLOUDBEDS_GRANT (« authorization_code » par défaut, « api_key » quand Cloudbeds a passé l'appli en clés API).
 //
-// Clé : livraison AUTOMATIQUE des clés API. Après l'accord de l'hôtel, Cloudbeds renvoie le navigateur vers
-// cloudbeds-callback avec un code (10 minutes, usage unique), échangé ici contre une clé « cbat_… » envoyée en
-// « Authorization: Bearer ». La clé n'expire pas tant qu'elle sert au moins une fois tous les 30 jours : la synchro de
-// nuit (connectors_nightly_run) l'utilise chaque jour. Gardée dans Supabase Vault, jamais renvoyée au navigateur.
+// Après l'accord de l'hôtel, Cloudbeds renvoie le navigateur vers cloudbeds-callback avec un code (10 minutes, usage
+// unique), échangé ici. Deux réglages de l'appli, faits par l'équipe Cloudbeds (rien à cocher dans App Details) :
+//  - OAuth 2.0 (appli de test au 9 déc. 2026) : jeton d'accès d'une heure + jeton de renouvellement, renouvelé ici
+//    avant chaque lecture ;
+//  - clés API à livraison automatique : clé « cbat_… » qui n'expire pas tant qu'elle sert une fois tous les 30 jours
+//    (la synchro de nuit l'utilise chaque jour).
+// Le mode se lit sur la réponse (une clé commence par « cbat_ »). Accès gardé dans Supabase Vault, jamais renvoyé au navigateur.
 import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { fetchRetry } from "./httpRetry.ts";
 import {
-  CLOUDBEDS_API, CLOUDBEDS_HOTELS, CLOUDBEDS_PROVIDER, CLOUDBEDS_SOURCE, grantedProperties, KEY_GRANT, physicalRoomCount, serviceDateFilter, TX_PAGE,
-  type CbTransaction,
+  bearerOf, CLOUDBEDS_API, CLOUDBEDS_HOTELS, CLOUDBEDS_PROVIDER, CLOUDBEDS_SCOPES, CLOUDBEDS_SOURCE, grantedProperties, KEY_GRANT, needsRefresh, parseStoredToken,
+  physicalRoomCount, serializeToken, serviceDateFilter, tokenFromResponse, TX_PAGE, type CbToken, type CbTransaction,
 } from "./cloudbeds.ts";
 
 const CLIENT_ID = Deno.env.get("CLOUDBEDS_CLIENT_ID") ?? "";
@@ -59,22 +63,37 @@ export function authorizeUrl(state: string): string {
   u.searchParams.set("redirect_uri", CLOUDBEDS_REDIRECT_URI);
   u.searchParams.set("response_type", "code");
   u.searchParams.set("state", state);
-  const scopes = (Deno.env.get("CLOUDBEDS_SCOPES") ?? "").trim();
-  if (scopes) u.searchParams.set("scope", scopes);
+  const scopes = (Deno.env.get("CLOUDBEDS_SCOPES") ?? "").trim() || CLOUDBEDS_SCOPES;
+  if (scopes !== "-") u.searchParams.set("scope", scopes);
   return u.toString();
 }
 
-/** Code d'autorisation → clé API de l'hôtel (et établissements qu'elle couvre). */
-export async function exchangeCode(code: string): Promise<{ key: string; properties: string[] }> {
+async function tokenCall(form: Record<string, string>): Promise<Obj> {
   const r = await fetchRetry(`${CLOUDBEDS_HOTELS}/access_token`, {
     method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
-    body: new URLSearchParams({ grant_type: KEY_GRANT, client_id: CLIENT_ID, client_secret: CLIENT_SECRET, redirect_uri: CLOUDBEDS_REDIRECT_URI, code }),
+    body: new URLSearchParams({ client_id: CLIENT_ID, client_secret: CLIENT_SECRET, ...form }),
   });
-  const j = await parse(r, "access_token");
-  const key = String(j.access_token ?? "");
-  if (!key) throw new CloudbedsError(502, "Cloudbeds n'a pas renvoyé de clé pour cet hôtel.", j);
-  if (!key.startsWith("cbat_")) console.warn("cloudbeds : clé reçue sans le préfixe cbat_ attendu");
-  return { key, properties: grantedProperties(j.resources) };
+  return parse(r, "access_token");
+}
+
+const OAUTH_GRANT = "authorization_code";
+// Type d'échange refusé pour cette appli (et pas un code expiré ou déjà servi) : on tente l'autre réglage.
+const grantRefused = (e: unknown) => e instanceof CloudbedsError && e.status < 500 &&
+  /unsupported_grant_type|unauthorized_client|grant[ _-]?type/i.test(`${e.body?.error ?? ""} ${e.message}`);
+
+/** Code d'autorisation → accès de l'hôtel (clé API ou jetons OAuth) et établissements qu'il couvre. */
+export async function exchangeCode(code: string): Promise<{ token: CbToken; properties: string[] }> {
+  const wanted = (Deno.env.get("CLOUDBEDS_GRANT") ?? "").trim().toLowerCase();
+  const grants = wanted === "api_key" || wanted === KEY_GRANT ? [KEY_GRANT, OAUTH_GRANT] : [OAUTH_GRANT, KEY_GRANT];
+  let j: Obj | null = null;
+  for (const [i, grant_type] of grants.entries()) {
+    try { j = await tokenCall({ grant_type, redirect_uri: CLOUDBEDS_REDIRECT_URI, code }); break; }
+    catch (e) { if (i === 0 && grantRefused(e)) { console.warn(`cloudbeds : échange « ${grant_type} » refusé, essai de l'autre réglage`); continue; } throw e; }
+  }
+  const token = j ? tokenFromResponse(j) : null;
+  if (!j || !token) throw new CloudbedsError(502, "Cloudbeds n'a pas renvoyé d'accès pour cet hôtel.", j ?? {});
+  if (token.mode === "oauth" && !token.refresh_token) console.warn("cloudbeds : jeton OAuth reçu sans jeton de renouvellement (reconnexion après 1 h)");
+  return { token, properties: grantedProperties(j.resources) };
 }
 
 export type Hotel = { id: string; name: string; organization_id: string | null; timezone: string | null; currency: string | null };
@@ -130,10 +149,24 @@ export async function cloudbedsTransactions(key: string, propertyId: string, fro
   throw new CloudbedsError(413, `Cloudbeds : plus de ${200 * TX_PAGE} transactions du ${from} au ${to}, lecture incomplète : rien n'a été remplacé.`);
 }
 
+/**
+ * Accès utilisable pour la connexion : la clé API telle quelle, ou le jeton OAuth, renouvelé (et rangé à nouveau
+ * dans Vault) s'il expire dans les 5 minutes. Renouvellement refusé par Cloudbeds : 401, l'hôtel doit reconnecter.
+ */
 export async function cloudbedsKey(admin: SupabaseClient, connectionId: string): Promise<string> {
   const { data, error } = await admin.rpc("connector_token_get", { _connection_id: connectionId });
   if (error || !data) throw new CloudbedsError(401, "Clé Cloudbeds introuvable : l'hôtel doit reconnecter Daftime.");
-  return String(data);
+  const stored = parseStoredToken(String(data));
+  if (!needsRefresh(stored) || stored.mode !== "oauth") return bearerOf(stored);
+  if (!stored.refresh_token) throw new CloudbedsError(401, RECONNECT);
+  let j: Obj;
+  try { j = await tokenCall({ grant_type: "refresh_token", refresh_token: stored.refresh_token }); }
+  catch (e) { if (e instanceof CloudbedsError && e.status < 500) throw new CloudbedsError(401, RECONNECT, e.body); throw e; }
+  const fresh = tokenFromResponse(j, Date.now(), stored.refresh_token);
+  if (!fresh) throw new CloudbedsError(502, "Cloudbeds n'a pas renouvelé l'accès de l'hôtel.", j);
+  const { error: te } = await admin.rpc("connector_token_set", { _connection_id: connectionId, _token: serializeToken(fresh) });
+  if (te) throw te;
+  return bearerOf(fresh);
 }
 
 /** Retrait côté Cloudbeds (déconnexion depuis la plateforme) : l'appli passe « disabled », les sessions sont coupées. */
@@ -175,8 +208,8 @@ export async function finishConnect(admin: SupabaseClient, code: string, from: {
     clientId = st.client_id;
   } else clientId = from.clientId; // accès au dossier déjà vérifié par l'appelant (requireDossierAccess)
 
-  const { key, properties } = await exchangeCode(code);
-  const hotels = await cloudbedsHotels(key);
+  const { token, properties } = await exchangeCode(code);
+  const hotels = await cloudbedsHotels(bearerOf(token));
   const granted = properties.length ? hotels.filter((h) => properties.includes(h.id)) : hotels;
   const hotel = granted[0] ?? hotels[0] ?? (properties[0] ? { id: properties[0], name: "Hôtel", organization_id: null, timezone: null, currency: null } : null);
   if (!hotel) throw new CloudbedsError(502, "Cloudbeds n'a renvoyé aucun établissement pour cette clé.");
@@ -198,7 +231,7 @@ export async function finishConnect(admin: SupabaseClient, code: string, from: {
     ? await admin.from("src_connections").update(row).eq("id", keep.id).select("id").single()
     : await admin.from("src_connections").insert(row).select("id").single();
   if (se || !saved) throw se ?? new Error("connexion non enregistrée");
-  const { error: te } = await admin.rpc("connector_token_set", { _connection_id: saved.id, _token: key });
+  const { error: te } = await admin.rpc("connector_token_set", { _connection_id: saved.id, _token: serializeToken(token) });
   if (te) { if (!keep) await admin.from("src_connections").delete().eq("id", saved.id); throw te; }
   return { client_id: clientId, property_id: hotel.id, property_name: hotel.name, others };
 }
