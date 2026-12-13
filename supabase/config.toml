@@ -33,6 +33,9 @@ verify_jwt = false
 [functions.prospect-intake]
 verify_jwt = false
 
+[functions.ebook-intake]
+verify_jwt = false
+
 [functions.client-upload]
 verify_jwt = false
 
