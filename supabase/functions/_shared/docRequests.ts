@@ -2,6 +2,8 @@
 // page publique de dépôt et les edge functions client-upload / doc-reminders. Testée dans __tests__/docRequests.test.ts.
 // Rédaction des messages au prospect : pas de tiret long (consigne de Fabio pour tout texte envoyé à un prospect).
 
+import { MAIL_SOFT, mailButton, mailShell } from "./emailBrand.ts";
+
 // « a_refaire » (phase 66) : arrivée mais inutilisable (illisible, incomplète, mauvais mois) ; l'équipe dit pourquoi dans
 // redo_reason, que le client lit. Elle compte comme manquante jusqu'au prochain dépôt.
 export type DocStatus = "attendu" | "recu" | "non_dispo" | "a_refaire";
@@ -94,7 +96,7 @@ export function reminderText(i: ReminderInput): string {
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
-/** E-mail automatique, à la charte Daftime (bandeau bleu nuit, filet jaune, bouton de dépôt). */
+/** E-mail automatique, au gabarit commun des e-mails Daftime (emailBrand.ts), avec le bouton de dépôt. */
 export function reminderEmail(i: ReminderInput): { subject: string; html: string; text: string } {
   const n = i.n ?? 1;
   const subject = n >= MAX_REMINDERS
@@ -103,22 +105,13 @@ export function reminderEmail(i: ReminderInput): { subject: string; html: string
   const { req, opt } = listOf(i.missing);
   const fn = firstNameOf(i.firstName);
   const li = (m: MissingItem) => `<li style="margin:0 0 6px">${esc(missingLabel(m))}</li>`;
-  const html = `<!DOCTYPE html><html><body style="margin:0;background:#F4F5F9;font-family:Helvetica,Arial,sans-serif;color:#1A1D56">
-<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#F4F5F9;padding:24px 0"><tr><td align="center">
-<table role="presentation" width="560" cellspacing="0" cellpadding="0" style="max-width:560px;width:100%;background:#ffffff;border-radius:12px;overflow:hidden">
-<tr><td style="background:#1A1D56;padding:22px 28px;color:#ffffff;font-size:20px;font-weight:bold;letter-spacing:0.5px">Daftime</td></tr>
-<tr><td style="height:4px;background:#D8D403;line-height:4px;font-size:0">&nbsp;</td></tr>
-<tr><td style="padding:28px;font-size:15px;line-height:1.55">
-<p style="margin:0 0 14px">${fn ? `Bonjour ${esc(fn)},` : "Bonjour,"}</p>
+  const html = mailShell(`<p style="margin:0 0 14px">${fn ? `Bonjour ${esc(fn)},` : "Bonjour,"}</p>
 <p style="margin:0 0 14px">Pour finaliser le tableau de bord de <strong>${esc(i.establishment)}</strong>, il nous manque encore :</p>
 <ul style="margin:0 0 14px;padding-left:20px">${req.map(li).join("")}</ul>
-${opt.length ? `<p style="margin:0 0 8px;color:#5B5F86">Et si tu les as sous la main (facultatif) :</p><ul style="margin:0 0 14px;padding-left:20px;color:#5B5F86">${opt.map(li).join("")}</ul>` : ""}
+${opt.length ? `<p style="margin:0 0 8px;${MAIL_SOFT}">Et si tu les as sous la main (facultatif) :</p><ul style="margin:0 0 14px;padding-left:20px;${MAIL_SOFT}">${opt.map(li).join("")}</ul>` : ""}
 <p style="margin:0 0 22px">Tu peux tout déposer en quelques clics, sans créer de compte. Un export ou une photo lisible suffit.</p>
-<p style="margin:0 0 22px"><a href="${esc(i.link)}" style="display:inline-block;background:#1A1D56;color:#ffffff;text-decoration:none;padding:12px 22px;border-radius:8px;font-weight:bold">Déposer mes documents</a></p>
-<p style="margin:0;color:#5B5F86;font-size:13px">Une question ? Réponds simplement à cet e-mail.</p>
-</td></tr>
-<tr><td style="padding:16px 28px;border-top:1px solid #ECEDF3;color:#8A8DA8;font-size:12px">Daftime Advisory · Direction financière externalisée</td></tr>
-</table></td></tr></table></body></html>`;
+${mailButton(i.link, "Déposer mes documents")}
+<p style="margin:0;${MAIL_SOFT};font-size:13px">Une question ? Réponds simplement à cet e-mail.</p>`);
   return { subject, html, text: reminderText(i) };
 }
 
