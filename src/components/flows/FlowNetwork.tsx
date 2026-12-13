@@ -129,7 +129,7 @@ function OrgChart({ eco }: { eco: Ecosystem }) {
         const rows = [...new Set(fam.map((x) => Math.round(x.r.t)))].sort((a, b) => a - b);
         const trunkX = Math.min(...fam.map((x) => x.r.l)) - 14;
         const bus = (t: number) => t - 16;
-        const grey = '#9CA3AF';
+        const grey = '#B3AAA4';
         out.push({ x1: C.cx, y1: C.b, x2: C.cx, y2: bus(rows[0]), color: grey, w: 2, straight: true });
         if (rows.length > 1) out.push({ x1: trunkX, y1: bus(rows[0]), x2: trunkX, y2: bus(rows[rows.length - 1]), color: grey, w: 2, straight: true });
         rows.forEach((t, i) => {
@@ -156,9 +156,9 @@ function OrgChart({ eco }: { eco: Ecosystem }) {
     return parts.length ? `Avec ${cut(eco.center.name, 20)} : ${[...new Set(parts)].join(' · ')}` : '';
   };
   const Card = ({ n, dark, children }: { n: EcoNode; dark?: boolean; children?: ReactNode }) => (
-    <div ref={reg(n.id)} className={`rounded-lg border px-3 py-2 min-w-[170px] max-w-[280px] text-center shadow-sm ${dark ? 'bg-[#1F2937] text-white border-[#1F2937]' : 'bg-background'}`}>
+    <div ref={reg(n.id)} className={`rounded-lg border px-3 py-2 min-w-[170px] max-w-[280px] text-center shadow-sm ${dark ? 'bg-[#14374B] text-white border-[#14374B]' : 'bg-background'}`}>
       <div className="font-semibold text-sm">{n.person ? '● ' : ''}{n.name}</div>
-      {n.sub && <div className={`text-[11px] mt-0.5 ${dark ? 'text-gray-300' : 'text-muted-foreground'}`}>{cut(n.sub, 60)}</div>}
+      {n.sub && <div className={`text-[11px] mt-0.5 ${dark ? 'text-muted-foreground' : 'text-muted-foreground'}`}>{cut(n.sub, 60)}</div>}
       {!dark && linkInfo(n.id) && <div className="text-[11px] mt-1.5 pt-1.5 border-t text-foreground/80">{cut(linkInfo(n.id), 140)}</div>}
       {children}
     </div>
@@ -173,7 +173,7 @@ function OrgChart({ eco }: { eco: Ecosystem }) {
           return (
             <g key={i}>
               <path d={d} fill="none" stroke={l.color} strokeOpacity={l.straight ? 0.8 : 0.55} strokeWidth={l.w} strokeLinecap="round" strokeDasharray={l.dashed ? '6 5' : undefined} />
-              {l.label && <text x={(l.x1 + l.x2) / 2} y={my - 4} textAnchor="middle" fontSize={11} fill="#4B5563" stroke="hsl(var(--card))" strokeWidth={4} paintOrder="stroke">{cut(l.label, 60)}</text>}
+              {l.label && <text x={(l.x1 + l.x2) / 2} y={my - 4} textAnchor="middle" fontSize={11} fill="hsl(var(--muted-foreground))" stroke="hsl(var(--card))" strokeWidth={4} paintOrder="stroke">{cut(l.label, 60)}</text>}
             </g>
           );
         })}

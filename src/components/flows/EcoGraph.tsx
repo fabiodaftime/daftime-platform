@@ -66,16 +66,16 @@ export function EcoGraph({ eco, pos, center, width, height, bulge = 0.12, stagge
               {n.person ? <circle cx={p.x} cy={p.y} r={4} fill={c} /> : <rect x={p.x - 4} y={p.y - 4} width={8} height={8} rx={1.5} fill={c} />}
               <text x={lx} y={ly + dy} textAnchor={anchor} fontSize={12.5} fontWeight={600} fill="currentColor">{cut(n.name)}</text>
               {(n.amount || n.group === 'structure') && (
-                <text x={lx} y={ly + dy + 15} textAnchor={anchor} fontSize={11} fill="#6B7280">{n.amount ? kMonth(n.amount, cur) : cut(n.sub ?? '', 34)}</text>
+                <text x={lx} y={ly + dy + 15} textAnchor={anchor} fontSize={11} fill="hsl(var(--muted-foreground))">{n.amount ? kMonth(n.amount, cur) : cut(n.sub ?? '', 34)}</text>
               )}
               <title>{[n.name, n.sub, n.amount ? kMonth(n.amount, cur) : ''].filter(Boolean).join(' — ')}</title>
             </g>
           );
         })}
         <g onMouseEnter={() => setHover('center')} onMouseLeave={() => setHover(null)}>
-          <circle cx={center.x} cy={center.y} r={58} fill="#1F2937" />
+          <circle cx={center.x} cy={center.y} r={58} fill="#14374B" />
           <text x={center.x} y={center.y - 2} textAnchor="middle" fontSize={12} fontWeight={700} fill="#fff">{cut(eco.center.name, 16)}</text>
-          <text x={center.x} y={center.y + 15} textAnchor="middle" fontSize={10} fill="#D1D5DB">le shop</text>
+          <text x={center.x} y={center.y + 15} textAnchor="middle" fontSize={10} fill="#EAE0DA">le shop</text>
         </g>
       </svg>
     </div>

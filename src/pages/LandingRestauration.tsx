@@ -21,18 +21,18 @@
 //  Les deux boutons SUIVENT le visiteur : dans l'en-tête collant sur ordinateur,
 //  dans une barre en bas d'écran sur téléphone.
 //
-//  Même doctrine éditoriale que les landings Portugal et Hong Kong :
-//   1. Un seul objet éditorial encadré en navy : le bloc offre.
-//   2. Aucune série de blocs jumeaux : des listes, des hairlines.
+//  Même doctrine éditoriale que les landings Portugal et Hong Kong, à la charte
+//  Daftime (marque nocturne : en-tête, hero et pied en bleu nuit, lecture sur coton) :
+//   1. Un seul objet éditorial encadré en bleu nuit : le bloc offre.
+//   2. Aucune série de blocs jumeaux : des listes, des filets.
 //   3. Aucun carré d'icône teinté ; les icônes ponctuent, ne décorent pas.
 //   Pas d'apparition au scroll : l'essentiel du trafic arrive par la webview
 //   Instagram, le contenu doit être visible sans qu'aucun effet ne s'exécute.
 // ═══════════════════════════════════════════════════════════════════════════
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, Check, Stamp } from 'lucide-react';
-import daftimeLogo from '@/assets/daftime-logo-trans.png';
-import daftimeLogoWhite from '@/assets/daftime-logo-white-en.png';
-import { Button } from '@/components/ui/button';
+import { DaftimeLogo } from '@/components/brand/Logo';
+import { Etiquette, LienCharte } from '@/components/brand/charte';
 
 import { CAL, FLAGS, HOST, LEGAL, LINKS, PAGE_KEY, heroVariantOf } from '@/landing-restauration/config';
 import {
@@ -58,36 +58,37 @@ function useHeroVariant() {
 /** Titre de section — une seule échelle typographique sur toute la page. */
 function SectionTitle({ children }: { children: React.ReactNode }) {
   return (
-    <h2 className="max-w-2xl text-[26px] font-semibold leading-[1.15] tracking-tight sm:text-[34px]">
+    <h2 className="titre max-w-2xl text-[32px] sm:text-[44px]">
       {children}
     </h2>
   );
 }
 
-/** Le visuel du hero : l'écran de caisse de la pub, une seule ligne allumée. */
+/** Le visuel du hero : l'écran de caisse de la pub, une seule ligne allumée (en rouille).
+ *  Une carte coton posée sur le bleu nuit du hero : filets, ni ombre ni arrondi. */
 function KpiPreview() {
   const k = KPI_PREVIEW;
   return (
     <figure className="mx-auto w-full max-w-md lg:max-w-none">
-      <div className="rounded-2xl border bg-card p-4 shadow-[0_18px_40px_-18px_rgba(19,18,58,0.35)] sm:p-5">
+      <div className="sur-coton border border-marine bg-card p-4 sm:p-5">
         <div className="flex items-center justify-between">
-          <span className="flex items-center gap-2 text-[13px] font-bold uppercase tracking-[0.08em]">
-            <span className="h-2.5 w-2.5 rounded-full bg-destructive" aria-hidden />
+          <span className="legende flex items-center gap-2 text-[12px]">
+            <span className="h-2 w-2 bg-rouille" aria-hidden />
             {k.title}
           </span>
-          <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">{k.badge}</span>
+          <span className="legende text-muted-foreground">{k.badge}</span>
         </div>
         <dl className="mt-4 grid grid-cols-2 gap-2">
           {k.cells.map(([label, value]) => (
-            <div key={label} className="rounded-lg bg-secondary px-3 py-2.5 opacity-55">
-              <dt className="text-[10px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">{label}</dt>
-              <dd className="mt-0.5 text-[15px] font-semibold tabular-nums">{value}</dd>
+            <div key={label} className="bg-secondary px-3 py-2.5 opacity-55">
+              <dt className="legende text-[10px] text-muted-foreground">{label}</dt>
+              <dd className="mt-1 text-[15px] font-medium tabular-nums">{value}</dd>
             </div>
           ))}
         </dl>
-        <div className="mt-2 flex items-center justify-between gap-3 rounded-lg bg-destructive px-3.5 py-3.5 text-destructive-foreground ring-4 ring-destructive/20">
-          <span className="text-[12px] font-bold uppercase tracking-[0.04em]">{k.hot.label}</span>
-          <span className="whitespace-nowrap text-[19px] font-semibold tabular-nums">{k.hot.value}</span>
+        <div className="mt-2 flex items-center justify-between gap-3 bg-rouille px-3.5 py-3.5 text-coton">
+          <span className="legende">{k.hot.label}</span>
+          <span className="chiffre whitespace-nowrap text-[26px]">{k.hot.value}</span>
         </div>
       </div>
       <figcaption className="mt-3 text-center text-[13px] leading-relaxed text-muted-foreground">{k.caption}</figcaption>
@@ -134,11 +135,11 @@ export default function LandingRestauration() {
       {/* ───────────────────────────────────────────────────────── En-tête ──
           Collant. Sur ordinateur il porte les deux actions en permanence ;
           sur téléphone c'est la barre du bas qui prend le relais. */}
-      <header className="sticky top-0 z-40 border-b bg-background/95 backdrop-blur">
+      <header className="sur-nuit sticky top-0 z-40 border-b">
         <div className="mx-auto flex h-14 max-w-5xl items-center gap-3 px-5">
-          <img src={daftimeLogo} alt="Daftime" width={96} height={22} className="h-[22px] w-auto" />
+          <DaftimeLogo className="h-[18px] w-auto text-coton" />
           <span className="h-4 w-px bg-border" aria-hidden />
-          <span className="text-[11px] font-bold uppercase tracking-[0.28em] text-primary">{HEADER_LABEL}</span>
+          <span className="legende text-ciel">{HEADER_LABEL}</span>
           <div className="ml-auto hidden sm:block">
             <CtaButtons placement="entete" header />
           </div>
@@ -148,26 +149,26 @@ export default function LandingRestauration() {
       {/* ───────────────────────────────────────────────────────────── Hero ──
           Texte et les DEUX actions à gauche ; à droite (sous le texte sur
           mobile), l'écran de caisse de la pub : une seule ligne allumée. */}
-      <section className="mx-auto grid max-w-5xl items-center gap-10 px-5 pb-12 pt-10 lg:grid-cols-[1.1fr_0.9fr] lg:gap-14 sm:pb-16 sm:pt-16">
+      <section className="sur-nuit trame border-b">
+      <div className="mx-auto grid max-w-5xl items-center gap-10 px-5 pb-12 pt-10 lg:grid-cols-[1.1fr_0.9fr] lg:gap-14 sm:pb-16 sm:pt-16">
         <div>
-          <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-muted-foreground">{hero.eyebrow}</p>
-          <span className="mt-3.5 block h-1 w-14 rounded-full bg-accent" aria-hidden />
-          <h1 className="mt-6 max-w-3xl text-[32px] font-semibold leading-[1.1] tracking-tight sm:text-[46px]">
+          <Etiquette>{hero.eyebrow}</Etiquette>
+          <h1 className="titre mt-6 max-w-3xl text-[40px] sm:text-[60px]">
             {hero.title}
           </h1>
           <p className="mt-6 max-w-xl text-[17px] leading-relaxed text-muted-foreground sm:text-lg">{HERO_SUBTITLE}</p>
           {/* Le visage : on prend rendez-vous avec une personne, pas avec un cabinet. */}
           <div className="mt-6 flex items-center gap-3">
             <img src={ADVISOR.photo} alt="" width={44} height={44} decoding="async"
-              className="h-11 w-11 flex-shrink-0 rounded-full object-cover ring-2 ring-accent" />
+              className="h-11 w-11 flex-shrink-0 rounded-full object-cover ring-1 ring-ciel" />
             <p className="text-[14px] leading-snug text-muted-foreground">
-              Avec <span className="font-semibold text-foreground">{ADVISOR.name}</span>, {ADVISOR.role} chez Daftime Advisory
+              Avec <span className="font-medium text-foreground">{ADVISOR.name}</span>, {ADVISOR.role} chez Daftime Advisory
             </p>
           </div>
           <div className="mt-7" ref={heroCta}>
             <CtaButtons placement="hero" />
             <p className="mt-3.5 flex items-start gap-2 text-[15px] leading-relaxed text-muted-foreground">
-              <Check className="mt-1 h-4 w-4 flex-shrink-0 text-emerald-600" aria-hidden />
+              <Check className="mt-1 h-4 w-4 flex-shrink-0 text-good" aria-hidden />
               <span>{HERO_REASSURANCE}</span>
             </p>
           </div>
@@ -177,16 +178,17 @@ export default function LandingRestauration() {
         <div className={hero.fromStatic ? 'hidden lg:block' : undefined}>
           <KpiPreview />
         </div>
+      </div>
       </section>
 
       {/* ──────────────────────────────────────────── Preuve (position 2) ── */}
-      <section className="bg-primary text-primary-foreground">
+      <section className="sur-marine border-b">
         <div className="mx-auto max-w-5xl px-5 py-7">
           <ul className="grid grid-cols-2 gap-x-6 gap-y-5 lg:grid-cols-4">
             {PROOF.map((p) => (
               <li key={p.label}>
-                <p className="text-[13px] font-semibold text-accent">{p.label}</p>
-                <p className="mt-1.5 text-[13px] leading-snug text-primary-foreground/70">{p.detail}</p>
+                <p className="legende text-ciel">{p.label}</p>
+                <p className="mt-2 text-[13px] leading-snug text-muted-foreground">{p.detail}</p>
               </li>
             ))}
           </ul>
@@ -201,11 +203,10 @@ export default function LandingRestauration() {
         <p className="mt-4 max-w-xl text-[15px] leading-relaxed text-muted-foreground">{OPTIONS.intro}</p>
         <div className="mt-9 grid gap-10 sm:grid-cols-2 sm:gap-12">
           {OPTIONS.items.map((o) => (
-            <div key={o.label}>
-              <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-muted-foreground">{o.step}</p>
-              <h3 className="mt-2 text-lg font-semibold tracking-tight">{o.label}</h3>
-              <span className="mt-3 block h-0.5 w-9 bg-accent" aria-hidden />
-              <p className="mt-4 text-[15px] leading-relaxed text-muted-foreground">{o.body}</p>
+            <div key={o.label} className="border-t border-marine pt-5">
+              <p className="legende text-muted-foreground">{o.step}</p>
+              <h3 className="titre mt-2.5 text-[24px]">{o.label}</h3>
+              <p className="mt-3 text-[15px] leading-relaxed text-muted-foreground">{o.body}</p>
               <div className="mt-6">
                 <CtaButtons placement="options" only={o.cta} />
               </div>
@@ -216,15 +217,15 @@ export default function LandingRestauration() {
 
       {/* ─────────────────────────────────────────────────────── Réservation ──
           scroll-mt-16 : l'en-tête collant ne doit pas recouvrir le titre à l'arrivée. */}
-      <section id={BOOKING_ANCHOR} className="scroll-mt-16 border-b">
+      <section id={BOOKING_ANCHOR} className="sur-beige scroll-mt-16 border-y">
         <div className="mx-auto max-w-5xl px-5 py-12 sm:py-16">
-          <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-muted-foreground">Option 1</p>
-          <div className="mt-2">
+          <Etiquette>Option 1</Etiquette>
+          <div className="mt-4">
             <SectionTitle>{BOOKING.title}</SectionTitle>
           </div>
           <p className="mt-4 max-w-xl text-[15px] leading-relaxed text-muted-foreground">{BOOKING.sub}</p>
           {booked && (
-            <p role="status" className="mt-6 border-l-2 border-emerald-600 bg-emerald-50 px-4 py-3 text-[15px] font-medium text-emerald-900">
+            <p role="status" className="mt-6 border-l-2 border-good bg-good/10 px-4 py-3 text-[15px] font-medium text-good">
               {BOOKING.confirmed}
             </p>
           )}
@@ -235,21 +236,21 @@ export default function LandingRestauration() {
       </section>
 
       {/* ──────────────────────────────────────────── Envoi de documents ── */}
-      <section id={DOCS_ANCHOR} className="scroll-mt-16 border-b bg-secondary">
+      <section id={DOCS_ANCHOR} className="scroll-mt-16">
         <div className="mx-auto max-w-5xl px-5 py-12 sm:py-16">
-          <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-muted-foreground">Option 2</p>
-          <div className="mt-2">
+          <Etiquette>Option 2</Etiquette>
+          <div className="mt-4">
             <SectionTitle>{DOCS.title}</SectionTitle>
           </div>
           <p className="mt-4 max-w-xl text-[15px] leading-relaxed text-muted-foreground">{DOCS.sub}</p>
           <div className="mt-8 grid gap-8 lg:grid-cols-[1fr_0.42fr] lg:gap-12">
             <DocsForm />
             <aside>
-              <h3 className="text-[11px] font-bold uppercase tracking-[0.18em] text-muted-foreground">{DOCS.checklistTitle}</h3>
+              <h3 className="legende text-muted-foreground">{DOCS.checklistTitle}</h3>
               <ul className="mt-4 space-y-3 border-t pt-5">
                 {DOCS.checklist.map((x) => (
                   <li key={x} className="flex items-start gap-3 text-[15px] leading-relaxed">
-                    <Check className="mt-1 h-4 w-4 flex-shrink-0 text-emerald-600" aria-hidden />
+                    <Check className="mt-1 h-4 w-4 flex-shrink-0 text-good" aria-hidden />
                     {x}
                   </li>
                 ))}
@@ -260,27 +261,27 @@ export default function LandingRestauration() {
       </section>
 
       {/* ──────────────────────────────────────────────────────────── Offre ──
-          LE seul objet éditorial encadré de la page, en navy. Placée APRÈS le calendrier et le
+          LE seul objet éditorial encadré de la page, en bleu nuit. Placée APRÈS le calendrier et le
           formulaire (6 déc. 2026) : sur téléphone le calendrier était à plus de quatre écrans du haut. */}
-      <section className="border-y bg-secondary">
+      <section className="sur-beige border-y">
         <div className="mx-auto max-w-5xl px-5 py-12 sm:py-16">
           <SectionTitle>{OFFER.title}</SectionTitle>
           <p className="mt-4 max-w-xl text-[15px] leading-relaxed text-muted-foreground">{OFFER.intro}</p>
 
-          <div className="mt-9 rounded-2xl bg-primary p-7 text-primary-foreground sm:p-10">
-            <p className="text-[22px] font-semibold leading-snug tracking-tight sm:text-[28px]">{OFFER.headline}</p>
-            <ul className="mt-7 space-y-3.5 border-t border-white/15 pt-7">
+          <div className="sur-nuit trame mt-9 border p-7 sm:p-10">
+            <p className="titre text-[26px] sm:text-[34px]">{OFFER.headline}</p>
+            <ul className="mt-7 space-y-3.5 border-t pt-7">
               {OFFER.included.map((x) => (
                 <li key={x} className="flex items-start gap-3 text-[15px] leading-relaxed">
-                  <Check className="mt-1 h-4 w-4 flex-shrink-0 text-accent" aria-hidden />
+                  <Check className="mt-1 h-4 w-4 flex-shrink-0 text-ciel" aria-hidden />
                   {x}
                 </li>
               ))}
             </ul>
-            <p className="mt-7 text-[13px] leading-relaxed text-primary-foreground/60">{OFFER.footnote}</p>
+            <p className="mt-7 text-[13px] leading-relaxed text-muted-foreground">{OFFER.footnote}</p>
             <div className="mt-8">
               <CtaButtons placement="offre" onDark />
-              <p className="mt-3.5 text-[15px] leading-relaxed text-primary-foreground/70">{CTA_REASSURANCE}</p>
+              <p className="mt-3.5 text-[15px] leading-relaxed text-muted-foreground">{CTA_REASSURANCE}</p>
             </div>
           </div>
         </div>
@@ -318,39 +319,36 @@ export default function LandingRestauration() {
 
       {/* ─────────────────────────────────────────────────────────────── Pied ──
           pb-28 sur mobile : la barre d'actions collante ne doit pas masquer les mentions. */}
-      <footer className="bg-primary text-primary-foreground/75">
+      <footer className="sur-nuit text-muted-foreground">
         <div className="mx-auto max-w-5xl px-5 py-10 pb-28 sm:pb-10">
           <div className="flex flex-col gap-7 sm:flex-row sm:items-start sm:justify-between">
             <div className="space-y-0.5 text-[13px] leading-relaxed">
-              <img src={daftimeLogoWhite} alt="Daftime" width={112} height={28} className="mb-4 h-7 w-auto" />
-              <p className="flex items-center gap-1.5 font-semibold text-primary-foreground">
-                <Stamp className="h-3.5 w-3.5 text-accent" aria-hidden />
+              <DaftimeLogo className="mb-5 h-[22px] w-auto text-coton" />
+              <p className="flex items-center gap-1.5 font-medium text-foreground">
+                <Stamp className="h-3.5 w-3.5 text-ciel" aria-hidden />
                 {LEGAL.name}
               </p>
               <p>{LEGAL.qualifier}</p>
               <p>{LEGAL.address}, {LEGAL.country}</p>
               <p>
-                <a href={`mailto:${LEGAL.email}`} className="inline-flex min-h-[44px] items-center underline underline-offset-2 hover:text-primary-foreground">
+                <a href={`mailto:${LEGAL.email}`} className="inline-flex min-h-[44px] items-center underline underline-offset-2 hover:text-foreground">
                   {LEGAL.email}
                 </a>
               </p>
-              <p className="text-[11px] leading-relaxed text-primary-foreground/50">Hébergement : {HOST}</p>
+              <p className="text-[11px] leading-relaxed text-muted-foreground/70">Hébergement : {HOST}</p>
             </div>
 
             <div className="flex flex-wrap items-center gap-x-6 gap-y-3 sm:flex-col sm:items-start">
-              <Button asChild variant="secondary" className="h-11 touch-manipulation px-5">
-                <a href={LINKS.mainSite} target="_blank" rel="noopener noreferrer">
-                  Découvrir Daftime
-                  <ArrowRight className="ml-2 h-4 w-4" aria-hidden />
-                </a>
-              </Button>
-              <a href={LINKS.privacy} className="inline-flex min-h-[44px] items-center text-[13px] underline underline-offset-2 hover:text-primary-foreground">
+              <LienCharte variante="contour" petit href={LINKS.mainSite} target="_blank" rel="noopener noreferrer">
+                Découvrir Daftime
+              </LienCharte>
+              <a href={LINKS.privacy} className="inline-flex min-h-[44px] items-center text-[13px] underline underline-offset-2 hover:text-foreground">
                 Politique de confidentialité
               </a>
             </div>
           </div>
 
-          <p className="mt-8 border-t border-white/10 pt-5 text-[11px] leading-relaxed text-primary-foreground/50">
+          <p className="mt-8 border-t pt-5 text-[11px] leading-relaxed text-muted-foreground/70">
             © {new Date().getFullYear()} {LEGAL.name}. Tous droits réservés. Les montants cités sur cette page sont des
             exemples et ne constituent ni une promesse de résultat ni un conseil personnalisé.
           </p>
@@ -363,7 +361,7 @@ export default function LandingRestauration() {
       {FLAGS.stickyMobileCta && (
         <div
           aria-hidden={!showSticky}
-          className={`fixed inset-x-0 bottom-0 z-40 border-t bg-card/95 p-3 backdrop-blur transition-transform duration-200 motion-reduce:transition-none sm:hidden ${
+          className={`sur-nuit fixed inset-x-0 bottom-0 z-40 border-t p-3 transition-transform duration-200 motion-reduce:transition-none sm:hidden ${
             showSticky ? 'translate-y-0' : 'invisible translate-y-full'
           }`}
         >

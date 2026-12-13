@@ -1,7 +1,7 @@
 // Adresse inconnue : page de la charte (v2, tutoiement), avec un chemin de retour.
 import { Link, useLocation } from "react-router-dom";
 import { useEffect } from "react";
-import daftimeLogo from "@/assets/daftime-logo-trans.png";
+import { DaftimeLogo } from '@/components/brand/Logo';
 import { useV2Theme } from "@/components/layout/theme";
 import { Button } from "@/components/ui/button";
 
@@ -15,9 +15,9 @@ const NotFound = () => {
 
   return (
     <div className="v2 min-h-screen">
-      <header className="glass sticky top-0 z-30 border-b">
+      <header className="sur-nuit sticky top-0 z-30 border-b">
         <div className="px-4 sm:px-6 lg:px-8 h-16 flex items-center">
-          <img src={daftimeLogo} alt="Daftime" className="logo-auto h-[20px] w-auto shrink-0" />
+          <DaftimeLogo className="h-[20px] w-auto shrink-0" />
         </div>
       </header>
       <main className="px-4 sm:px-6 lg:px-8 pt-10 pb-10">

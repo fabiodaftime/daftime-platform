@@ -1,13 +1,14 @@
 // Landing page publique Daftime — première page à l'arrivée sur le site (visiteur non connecté).
-// Habillage v2 (28/09/2026) : tutoiement (doctrine), carte des implantations, passerelle vers l'offre e-commerce.
+// Charte graphique d'octobre 2026 : le bleu nuit domine (barre du haut, promesse, pied), les contenus se posent
+// dans une grille de filets, le bleu ciel sert de respiration (bandeau de rendez-vous). Tutoiement (doctrine).
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Button } from '@/components/ui/button';
 import {
-  ArrowRight, Users, LineChart, ShieldCheck, CalendarCheck,
+  Users, LineChart, ShieldCheck,
   ShoppingBag, Building2, GraduationCap, Cloud, UtensilsCrossed, Briefcase, Network, Rocket, Megaphone,
 } from 'lucide-react';
-import daftimeLogoWhite from '@/assets/daftime-logo-white-en.png';
+import { DaftimeLogo } from '@/components/brand/Logo';
+import { BoutonCharte, Etiquette } from '@/components/brand/charte';
 import { WorldMap } from '@/components/landing/WorldMap';
 import { BrandLockup } from '@/components/layout/BrandLockup';
 import { BookingModal } from '@/components/booking/BookingModal';
@@ -31,7 +32,7 @@ const SECTORS = [
   { icon: Megaphone, label: 'Agences & Médias' },
 ];
 
-const H2 = 'text-3xl lg:text-[2.5rem] font-semibold tracking-[-0.02em] leading-[1.1] text-balance';
+const H2 = 'titre text-[2.25rem] lg:text-[3rem]';
 
 export default function Landing() {
   const navigate = useNavigate();
@@ -40,118 +41,108 @@ export default function Landing() {
   return (
     <div className="v2 min-h-screen">
       {/* Barre du haut */}
-      <header className="glass sticky top-0 z-30 border-b">
+      <header className="sur-nuit sticky top-0 z-30 border-b !bg-nuit/90 backdrop-blur">
         <div className="max-w-6xl mx-auto px-5 h-16 flex items-center justify-between gap-3">
-          <BrandLockup center={false} />
+          <BrandLockup center={false} variant="light" logoClass="h-[20px]" />
           <div className="flex items-center gap-2">
-            <Button variant="ghost" onClick={() => navigate('/auth')} className="h-10 px-3 text-sm">Accéder à mon espace</Button>
-            <Button onClick={() => setBookingOpen(true)} className="hidden sm:inline-flex h-10 rounded-lg px-4">Prendre rendez-vous</Button>
+            <button onClick={() => navigate('/auth')} className="h-10 px-3 text-sm font-medium text-coton/80 hover:text-coton transition-colors">Accéder à mon espace</button>
+            <BoutonCharte petit onClick={() => setBookingOpen(true)} className="hidden sm:inline-flex">Prendre rendez-vous</BoutonCharte>
           </div>
         </div>
       </header>
 
-      {/* Hero — la promesse + la carte des implantations */}
-      <section className="max-w-6xl mx-auto px-5 pt-12 pb-16 lg:pt-20 lg:pb-24 grid lg:grid-cols-[1fr_1.1fr] gap-10 lg:gap-14 items-center">
-        <div className="lp-rise text-center lg:text-left">
-          <span className="eyebrow !text-primary">Direction financière externalisée</span>
-          <h1 className="mt-4 text-4xl sm:text-5xl lg:text-[3.4rem] font-semibold leading-[1.04] tracking-[-0.03em] text-balance">
-            Des experts et de la vision, pour{' '}
-            <span className="relative whitespace-nowrap">piloter<span className="absolute left-0 -bottom-0.5 w-full h-2.5 bg-[hsl(var(--accent)/0.45)] -z-10 rounded-sm" /></span>{' '}
-            ton activité.
-          </h1>
-          <p className="text-lg text-muted-foreground mt-6 max-w-xl mx-auto lg:mx-0 leading-relaxed">
-            Un expert qui suit tes chiffres chaque mois, et un espace clair pour les lire&nbsp;: où tu gagnes, où tu perds, et quoi décider.
-          </p>
-          <div className="flex flex-col sm:flex-row gap-3 mt-8 justify-center lg:justify-start">
-            <Button onClick={() => setBookingOpen(true)} className="h-12 px-6 text-base rounded-xl">
-              <CalendarCheck className="w-4 h-4 mr-2" /> Prendre rendez-vous gratuitement
-            </Button>
-            <Button variant="outline" onClick={() => navigate('/auth')} className="h-12 px-6 text-base rounded-xl bg-card group">
-              Accéder à mon espace <ArrowRight className="w-4 h-4 ml-1.5 transition-transform group-hover:translate-x-0.5" />
-            </Button>
+      {/* Hero — la promesse + la carte des implantations, sur le fond de la marque */}
+      <section className="sur-nuit trame border-b">
+        <div className="max-w-6xl mx-auto px-5 pt-14 pb-16 lg:pt-24 lg:pb-28 grid lg:grid-cols-[1fr_1.05fr] gap-10 lg:gap-14 items-center">
+          <div className="lp-rise text-center lg:text-left">
+            <Etiquette>Direction financière externalisée</Etiquette>
+            <h1 className="mt-6 titre text-[2.75rem] sm:text-6xl lg:text-[4.5rem] !leading-[1.04]">
+              Des experts et de la vision, <span className="text-ciel">pour piloter ton activité.</span>
+            </h1>
+            <p className="text-lg text-muted-foreground mt-6 max-w-xl mx-auto lg:mx-0 leading-relaxed">
+              Un expert qui suit tes chiffres chaque mois, et un espace clair pour les lire&nbsp;: où tu gagnes, où tu perds, et quoi décider.
+            </p>
+            <div className="flex flex-col sm:flex-row gap-3 mt-9 justify-center lg:justify-start">
+              <BoutonCharte onClick={() => setBookingOpen(true)}>Prendre rendez-vous gratuitement</BoutonCharte>
+              <BoutonCharte variante="contour" onClick={() => navigate('/auth')}>Accéder à mon espace</BoutonCharte>
+            </div>
           </div>
-        </div>
-        <div className="lp-rise [animation-delay:.12s]">
-          <WorldMap />
-          <p className="mt-2 text-center eyebrow">Paris · Lisbonne · Dubaï</p>
+          <div className="lp-rise [animation-delay:.12s]">
+            <WorldMap />
+            <p className="mt-3 text-center legende text-ciel">Paris · Lisbonne · Dubaï</p>
+          </div>
         </div>
       </section>
 
-      {/* Atouts */}
-      <section className="bg-secondary/60 border-y">
-        <div className="max-w-6xl mx-auto px-5 py-16 grid md:grid-cols-3 gap-4">
+      {/* Atouts — trois cases de la grille de filets */}
+      <section className="border-b">
+        <div className="max-w-6xl mx-auto md:px-5 grid md:grid-cols-3 divide-y md:divide-y-0 md:divide-x md:border-x">
           {FEATURES.map((f, i) => (
-            <Reveal key={f.title} delay={i * 90} className="surface surface-hover p-6">
-              <div className="w-11 h-11 rounded-xl bg-primary text-primary-foreground grid place-items-center mb-4">
-                <f.icon className="w-5 h-5" />
-              </div>
-              <h3 className="font-semibold text-lg">{f.title}</h3>
-              <p className="text-muted-foreground text-[15px] mt-1.5 leading-relaxed">{f.desc}</p>
+            <Reveal key={f.title} delay={i * 90} className="px-6 py-10 lg:px-9 lg:py-14">
+              <f.icon className="w-6 h-6 text-primary" />
+              <h3 className="titre text-[1.75rem] mt-6">{f.title}</h3>
+              <p className="text-muted-foreground text-[15px] mt-3 leading-relaxed">{f.desc}</p>
             </Reveal>
           ))}
         </div>
       </section>
 
       {/* Passerelle e-commerce : le produit tel que le client le voit */}
-      <section className="max-w-6xl mx-auto px-5 py-16 lg:py-24">
-        <div className="brand-panel px-6 py-10 sm:px-10 lg:px-14 lg:py-14 grid lg:grid-cols-[1fr_1fr] gap-10 items-center">
-          <Reveal className="relative z-[1] text-center lg:text-left">
-            <span className="eyebrow !text-[hsl(var(--accent))]">Marques e-commerce</span>
-            <h2 className={`mt-3 ${H2}`}>Ton shop fait du CA. Mais toi, tu gagnes combien&nbsp;?</h2>
-            <p className="mt-4 text-white/75 text-lg leading-relaxed">
+      <section className="sur-nuit trame border-b">
+        <div className="max-w-6xl mx-auto px-5 py-16 lg:py-24 grid lg:grid-cols-[1fr_1fr] gap-12 items-center">
+          <Reveal className="text-center lg:text-left">
+            <Etiquette>Marques e-commerce</Etiquette>
+            <h2 className={`mt-5 ${H2}`}>Ton shop fait du CA. <span className="text-ciel">Mais toi, tu gagnes combien&nbsp;?</span></h2>
+            <p className="mt-5 text-muted-foreground text-lg leading-relaxed">
               Ta vraie marge après pub, ta pub face à son point mort, ta trésorerie à 13 semaines. Ton audit financier est offert.
             </p>
-            <Button onClick={() => navigate('/ecommerce-2')}
-              className="mt-7 h-12 px-6 text-base rounded-xl bg-[hsl(var(--accent))] text-[hsl(var(--accent-foreground))] hover:bg-[hsl(var(--accent))] hover:brightness-105 group">
-              Découvrir l'offre e-commerce <ArrowRight className="w-4 h-4 ml-1.5 transition-transform group-hover:translate-x-0.5" />
-            </Button>
+            <BoutonCharte variante="secondaire" onClick={() => navigate('/ecommerce-2')} className="mt-8">Découvrir l'offre e-commerce</BoutonCharte>
           </Reveal>
-          <div className="relative z-[1]">
+          <div>
             <ProductPreview className="max-w-[440px] mx-auto lg:ml-auto lg:mr-0" />
-            <p className="mt-4 text-center text-xs text-white/45">Exemple sur données anonymisées.</p>
+            <p className="mt-4 text-center legende text-muted-foreground">Exemple sur données anonymisées</p>
           </div>
         </div>
       </section>
 
-      {/* Secteurs */}
-      <section className="max-w-4xl mx-auto px-5 pb-20 text-center">
-        <Reveal>
-          <h2 className={H2}>Une expertise multi-secteurs</h2>
-          <p className="text-muted-foreground mt-3 text-lg">Des indicateurs adaptés à chaque métier.</p>
+      {/* Secteurs — pictogrammes dans la grille, libellés en mono */}
+      <section className="max-w-6xl mx-auto px-5 py-16 lg:py-24">
+        <Reveal className="max-w-2xl">
+          <Etiquette>Secteurs</Etiquette>
+          <h2 className={`mt-5 ${H2}`}>Une expertise multi-secteurs</h2>
+          <p className="text-muted-foreground mt-4 text-lg">Des indicateurs adaptés à chaque métier.</p>
         </Reveal>
-        <div className="mt-8 flex flex-wrap justify-center gap-2.5">
+        <ul className="mt-10 grid grid-cols-2 sm:grid-cols-3 border-l border-t">
           {SECTORS.map((s, i) => (
-            <Reveal key={s.label} delay={i * 40} className="surface !rounded-full px-4 py-2.5 flex items-center gap-2 text-sm font-medium">
-              <s.icon className="w-4 h-4 text-primary" /> {s.label}
+            <Reveal as="li" key={s.label} delay={i * 40} className="border-r border-b px-4 py-8 flex flex-col items-center justify-center gap-4 text-center">
+              <s.icon className="w-6 h-6" />
+              <span className="legende text-muted-foreground">{s.label}</span>
             </Reveal>
           ))}
-        </div>
+        </ul>
       </section>
 
-      {/* Bandeau RDV */}
-      <section className="brand-panel !rounded-none !shadow-none">
-        <Reveal className="relative z-[1] max-w-2xl mx-auto px-5 py-20 flex flex-col items-center text-center gap-5">
-          <CalendarCheck className="w-8 h-8 text-[hsl(var(--accent))]" />
+      {/* Bandeau RDV — un grand aplat bleu ciel, la respiration de la page */}
+      <section className="sur-ciel trame">
+        <Reveal className="max-w-3xl mx-auto px-5 py-20 lg:py-24 flex flex-col items-center text-center gap-6">
+          <Etiquette>Rendez-vous offert</Etiquette>
           <h2 className={H2}>Parlons de ton activité</h2>
-          <p className="text-white/75 text-lg max-w-lg">
+          <p className="text-lg max-w-lg text-nuit/80">
             Échange gratuitement avec un expert Daftime pour voir comment piloter ton activité plus sereinement.
           </p>
-          <Button onClick={() => setBookingOpen(true)}
-            className="h-12 px-6 text-base rounded-xl bg-[hsl(var(--accent))] text-[hsl(var(--accent-foreground))] hover:bg-[hsl(var(--accent))] hover:brightness-105">
-            <CalendarCheck className="w-4 h-4 mr-2" /> Prendre rendez-vous gratuitement
-          </Button>
+          <BoutonCharte onClick={() => setBookingOpen(true)}>Prendre rendez-vous gratuitement</BoutonCharte>
         </Reveal>
       </section>
 
       {/* Pied de page */}
-      <footer className="bg-[hsl(238_58%_12%)] text-white/55">
-        <div className="max-w-6xl mx-auto px-5 py-8 flex flex-col sm:flex-row items-center justify-between gap-4">
-          <img src={daftimeLogoWhite} alt="Daftime" className="h-7 w-auto" />
+      <footer className="sur-nuit border-t text-muted-foreground">
+        <div className="max-w-6xl mx-auto px-5 py-9 flex flex-col sm:flex-row items-center justify-between gap-4">
+          <DaftimeLogo className="h-6 w-auto text-coton" />
           <nav className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-xs">
-            <button onClick={() => navigate('/mentions-legales')} className="hover:text-white transition-colors">Mentions légales</button>
-            <button onClick={() => navigate('/confidentialite')} className="hover:text-white transition-colors">Politique de confidentialité</button>
+            <button onClick={() => navigate('/mentions-legales')} className="hover:text-coton transition-colors">Mentions légales</button>
+            <button onClick={() => navigate('/confidentialite')} className="hover:text-coton transition-colors">Politique de confidentialité</button>
           </nav>
-          <p className="text-xs">© 2026 Daftime Advisory. Tous droits réservés.</p>
+          <p className="text-xs">© {new Date().getFullYear()} Daftime Advisory. Tous droits réservés.</p>
         </div>
       </footer>
 

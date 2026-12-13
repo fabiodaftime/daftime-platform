@@ -91,7 +91,7 @@ export function QualityCheck({ data, period, prevMonths, decisions, activity, fi
   return (
     <div className="space-y-5">
       {/* Verdict */}
-      <section className={`surface p-5 flex flex-wrap items-center gap-5 border-l-4 ${ready ? 'border-l-emerald-500' : 'border-l-amber-500'}`}>
+      <section className={`surface p-5 flex flex-wrap items-center gap-5 border-l-4 ${ready ? 'border-l-good' : 'border-l-warn'}`}>
         <div className={`rounded-lg border px-4 py-2 text-center ${score != null ? reliabilityTone(score) : 'text-muted-foreground border-border'}`}
           title={score != null ? `Note des ${tested} contrôles qui ont tourné, avec le seuil du dossier et les explications de l'équipe. Les pièces absentes et les tests non couverts n'y entrent pas : ils sont dits à part.` : "Aucun contrôle n'a pu tourner ce mois : pas de score."}>
           <div className="text-[11px] uppercase tracking-wide">Fiabilité</div>

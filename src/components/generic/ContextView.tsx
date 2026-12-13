@@ -115,7 +115,7 @@ export function ContextView({ data }: { data: Dict | null | undefined }) {
       )}
       {web && (
         <Block icon={<Search className="w-3.5 h-3.5" />} title="Ce qu'on trouve sur le web"
-          meta={<>recherche « {String(web.query ?? '')} »{dateFr(web.searched_at) ? ` · ${dateFr(web.searched_at)}` : ''}{conf && <span className={`ml-2 px-1.5 py-0.5 rounded ${conf.startsWith('haute') ? 'bg-emerald-100 text-emerald-700' : conf.startsWith('faible') ? 'bg-red-100 text-red-700' : 'bg-amber-100 text-amber-800'}`}>confiance {conf}</span>}</>}>
+          meta={<>recherche « {String(web.query ?? '')} »{dateFr(web.searched_at) ? ` · ${dateFr(web.searched_at)}` : ''}{conf && <span className={`ml-2 px-1.5 py-0.5 rounded ${conf.startsWith('haute') ? 'bg-good/10 text-good' : conf.startsWith('faible') ? 'bg-bad/10 text-bad' : 'bg-warn/10 text-warn'}`}>confiance {conf}</span>}</>}>
           {typeof web.summary === 'string' && web.summary && <p className="text-sm leading-relaxed mb-3">{web.summary}</p>}
           {findings.length > 0 && (
             <ul className="text-xs space-y-1.5">

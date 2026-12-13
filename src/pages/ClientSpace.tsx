@@ -547,8 +547,8 @@ export default function ClientSpace() {
     <div className="surface p-4">
       <div className="flex items-center gap-3">
         {advisor?.photo_url
-          ? <img src={advisor.photo_url} alt={advisorName} className="w-10 h-10 rounded-full object-cover shrink-0 ring-2 ring-accent/40" />
-          : <div className="w-10 h-10 rounded-full bg-primary text-primary-foreground grid place-items-center shrink-0 font-semibold text-sm ring-2 ring-accent/40">{advisorInitials}</div>}
+          ? <img src={advisor.photo_url} alt={advisorName} className="w-10 h-10 rounded-full object-cover shrink-0 ring-1 ring-border" />
+          : <div className="w-10 h-10 rounded-full bg-primary text-primary-foreground grid place-items-center shrink-0 font-semibold text-sm ring-1 ring-border">{advisorInitials}</div>}
         <div className="min-w-0">
           <div className="eyebrow">Ton conseiller</div>
           <div className="font-medium text-sm leading-tight truncate mt-0.5">{advisorName}</div>

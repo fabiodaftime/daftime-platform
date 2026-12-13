@@ -181,7 +181,7 @@ export function AdsPanel() {
                 <Input type="date" className="h-8 w-36 text-sm text-foreground" value={draft.until} min={draft.since || undefined} max={today} onChange={(e) => editCustom({ ...draft, until: e.target.value })} />
               </label>
             </div>
-            {draftBad && <p className="text-xs text-amber-700">Période illisible (début après la fin, ou plus de {CUSTOM_MAX_DAYS} jours) : les chiffres restent ceux de la dernière période valable.</p>}
+            {draftBad && <p className="text-xs text-warn">Période illisible (début après la fin, ou plus de {CUSTOM_MAX_DAYS} jours) : les chiffres restent ceux de la dernière période valable.</p>}
           </div>
         )}
       </div>

@@ -77,7 +77,7 @@ export default function AdminCatalog() {
     <StaffShell title={`Catalogue — ${at.name}`} maxWidth="max-w-5xl" onBack={back}
       actions={<><span className="text-xs text-primary-foreground/70 hidden sm:inline">{cat.lines.length} lignes</span>
         <Button variant="ghost" size="sm" onClick={save} disabled={busy} className="text-primary-foreground hover:bg-white/10"><Save className="w-4 h-4 mr-1" /> {busy ? '…' : 'Enregistrer'}</Button>
-        {saved ? <span className="text-xs text-emerald-300">Enregistré</span> : dirty ? <span className="text-xs text-amber-200">Non enregistré</span> : null}</>}>
+        {saved ? <span className="text-xs text-good">Enregistré</span> : dirty ? <span className="text-xs text-warn">Non enregistré</span> : null}</>}>
       <div className="space-y-6">
         {error && <div className="border border-destructive text-destructive rounded-lg px-4 py-2 text-sm">{error}</div>}
         <p className="text-sm text-muted-foreground">

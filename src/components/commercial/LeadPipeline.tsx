@@ -303,7 +303,7 @@ export function LeadPipeline({
                         onClick={() => open(l.id)}
                         onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(l.id); } }}
                         tabIndex={0} role="button" aria-label={`Ouvrir ${leadTitle(l)}`}
-                        className={`surface surface-hover cursor-pointer select-none p-3 text-sm ${dragId === l.id ? 'opacity-40' : ''} ${isOverdue(l) ? 'border-l-4 border-l-destructive' : stale ? 'border-l-4 border-l-amber-400' : ''} ${openId === l.id ? 'ring-2 ring-primary/40' : ''}`}>
+                        className={`surface surface-hover cursor-pointer select-none p-3 text-sm ${dragId === l.id ? 'opacity-40' : ''} ${isOverdue(l) ? 'border-l-4 border-l-destructive' : stale ? 'border-l-4 border-l-warn' : ''} ${openId === l.id ? 'ring-2 ring-primary/40' : ''}`}>
                         <div className="truncate font-medium">{leadTitle(l)}</div>
                         {l.company && l.name && <div className="truncate text-xs text-muted-foreground">{l.name}</div>}
                         <div className="mt-2 flex flex-col gap-1 text-[12px]">{signals(l, true)}</div>
@@ -495,7 +495,7 @@ export function LeadPipeline({
                           <ol className="mt-4 space-y-3 border-l pl-4">
                             {events.map((ev) => (
                               <li key={ev.id} className="relative text-sm">
-                                <span className="absolute -left-[21px] top-1.5 h-2 w-2 rounded-full bg-accent ring-4 ring-background" />
+                                <span className="absolute -left-[21px] top-1.5 h-2 w-2 rounded-full bg-primary ring-4 ring-background" />
                                 <div>{ev.detail ?? ev.kind}</div>
                                 <div className="mt-0.5 text-xs text-muted-foreground">{dateTime(ev.created_at)}</div>
                               </li>

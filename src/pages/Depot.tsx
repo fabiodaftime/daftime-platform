@@ -7,7 +7,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { AlertCircle, CheckCircle2, Circle, FileUp, Loader2, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import daftimeLogo from '@/assets/daftime-logo-trans.png';
+import { DaftimeLogo } from '@/components/brand/Logo';
 import { useV2Theme } from '@/components/layout/theme';
 import { UPLOAD_EXTENSIONS, UPLOAD_MAX_BYTES, UPLOAD_MAX_FILES, extOf, isMissing, type DocStatus } from '../../supabase/functions/_shared/docRequests';
 
@@ -107,9 +107,9 @@ export default function Depot() {
 
   return (
     <div className="v2 min-h-screen">
-      <header className="glass sticky top-0 z-30 border-b">
+      <header className="sur-nuit sticky top-0 z-30 border-b">
         <div className="px-4 sm:px-6 lg:px-8 h-16 flex items-center gap-3">
-          <img src={daftimeLogo} alt="Daftime" className="logo-auto h-[20px] w-auto shrink-0" />
+          <DaftimeLogo className="h-[20px] w-auto shrink-0" />
           <div className="font-medium text-sm md:text-[15px] border-l pl-3 truncate text-foreground/90">Dépôt de documents</div>
         </div>
       </header>

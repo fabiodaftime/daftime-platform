@@ -86,7 +86,7 @@ export function WorldMap({ cities }: { cities?: string[] } = {}) {
 
       {/* Arcs de liaison */}
       {arcs.map((d, i) => (
-        <path key={i} d={d} className="stroke-accent" fill="none" strokeWidth={0.7} strokeDasharray="2 2" opacity={0.6} />
+        <path key={i} d={d} className="stroke-sable" fill="none" strokeWidth={0.6} strokeDasharray="2 2" opacity={0.8} />
       ))}
 
       {/* Villes */}
@@ -94,19 +94,21 @@ export function WorldMap({ cities }: { cities?: string[] } = {}) {
         <g key={c.name} className="cursor-pointer">
           <title>{`Daftime — ${c.name}`}</title>
           {/* ping radar animé (touche vivante), décalé par ville */}
-          <circle cx={c.x} cy={c.y} r={1.7} className="fill-accent">
+          <circle cx={c.x} cy={c.y} r={1.7} className="fill-sable">
             <animate attributeName="r" values="1.7;9" dur="2.4s" begin={`${i * 0.8}s`} repeatCount="indefinite" />
             <animate attributeName="opacity" values="0.5;0" dur="2.4s" begin={`${i * 0.8}s`} repeatCount="indefinite" />
           </circle>
-          <circle cx={c.x} cy={c.y} r={3.4} className="fill-accent" opacity={0.22} />
-          <circle cx={c.x} cy={c.y} r={1.7} className="fill-accent" />
-          <circle cx={c.x} cy={c.y} r={0.7} className="fill-primary" />
+          {/* Les villes en sable : l'accent chaud de la charte, en écho aux lumières de la ville. */}
+          <circle cx={c.x} cy={c.y} r={3.4} className="fill-sable" opacity={0.25} />
+          <circle cx={c.x} cy={c.y} r={1.7} className="fill-sable" />
+          <circle cx={c.x} cy={c.y} r={0.7} className="fill-background" />
           <text
             x={c.x + c.dx}
             y={c.y + c.dy}
             textAnchor={c.anchor as 'start' | 'middle' | 'end'}
-            className="fill-foreground font-semibold"
-            fontSize={5.2}
+            className="fill-foreground font-mono uppercase"
+            fontSize={4.4}
+            letterSpacing={0.2}
           >
             {c.name}
           </text>

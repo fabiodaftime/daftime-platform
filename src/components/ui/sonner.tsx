@@ -22,7 +22,7 @@ const Toaster = ({ ...props }: ToasterProps) => {
     <Sonner
       theme={dark ? "dark" : "light"}
       className="toaster group"
-      style={{ fontFamily: "'Geist', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" }}
+      style={{ fontFamily: 'var(--font-sans)' }}
       containerAriaLabel="Notifications"
       toastOptions={{
         classNames: {

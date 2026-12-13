@@ -189,7 +189,7 @@ export function ShopOnboardingPanel({ clientId, initialProfile, initialCosts, pr
           </div>
           <p className="mt-1.5 text-[11px] text-muted-foreground">L'IA accepte un inventaire dans <b>n'importe quel format</b> (CSV désordonné, capture d'écran, PDF), même sans colonne SKU propre : colle-le ci-dessus ou choisis un fichier. <b>Croiser plusieurs fichiers</b> = sélectionne p.ex. ton inventaire + un export produits Shopify, elle les joint sur l'EAN/SKU pour compléter noms et coûts.</p>
           {aiErr && <p className="mt-1 text-[11px] text-destructive">{aiErr}</p>}
-          {aiMsg && <p className="mt-1 text-[11px] text-emerald-600">{aiMsg}</p>}
+          {aiMsg && <p className="mt-1 text-[11px] text-good">{aiMsg}</p>}
         </div>
       </section>
 

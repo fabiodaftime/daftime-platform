@@ -45,7 +45,7 @@ export function SourceCoverage({ clientId, period, activity, refreshKey }: { cli
                   const viaBank = !ok && f === 'ads' && grid.bank.has(m);
                   return (
                     <td key={m} className="px-2 py-1 text-center" title={ok ? 'couvert' : viaBank ? 'pas d\'export des régies : dépense lue dans la banque (sans détail par campagne)' : 'aucun fichier pour ce mois'}>
-                      {ok ? <span className="text-emerald-600">✓</span> : viaBank ? <span className="text-amber-600">banque</span> : expected.includes(f) ? <span className="text-destructive">✗</span> : <span className="text-muted-foreground">·</span>}
+                      {ok ? <span className="text-good">✓</span> : viaBank ? <span className="text-warn">banque</span> : expected.includes(f) ? <span className="text-destructive">✗</span> : <span className="text-muted-foreground">·</span>}
                     </td>
                   );
                 })}

@@ -13,7 +13,7 @@ export type LocationKey = (typeof LOCATIONS)[number]['key'];
 // Hong Kong reste un dossier de Hong Kong. Seuls les dossiers « production » comptent dans le suivi mensuel.
 export const CLIENT_CATEGORIES = [
   { key: 'production', label: 'Production', tone: 'bg-good/15 text-good' },
-  { key: 'test', label: 'Test & fictifs', tone: 'bg-slate-200 text-slate-700' },
+  { key: 'test', label: 'Test & fictifs', tone: 'bg-muted text-foreground/80' },
   { key: 'ponctuel', label: 'Ponctuel', tone: 'bg-info/15 text-info' },
   { key: 'a_categoriser', label: 'À classer', tone: 'bg-warn/15 text-warn' },
   // Phase 58 : dossier ouvert pour le dashboard test d'un prospect ; il passe en production quand le prospect signe.

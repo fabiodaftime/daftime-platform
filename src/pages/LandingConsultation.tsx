@@ -4,10 +4,11 @@
 //  Une seule action : réserver. Valeurs à renseigner : src/landing-consultation/config.ts.
 //  Textes : src/landing-consultation/content.ts.
 //
-//  Charte : bleu nuit #1A1D56 (primary), jaune #D6D303 (accent), blanc, gris-bleu
-//  pour le texte secondaire (muted-foreground). Le jaune n'est JAMAIS du texte sur
-//  fond clair : sur fond clair il est un aplat (bouton, surligneur) avec texte
-//  bleu nuit ; il n'apparaît en texte que sur le bleu nuit.
+//  Charte Daftime (octobre 2026, marque nocturne) : hero et pied en bleu nuit, lecture
+//  sur coton, bande bleu marine pour « qui est derrière », aplat bleu ciel pour le
+//  dernier appel. Le bleu ciel n'est JAMAIS du texte sur fond clair (illisible) :
+//  sur coton, l'accent est le bleu marine (primary). Titres en display (.titre),
+//  libellés en mono capitales (.legende), bouton de la charte (aplat + pastille).
 //
 //  Suivi Meta : PageView seulement (head). Schedule = serveur (Make → API Conversions).
 //
@@ -23,7 +24,8 @@
 // ═══════════════════════════════════════════════════════════════════════════
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, CalendarCheck, Check } from 'lucide-react';
-import daftimeLogoWhite from '@/assets/daftime-logo-white-sm.png';
+import { DaftimeLogo } from '@/components/brand/Logo';
+import { Etiquette, LienCharte } from '@/components/brand/charte';
 import { ADVISOR, CAL, FLAGS, LEGAL, LINKS } from '@/landing-consultation/config';
 import { withForwardParams } from '@/landing-consultation/params';
 import { isInAppBrowser } from '@/lib/inApp';
@@ -63,20 +65,15 @@ function Cta({ className = '' }: { className?: string }) {
     target.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
   };
   return (
-    <a
-      href={href}
-      onClick={go}
-      className={`inline-flex h-14 w-full touch-manipulation items-center justify-center gap-2 rounded-xl bg-accent px-7 text-base font-semibold text-accent-foreground shadow-[0_6px_20px_-8px_rgba(214,211,3,0.7)] transition-[filter,transform] hover:brightness-105 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-primary motion-reduce:transition-none sm:w-auto ${className}`}
-    >
-      <CalendarCheck className="h-5 w-5" aria-hidden />
+    <LienCharte href={href} onClick={go} className={`min-h-14 w-full sm:min-h-12 sm:w-auto ${className}`}>
       {CTA_LABEL}
-    </a>
+    </LienCharte>
   );
 }
 
 function SectionTitle({ children }: { children: React.ReactNode }) {
   return (
-    <h2 className="text-balance text-[26px] font-semibold leading-[1.15] tracking-tight text-primary sm:text-[34px]">
+    <h2 className="titre text-[32px] sm:text-[44px]">
       {children}
     </h2>
   );
@@ -109,16 +106,16 @@ export default function LandingConsultation() {
   const showSticky = FLAGS.stickyMobileCta && pastHero && !bookingInView;
 
   return (
-    <div className="min-h-screen bg-white text-primary antialiased">
+    <div className="min-h-screen bg-background text-foreground antialiased">
       {/* ─────────────────────────────────────────────────────────── 1. Hero ── */}
-      <section className="bg-primary text-primary-foreground">
+      <section className="sur-nuit trame border-b">
         <div className="mx-auto max-w-4xl px-5 pb-12 pt-6 sm:pb-20">
-          <img src={daftimeLogoWhite} alt="Daftime Advisory" width={116} height={32} className="h-8 w-auto" />
+          <DaftimeLogo title="Daftime Advisory" className="h-[20px] w-auto text-coton" />
 
-          <p className="mt-10 text-[11px] font-semibold uppercase tracking-[0.2em] text-accent sm:mt-16">
-            {HERO.eyebrow}
-          </p>
-          <h1 className="mt-4 max-w-3xl text-balance text-[31px] font-semibold leading-[1.14] tracking-tight sm:text-[50px] sm:leading-[1.08]">
+          <div className="mt-10 sm:mt-16">
+            <Etiquette>{HERO.eyebrow}</Etiquette>
+          </div>
+          <h1 className="titre mt-5 max-w-3xl text-[38px] sm:text-[60px]">
             {/* « e-commerce » insécable : sinon le titre se coupe au tiret sur mobile. */}
             {hero.title.split('e-commerce').map((part, i) => (
               <span key={i}>
@@ -126,27 +123,25 @@ export default function LandingConsultation() {
                 {part}
               </span>
             ))}{' '}
-            <span className="box-decoration-clone rounded-md bg-accent px-2 text-accent-foreground">
-              {hero.highlight}
-            </span>
+            <span className="text-ciel">{hero.highlight}</span>
           </h1>
-          <p className="mt-5 max-w-xl text-[17px] leading-relaxed text-primary-foreground/80 sm:text-xl">
+          <p className="mt-5 max-w-xl text-[17px] leading-relaxed text-muted-foreground sm:text-xl">
             {HERO.subtitle}
           </p>
           <div className="mt-6 flex items-center gap-3">
             <img src={ADVISOR.photo} alt="" width={44} height={44} decoding="async"
-              className="h-11 w-11 flex-shrink-0 rounded-full object-cover ring-2 ring-accent" />
-            <p className="text-[14px] leading-snug text-primary-foreground/85">
-              Avec <span className="font-semibold text-primary-foreground">{ADVISOR.name}</span>, {ADVISOR.role} chez Daftime Advisory
+              className="h-11 w-11 flex-shrink-0 rounded-full object-cover ring-1 ring-ciel" />
+            <p className="text-[14px] leading-snug text-muted-foreground">
+              Avec <span className="font-medium text-foreground">{ADVISOR.name}</span>, {ADVISOR.role} chez Daftime Advisory
             </p>
           </div>
           <div className="mt-6">
             <Cta />
           </div>
-          <ul className="mt-5 flex flex-wrap gap-x-5 gap-y-2 text-[13px] text-primary-foreground/75">
+          <ul className="mt-5 flex flex-wrap gap-x-5 gap-y-2 text-[13px] text-muted-foreground">
             {HERO.reassurance.map((r) => (
               <li key={r} className="flex items-center gap-1.5">
-                <Check className="h-3.5 w-3.5 text-accent" aria-hidden />
+                <Check className="h-3.5 w-3.5 text-good" aria-hidden />
                 {r}
               </li>
             ))}
@@ -157,12 +152,10 @@ export default function LandingConsultation() {
       {/* ───────────────────────────────────────────────── 2. Ça te parle ? ── */}
       <section className="mx-auto max-w-4xl px-5 py-12 sm:py-20">
         <SectionTitle>{PAINS.title}</SectionTitle>
-        <ul className="mt-7 border-t border-primary/10">
+        <ul className="mt-7 border-t">
           {PAINS.items.map((p) => (
-            <li key={p} className="flex items-start gap-3.5 border-b border-primary/10 py-4">
-              <span className="mt-0.5 grid h-6 w-6 flex-shrink-0 place-items-center rounded-full bg-accent">
-                <Check className="h-3.5 w-3.5 text-accent-foreground" strokeWidth={3} aria-hidden />
-              </span>
+            <li key={p} className="flex items-start gap-3.5 border-b py-4">
+              <Check className="mt-1 h-4 w-4 flex-shrink-0 text-primary" aria-hidden />
               <span className="text-[16px] leading-snug sm:text-[17px]">{p}</span>
             </li>
           ))}
@@ -171,7 +164,7 @@ export default function LandingConsultation() {
       </section>
 
       {/* ──────────────────────────────────────── 3. Comment ça se passe ── */}
-      <section className="bg-secondary">
+      <section className="border-t">
         <div className="mx-auto max-w-4xl px-5 py-12 sm:py-20">
           <SectionTitle>{STEPS.title}</SectionTitle>
           {/* Vraie séquence : la numérotation porte l'ordre. */}
@@ -179,13 +172,13 @@ export default function LandingConsultation() {
             {STEPS.items.map((s, i) => (
               <li key={s.title} className="relative flex gap-4 pb-8 last:pb-0 sm:flex-col sm:pb-0">
                 {i < STEPS.items.length - 1 && (
-                  <span aria-hidden className="absolute left-[17px] top-10 h-[calc(100%-2.5rem)] w-px bg-primary/15 sm:hidden" />
+                  <span aria-hidden className="absolute left-[17px] top-10 h-[calc(100%-2.5rem)] w-px bg-border sm:hidden" />
                 )}
-                <span className="grid h-9 w-9 flex-shrink-0 place-items-center rounded-full bg-primary text-[15px] font-semibold text-accent">
+                <span className="legende grid h-9 w-9 flex-shrink-0 place-items-center bg-primary text-[13px] text-primary-foreground">
                   {i + 1}
                 </span>
                 <div>
-                  <p className="text-[17px] font-semibold leading-snug">{s.title}</p>
+                  <p className="text-[17px] font-medium leading-snug">{s.title}</p>
                   <p className="mt-1.5 text-[15px] leading-relaxed text-muted-foreground">{s.text}</p>
                 </div>
               </li>
@@ -195,14 +188,14 @@ export default function LandingConsultation() {
       </section>
 
       {/* ──────────── 4. Réservation (remontée juste après « comment ça se passe ») ── */}
-      <section id={BOOKING_ANCHOR} ref={bookingRef} className="scroll-mt-2 border-t border-primary/10 bg-white">
+      <section id={BOOKING_ANCHOR} ref={bookingRef} className="sur-beige scroll-mt-2 border-y">
         <div className="mx-auto max-w-4xl px-5 py-12 sm:py-16">
           <SectionTitle>{BOOKING.title}</SectionTitle>
           <p className="mt-3 max-w-xl text-[15px] leading-relaxed text-muted-foreground">{BOOKING.text}</p>
           {booked && (
             <p
               role="status"
-              className="mt-6 flex items-start gap-2.5 rounded-lg bg-accent px-4 py-3 text-[15px] font-medium text-accent-foreground"
+              className="mt-6 flex items-start gap-2.5 border-l-2 border-good bg-good/10 px-4 py-3 text-[15px] font-medium text-good"
             >
               <CalendarCheck className="mt-0.5 h-4 w-4 flex-shrink-0" aria-hidden />
               {BOOKING.confirmed}
@@ -218,11 +211,11 @@ export default function LandingConsultation() {
       <section className="mx-auto max-w-4xl px-5 py-12 sm:py-20">
         <SectionTitle>{COUNTRIES.title}</SectionTitle>
         <p className="mt-4 max-w-xl text-[16px] leading-relaxed text-muted-foreground">{COUNTRIES.intro}</p>
-        <ul className="mt-8 grid grid-cols-2 border-l border-t border-primary/10 sm:grid-cols-4">
+        <ul className="mt-8 grid grid-cols-2 border-l border-t sm:grid-cols-4">
           {COUNTRIES.items.map((c) => (
             <li
               key={c}
-              className="flex min-h-[56px] items-center border-b border-r border-primary/10 px-4 py-3 text-[16px] font-semibold"
+              className="flex min-h-[56px] items-center border-b border-r px-4 py-3 text-[16px] font-medium"
             >
               {c}
             </li>
@@ -231,12 +224,10 @@ export default function LandingConsultation() {
       </section>
 
       {/* ───────────────────────────────────────────── 5. Qui est derrière ── */}
-      <section className="bg-primary text-primary-foreground">
+      <section className="sur-marine border-y">
         <div className="mx-auto max-w-4xl px-5 py-12 sm:py-20">
-          <h2 className="text-balance text-[26px] font-semibold leading-[1.15] tracking-tight sm:text-[34px]">
-            {ABOUT.title}
-          </h2>
-          <p className="mt-4 max-w-2xl text-[16px] leading-relaxed text-primary-foreground/80">{ABOUT.firm}</p>
+          <SectionTitle>{ABOUT.title}</SectionTitle>
+          <p className="mt-4 max-w-2xl text-[16px] leading-relaxed text-muted-foreground">{ABOUT.firm}</p>
 
           <div className="mt-8 flex items-center gap-4">
             <img
@@ -246,28 +237,28 @@ export default function LandingConsultation() {
               height={80}
               loading="lazy"
               decoding="async"
-              className="h-20 w-20 flex-shrink-0 rounded-full object-cover ring-2 ring-accent"
+              className="h-20 w-20 flex-shrink-0 rounded-full object-cover ring-1 ring-ciel"
             />
             <div>
-              <p className="text-[18px] font-semibold">{ADVISOR.name}</p>
-              <p className="text-[14px] text-primary-foreground/70">{ADVISOR.role} · Daftime Advisory</p>
+              <p className="titre text-[24px]">{ADVISOR.name}</p>
+              <p className="legende mt-1.5 text-ciel">{ADVISOR.role} · Daftime Advisory</p>
             </div>
           </div>
           {ADVISOR.bio ? (
-            <p className="mt-5 max-w-2xl text-[16px] leading-relaxed text-primary-foreground/85">{ADVISOR.bio}</p>
+            <p className="mt-5 max-w-2xl text-[16px] leading-relaxed text-foreground/85">{ADVISOR.bio}</p>
           ) : (
             import.meta.env.DEV && (
-              <p className="mt-5 border border-dashed border-accent/60 px-3 py-2 text-[13px] text-accent">
+              <p className="mt-5 border border-dashed border-ciel/60 px-3 py-2 text-[13px] text-ciel">
                 [TEXTE BIO] — à renseigner dans src/landing-consultation/config.ts (masqué en ligne tant que vide)
               </p>
             )
           )}
 
-          <p className="mt-10 text-[15px] font-medium text-primary-foreground/80">{ABOUT.servicesLead}</p>
+          <p className="mt-10 text-[15px] font-medium text-foreground/85">{ABOUT.servicesLead}</p>
           <ul className="mt-3 space-y-2.5">
             {ABOUT.services.map((s) => (
               <li key={s} className="flex items-start gap-2.5 text-[15px] leading-snug">
-                <ArrowRight className="mt-0.5 h-4 w-4 flex-shrink-0 text-accent" aria-hidden />
+                <ArrowRight className="mt-0.5 h-4 w-4 flex-shrink-0 text-ciel" aria-hidden />
                 {s}
               </li>
             ))}
@@ -281,11 +272,11 @@ export default function LandingConsultation() {
       {/* ─────────────────────────────────────────────────────────── 6. FAQ ── */}
       <section className="mx-auto max-w-4xl px-5 py-12 sm:py-20">
         <SectionTitle>Questions fréquentes</SectionTitle>
-        <div className="mt-7 border-t border-primary/10">
+        <div className="mt-7 border-t">
           {FAQ.map((f) => (
             <details
               key={f.q}
-              className="group border-b border-primary/10"
+              className="group border-b"
             >
               <summary className="flex min-h-[56px] cursor-pointer touch-manipulation list-none items-center justify-between gap-5 py-4 text-[16px] font-medium leading-snug [&::-webkit-details-marker]:hidden">
                 {f.q}
@@ -301,38 +292,38 @@ export default function LandingConsultation() {
       </section>
 
       {/* ────────────────────────────────────────────────────── CTA de fin ── */}
-      <section className="bg-primary text-primary-foreground">
+      <section className="sur-ciel trame">
         <div className="mx-auto max-w-4xl px-5 py-12 sm:py-16">
-          <h2 className="text-balance text-[26px] font-semibold leading-[1.15] tracking-tight sm:text-[34px]">{FINAL_CTA.title}</h2>
-          <p className="mt-3 max-w-xl text-[15px] leading-relaxed text-primary-foreground/75">{FINAL_CTA.text}</p>
+          <SectionTitle>{FINAL_CTA.title}</SectionTitle>
+          <p className="mt-3 max-w-xl text-[15px] leading-relaxed text-foreground/80">{FINAL_CTA.text}</p>
           <div className="mt-7"><Cta /></div>
         </div>
       </section>
 
       {/* ─────────────────────────────────────────────────────────── Pied ──
           pb-24 sur mobile : la barre collante ne doit pas masquer les mentions. */}
-      <footer className="bg-primary text-primary-foreground/70">
+      <footer className="sur-nuit text-muted-foreground">
         <div className="mx-auto max-w-4xl px-5 py-10 pb-24 text-[13px] leading-relaxed sm:pb-10">
-          <img src={daftimeLogoWhite} alt="Daftime Advisory" width={102} height={28} className="mb-4 h-7 w-auto" />
-          <p className="font-semibold text-primary-foreground">{LEGAL.name}</p>
+          <DaftimeLogo title="Daftime Advisory" className="mb-5 h-[22px] w-auto text-coton" />
+          <p className="font-medium text-foreground">{LEGAL.name}</p>
           <p>{LEGAL.address}</p>
           <p>
-            <a href={`mailto:${LEGAL.email}`} className="inline-flex min-h-[44px] items-center underline underline-offset-2 hover:text-primary-foreground">
+            <a href={`mailto:${LEGAL.email}`} className="inline-flex min-h-[44px] items-center underline underline-offset-2 hover:text-foreground">
               {LEGAL.email}
             </a>
           </p>
           <div className="mt-2 flex flex-wrap gap-x-6">
-            <a href={LINKS.legal} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-[44px] items-center underline underline-offset-2 hover:text-primary-foreground">
+            <a href={LINKS.legal} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-[44px] items-center underline underline-offset-2 hover:text-foreground">
               Mentions légales
             </a>
-            <a href={LINKS.privacy} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-[44px] items-center underline underline-offset-2 hover:text-primary-foreground">
+            <a href={LINKS.privacy} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-[44px] items-center underline underline-offset-2 hover:text-foreground">
               Confidentialité
             </a>
-            <a href={LINKS.mainSite} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-[44px] items-center underline underline-offset-2 hover:text-primary-foreground">
+            <a href={LINKS.mainSite} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-[44px] items-center underline underline-offset-2 hover:text-foreground">
               daftime.ae
             </a>
           </div>
-          <p className="mt-6 border-t border-white/10 pt-5 text-[11px] text-primary-foreground/50">
+          <p className="mt-6 border-t pt-5 text-[11px] text-muted-foreground/70">
             © {new Date().getFullYear()} {LEGAL.name}. Les informations de cette page ne constituent pas un conseil personnalisé.
           </p>
         </div>
@@ -342,7 +333,7 @@ export default function LandingConsultation() {
       {FLAGS.stickyMobileCta && (
         <div
           aria-hidden={!showSticky}
-          className={`fixed inset-x-0 bottom-0 z-40 border-t border-primary/10 bg-white/95 p-3 backdrop-blur transition-transform duration-200 motion-reduce:transition-none sm:hidden ${
+          className={`sur-nuit fixed inset-x-0 bottom-0 z-40 border-t p-3 transition-transform duration-200 motion-reduce:transition-none sm:hidden ${
             showSticky ? 'translate-y-0' : 'invisible translate-y-full'
           }`}
         >

@@ -466,7 +466,7 @@ function RatiosView({ lines, saved, period, notes, setNotes, busy, onSave }: {
                       const signals = a.why.filter((w) => !/repère du secteur/i.test(w));
                       return (
                         <tr key={a.id} className={`border-b last:border-0 align-top ${st === 'todo' ? 'bg-warn/[0.04]' : ''}`}>
-                          <td className={`px-3 py-2 border-l-2 ${st === 'todo' ? 'border-l-amber-400' : st === 'done' ? 'border-l-emerald-400' : 'border-l-transparent'}`}>
+                          <td className={`px-3 py-2 border-l-2 ${st === 'todo' ? 'border-l-warn' : st === 'done' ? 'border-l-good' : 'border-l-transparent'}`}>
                             <div className={st === 'none' ? '' : 'font-medium'}>{a.label}</div>
                             {signals.length > 0 && <div className="text-[11px] text-warn">{signals.join(' · ')}</div>}
                           </td>

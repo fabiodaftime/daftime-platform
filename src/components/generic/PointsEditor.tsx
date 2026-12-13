@@ -22,7 +22,7 @@ export const pointsDirty = (dj: PointsData, draft: Point[] | null | undefined) =
 const TONES: { k: Tone; label: string; dot: string }[] = [
   { k: 'good', label: 'Positif', dot: 'bg-[hsl(var(--good))]' },
   { k: 'warn', label: 'À surveiller', dot: 'bg-[hsl(var(--warn))]' },
-  { k: 'info', label: 'Info', dot: 'bg-sky-400' },
+  { k: 'info', label: 'Info', dot: 'bg-info' },
 ];
 
 export function PointsEditor({ dash, onSaved, draft, onDraft }: {

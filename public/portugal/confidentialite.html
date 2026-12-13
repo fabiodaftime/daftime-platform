@@ -20,76 +20,101 @@
       name="description"
       content="Traitement des données personnelles collectées sur la page Daftime Portugal : prise de rendez-vous et mesure d'audience publicitaire."
     />
-    <meta name="theme-color" content="#1A1D56" />
+    <meta name="theme-color" content="#030E15" />
     <link rel="icon" href="/favicon.ico" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Instrument+Serif&family=Inter:wght@400;500;600&family=Chivo+Mono:wght@400&display=swap"
       rel="stylesheet"
     />
     <style>
+      /* Charte Daftime : lecture sur coton, texte bleu nuit, liens bleu marine ; en-tête et pied en bleu nuit.
+         Titres en display Regular (Feature Display, sinon Instrument Serif), texte en grotesque (Acid Grotesk, sinon Inter),
+         libellés en mono capitales (Chivo Mono). Filets d'un pixel, pas d'ombre, pas de gros arrondi. */
       :root {
-        --navy: #1a1d56;
-        --ink: #1c1f3d;
-        --muted: #656a85;
-        --line: #e3e4ec;
-        --bg: #fcfcfe;
+        --nuit: #030e15;
+        --marine: #14374b;
+        --ciel: #79a5be;
+        --coton: #f2ece9;
+        --beige: #eae0da;
+        --ink: #030e15;
+        --muted: #4a5a64;
+        --line: #d8d0cb;
+        --display: 'Feature Display', 'Instrument Serif', Georgia, 'Times New Roman', serif;
+        --sans: 'FFF Acid Grotesk', 'Acid Grotesk', Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        --mono: 'Chivo Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
       }
       * { box-sizing: border-box; }
       body {
         margin: 0;
-        background: var(--bg);
+        background: var(--coton);
         color: var(--ink);
-        font-family: Poppins, Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        font-family: var(--sans);
         font-size: 15px;
         line-height: 1.65;
+        letter-spacing: -0.011em;
         -webkit-font-smoothing: antialiased;
       }
       header {
-        border-bottom: 1px solid var(--line);
-        background: #fff;
+        border-bottom: 1px solid var(--marine);
+        background: var(--nuit);
+        color: var(--coton);
       }
       .bar {
         max-width: 760px;
         margin: 0 auto;
-        padding: 14px 20px;
+        padding: 0 20px;
+        height: 56px;
         display: flex;
         align-items: center;
         gap: 12px;
       }
       .brand {
-        font-weight: 600;
-        color: var(--navy);
+        display: inline-flex;
+        align-items: center;
+        color: var(--coton);
         text-decoration: none;
-        letter-spacing: -0.01em;
       }
+      .brand .logo { height: 18px; width: auto; display: block; }
+      .sep { width: 1px; height: 16px; background: var(--marine); }
       .tag {
+        font-family: var(--mono);
         font-size: 11px;
-        font-weight: 600;
-        letter-spacing: 0.28em;
+        font-weight: 400;
+        line-height: 1.24;
+        letter-spacing: 0.04em;
         text-transform: uppercase;
-        color: var(--navy);
-        opacity: 0.6;
+        color: var(--ciel);
       }
-      main { max-width: 760px; margin: 0 auto; padding: 32px 20px 72px; }
-      h1 { font-size: 26px; line-height: 1.25; letter-spacing: -0.02em; margin: 0 0 6px; }
-      h2 { font-size: 17px; margin: 36px 0 8px; letter-spacing: -0.01em; }
-      p, li { color: #2a2d4f; }
+      main { max-width: 760px; margin: 0 auto; padding: 40px 20px 72px; }
+      h1, h2 { font-family: var(--display); font-weight: 400; font-style: normal; letter-spacing: -0.03em; line-height: 1.1; }
+      h1 { font-size: 40px; margin: 0 0 12px; }
+      h2 { font-size: 24px; margin: 40px 0 10px; padding-top: 20px; border-top: 1px solid var(--line); }
+      p, li { color: var(--ink); }
       p { margin: 0 0 12px; }
       ul { margin: 0 0 12px; padding-left: 20px; }
       li { margin-bottom: 6px; }
+      strong { font-weight: 500; }
       .lede { color: var(--muted); margin-bottom: 4px; }
-      .updated { color: var(--muted); font-size: 13px; margin-bottom: 28px; }
+      .updated { color: var(--muted); font-family: var(--mono); font-size: 11px; letter-spacing: 0.04em; text-transform: uppercase; margin-bottom: 28px; }
       table { width: 100%; border-collapse: collapse; margin: 0 0 12px; font-size: 14px; }
       th, td { text-align: left; vertical-align: top; padding: 10px 12px; border: 1px solid var(--line); }
-      th { background: #f4f4f8; font-weight: 600; }
+      th {
+        background: var(--beige);
+        font-family: var(--mono);
+        font-size: 11px;
+        font-weight: 400;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+      }
       .wrap { overflow-x: auto; }
-      a { color: var(--navy); }
+      a { color: var(--marine); text-underline-offset: 2px; }
+      a:focus-visible { outline: 2px solid var(--marine); outline-offset: 2px; }
       .todo {
-        background: #fff8e1;
-        border: 1px solid #f0d795;
-        border-radius: 6px;
+        background: rgba(194, 132, 103, 0.18);
+        border: 1px solid rgba(194, 132, 103, 0.55);
+        border-radius: 3px;
         padding: 2px 6px;
         font-size: 13px;
       }
@@ -104,20 +129,23 @@
       }
       .btn {
         font: inherit;
-        font-weight: 600;
+        font-weight: 500;
         font-size: 14px;
+        letter-spacing: -0.02em;
         padding: 10px 18px;
-        border-radius: 8px;
-        border: 1px solid var(--navy);
-        background: var(--navy);
-        color: #fff;
+        border-radius: 4px;
+        border: 1px solid var(--marine);
+        background: var(--marine);
+        color: var(--coton);
         text-decoration: none;
         display: inline-block;
       }
-      .btn.ghost { background: #fff; color: var(--navy); }
+      .btn.ghost { background: transparent; color: var(--marine); }
+      .btn.ghost:hover { background: rgba(3, 14, 21, 0.06); }
       footer {
-        border-top: 1px solid var(--line);
-        color: var(--muted);
+        border-top: 1px solid var(--marine);
+        background: var(--nuit);
+        color: #a9a6a2;
         font-size: 13px;
         padding: 20px;
         text-align: center;
@@ -128,7 +156,23 @@
   <body>
     <header>
       <div class="bar">
-        <a class="brand" href="/portugal">Daftime</a>
+        <a class="brand" href="/portugal">
+          <svg viewBox="0 0 408 72" class="logo" fill="currentColor" role="img" aria-label="Daftime" xmlns="http://www.w3.org/2000/svg">
+            <g transform="translate(-528 0)">
+              <path d="M528.066 49.9737L535.205 33.4494L551.733 26.3113L544.593 42.8356L528.066 49.9737Z" />
+              <path d="M551.715 7.30203C576.286 12.4615 593.437 24.1543 593.437 37.7563C593.437 55.4174 564.525 69.8611 528 70.9579V54.2514H553.169C574.249 54.062 591.199 46.8729 591.199 38.0368C591.199 29.2008 574.249 22.0117 553.169 21.8259L551.715 21.8223V7.30203Z" />
+              <path d="M622.647 7.32753H645.99C651.96 7.32753 657.284 8.58097 661.957 11.0806C666.629 13.5838 670.295 17.2166 672.948 21.9789C675.602 26.7449 676.928 32.4109 676.928 38.9842C676.928 45.5575 675.602 51.2271 672.948 55.9895C670.295 60.7555 666.629 64.3883 661.957 66.8879C657.281 69.3911 651.96 70.6409 645.99 70.6409H622.647V7.32753ZM657.343 60.3765C660.692 58.5364 663.327 55.7964 665.259 52.1453C667.186 48.498 668.152 44.0818 668.152 38.8931C668.152 33.7045 667.186 29.383 665.259 25.732C663.327 22.0846 660.688 19.3555 657.343 17.5445C653.997 15.7372 650.21 14.83 645.99 14.83H631.062V63.1312H645.99C650.21 63.1312 653.997 62.213 657.343 60.3729V60.3765Z" />
+              <path d="M709.091 69.0595C706.044 71.0198 702.502 72 698.46 72C695.264 72 692.366 71.3951 689.775 70.1927C687.18 68.9866 685.147 67.1939 683.667 64.8109C682.187 62.4279 681.451 59.5785 681.451 56.2627C681.451 51.0158 683.244 47.1134 686.834 44.5482C690.42 41.9866 694.932 40.704 700.359 40.704H708.231C710.702 40.704 712.575 40.1939 713.84 39.1664C715.108 38.1425 715.738 36.6632 715.738 34.7356C715.738 32.1449 714.681 30.1372 712.571 28.7198C710.461 27.3024 707.775 26.5955 704.521 26.5955C700.781 26.5955 697.735 27.4992 695.384 29.3101C693.033 31.1174 691.732 33.6826 691.495 36.9984H683.353C683.714 31.5729 685.69 27.3061 689.279 24.198C692.866 21.0935 697.95 19.5413 704.524 19.5413C708.989 19.5413 712.651 20.2518 715.516 21.6656C718.381 23.083 720.491 25.0579 721.85 27.5903C723.206 30.1227 723.887 33.0777 723.887 36.4555V60.2453C723.887 61.3931 724.128 62.2057 724.613 62.6866C725.094 63.1712 725.91 63.4117 727.054 63.4117H729.318V70.6482H723.978C721.566 70.6482 719.667 69.985 718.278 68.6587C716.89 67.3324 716.198 65.5251 716.198 63.2332V60.3401H716.015C714.445 64.1988 712.138 67.1101 709.094 69.0704L709.091 69.0595ZM707.822 63.0437C710.206 61.7757 712.119 59.8627 713.566 57.3012C715.013 54.7397 715.738 51.5878 715.738 47.8494V42.2417H715.556C714.652 44.1109 713.34 45.4846 711.62 46.3555C709.9 47.2299 707.564 47.6672 704.608 47.6672H700.537C696.918 47.6672 694.25 48.4797 692.53 50.1085C690.81 51.7372 689.95 53.7887 689.95 56.2591C689.95 58.7295 690.777 60.8721 692.439 62.5008C694.097 64.1295 696.616 64.9421 699.994 64.9421C702.83 64.9421 705.435 64.3081 707.819 63.0437H707.822Z" />
+              <path d="M728.585 20.8931H753.918V28.1296H728.585V20.8931ZM738.946 4.11376C741.629 1.37004 745.598 0 750.842 0H757.537V7.23644H751.024C748.491 7.23644 746.531 7.89959 745.142 9.22591C743.753 10.5522 743.061 12.815 743.061 16.0105V70.6445H734.919V15.8283C734.919 10.7636 736.26 6.86113 738.946 4.11376Z" />
+              <path d="M752.438 20.8931H786.274V28.1295H752.438V20.8931ZM765.737 67.3397C763.507 65.1389 762.391 61.8668 762.391 57.5271V7.32753H770.533V57.5271C770.533 59.5785 771.029 61.0688 772.027 62.0053C773.022 62.9417 774.513 63.4081 776.506 63.4081H786.729V70.6445H775.603C771.258 70.6445 767.971 69.5441 765.741 67.3433L765.737 67.3397Z" />
+              <path d="M792.152 20.8931H800.294V70.6409H792.152V20.8931Z" />
+              <path d="M811.151 20.8931H819.114V29.6672H819.296C820.681 26.7741 822.642 24.362 825.178 22.4308C827.711 20.5032 830.816 19.5377 834.497 19.5377C838.178 19.5377 841.313 20.547 843.907 22.5692C846.499 24.5915 848.31 27.4081 849.334 31.0263H849.516C850.843 27.5283 852.847 24.7409 855.533 22.6603C858.216 20.5798 861.488 19.5413 865.348 19.5413C868.664 19.5413 871.544 20.3429 873.989 21.9389C876.431 23.5385 878.3 25.8158 879.598 28.7672C880.895 31.7223 881.544 35.1911 881.544 39.17V70.6482H873.402V39.9862C873.402 35.5227 872.48 32.2069 870.643 30.0352C868.803 27.8636 866.314 26.7777 863.18 26.7777C860.829 26.7777 858.686 27.3826 856.754 28.585C854.823 29.7911 853.285 31.5692 852.14 33.9231C850.992 36.2733 850.42 39.1081 850.42 42.4239V70.6445H842.278V39.9826C842.278 35.519 841.36 32.2032 839.52 30.0316C837.679 27.8599 835.19 26.7741 832.056 26.7741C829.705 26.7741 827.562 27.379 825.634 28.5814C823.702 29.7875 822.164 31.5802 821.02 33.9632C819.872 36.3462 819.3 39.1955 819.3 42.5113V70.6409H811.158V20.8931H811.151Z" />
+              <path d="M899.767 68.7425C896.056 66.5709 893.192 63.5101 891.173 59.5603C889.15 55.6105 888.141 51.0121 888.141 45.7652C888.141 40.5182 889.165 35.9053 891.217 31.9263C893.265 27.9474 896.115 24.8866 899.767 22.7441C903.415 20.6053 907.62 19.534 912.387 19.534C916.848 19.534 920.875 20.485 924.465 22.3834C928.055 24.2818 930.872 27.0109 932.924 30.5709C934.972 34.1308 936 38.3211 936 43.1453V48.4834H896.734C896.975 51.6207 897.744 54.4409 899.041 56.9405C900.339 59.4437 902.146 61.4041 904.468 62.8215C906.789 64.2389 909.49 64.9458 912.566 64.9458C916.003 64.9458 918.973 64.0858 921.477 62.3696C923.98 60.6498 925.744 58.3142 926.769 55.3591H935.544C934.881 58.6166 933.478 61.4951 931.339 63.9984C929.196 66.5016 926.499 68.4619 923.241 69.8794C919.982 71.2968 916.425 72.0036 912.566 72.0036C907.741 72.0036 903.473 70.9178 899.763 68.7462L899.767 68.7425ZM925.686 33.6935C924.48 31.4308 922.76 29.6854 920.529 28.4466C918.299 27.2113 915.675 26.5919 912.657 26.5919C909.639 26.5919 906.928 27.2405 904.694 28.5377C902.463 29.8348 900.696 31.5984 899.402 33.8283C898.105 36.0583 897.277 38.6235 896.913 41.5166H927.494C927.494 38.5615 926.889 35.9526 925.686 33.6935Z" />
+              <path d="M800.91 7.32752C800.91 4.73961 798.812 2.64169 796.223 2.64169C793.635 2.64169 791.536 4.73961 791.536 7.32752C791.536 9.91544 793.635 12.0134 796.223 12.0134C798.812 12.0134 800.91 9.91544 800.91 7.32752Z" />
+            </g>
+          </svg>
+        </a>
+        <span class="sep" aria-hidden="true"></span>
         <span class="tag">Portugal</span>
       </div>
     </header>
