@@ -62,7 +62,8 @@ export function ProductPreview({ className = '' }: { className?: string }) {
   const cm3 = useCountUp(-2700, inView, 1600);
   return (
     <div ref={ref} className={`lp-product ${inView ? 'in' : ''} ${className}`} aria-label="Aperçu de l'espace client Daftime (exemple fictif)">
-      <div className="rounded-2xl bg-card text-foreground shadow-[0_40px_80px_-30px_hsl(238_60%_8%/0.7)] ring-1 ring-black/5 overflow-hidden">
+      {/* L'aperçu reste une interface claire (coton), même posé sur un bandeau bleu nuit : c'est ce que voit le client. */}
+      <div className="sur-coton rounded-lg bg-card text-foreground border border-marine overflow-hidden">
         {/* barre de fenêtre */}
         <div className="flex items-center gap-1.5 px-4 h-9 border-b bg-muted/60">
           <span className="w-2.5 h-2.5 rounded-full bg-foreground/15" /><span className="w-2.5 h-2.5 rounded-full bg-foreground/15" /><span className="w-2.5 h-2.5 rounded-full bg-foreground/15" />
@@ -70,12 +71,12 @@ export function ProductPreview({ className = '' }: { className?: string }) {
         </div>
         <div className="p-5 sm:p-6 space-y-5">
           <div className="flex items-center gap-2">
-            <span className="rounded-full border px-3 py-1 text-xs font-medium">Juin</span>
-            <span className="rounded-full bg-[hsl(var(--accent))] text-[hsl(var(--accent-foreground))] px-2.5 py-1 text-[11px] font-semibold">Nouveau rapport</span>
+            <span className="legende border px-2 py-1">Juin</span>
+            <span className="legende bg-ciel text-nuit px-2 py-1">Nouveau rapport</span>
           </div>
           <div>
             <div className="text-sm text-muted-foreground">Ta marge après pub</div>
-            <div className="num text-4xl sm:text-[2.6rem] font-semibold tracking-tight text-[hsl(var(--bad))] leading-tight">{eur(Math.round(cm3))}</div>
+            <div className="chiffre text-5xl sm:text-[3.4rem] text-[hsl(var(--bad))] mt-1">{eur(Math.round(cm3))}</div>
             <div className="text-xs text-muted-foreground mt-0.5">après pub · pour 136 840 € de CA (+12 %)</div>
           </div>
           <div className="space-y-2.5">

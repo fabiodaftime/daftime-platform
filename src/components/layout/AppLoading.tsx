@@ -2,7 +2,7 @@
 // + fin liseré de progression en haut. Invisible si le chargement est rapide (apparition différée), et enchaîné
 // sans clignoter quand plusieurs attentes se succèdent (code de la page → session → données).
 import { useEffect, useState } from 'react';
-import daftimeLogo from '@/assets/daftime-logo-trans.png';
+import { DaftimeLogo } from '@/components/brand/Logo';
 import { useV2Theme } from './theme';
 import { SHELL_WIDTH } from './AppShell';
 
@@ -30,11 +30,11 @@ export function AppLoading({ nav = false, maxWidth = SHELL_WIDTH }: { nav?: bool
   return (
     <div className="v2 v2-loading min-h-screen" style={{ animationDelay: `${Math.round(delay)}ms` }} aria-busy="true" aria-label="Chargement">
       <div className="v2-progress" />
-      <header className="glass sticky top-0 z-30 border-b">
+      <header className="sur-nuit sticky top-0 z-30 border-b">
         <div className="px-4 sm:px-6 h-16 flex items-center gap-3">
-          <img src={daftimeLogo} alt="Daftime" className="logo-auto h-[20px] w-auto shrink-0" />
+          <DaftimeLogo className="h-[20px] w-auto shrink-0" />
           <div className="flex-1" />
-          <div className="v2-skel h-9 w-9 rounded-full" />
+          <div className="h-8 w-10 rounded-[8px] bg-marine" />
         </div>
       </header>
       {nav ? (

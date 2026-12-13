@@ -76,13 +76,13 @@ export function CalEmbed({ onBooked }: { onBooked?: () => void }) {
   }, []);
 
   return (
-    <div ref={hostRef} className="overflow-hidden rounded-2xl border bg-card">
+    <div ref={hostRef} className="sur-coton overflow-hidden border bg-card">
       {inApp && (
         <a
           href={fullUrl}
           target="_blank"
           rel="noopener noreferrer"
-          className="flex items-center justify-center gap-1.5 border-b border-amber-200 bg-amber-50 px-4 py-2.5 text-xs font-medium text-amber-800"
+          className="flex items-center justify-center gap-1.5 border-b border-warn/30 bg-warn/10 px-4 py-2.5 text-xs font-medium text-warn"
         >
           📱 Le calendrier ne s’affiche pas ? Appuie ici pour l’ouvrir →
         </a>

@@ -64,7 +64,7 @@ export function CallsInbox() {
         <div className="space-y-5 min-w-0">
           <section className="surface p-5 sm:p-6">
             <div className="flex items-start gap-2.5 mb-4">
-              <span className="h-8 w-8 grid place-items-center rounded-lg bg-amber-100 text-amber-800 shrink-0"><Inbox className="w-4 h-4" /></span>
+              <span className="h-8 w-8 grid place-items-center rounded-lg bg-warn/10 text-warn shrink-0"><Inbox className="w-4 h-4" /></span>
               <div className="flex-1">
                 <h2 className="font-semibold leading-8">À classer <span className="num text-muted-foreground font-normal">({toSort.length})</span></h2>
                 <p className="text-xs text-muted-foreground">Calls clients dont le dossier n'a pas été reconnu : choisis-le, l'analyse part aussitôt.</p>
@@ -214,7 +214,7 @@ function CallsSetup() {
           <div className="mt-2">
             <Button size="sm" variant="outline" disabled={!link} onClick={() => link && copy(geminiScript(link), 'Script copié : colle-le dans le nouveau projet.')}><Copy className="w-3.5 h-3.5 mr-1.5" />Copier mon script</Button>
             {!link && <p className="text-[11px] text-muted-foreground mt-1">Crée d'abord ton adresse : le script la contient.</p>}
-            {link && <p className="text-[11px] text-amber-700 mt-1">Ton adresse est dans le script et ne sera plus affichée : copie-le maintenant, et garde-le pour toi.</p>}
+            {link && <p className="text-[11px] text-warn mt-1">Ton adresse est dans le script et ne sera plus affichée : copie-le maintenant, et garde-le pour toi.</p>}
           </div>
         </li>
         <li>

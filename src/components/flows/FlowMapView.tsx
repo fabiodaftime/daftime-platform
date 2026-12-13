@@ -13,11 +13,11 @@ const CAT_LABEL: Record<OutCategory, string> = {
   financement: 'Financement', outils: 'Outils', interne: 'Interne', autre: 'Autres',
 };
 const CAT_COLOR: Record<OutCategory, string> = {
-  pub: '#C2410C', stock: '#7C3AED', logistique: '#0F766E', 'équipe': '#2563EB', 'impôts & taxes': '#B7791F',
-  financement: '#BE185D', outils: '#65A30D', interne: '#64748B', autre: '#94A3B8',
+  pub: '#C28467', stock: '#6E3329', logistique: '#2E6F73', 'équipe': '#4F86A6', 'impôts & taxes': '#A8782F',
+  financement: '#7A4E6B', outils: '#6F8F5A', interne: '#8A8580', autre: '#B3AAA4',
 };
-const IN_COLOR = '#1E7B4F';
-const ACC_COLOR = '#1F2937';
+const IN_COLOR = '#2F7A57';
+const ACC_COLOR = '#14374B';
 
 const eur = (x: number, currency?: string | null) => formatMoney(x, currency);
 
@@ -48,7 +48,7 @@ function SankeyNode(props: any) {
       <rect x={x} y={y} width={width} height={Math.max(height, 2)} fill={payload.color} rx={2} />
       <text x={right ? x + width + 8 : x - 8} y={y + height / 2} textAnchor={right ? 'start' : 'end'} dominantBaseline="middle" fontSize={12} fill="currentColor">
         <tspan fontWeight={600}>{short(payload.name)}</tspan>
-        <tspan dx={6} fill="#6B7280">{kAmount(payload.value, cur)}</tspan>
+        <tspan dx={6} fill="hsl(var(--muted-foreground))">{kAmount(payload.value, cur)}</tspan>
       </text>
     </g>
   );
@@ -124,18 +124,18 @@ export function FlowMapView({ map, currency = '' }: { map: FlowMap; currency?: s
 
       <div className={pair(showEco, !!sankey)}>
       {showEco && (
-        <Section icon={<Network className="w-4 h-4 text-accent" />} title="Tout ton écosystème" hint="Qui gravite autour de ton shop : associés, sociétés, qui te paye, qui tu payes. Plus le trait est épais, plus le montant mensuel est gros ; les pointillés sont des liens sans flux régulier. En vue Réseau ou Cercle, survole un point pour isoler ses liens.">
+        <Section icon={<Network className="w-4 h-4 text-primary" />} title="Tout ton écosystème" hint="Qui gravite autour de ton shop : associés, sociétés, qui te paye, qui tu payes. Plus le trait est épais, plus le montant mensuel est gros ; les pointillés sont des liens sans flux régulier. En vue Réseau ou Cercle, survole un point pour isoler ses liens.">
           <FlowNetwork map={map} />
         </Section>
       )}
 
       {sankey && (
-        <Section icon={<ArrowRight className="w-4 h-4 text-accent" />} title="Comment l'argent circule" hint="De gauche à droite : d'où vient l'argent, sur quel compte il arrive, où il repart (moyenne mensuelle).">
+        <Section icon={<ArrowRight className="w-4 h-4 text-primary" />} title="Comment l'argent circule" hint="De gauche à droite : d'où vient l'argent, sur quel compte il arrive, où il repart (moyenne mensuelle).">
           <div className="w-full overflow-x-auto overflow-y-hidden">
             <div className="min-w-[680px] max-w-[1400px] mx-auto h-[500px]">
               <ResponsiveContainer width="100%" height="100%">
                 <Sankey data={sankey} nodePadding={18} nodeWidth={10} margin={{ top: 12, right: 160, bottom: 24, left: 170 }}
-                  link={{ stroke: '#94A3B8', strokeOpacity: 0.28 }} node={<SankeyNode />}>
+                  link={{ stroke: '#B3AAA4', strokeOpacity: 0.28 }} node={<SankeyNode />}>
                   <Tooltip formatter={(v: number) => eur(v, currency)} />
                 </Sankey>
               </ResponsiveContainer>
@@ -147,12 +147,12 @@ export function FlowMapView({ map, currency = '' }: { map: FlowMap; currency?: s
 
       <div className={`grid gap-4 items-start ${map.entities.length > 0 && map.accounts.length > 0 ? 'lg:grid-cols-2' : ''}`}>
         {map.entities.length > 0 && (
-          <Section icon={<Building2 className="w-4 h-4 text-accent" />} title="Qui est qui">
+          <Section icon={<Building2 className="w-4 h-4 text-primary" />} title="Qui est qui">
             <div className="flex flex-wrap gap-4">{roots.map((e) => <Tree key={e.id} e={e} />)}</div>
           </Section>
         )}
         {map.accounts.length > 0 && (
-          <Section icon={<Landmark className="w-4 h-4 text-accent" />} title="Où est ton argent" hint="Les comptes qui voient passer de l'argent, et s'ils sont comptés dans la trésorerie suivie.">
+          <Section icon={<Landmark className="w-4 h-4 text-primary" />} title="Où est ton argent" hint="Les comptes qui voient passer de l'argent, et s'ils sont comptés dans la trésorerie suivie.">
             <ul className="grid gap-2 min-[1900px]:grid-cols-2">
               {map.accounts.map((a) => (
                 <li key={a.id} className="rounded-lg border bg-background p-3">
@@ -171,7 +171,7 @@ export function FlowMapView({ map, currency = '' }: { map: FlowMap; currency?: s
 
       <div className={pair(map.inflows.length > 0, outByCat.length > 0)}>
       {map.inflows.length > 0 && (
-        <Section icon={<Wallet className="w-4 h-4 text-accent" />} title="Ce qui rentre, et quand" hint="Le délai entre la vente et l'argent sur ton compte : c'est ce que tu avances.">
+        <Section icon={<Wallet className="w-4 h-4 text-primary" />} title="Ce qui rentre, et quand" hint="Le délai entre la vente et l'argent sur ton compte : c'est ce que tu avances.">
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead><tr className="text-left text-xs text-muted-foreground border-b"><th className="py-2 pr-3 font-medium">Canal</th><th className="py-2 pr-3 font-medium">Arrive sur</th><th className="py-2 pr-3 font-medium text-right">Par mois</th><th className="py-2 pr-3 font-medium">Délai</th><th className="py-2 font-medium"></th></tr></thead>
@@ -192,7 +192,7 @@ export function FlowMapView({ map, currency = '' }: { map: FlowMap; currency?: s
       )}
 
       {outByCat.length > 0 && (
-        <Section icon={<ArrowRight className="w-4 h-4 text-accent" />} title="Qui tu payes, et comment" hint="Par poste : depuis quel compte, à quel rythme et à quelles conditions. Les conditions sont tes leviers pour décaler les paiements.">
+        <Section icon={<ArrowRight className="w-4 h-4 text-primary" />} title="Qui tu payes, et comment" hint="Par poste : depuis quel compte, à quel rythme et à quelles conditions. Les conditions sont tes leviers pour décaler les paiements.">
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead><tr className="text-left text-xs text-muted-foreground border-b"><th className="py-2 pr-3 font-medium">Payé à</th><th className="py-2 pr-3 font-medium">Depuis</th><th className="py-2 pr-3 font-medium text-right">Par mois</th><th className="py-2 pr-3 font-medium">Rythme</th><th className="py-2 pr-3 font-medium">Conditions</th><th className="py-2 font-medium"></th></tr></thead>
@@ -225,7 +225,7 @@ export function FlowMapView({ map, currency = '' }: { map: FlowMap; currency?: s
 
       <div className={`grid gap-4 items-start ${map.interco.length > 0 && map.open_questions.length > 0 ? 'lg:grid-cols-2' : ''}`}>
         {map.interco.length > 0 && (
-          <Section icon={<Repeat className="w-4 h-4 text-accent" />} title="Entre tes sociétés" hint="Ces flux restent dans le groupe : ni chiffre d'affaires ni dépense dans la vue d'ensemble.">
+          <Section icon={<Repeat className="w-4 h-4 text-primary" />} title="Entre tes sociétés" hint="Ces flux restent dans le groupe : ni chiffre d'affaires ni dépense dans la vue d'ensemble.">
             <ul className="space-y-2">
               {map.interco.map((f, i) => (
                 <li key={i} className="rounded-lg border bg-background p-3 text-sm">
@@ -238,7 +238,7 @@ export function FlowMapView({ map, currency = '' }: { map: FlowMap; currency?: s
           </Section>
         )}
         {map.open_questions.length > 0 && (
-          <Section icon={<HelpCircle className="w-4 h-4 text-accent" />} title="À clarifier ensemble" hint="Les réponses complètent la carte et rendent l'analyse plus juste.">
+          <Section icon={<HelpCircle className="w-4 h-4 text-primary" />} title="À clarifier ensemble" hint="Les réponses complètent la carte et rendent l'analyse plus juste.">
             <ul className="space-y-2 list-disc pl-5 text-sm">{map.open_questions.map((q, i) => <li key={i}>{q}</li>)}</ul>
           </Section>
         )}

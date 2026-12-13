@@ -385,7 +385,7 @@ export default function AdminHome() {
                     <ol className="relative border-l pl-5 space-y-4">
                       {activity.map((a) => (
                         <li key={a.id} className="text-sm">
-                          <span className="absolute -left-[5px] mt-1.5 h-2.5 w-2.5 rounded-full bg-accent ring-4 ring-background" />
+                          <span className="absolute -left-[5px] mt-1.5 h-2.5 w-2.5 rounded-full bg-primary ring-4 ring-background" />
                           <div>{labelAct(a)}{a.clients?.name && <span className="text-muted-foreground"> · {a.clients.name}</span>}</div>
                           <div className="text-xs text-muted-foreground font-mono mt-0.5">{new Date(a.created_at).toLocaleString('fr-FR')}</div>
                         </li>

@@ -62,6 +62,15 @@ export default {
           border: "hsl(var(--sidebar-border))",
           ring: "hsl(var(--sidebar-ring))",
         },
+        // Palette de la charte Daftime (octobre 2026) : bg-nuit, text-ciel/70, border-marine…
+        nuit: "hsl(var(--nuit) / <alpha-value>)",
+        marine: "hsl(var(--marine) / <alpha-value>)",
+        ciel: "hsl(var(--ciel) / <alpha-value>)",
+        coton: "hsl(var(--coton) / <alpha-value>)",
+        beige: "hsl(var(--beige) / <alpha-value>)",
+        creme: "hsl(var(--creme) / <alpha-value>)",
+        sable: "hsl(var(--sable) / <alpha-value>)",
+        rouille: "hsl(var(--rouille) / <alpha-value>)",
         chart: {
           blue: "hsl(var(--chart-blue))",
           gold: "hsl(var(--chart-gold))",
@@ -70,10 +79,26 @@ export default {
           red: "hsl(var(--chart-red))",
         },
       },
+      // Charte : pas de cartes arrondies. Toute l'échelle est ramenée à 4 px au plus (rounded-full reste pour les
+      // pastilles et les avatars), pour que les écrans existants suivent sans être réécrits un par un.
       borderRadius: {
+        sm: "2px",
+        DEFAULT: "3px",
+        md: "3px",
         lg: "var(--radius)",
-        md: "calc(var(--radius) - 2px)",
-        sm: "calc(var(--radius) - 4px)",
+        xl: "var(--radius)",
+        "2xl": "var(--radius)",
+        "3xl": "6px",
+      },
+      // Charte : pas d'ombres sur les blocs (la structure se lit par les filets). Seules les fenêtres posées
+      // au-dessus de la page (menus, dialogues) gardent une ombre légère pour se détacher.
+      boxShadow: {
+        sm: "none",
+        DEFAULT: "none",
+        md: "0 10px 28px -16px rgb(3 14 21 / 0.35)",
+        lg: "0 14px 34px -18px rgb(3 14 21 / 0.4)",
+        xl: "0 18px 40px -20px rgb(3 14 21 / 0.45)",
+        "2xl": "0 24px 50px -24px rgb(3 14 21 / 0.5)",
       },
       keyframes: {
         "accordion-down": {
@@ -99,10 +124,14 @@ export default {
         "fade-in": "fade-in 0.3s ease-out",
         "slide-in-right": "slide-in-right 0.3s ease-out",
       },
+      // Charte : le texte vit en 400 et 500. Les anciennes classes « semibold » et « bold » sont ramenées d'un cran.
+      fontWeight: { semibold: '500', bold: '600' },
       fontFamily: {
-        sans: ['Poppins', 'Inter', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'Roboto', 'sans-serif'],
-        poppins: ['Poppins', 'sans-serif'],
-        mono: ['Roboto Mono', 'monospace'],
+        // Les piles vivent dans index.css (--font-*) : la police de la charte d'abord, son équivalent libre ensuite.
+        sans: ['var(--font-sans)'],
+        display: ['var(--font-display)'],
+        mono: ['var(--font-mono)'],
+        poppins: ['var(--font-sans)'],
       },
     },
   },

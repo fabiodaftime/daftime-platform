@@ -97,7 +97,7 @@ export function RestaurantSetupPanel({ clientId, currency, initialCosts, bankAcc
       <div className="flex items-center justify-between gap-4">
         <p className="text-sm text-muted-foreground max-w-2xl">Ce qui ne change pas d'un mois à l'autre, demandé <b>une seule fois</b> au restaurateur. Places, effectif et loyer complètent le mois quand la pièce manque ; un document déposé prime toujours.</p>
         <div className="flex items-center gap-2 shrink-0">
-          {dirty && !saving && <span className="text-[11px] text-amber-700">Modifications non enregistrées</span>}
+          {dirty && !saving && <span className="text-[11px] text-warn">Modifications non enregistrées</span>}
           <Button size="sm" onClick={save} disabled={saving}>
             {saving ? <Loader2 className="w-4 h-4 mr-1.5 animate-spin" /> : saved ? <Check className="w-4 h-4 mr-1.5" /> : <Save className="w-4 h-4 mr-1.5" />}
             {saved ? 'Enregistré' : 'Enregistrer'}

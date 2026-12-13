@@ -10,7 +10,7 @@
 // Conversion : envoi réussi → Meta « SubmitApplication » (le clic sur le bouton reste un « Lead »).
 import { useRef, useState } from 'react';
 import { Check, FileText, Loader2, Paperclip, X } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import { BoutonCharte, boutonCharte } from '@/components/brand/charte';
 import { trackSubmitApplication } from '@/lib/tracking';
 import { AD_VARIANTS, INTAKE_URL, KINDS, LEGAL, LINKS, PAGE_KEY, UPLOAD } from './config';
 import { DOCS } from './content';
@@ -60,9 +60,10 @@ async function call(payload: Record<string, unknown>): Promise<{ ok: boolean; st
   return { ok: res.ok, status: res.status, data };
 }
 
+// Champs sobres : un filet, pas d'ombre, angle à peine cassé ; le filet passe au bleu marine à la saisie.
 const inputClass =
-  'mt-1.5 block h-12 w-full rounded-md border border-input bg-background px-3.5 text-base text-foreground placeholder:text-muted-foreground/70 ' +
-  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-60';
+  'mt-1.5 block h-12 w-full rounded-sm border border-input bg-background px-3.5 text-base text-foreground placeholder:text-muted-foreground/70 ' +
+  'focus-visible:border-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-60';
 const labelClass = 'block text-[14px] font-medium text-foreground';
 
 export function DocsForm() {
@@ -138,11 +139,11 @@ export function DocsForm() {
 
   if (phase === 'done' && result) {
     return (
-      <div role="status" className="rounded-2xl border bg-card p-7 sm:p-9">
-        <span className="flex h-11 w-11 items-center justify-center rounded-full bg-emerald-600 text-white">
+      <div role="status" className="border border-good/40 bg-card p-7 sm:p-9">
+        <span className="flex h-11 w-11 items-center justify-center bg-good text-coton">
           <Check className="h-6 w-6" aria-hidden />
         </span>
-        <h3 className="mt-5 text-[22px] font-semibold tracking-tight">{DOCS.successTitle}</h3>
+        <h3 className="titre mt-5 text-[26px]">{DOCS.successTitle}</h3>
         <p className="mt-2.5 max-w-xl text-[15px] leading-relaxed text-muted-foreground">
           {result.failed > 0 ? DOCS.successPartial(result.failed) : result.sent > 0 ? DOCS.successWithFiles : DOCS.successNoFiles}
         </p>
@@ -151,7 +152,7 @@ export function DocsForm() {
   }
 
   return (
-    <form onSubmit={submit} noValidate className="rounded-2xl border bg-card p-5 sm:p-8">
+    <form onSubmit={submit} noValidate className="border bg-card p-5 sm:p-8">
       <div className="grid gap-5 sm:grid-cols-2">
         <label className={labelClass}>
           {DOCS.fields.name}
@@ -202,16 +203,20 @@ export function DocsForm() {
           multiple
           accept={UPLOAD.extensions.map((x) => `.${x}`).join(',')}
           onChange={(e) => addFiles(e.target.files)}
-          className="sr-only"
+          className="peer sr-only"
           id="docs-files"
           disabled={sending}
         />
-        <Button asChild type="button" variant="outline" className="mt-4 h-12 w-full touch-manipulation px-5 text-base font-semibold sm:w-auto">
-          <label htmlFor="docs-files" className={sending ? 'pointer-events-none opacity-60' : 'cursor-pointer'}>
-            <Paperclip className="mr-2 h-5 w-5" aria-hidden />
-            {DOCS.filesCta}
-          </label>
-        </Button>
+        {/* Action de soutien : le bouton contour de la charte, trombone à la place de la pastille. */}
+        <label
+          htmlFor="docs-files"
+          className={`${boutonCharte('contour')} mt-4 w-full justify-start gap-2.5 px-5 peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ciel sm:w-auto ${
+            sending ? 'pointer-events-none opacity-60' : ''
+          }`}
+        >
+          <Paperclip className="h-5 w-5 flex-shrink-0" aria-hidden />
+          <span>{DOCS.filesCta}</span>
+        </label>
 
         {files.length > 0 ? (
           <ul className="mt-4 border-t">
@@ -224,14 +229,14 @@ export function DocsForm() {
                     <span className="min-w-0 flex-1 truncate text-[15px]">{file.name}</span>
                     <span className="flex-shrink-0 text-[13px] tabular-nums text-muted-foreground">{prettySize(file.size)}</span>
                     {sending ? (
-                      p === 1 ? <Check className="h-5 w-5 flex-shrink-0 text-emerald-600" aria-label="Envoyé" />
-                        : p === -1 ? <X className="h-5 w-5 flex-shrink-0 text-destructive" aria-label="Échec" />
+                      p === 1 ? <Check className="h-5 w-5 flex-shrink-0 text-good" aria-label="Envoyé" />
+                        : p === -1 ? <X className="h-5 w-5 flex-shrink-0 text-bad" aria-label="Échec" />
                         : <Loader2 className="h-5 w-5 flex-shrink-0 animate-spin text-muted-foreground motion-reduce:animate-none" aria-hidden />
                     ) : (
                       <button
                         type="button"
                         onClick={() => setFiles((cur) => cur.filter((_, idx) => idx !== i))}
-                        className="-mr-2 flex h-11 w-11 flex-shrink-0 touch-manipulation items-center justify-center rounded-md text-muted-foreground hover:text-foreground"
+                        className="-mr-2 flex h-11 w-11 flex-shrink-0 touch-manipulation items-center justify-center text-muted-foreground hover:text-foreground"
                         aria-label={`Retirer ${file.name}`}
                       >
                         <X className="h-5 w-5" aria-hidden />
@@ -239,7 +244,7 @@ export function DocsForm() {
                     )}
                   </div>
                   {sending && p !== undefined && p >= 0 && p < 1 && (
-                    <div className="mt-2 h-1 overflow-hidden rounded-full bg-muted" aria-hidden>
+                    <div className="mt-2 h-0.5 overflow-hidden bg-muted" aria-hidden>
                       <div className="h-full bg-primary transition-[width] duration-150" style={{ width: `${Math.round(p * 100)}%` }} />
                     </div>
                   )}
@@ -253,7 +258,7 @@ export function DocsForm() {
       </div>
 
       {error && (
-        <p role="alert" className="mt-6 border-l-2 border-destructive bg-destructive/5 px-4 py-3 text-[15px] leading-relaxed text-destructive">
+        <p role="alert" className="mt-6 border-l-2 border-bad bg-bad/10 px-4 py-3 text-[15px] leading-relaxed text-bad">
           {error}{' '}
           {error === DOCS.errors.generic || error === DOCS.errors.rate ? (
             <a href={`mailto:${LEGAL.email}`} className="underline underline-offset-2">{LEGAL.email}</a>
@@ -262,10 +267,9 @@ export function DocsForm() {
       )}
 
       <div className="mt-7">
-        <Button type="submit" disabled={sending} className="h-14 w-full touch-manipulation px-8 text-base font-semibold sm:h-12 sm:w-auto">
-          {sending ? <Loader2 className="mr-2 h-5 w-5 animate-spin motion-reduce:animate-none" aria-hidden /> : null}
+        <BoutonCharte type="submit" disabled={sending} fleche={sending ? 'attente' : 'avance'} className="min-h-14 w-full sm:min-h-12 sm:w-auto">
           {sending ? DOCS.sending : files.length ? DOCS.submit : DOCS.submitNoFiles}
-        </Button>
+        </BoutonCharte>
         <p className="mt-4 max-w-xl text-[13px] leading-relaxed text-muted-foreground">
           {DOCS.consent}{' '}
           <a href={LINKS.privacy} className="underline underline-offset-2 hover:text-foreground">Politique de confidentialité</a>.

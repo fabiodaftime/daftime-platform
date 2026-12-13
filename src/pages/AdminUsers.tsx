@@ -336,7 +336,7 @@ export default function AdminUsers() {
   const getRoleBadge = (role: string) => {
     switch (role) {
       case 'super_admin':
-        return <Badge className="bg-accent hover:bg-accent/90"><Shield className="w-3 h-3 mr-1" /> Super Admin</Badge>;
+        return <Badge className="bg-sable text-nuit hover:bg-sable/90"><Shield className="w-3 h-3 mr-1" /> Super Admin</Badge>;
       case 'client_admin':
         return <Badge className="bg-primary hover:bg-primary/90"><Settings className="w-3 h-3 mr-1" /> Admin</Badge>;
       case 'client_viewer':

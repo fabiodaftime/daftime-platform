@@ -101,13 +101,13 @@ export default function AdminDataroomUpload() {
   };
 
   return (
-    <div style={{ minHeight: '100vh', background: '#FAF7F2', fontFamily: 'Poppins, system-ui, sans-serif', color: '#1A1D56' }}>
-      <header style={{ background: '#1A1D56', color: '#fff', padding: '18px 32px', display: 'flex', alignItems: 'center', gap: 14 }}>
+    <div style={{ minHeight: '100vh', background: '#F2ECE9', fontFamily: 'var(--font-sans)', color: '#030E15' }}>
+      <header style={{ background: '#030E15', color: '#F2ECE9', padding: '18px 32px', display: 'flex', alignItems: 'center', gap: 14 }}>
         <Button variant="ghost" size="sm" onClick={() => ((window.history.state?.idx ?? 0) > 0 ? navigate(-1) : navigate('/'))} style={{ color: '#fff' }}>
           <ArrowLeft className="w-4 h-4 mr-2" /> Retour
         </Button>
         <div style={{ fontWeight: 600, fontSize: 16 }}>Data room Ampfora — Dépôt des documents</div>
-        <span style={{ marginLeft: 'auto', background: '#D6D303', color: '#1A1D56', fontSize: 11, fontWeight: 700, padding: '4px 12px', borderRadius: 12, letterSpacing: 0.3 }}>SUPER ADMIN</span>
+        <span style={{ marginLeft: 'auto', background: '#79A5BE', color: '#030E15', fontFamily: 'var(--font-mono)', fontSize: 11, fontWeight: 400, padding: '4px 10px', borderRadius: 8, letterSpacing: 0.4 }}>SUPER ADMIN</span>
       </header>
 
       <main style={{ maxWidth: 1100, margin: '0 auto', padding: '28px 32px 60px' }}>
@@ -122,9 +122,9 @@ export default function AdminDataroomUpload() {
           onDragLeave={() => setDragOver(false)}
           onDrop={onDrop}
           style={{
-            border: `2px dashed ${dragOver ? '#D6D303' : '#1A1D56'}`,
-            background: dragOver ? '#FDFDEF' : '#fff',
-            borderRadius: 14,
+            border: `1px dashed ${dragOver ? '#79A5BE' : '#14374B'}`,
+            background: dragOver ? '#EAE0DA' : '#F8F4F2',
+            borderRadius: 4,
             padding: '46px 24px',
             textAlign: 'center',
             transition: 'all .15s',
@@ -132,9 +132,9 @@ export default function AdminDataroomUpload() {
           }}
           onClick={() => document.getElementById('drFileInput')?.click()}
         >
-          <UploadCloud size={42} color="#1A1D56" style={{ margin: '0 auto 10px' }} />
+          <UploadCloud size={42} color="#14374B" style={{ margin: '0 auto 10px' }} />
           <div style={{ fontWeight: 600, fontSize: 15 }}>Glissez-déposez vos fichiers ici</div>
-          <div style={{ fontSize: 12.5, color: '#6B6B6B', marginTop: 4 }}>
+          <div style={{ fontSize: 12.5, color: '#4A5964', marginTop: 4 }}>
             Les fichiers sont rattachés automatiquement à l'inventaire par correspondance de nom (insensible aux accents/casse).
           </div>
           <input
@@ -144,19 +144,19 @@ export default function AdminDataroomUpload() {
         </div>
 
         {uploads.length > 0 && (
-          <div style={{ marginTop: 22, background: '#fff', border: '1px solid #E8E0D3', borderRadius: 12, overflow: 'hidden' }}>
-            <div style={{ padding: '12px 18px', borderBottom: '1px solid #E8E0D3', fontWeight: 600, fontSize: 13 }}>
+          <div style={{ marginTop: 22, background: '#F8F4F2', border: '1px solid #D7D0CB', borderRadius: 4, overflow: 'hidden' }}>
+            <div style={{ padding: '12px 18px', borderBottom: '1px solid #D7D0CB', fontWeight: 600, fontSize: 13 }}>
               {busy ? 'Traitement en cours…' : 'Résultats du dépôt'}
-              <span style={{ float: 'right', fontWeight: 400, color: '#6B6B6B', fontSize: 12 }}>
+              <span style={{ float: 'right', fontWeight: 400, color: '#4A5964', fontSize: 12 }}>
                 {uploads.filter(u => u.status === 'uploaded').length} déposé(s) · {uploads.filter(u => u.status === 'unmatched').length} non rattaché(s) · {uploads.filter(u => u.status === 'error').length} erreur(s)
               </span>
             </div>
             <ul style={{ listStyle: 'none', margin: 0, padding: 0, maxHeight: 380, overflowY: 'auto' }}>
               {uploads.map((u, i) => (
-                <li key={i} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '9px 18px', borderBottom: '1px solid #F2EFE8', fontSize: 12.5 }}>
+                <li key={i} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '9px 18px', borderBottom: '1px solid #EAE0DA', fontSize: 12.5 }}>
                   <StatusIcon s={u.status} />
                   <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{u.name}</span>
-                  <span style={{ color: '#6B6B6B', fontSize: 11.5, maxWidth: '50%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{u.message}</span>
+                  <span style={{ color: '#4A5964', fontSize: 11.5, maxWidth: '50%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{u.message}</span>
                 </li>
               ))}
             </ul>
@@ -164,7 +164,7 @@ export default function AdminDataroomUpload() {
         )}
 
         {!loading && counts.missing > 0 && (
-          <div style={{ marginTop: 22, fontSize: 12, color: '#6B6B6B' }}>
+          <div style={{ marginTop: 22, fontSize: 12, color: '#4A5964' }}>
             <strong>{counts.missing}</strong> document(s) encore à déposer dans la data room.
           </div>
         )}
@@ -176,20 +176,20 @@ export default function AdminDataroomUpload() {
 function Stat({ label, value, accent, warn }: { label: string; value: number; accent?: boolean; warn?: boolean }) {
   return (
     <div style={{
-      background: accent ? '#1A1D56' : '#fff',
-      color: accent ? '#fff' : '#1A1D56',
-      border: '1px solid ' + (accent ? '#1A1D56' : '#E8E0D3'),
-      borderRadius: 12, padding: '16px 18px',
+      background: accent ? '#14374B' : '#F8F4F2',
+      color: accent ? '#F2ECE9' : '#030E15',
+      border: '1px solid ' + (accent ? '#14374B' : '#D7D0CB'),
+      borderRadius: 4, padding: '16px 18px',
     }}>
-      <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.4, color: accent ? '#C9CADF' : '#6B6B6B', fontWeight: 500 }}>{label}</div>
-      <div style={{ fontSize: 26, fontWeight: 700, marginTop: 4, color: warn ? '#9A6B00' : undefined }}>{value}</div>
+      <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.4, color: accent ? '#79A5BE' : '#4A5964', fontWeight: 500 }}>{label}</div>
+      <div style={{ fontSize: 30, fontWeight: 400, fontFamily: 'var(--font-display)', letterSpacing: '-0.03em', marginTop: 4, color: warn ? '#954E23' : undefined }}>{value}</div>
     </div>
   );
 }
 
 function StatusIcon({ s }: { s: UploadStatus['status'] }) {
-  if (s === 'uploaded') return <CheckCircle2 size={16} color="#1E7E4A" />;
-  if (s === 'error') return <AlertCircle size={16} color="#B23A3A" />;
-  if (s === 'unmatched') return <AlertCircle size={16} color="#9A6B00" />;
-  return <FileText size={16} color="#6B6B6B" />;
+  if (s === 'uploaded') return <CheckCircle2 size={16} color="#1C6E48" />;
+  if (s === 'error') return <AlertCircle size={16} color="#A73525" />;
+  if (s === 'unmatched') return <AlertCircle size={16} color="#954E23" />;
+  return <FileText size={16} color="#4A5964" />;
 }

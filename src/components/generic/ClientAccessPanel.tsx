@@ -38,7 +38,7 @@ export function ClientAccessPanel({ clientId, published }: { clientId: string; p
   return (
     <div className="border rounded-lg bg-background p-3">
       <div className="text-sm font-medium flex items-center gap-1.5 mb-2"><UserPlus className="w-4 h-4" />Accès client à son espace</div>
-      {!published && <p className="text-xs text-amber-700 mb-2">Le client ne voit que les dashboards <b>publiés</b> : publie celui du mois avant de lui envoyer le lien.</p>}
+      {!published && <p className="text-xs text-warn mb-2">Le client ne voit que les dashboards <b>publiés</b> : publie celui du mois avant de lui envoyer le lien.</p>}
       <form className="flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); if (email.trim()) invite(email.trim()); }}>
         <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="email@client.com"
           className="flex-1 min-w-[200px] h-8 rounded border bg-background px-2 text-sm" />

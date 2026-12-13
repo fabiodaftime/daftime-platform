@@ -1,6 +1,6 @@
-// Lockup de marque Daftime : logo détouré + trait + « Advisory ».
-// variant 'default' (logo couleur sur fond clair) ou 'light' (blanc, pour fond foncé).
-import daftimeLogo from '@/assets/daftime-logo-trans.png';
+// Lockup de marque Daftime : logotype officiel + « Advisory » en mono (étiquette de la charte).
+// variant 'default' (bleu nuit sur fond clair, couleur du texte courant) ou 'light' (coton, pour fond foncé).
+import { DaftimeLogo } from '@/components/brand/Logo';
 
 export function BrandLockup({
   variant = 'default',
@@ -15,12 +15,9 @@ export function BrandLockup({
 }) {
   const light = variant === 'light';
   return (
-    <div className={`flex flex-col leading-none ${center ? 'items-center' : 'items-start'} ${className}`}>
-      <img src={daftimeLogo} alt="Daftime Advisory" className={`${logoClass} w-auto ${light ? 'brightness-0 invert' : ''}`} />
-      <div className={`h-px w-10 my-1.5 ${light ? 'bg-white/50' : 'bg-primary/40'}`} />
-      <span className={`text-[10px] tracking-[0.4em] uppercase font-bold leading-none ${light ? 'text-white' : 'text-primary'}`}>
-        Advisory
-      </span>
+    <div className={`flex flex-col leading-none ${center ? 'items-center' : 'items-start'} ${light ? 'text-coton' : 'text-foreground'} ${className}`}>
+      <DaftimeLogo title="Daftime Advisory" className={`${logoClass} w-auto`} />
+      <span className={`legende mt-2.5 ${light ? 'text-ciel' : 'text-muted-foreground'}`}>Advisory</span>
     </div>
   );
 }

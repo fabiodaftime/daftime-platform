@@ -2,105 +2,176 @@
 @tailwind components;
 @tailwind utilities;
 
-/* Financial Dashboard Design System - CW Partners Style */
+/* ============================================================================================
+   CHARTE GRAPHIQUE DAFTIME V1.0 (octobre 2026) — source unique des couleurs, polices et formes.
+
+   Palette      bleu nuit #030E15 (fond de marque, dominant) · bleu marine #14374B (filets, bandes, bouton) ·
+                bleu ciel #79A5BE (accent, avec parcimonie) · coton #F2ECE9 · beige #EAE0DA ·
+                tons chauds en ponctuation seulement : crème #CCB6AB, sable #C28467, rouille #6E3329.
+   Typographie  titres : Feature Display, Regular, jamais gras ni italique (approche -3 %) ;
+                texte et interface : FFF Acid Grotesk 400 / 500 (approche -2 %) ;
+                étiquettes, légendes, métadonnées : Chivo Mono en capitales, petit.
+                Feature Display et Acid Grotesk sont sous licence payante : tant que leurs fichiers ne sont pas
+                installés, leurs équivalents libres prennent le relais (Instrument Serif, Inter, comme les e-books). Les piles
+                ci-dessous nomment d'abord la police de la charte : le jour où elle est chargée, tout bascule.
+   Formes       filets bleu marine de 1 px, pas d'ombres, pas de cartes arrondies (rayon 4 px au plus),
+                icônes au trait de 1,5 px à extrémités nettes.
+
+   Trois surfaces portent les mêmes jetons (background, foreground, primary, border…) :
+     clair (coton)   :root, .v2, .sur-coton, .sur-beige
+     nuit            html.v2-dark (mode sombre de la plateforme), .sur-nuit, .sur-marine, .brand-panel
+     ciel            .sur-ciel (grands aplats de respiration)
+   Une page claire peut donc poser un bandeau `.sur-nuit` : tout ce qu'il contient suit sans autre réglage.
+   ============================================================================================ */
 
 @layer base {
   :root {
-    /* Tons d'état de la charte v2 (bon / à surveiller / problème / information), repris aussi hors de .v2 */
-    --good: 152 60% 29%;
-    --warn: 32 90% 33%;
-    --bad: 0 68% 46%;
-    --info: 214 72% 42%;
-    /* Charte Daftime officielle : #1A1D56 (navy) · #D6D303 (jaune) · #FFFFFF */
-    --background: 240 25% 99%;
-    --foreground: 237 45% 18%;
+    /* Palette (HSL), aussi disponible en classes : bg-nuit, text-ciel, border-marine… */
+    --nuit: 203 75% 5%;
+    --marine: 202 58% 19%;
+    --ciel: 202 35% 61%;
+    --coton: 20 26% 93%;
+    --beige: 23 28% 89%;
+    --creme: 20 24% 74%;
+    --sable: 19 43% 58%;
+    --rouille: 9 46% 30%;
 
-    --card: 0 0% 100%;
-    --card-foreground: 237 45% 18%;
+    --font-display: 'Feature Display', 'Instrument Serif', 'Iowan Old Style', Georgia, 'Times New Roman', serif;
+    --font-sans: 'FFF Acid Grotesk', 'Acid Grotesk', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    --font-mono: 'Chivo Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
 
-    --popover: 0 0% 100%;
-    --popover-foreground: 237 45% 18%;
-
-    /* Primary : bleu nuit Daftime #1A1D56 */
-    --primary: 237 54% 22%;
-    --primary-foreground: 0 0% 100%;
-
-    --secondary: 240 22% 96%;
-    --secondary-foreground: 237 54% 22%;
-
-    --muted: 240 22% 96%;
-    --muted-foreground: 237 12% 45%;
-
-    /* Accent : jaune chartreuse Daftime #D6D303 */
-    --accent: 59 97% 43%;
-    --accent-foreground: 237 54% 22%;
-
-    --destructive: 0 72% 51%;
-    --destructive-foreground: 0 0% 100%;
-
-    --border: 240 16% 90%;
-    --input: 240 16% 90%;
-    --ring: 237 54% 22%;
-
-    --radius: 0.6rem;
-
-    /* Chart Colors */
-    --chart-blue: 210 80% 55%;
-    --chart-gold: 40 55% 55%;
-    --chart-gray: 220 10% 45%;
-    --chart-green: 142 70% 45%;
-    --chart-red: 0 72% 51%;
-
-    /* Sidebar */
-    --sidebar-background: 220 55% 10%;
-    --sidebar-foreground: 35 30% 92%;
-    --sidebar-primary: 40 55% 55%;
-    --sidebar-primary-foreground: 220 60% 10%;
-    --sidebar-accent: 220 45% 18%;
-    --sidebar-accent-foreground: 35 30% 92%;
-    --sidebar-border: 220 40% 22%;
-    --sidebar-ring: 40 55% 55%;
-
+    --radius: 4px;
+    --shadow-card: none;
+    --shadow-lift: 0 14px 30px -18px hsl(var(--nuit) / 0.35);
   }
 
-  .dark {
-    --background: 220 55% 8%;
-    --foreground: 35 30% 92%;
-
-    --card: 220 50% 12%;
-    --card-foreground: 35 30% 92%;
-
-    --popover: 220 50% 12%;
-    --popover-foreground: 35 30% 92%;
-
-    --primary: 40 55% 55%;
-    --primary-foreground: 220 60% 10%;
-
-    --secondary: 220 45% 16%;
-    --secondary-foreground: 35 30% 90%;
-
-    --muted: 220 45% 16%;
-    --muted-foreground: 220 15% 55%;
-
-    --accent: 40 55% 55%;
-    --accent-foreground: 220 60% 10%;
-
-    --destructive: 0 62% 45%;
+  /* ── Surface claire : bleu nuit sur coton (déclinaison « Principale ») ── */
+  :root, .v2, .sur-coton, .sur-beige {
+    color-scheme: light;
+    --background: 20 26% 93%;
+    --foreground: 203 75% 5%;
+    --card: 24 33% 97%;
+    --card-foreground: 203 75% 5%;
+    --popover: 24 33% 97%;
+    --popover-foreground: 203 75% 5%;
+    --primary: 202 58% 19%;
+    --primary-foreground: 20 26% 93%;
+    --secondary: 23 28% 89%;
+    --secondary-foreground: 203 75% 5%;
+    --muted: 22 21% 90%;
+    --muted-foreground: 203 15% 34%;
+    --accent: 202 35% 61%;
+    --accent-foreground: 203 75% 5%;
+    --destructive: 6 66% 42%;
     --destructive-foreground: 0 0% 100%;
+    --border: 23 14% 82%;
+    --input: 23 13% 76%;
+    --ring: 202 58% 19%;
 
-    --border: 220 40% 22%;
-    --input: 220 40% 22%;
-    --ring: 40 55% 55%;
-    
-    --sidebar-background: 220 55% 8%;
-    --sidebar-foreground: 35 30% 92%;
-    --sidebar-primary: 40 55% 55%;
-    --sidebar-primary-foreground: 220 60% 10%;
-    --sidebar-accent: 220 45% 14%;
-    --sidebar-accent-foreground: 35 30% 92%;
-    --sidebar-border: 220 40% 18%;
-    --sidebar-ring: 40 55% 55%;
+    /* Tons d'état (bon / à surveiller / problème / information) : text-good, bg-warn/10, border-bad/30… */
+    --good: 152 60% 27%;
+    --warn: 22 62% 36%;
+    --bad: 8 64% 40%;
+    --info: 203 52% 30%;
+
+    --chart-blue: 202 35% 61%;
+    --chart-gold: 19 43% 58%;
+    --chart-gray: 203 12% 45%;
+    --chart-green: 152 45% 38%;
+    --chart-red: 8 64% 45%;
+
+    --sidebar-background: 203 75% 5%;
+    --sidebar-foreground: 20 26% 93%;
+    --sidebar-primary: 202 35% 61%;
+    --sidebar-primary-foreground: 203 75% 5%;
+    --sidebar-accent: 202 62% 12%;
+    --sidebar-accent-foreground: 20 26% 93%;
+    --sidebar-border: 202 58% 19%;
+    --sidebar-ring: 202 35% 61%;
+
+    /* Vocabulaire graphique : étiquette de section, bouton à pastille, trame */
+    --etiquette-bg: 202 58% 19% / 0.08;
+    --btn: 202 58% 19%;
+    --btn-fg: 20 26% 93%;
+    --pastille: 202 35% 61%;
+    --pastille-fg: 203 75% 5%;
+    --btn-contour: 202 58% 19%;
+    --trame-opacity: 0.1;
   }
+  .sur-beige { --background: 23 28% 89%; --card: 20 26% 93%; --muted: 23 22% 85%; --secondary: 20 26% 93%; --border: 22 14% 78%; }
+
+  /* ── Surface nuit : coton sur bleu nuit (déclinaison « Négative »), le fond de la marque ── */
+  html.v2-dark, html.v2-dark .v2, .sur-nuit, .sur-marine, .v2 .brand-panel {
+    color-scheme: dark;
+    --background: 203 75% 5%;
+    --foreground: 20 26% 93%;
+    --card: 202 66% 8%;
+    --card-foreground: 20 26% 93%;
+    --popover: 203 63% 11%;
+    --popover-foreground: 20 26% 93%;
+    --primary: 202 35% 61%;
+    --primary-foreground: 203 75% 5%;
+    --secondary: 202 62% 12%;
+    --secondary-foreground: 20 26% 93%;
+    --muted: 202 62% 10%;
+    --muted-foreground: 26 4% 65%;
+    --accent: 202 35% 61%;
+    --accent-foreground: 203 75% 5%;
+    --destructive: 6 62% 46%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 202 58% 19%;
+    --input: 201 55% 25%;
+    --ring: 202 35% 61%;
+
+    --good: 152 45% 58%;
+    --warn: 19 55% 66%;
+    --bad: 6 78% 70%;
+    --info: 202 45% 68%;
+
+    --chart-gray: 203 12% 62%;
+    --chart-green: 152 45% 55%;
+    --chart-red: 6 75% 66%;
+
+    --etiquette-bg: 202 35% 61% / 0.16;
+    --btn: 202 58% 19%;
+    --btn-contour: 20 26% 93% / 0.55;
+    --trame-opacity: 0.45;
+    --shadow-lift: 0 18px 40px -18px rgb(0 0 0 / 0.8);
+  }
+
+  /* Bande bleu marine : les jetons de la nuit sur un fond marine (bandeaux de preuve, bandes de structure). */
+  .sur-marine { --background: 202 58% 19%; --card: 202 55% 23%; --muted: 202 55% 23%; --secondary: 203 75% 5%; --border: 201 38% 30%; --muted-foreground: 20 14% 80%; --btn: 203 75% 5%; }
+
+  /* ── Surface ciel : bleu nuit sur bleu ciel (déclinaison « Sur couleur ») ── */
+  .sur-ciel {
+    color-scheme: light;
+    --background: 202 35% 61%;
+    --foreground: 203 75% 5%;
+    --card: 202 38% 68%;
+    --card-foreground: 203 75% 5%;
+    --popover: 24 33% 97%;
+    --popover-foreground: 203 75% 5%;
+    --primary: 203 75% 5%;
+    --primary-foreground: 20 26% 93%;
+    --secondary: 202 58% 19%;
+    --secondary-foreground: 20 26% 93%;
+    --muted: 202 34% 55%;
+    --muted-foreground: 203 60% 14%;
+    --accent: 203 75% 5%;
+    --accent-foreground: 20 26% 93%;
+    --border: 203 75% 5% / 0.28;
+    --input: 203 75% 5% / 0.4;
+    --ring: 203 75% 5%;
+    --good: 152 70% 15%;
+    --warn: 20 70% 20%;
+    --bad: 8 70% 24%;
+    --info: 203 75% 12%;
+    --etiquette-bg: 203 75% 5% / 0.1;
+    --btn: 203 75% 5%;
+    --btn-contour: 203 75% 5%;
+    --trame-opacity: 0.1;
+  }
+  .sur-nuit, .sur-marine, .sur-ciel, .sur-coton, .sur-beige { background-color: hsl(var(--background)); color: hsl(var(--foreground)); }
 }
 
 @layer base {
@@ -110,144 +181,182 @@
 
   body {
     @apply bg-background text-foreground;
-    font-family: 'Poppins', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    font-family: var(--font-sans);
+    letter-spacing: -0.011em;
+    -webkit-font-smoothing: antialiased;
   }
+
+  ::selection { background: hsl(var(--ciel) / 0.38); }
+
+  /* Icônes (lucide) : trait de 1,5 px sur une grille de 24 px, extrémités et angles nets. */
+  .lucide { stroke-width: 1.5; stroke-linecap: square; stroke-linejoin: miter; }
+}
+
+@layer components {
+  /* Titrage : display à empattements, Regular, bas de casse, approche -3 %. Jamais gras, jamais italique. */
+  .titre {
+    font-family: var(--font-display);
+    font-weight: 400;
+    font-style: normal;
+    letter-spacing: -0.03em;
+    line-height: 1.1;
+    text-wrap: balance;
+  }
+  /* Chiffre clé posé en grand (prix, résultat) : même display, chiffres alignés. */
+  .chiffre { font-family: var(--font-display); font-weight: 400; letter-spacing: -0.03em; line-height: 1; font-variant-numeric: lining-nums; }
+
+  /* Légende mono : capitales, petit, jamais en titre. */
+  .legende {
+    font-family: var(--font-mono);
+    font-weight: 400;
+    font-size: 11px;
+    line-height: 1.24;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+
+  /* Étiquette de section : un carré au dégradé signature (bleu ciel, crème, rouille) qui porte le symbole,
+     et un libellé mono en capitales sur un aplat ciel à 16 % (marine à 8 % sur fond clair). Ouvre chaque bloc. */
+  .etiquette { display: inline-flex; align-items: stretch; max-width: 100%; vertical-align: middle; }
+  .etiquette-carre {
+    display: flex; flex: none; align-items: center; justify-content: center; width: 22px;
+    color: hsl(var(--nuit));
+    background: linear-gradient(180deg, hsl(var(--ciel)) 0%, hsl(var(--creme)) 55%, hsl(var(--rouille)) 130%);
+  }
+  .etiquette-carre svg { width: 9px; height: 9px; }
+  .etiquette-libelle {
+    font-family: var(--font-mono); font-weight: 400; font-size: 11px; line-height: 1.24; letter-spacing: 0.04em;
+    text-transform: uppercase; padding: 5px 8px 4px;
+    background: hsl(var(--etiquette-bg)); color: hsl(var(--foreground));
+  }
+
+  /* Bouton de la charte : aplat bleu marine, toujours accompagné de sa pastille bleu ciel et d'une flèche.
+     Un seul bouton principal par écran ; --secondaire et --contour pour les actions de soutien. */
+  .btn-charte {
+    display: inline-flex; align-items: center; justify-content: space-between; gap: 1rem;
+    min-height: 3rem; padding: 0.55rem 0.7rem 0.55rem 1.25rem; border-radius: 4px;
+    font-weight: 500; font-size: 1rem; line-height: 1.2; text-align: left; letter-spacing: -0.02em;
+    background: hsl(var(--btn)); color: hsl(var(--btn-fg));
+    transition: background-color .2s ease, opacity .2s ease;
+    touch-action: manipulation; cursor: pointer;
+  }
+  @media (min-width: 640px) { .btn-charte { white-space: nowrap; } }
+  .btn-charte:hover { background: hsl(var(--btn) / 0.88); }
+  .btn-charte:focus-visible { outline: 2px solid hsl(var(--ciel)); outline-offset: 2px; }
+  .btn-charte:disabled, .btn-charte[aria-disabled='true'] { opacity: .6; pointer-events: none; }
+  .pastille {
+    display: inline-flex; flex: none; align-items: center; justify-content: center;
+    height: 1.75rem; width: 2.5rem; border-radius: 8px;
+    background: hsl(var(--pastille)); color: hsl(var(--pastille-fg));
+  }
+  .pastille svg { width: 1rem; height: 1rem; transition: transform .2s ease; }
+  .btn-charte:hover .pastille svg { transform: translate(1.5px, -1.5px); }
+  .btn-charte--secondaire { --btn: 202 62% 12%; --btn-fg: 20 26% 93%; --pastille: 201 55% 25%; --pastille-fg: 20 26% 93%; }
+  .btn-charte--contour { background: transparent; color: hsl(var(--foreground)); box-shadow: inset 0 0 0 1px hsl(var(--btn-contour)); --pastille: 202 58% 19%; --pastille-fg: 20 26% 93%; }
+  .btn-charte--contour:hover { background: hsl(var(--foreground) / 0.06); }
+  .btn-charte--petit { min-height: 2.5rem; font-size: 0.875rem; padding-left: 1rem; gap: .75rem; }
+  .btn-charte--petit .pastille { height: 1.5rem; width: 2rem; }
+
+  /* La trame : petits traits obliques bleu marine (35 % sur bleu nuit, 6 à 10 % sur fond clair). Elle donne de la
+     matière aux grands aplats sans concurrencer le texte : fonds de section, couvertures, phrases fortes. */
+  .trame { position: relative; isolation: isolate; }
+  .trame::before {
+    content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none; opacity: var(--trame-opacity);
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='9' height='9'%3E%3Cpath d='M2.5 6.5 6 3' stroke='%2314374B' stroke-width='1' stroke-linecap='round'/%3E%3C/svg%3E");
+  }
+  .sur-ciel.trame::before, .sur-ciel .trame::before {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='9' height='9'%3E%3Cpath d='M2.5 6.5 6 3' stroke='%23030E15' stroke-width='1' stroke-linecap='round'/%3E%3C/svg%3E");
+  }
+
+  /* Dégradé signature (bleu ciel → crème → rouille), réservé aux grands moments : fond de couverture, grand logotype. */
+  .degrade-signature { background: linear-gradient(180deg, hsl(var(--ciel)) 0%, hsl(var(--creme)) 52%, hsl(var(--rouille)) 100%); }
 }
 
 /* ============================================================================================
-   DAFTIME v2 — système visuel du nouveau front (gabarit AppShell et pages qui l'utilisent).
-   Portée limitée à `.v2` : les anciens dashboards (Lovable) ne changent pas.
-   Bleu nuit #1A1D56 = structure · jaune #D6D303 = signal (le chiffre qui compte, l'action) ·
-   neutres teintés de bleu · Geist (interface) + Geist Mono (étiquettes, chiffres de tableaux).
+   Plateforme (gabarit AppShell et pages qui l'utilisent) : portée `.v2`.
+   Clair = coton, sombre = bleu nuit (classe `v2-dark` sur <html>, choix mémorisé par navigateur).
    ============================================================================================ */
 .v2 {
-  --background: 232 33% 98%;
-  --foreground: 236 42% 13%;
-  --card: 0 0% 100%;
-  --card-foreground: 236 42% 13%;
-  --popover: 0 0% 100%;
-  --popover-foreground: 236 42% 13%;
-  --primary: 237 54% 22%;
-  --primary-foreground: 0 0% 100%;
-  --secondary: 232 30% 95%;
-  --secondary-foreground: 237 54% 22%;
-  --muted: 232 26% 95%;
-  --muted-foreground: 234 12% 44%;
-  --accent: 59 97% 43%;
-  --accent-foreground: 237 54% 18%;
-  --border: 232 22% 90%;
-  --input: 232 22% 88%;
-  --ring: 237 54% 30%;
-  --radius: 0.75rem;
-  --good: 152 60% 29%;
-  --warn: 32 90% 33%;
-  --bad: 0 68% 46%;
-  --info: 214 72% 42%;
-  --shadow-card: 0 1px 1px hsl(236 40% 20% / 0.03), 0 2px 6px -1px hsl(236 40% 20% / 0.05), 0 12px 28px -12px hsl(236 40% 20% / 0.10);
-  --shadow-lift: 0 2px 4px hsl(236 40% 20% / 0.05), 0 18px 40px -14px hsl(236 40% 20% / 0.22);
-  font-family: 'Geist', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  font-feature-settings: 'ss01', 'cv11';
+  font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
   background: hsl(var(--background));
   color: hsl(var(--foreground));
 }
-.v2 .font-mono, .v2 .eyebrow { font-family: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace; }
-/* Étiquette de section : petite, capitales espacées, mono. */
-.v2 .eyebrow { font-size: 10.5px; letter-spacing: 0.12em; text-transform: uppercase; color: hsl(var(--muted-foreground)); }
+/* Titre de page : la display de la charte. Les petits titres d'état (16 à 18 px) restent en grotesque. */
+.v2 h1:not(.sans) { font-family: var(--font-display); font-weight: 400; letter-spacing: -0.025em; line-height: 1.1; }
+.v2 h1.text-xl:not(.sans) { font-size: 1.625rem; }
+.v2 h1.text-2xl:not(.sans) { font-size: 2rem; }
+.v2 h1.text-3xl:not(.sans) { font-size: 2.5rem; }
+.v2 h1.text-base, .v2 h1.text-lg { font-family: var(--font-sans); font-weight: 500; letter-spacing: -0.02em; line-height: 1.3; }
+@media (min-width: 640px) {
+  .v2 h1.sm\:text-2xl:not(.sans) { font-size: 2rem; }
+  .v2 h1.sm\:text-3xl:not(.sans) { font-size: 2.5rem; }
+  .v2 h1.sm\:text-4xl:not(.sans) { font-size: 3rem; }
+}
+.v2 .font-mono, .v2 .eyebrow { font-family: var(--font-mono); }
+/* Étiquette de section : petite, capitales, mono (bleu ciel sur fond nuit, comme dans la charte). */
+.v2 .eyebrow { font-size: 10.5px; letter-spacing: 0.06em; text-transform: uppercase; color: hsl(var(--muted-foreground)); }
+html.v2-dark .v2 .eyebrow, .v2 .brand-panel .eyebrow { color: hsl(var(--ciel)); }
 .v2 .num { font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+/* Surfaces : une case de la grille de filets (fond, filet de 1 px, pas d'ombre). */
 .v2 .surface { background: hsl(var(--card)); border: 1px solid hsl(var(--border)); border-radius: var(--radius); box-shadow: var(--shadow-card); }
-.v2 .surface-hover { transition: box-shadow .25s ease, transform .25s ease, border-color .25s ease; }
-.v2 .surface-hover:hover { box-shadow: var(--shadow-lift); transform: translateY(-2px); border-color: hsl(var(--primary) / 0.18); }
-/* Bandeau de marque : bleu nuit en profondeur + halo jaune discret + grain. */
+.v2 .surface-hover { transition: border-color .2s ease, background-color .2s ease; }
+.v2 .surface-hover:hover { border-color: hsl(var(--primary) / 0.55); }
+/* Bandeau de marque : bleu nuit dans les deux thèmes, trame oblique, filet marine. Il porte les jetons de la
+   surface nuit (voir plus haut) ; --panel-ink (son bleu nuit) sert au texte posé sur un bouton clair. */
 .v2 .brand-panel {
-  position: relative; overflow: hidden; color: #fff; border-radius: calc(var(--radius) + 4px);
-  background:
-    radial-gradient(60% 80% at 92% -10%, hsl(59 97% 55% / 0.10) 0%, transparent 60%),
-    radial-gradient(80% 110% at 100% 0%, hsl(228 85% 62% / 0.28) 0%, transparent 55%),
-    radial-gradient(90% 120% at 0% 100%, hsl(232 70% 45% / 0.30) 0%, transparent 55%),
-    linear-gradient(160deg, hsl(237 54% 24%) 0%, hsl(238 58% 14%) 100%);
-  box-shadow: 0 24px 50px -24px hsl(237 60% 15% / 0.55);
+  position: relative; overflow: hidden; isolation: isolate; border-radius: var(--radius);
+  color: hsl(var(--foreground)); background: hsl(var(--background));
+  border: 1px solid hsl(var(--marine));
+  --panel-ink: 203 75% 5%;
 }
-/* Le bandeau reste bleu nuit dans les deux thèmes : les tons d'état y prennent leur version claire (celle du mode
-   sombre), et --panel-ink (son bleu nuit) sert au texte posé sur un bouton blanc et à l'anneau des pastilles. */
-.v2 .brand-panel { --good: 152 55% 55%; --warn: 38 90% 62%; --bad: 0 82% 68%; --info: 210 85% 70%; --panel-ink: 238 58% 16%; }
 .v2 .brand-panel::after {
-  content: ''; position: absolute; inset: 0; pointer-events: none; opacity: .18; mix-blend-mode: overlay;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none; opacity: .45;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='9' height='9'%3E%3Cpath d='M2.5 6.5 6 3' stroke='%2314374B' stroke-width='1' stroke-linecap='round'/%3E%3C/svg%3E");
+  -webkit-mask-image: linear-gradient(115deg, transparent 20%, #000 100%); mask-image: linear-gradient(115deg, transparent 20%, #000 100%);
 }
-.v2 .glass { background: hsl(var(--background) / 0.78); backdrop-filter: saturate(1.6) blur(14px); -webkit-backdrop-filter: saturate(1.6) blur(14px); }
+.v2 .glass { background: hsl(var(--background) / 0.86); backdrop-filter: saturate(1.4) blur(14px); -webkit-backdrop-filter: saturate(1.4) blur(14px); }
 .v2 .no-scrollbar { scrollbar-width: none; }
 .v2 .no-scrollbar::-webkit-scrollbar { display: none; }
-.v2 :focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; border-radius: 6px; }
+.v2 :focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; border-radius: 2px; }
 @media (prefers-reduced-motion: reduce) {
   .v2 *, .v2 *::before, .v2 *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }
 
-/* Cartes existantes des pages de l'équipe (bordure + fond carte) : même relief doux que les surfaces v2. */
-.v2 .rounded-xl.border.bg-card, .v2 .rounded-lg.border.bg-card { box-shadow: var(--shadow-card); }
-
-/* ---- DAFTIME v2 · MODE SOMBRE : classe `v2-dark` posée sur <html> par AppShell (choix mémorisé par navigateur).
-   Posée sur <html> pour que les fenêtres ouvertes en portail (recherche ⌘K, rendez-vous) suivent aussi. ---- */
-html.v2-dark, html.v2-dark .v2 {
-  color-scheme: dark;
-  --background: 236 36% 7%;
-  --foreground: 228 30% 94%;
-  --card: 236 32% 11%;
-  --card-foreground: 228 30% 94%;
-  --popover: 236 32% 11%;
-  --popover-foreground: 228 30% 94%;
-  --primary: 229 82% 74%;
-  --primary-foreground: 236 50% 9%;
-  --secondary: 236 26% 15%;
-  --secondary-foreground: 228 30% 94%;
-  --muted: 236 26% 15%;
-  --muted-foreground: 230 14% 64%;
-  --accent: 59 92% 52%;
-  --accent-foreground: 236 50% 9%;
-  --border: 236 22% 20%;
-  --input: 236 22% 22%;
-  --ring: 229 82% 74%;
-  --good: 152 55% 55%;
-  --warn: 38 90% 62%;
-  --bad: 0 82% 68%;
-  --info: 210 85% 70%;
-  --shadow-card: 0 1px 1px rgb(0 0 0 / 0.35), 0 12px 28px -14px rgb(0 0 0 / 0.7);
-  --shadow-lift: 0 2px 4px rgb(0 0 0 / 0.4), 0 22px 44px -16px rgb(0 0 0 / 0.8);
-}
+/* ---- Mode sombre de la plateforme : classe `v2-dark` posée sur <html> par AppShell, pour que les fenêtres
+   ouvertes en portail (recherche ⌘K, rendez-vous) suivent aussi. Les jetons sont ceux de la surface nuit. ---- */
 html.v2-dark body { background: hsl(var(--background)); }
-html.v2-dark .v2 .logo-auto { filter: brightness(0) invert(1); }
-html.v2-dark .v2 .brand-panel { box-shadow: 0 0 0 1px hsl(0 0% 100% / 0.06), 0 24px 50px -24px rgb(0 0 0 / 0.8); }
 /* Couleurs claires écrites en dur dans des pages existantes → équivalents lisibles sur fond sombre. */
-/* Sauf dans le bandeau bleu nuit, identique dans les deux thèmes : son bouton blanc à texte bleu nuit y reste blanc. */
 html.v2-dark .v2 .bg-white:not(.brand-panel *) { background-color: hsl(var(--card)); }
 html.v2-dark .v2 .bg-emerald-50, html.v2-dark .v2 .bg-emerald-100 { background-color: hsl(152 60% 45% / 0.14); }
-html.v2-dark .v2 .text-emerald-600, html.v2-dark .v2 .text-emerald-700 { color: hsl(152 55% 62%); }
-html.v2-dark .v2 .bg-amber-50, html.v2-dark .v2 .bg-amber-100 { background-color: hsl(38 90% 55% / 0.14); }
-html.v2-dark .v2 .text-amber-700, html.v2-dark .v2 .text-amber-800 { color: hsl(38 90% 68%); }
-html.v2-dark .v2 .border-amber-300, html.v2-dark .v2 .border-amber-200 { border-color: hsl(38 90% 55% / 0.35); }
+html.v2-dark .v2 .text-emerald-600, html.v2-dark .v2 .text-emerald-700 { color: hsl(152 45% 62%); }
+html.v2-dark .v2 .bg-amber-50, html.v2-dark .v2 .bg-amber-100 { background-color: hsl(var(--sable) / 0.16); }
+html.v2-dark .v2 .text-amber-700, html.v2-dark .v2 .text-amber-800 { color: hsl(19 55% 68%); }
+html.v2-dark .v2 .border-amber-300, html.v2-dark .v2 .border-amber-200 { border-color: hsl(var(--sable) / 0.4); }
 html.v2-dark .v2 .border-emerald-200 { border-color: hsl(152 60% 45% / 0.35); }
-html.v2-dark .v2 .bg-blue-100, html.v2-dark .v2 .bg-indigo-100 { background-color: hsl(229 82% 70% / 0.16); }
-html.v2-dark .v2 .text-blue-700, html.v2-dark .v2 .text-indigo-700 { color: hsl(229 82% 80%); }
-html.v2-dark .v2 .bg-red-50 { background-color: hsl(0 80% 60% / 0.12); }
-html.v2-dark .v2 .bg-sky-50 { background-color: hsl(200 80% 60% / 0.12); }
+html.v2-dark .v2 .bg-blue-100, html.v2-dark .v2 .bg-indigo-100 { background-color: hsl(var(--ciel) / 0.16); }
+html.v2-dark .v2 .text-blue-700, html.v2-dark .v2 .text-indigo-700 { color: hsl(202 45% 72%); }
+html.v2-dark .v2 .bg-red-50 { background-color: hsl(6 78% 60% / 0.12); }
+html.v2-dark .v2 .bg-sky-50 { background-color: hsl(var(--ciel) / 0.12); }
 
-/* ── Écran d'attente v2 (AppLoading) : apparition différée, blocs qui respirent, liseré de progression ── */
+/* ── Écran d'attente (AppLoading) : apparition différée, blocs qui respirent, liseré de progression ── */
 @keyframes v2-appear { from { opacity: 0; } to { opacity: 1; } }
 @keyframes v2-breathe { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
 @keyframes v2-progress { 0% { transform: translateX(-100%); } 100% { transform: translateX(350%); } }
 .v2-loading { animation: v2-appear .35s ease both; } /* délai posé en ligne par AppLoading */
 .v2-skel { background: hsl(var(--muted)); animation: v2-breathe 1.8s ease-in-out infinite; }
 .v2-progress { position: fixed; inset: 0 0 auto 0; height: 2px; z-index: 60; overflow: hidden; }
-.v2-progress::after { content: ''; position: absolute; inset: 0; width: 30%; border-radius: 2px;
-  background: linear-gradient(90deg, transparent, hsl(var(--primary)), transparent); animation: v2-progress 1.1s cubic-bezier(.4, 0, .2, 1) infinite; }
+.v2-progress::after { content: ''; position: absolute; inset: 0; width: 30%;
+  background: linear-gradient(90deg, transparent, hsl(var(--ciel)), transparent); animation: v2-progress 1.1s cubic-bezier(.4, 0, .2, 1) infinite; }
 /* Reflet des Shimmer : discret sur fond sombre */
 html.v2-dark .v2 .shimmer-sweep { background-image: linear-gradient(to right, transparent, hsl(0 0% 100% / .05), transparent) !important; }
 
-/* ── Landing v2 (components/landing/lp.tsx) : apparitions au défilement, aperçu produit — CSS pur (LP légère) ── */
+/* ── Landings (components/landing/lp.tsx) : apparitions au défilement, aperçu produit — CSS pur (LP légère).
+   Le mouvement de la charte : apparitions douces, durées courtes, un seul mouvement à la fois. ── */
 .lp-reveal { opacity: 0; transform: translateY(16px); transition: opacity .7s cubic-bezier(.22,1,.36,1), transform .7s cubic-bezier(.22,1,.36,1); }
 .lp-reveal.in { opacity: 1; transform: none; }
-.lp-product { opacity: 0; transform: translateY(24px) rotate(-1.2deg); transition: opacity .9s cubic-bezier(.22,1,.36,1) .1s, transform .9s cubic-bezier(.22,1,.36,1) .1s; }
-.lp-product.in { opacity: 1; transform: rotate(-1.2deg); }
+.lp-product { opacity: 0; transform: translateY(24px); transition: opacity .9s cubic-bezier(.22,1,.36,1) .1s, transform .9s cubic-bezier(.22,1,.36,1) .1s; }
+.lp-product.in { opacity: 1; transform: none; }
 .lp-product .lp-bar { transform-origin: left; transform: scaleX(0); transition: transform 1s cubic-bezier(.22,1,.36,1); }
 .lp-product.in .lp-bar { transform: scaleX(1); }
 .lp-rise { animation: lp-rise .8s cubic-bezier(.22,1,.36,1) both; }

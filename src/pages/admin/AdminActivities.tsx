@@ -65,7 +65,7 @@ export default function AdminActivities() {
                   </td>
                   <td className="px-4 py-2.5">
                     {Array.isArray(a.config?.lines) && a.config.lines.length
-                      ? <span className="inline-flex items-center gap-1 text-[11px] px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700"><CheckCircle2 className="w-3 h-3" /> {a.config.lines.length} indic.</span>
+                      ? <span className="inline-flex items-center gap-1 text-[11px] px-1.5 py-0.5 rounded-full bg-good/10 text-good"><CheckCircle2 className="w-3 h-3" /> {a.config.lines.length} indic.</span>
                       : <span className="text-xs text-muted-foreground">générique</span>}
                   </td>
                   <td className="px-4 py-2.5 text-center tabular-nums">{counts[a.id] ?? 0}</td>

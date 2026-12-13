@@ -1185,7 +1185,7 @@ export default function AdminClientCockpit() {
     >
       <div className="space-y-5">
         {(client.category === 'essai' || client.category === 'perdu') && (
-          <div className={`surface px-4 sm:px-5 py-3 flex flex-wrap items-center gap-x-4 gap-y-2 border-l-4 ${client.category === 'essai' ? 'border-l-sky-500' : 'border-l-muted-foreground/40'}`}>
+          <div className={`surface px-4 sm:px-5 py-3 flex flex-wrap items-center gap-x-4 gap-y-2 border-l-4 ${client.category === 'essai' ? 'border-l-info' : 'border-l-muted-foreground/40'}`}>
             <div className="flex-1 min-w-0 text-sm">
               <span className="font-medium">{client.category === 'essai' ? 'Dossier essai' : 'Prospect perdu'}</span>
               <span className="text-muted-foreground">

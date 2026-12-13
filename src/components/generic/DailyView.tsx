@@ -28,7 +28,7 @@ function Sparkline({ values }: { values: number[] }) {
   const pts = values.map((v, i) => `${(i / (values.length - 1)) * 100},${28 - ((v - min) / range) * 26}`).join(' ');
   return (
     <svg viewBox="0 0 100 30" preserveAspectRatio="none" className="w-full h-7 mt-2">
-      <polyline points={pts} fill="none" className="stroke-accent" strokeWidth={2} vectorEffect="non-scaling-stroke" />
+      <polyline points={pts} fill="none" className="stroke-primary" strokeWidth={2} vectorEffect="non-scaling-stroke" />
     </svg>
   );
 }
@@ -105,7 +105,7 @@ export function DailyView({ clientId, currency = 'EUR', resto = false }: { clien
   return (
     <div className="space-y-5">
       <div>
-        <h2 className="font-semibold flex items-center gap-2"><Sunrise className="w-4 h-4 text-accent" /> Hier — {dayLabel(m.yKey)}</h2>
+        <h2 className="font-semibold flex items-center gap-2"><Sunrise className="w-4 h-4 text-primary" /> Hier — {dayLabel(m.yKey)}</h2>
         <p className="text-xs text-muted-foreground mt-0.5">Comparé à la semaine dernière et à l'an dernier (la saisonnalité rend le J-1 trompeur).</p>
       </div>
 
@@ -154,7 +154,7 @@ export function DailyView({ clientId, currency = 'EUR', resto = false }: { clien
               <div className="flex items-end gap-1 h-40">
                 {m.monthly.map((d, i) => (
                   <div key={i} className="flex-1 h-full flex items-end" title={`${d.m} · ${fmtMoney(d.ca, currency)}`}>
-                    <div className="w-full rounded-t bg-accent/70 hover:bg-accent transition-colors" style={{ height: `${Math.max(2, (d.ca / maxCa) * 100)}%` }} />
+                    <div className="w-full rounded-t bg-primary/70 hover:bg-primary transition-colors" style={{ height: `${Math.max(2, (d.ca / maxCa) * 100)}%` }} />
                   </div>
                 ))}
               </div>

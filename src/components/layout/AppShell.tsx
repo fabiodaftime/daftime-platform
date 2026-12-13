@@ -1,4 +1,4 @@
-// Shell applicatif Daftime (front v2) : barre du haut translucide (logo, titre, menu utilisateur) et, si la page
+// Shell applicatif Daftime (front v2) : barre du haut en bleu nuit (logo en négatif, titre, menu utilisateur) et, si la page
 // fournit une navigation, un menu latéral sur ordinateur + une barre d'onglets en bas sur mobile (façon app).
 // Le style v2 (`.v2`, index.css) ne s'applique qu'aux pages qui utilisent ce shell.
 //
@@ -14,9 +14,9 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { useAuth } from '@/hooks/useAuth';
 import { Button } from '@/components/ui/button';
 import { ArrowLeft, Check, KeyRound, LogOut, Monitor, Moon, MoreHorizontal, Sun, X } from 'lucide-react';
-import daftimeLogo from '@/assets/daftime-logo-trans.png';
 import { StaffCommand } from './StaffCommand';
 import { useV2Theme } from './theme';
+import { DaftimeLogo } from '@/components/brand/Logo';
 
 const STAFF_ROLES = ['admin', 'manager', 'collaborateur', 'super_admin'];
 // Entrée du contenu à chaque page : fondu court (la barre du haut ne bouge pas → pas de « coupure »).
@@ -24,8 +24,8 @@ const ENTER = { initial: { opacity: 0, y: 6 }, animate: { opacity: 1, y: 0 }, tr
 
 // Largeur par défaut du contenu : jusqu'au bord droit (aucun plafond centré).
 export const SHELL_WIDTH = 'max-w-none';
-// Actions des pages : écrites pour l'ancienne barre bleu nuit (texte blanc) → recolorées pour la barre claire.
-const ACTIONS_CLASS = 'flex items-center gap-2 [&_button:hover]:bg-muted [&_.text-emerald-300]:text-[hsl(var(--good))] [&_select]:border [&_input]:border';
+// Actions des pages : écrites pour une barre sombre (texte clair) : elles héritent des jetons de la surface nuit.
+const ACTIONS_CLASS = 'flex items-center gap-2 [&_button:hover]:bg-muted [&_select]:border [&_input]:border';
 const ACTIONS_STYLE = { ['--primary-foreground' as string]: 'var(--foreground)' };
 // short : libellé de la barre mobile ; group : intertitre affiché au-dessus du premier élément du groupe ; count : compteur à droite ;
 // done : étape terminée (coche à droite) ; badge : point d'attention (étape en cours, nouveauté).
@@ -72,12 +72,12 @@ export function AppShell({
 
   return (
     <div className="v2 min-h-screen overflow-x-clip">
-      <header className="glass sticky top-0 z-30 border-b">
+      <header className="sur-nuit sticky top-0 z-30 border-b">
         <div className="px-4 sm:px-6 h-16 flex items-center gap-3">
           {onBack && (
             <Button variant="ghost" size="icon" onClick={onBack} className="-ml-2 shrink-0" aria-label="Retour"><ArrowLeft className="w-4 h-4" /></Button>
           )}
-          <img src={daftimeLogo} alt="Daftime" className="logo-auto h-[20px] w-auto shrink-0" />
+          <DaftimeLogo className="h-[20px] w-auto shrink-0" />
           {title && <div className="font-medium text-sm md:text-[15px] border-l pl-3 truncate text-foreground/90">{title}</div>}
           <div className="flex-1" />
           {isStaff && <StaffCommand />}
@@ -86,7 +86,7 @@ export function AppShell({
           {user && (
             <div className="relative shrink-0" ref={menuRef}>
               <button onClick={() => setMenu((m) => !m)} aria-label="Mon compte" aria-expanded={menu}
-                className="h-9 w-9 rounded-full bg-primary text-primary-foreground text-xs font-semibold grid place-items-center ring-2 ring-background hover:ring-accent/60 transition">
+                className="legende h-8 w-10 rounded-[8px] bg-ciel text-nuit grid place-items-center hover:bg-ciel/85 transition">
                 {initials}
               </button>
               <AnimatePresence>
@@ -139,7 +139,7 @@ export function AppShell({
                         <span className={`relative min-w-0 truncate ${navCompact ? 'xl:hidden' : ''}`}>{item.label}</span>
                         {item.count != null && item.count > 0 && <span className={`relative ml-auto num text-[11px] text-muted-foreground ${navCompact ? 'xl:hidden' : ''}`}>{item.count}</span>}
                         {item.done && <Check className={`relative ml-auto w-3.5 h-3.5 text-[hsl(var(--good))] ${navCompact ? 'xl:hidden' : ''}`} aria-label="Terminé" />}
-                        {item.badge && <span className={`relative ml-auto h-2 w-2 rounded-full bg-accent shadow-[0_0_0_3px_hsl(var(--accent)/0.25)] ${navCompact ? 'xl:absolute xl:right-1 xl:top-1.5' : ''}`} />}
+                        {item.badge && <span className={`relative ml-auto h-2 w-2 rounded-full bg-sable shadow-[0_0_0_3px_hsl(var(--sable)/0.25)] ${navCompact ? 'xl:absolute xl:right-1 xl:top-1.5' : ''}`} />}
                       </button>
                     </div>
                   );
@@ -160,22 +160,22 @@ export function AppShell({
 
       {/* Barre d'onglets mobile */}
       {nav && nav.length > 0 && (
-        <nav className="lg:hidden glass fixed bottom-0 inset-x-0 z-30 border-t pb-[env(safe-area-inset-bottom)]" aria-label="Sections">
+        <nav className="lg:hidden sur-nuit fixed bottom-0 inset-x-0 z-30 border-t pb-[env(safe-area-inset-bottom)]" aria-label="Sections">
           <div className="grid" style={{ gridTemplateColumns: `repeat(${primary.length + (overflow.length ? 1 : 0)}, minmax(0, 1fr))` }}>
             {primary.map((item) => {
               const on = item.key === active;
               return (
                 <button key={item.key} onClick={() => onNav?.(item.key)} aria-current={on ? 'page' : undefined}
-                  className={`relative flex flex-col items-center gap-1 pt-2.5 pb-2 text-[10.5px] ${on ? 'text-primary font-semibold' : 'text-muted-foreground'}`}>
-                  {on && <motion.span layoutId="tab-dot" className="absolute top-0 h-[3px] w-8 rounded-b-full bg-accent" />}
-                  <span className="relative"><item.icon className="w-5 h-5" />{item.badge && <span className="absolute -right-1 -top-0.5 h-2 w-2 rounded-full bg-accent" />}</span>
+                  className={`relative flex flex-col items-center gap-1 pt-2.5 pb-2 text-[10.5px] ${on ? 'text-primary font-medium' : 'text-muted-foreground'}`}>
+                  {on && <motion.span layoutId="tab-dot" className="absolute top-0 h-[2px] w-8 bg-ciel" />}
+                  <span className="relative"><item.icon className="w-5 h-5" />{item.badge && <span className="absolute -right-1 -top-0.5 h-2 w-2 rounded-full bg-sable" />}</span>
                   <span className="truncate max-w-full px-1">{item.short ?? item.label}</span>
                 </button>
               );
             })}
             {overflow.length > 0 && (
-              <button onClick={() => setMore(true)} className={`relative flex flex-col items-center gap-1 pt-2.5 pb-2 text-[10.5px] ${moreActive ? 'text-primary font-semibold' : 'text-muted-foreground'}`}>
-                {moreActive && <span className="absolute top-0 h-[3px] w-8 rounded-b-full bg-accent" />}
+              <button onClick={() => setMore(true)} className={`relative flex flex-col items-center gap-1 pt-2.5 pb-2 text-[10.5px] ${moreActive ? 'text-primary font-medium' : 'text-muted-foreground'}`}>
+                {moreActive && <span className="absolute top-0 h-[2px] w-8 bg-ciel" />}
                 <MoreHorizontal className="w-5 h-5" /> Plus
               </button>
             )}

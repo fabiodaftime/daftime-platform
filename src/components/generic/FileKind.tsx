@@ -13,7 +13,7 @@ export function FileKindSelect({ detected, ignored, disabled, onChange }: {
   return (
     <select value={value} disabled={disabled} title="Nature du document : décide des postes qu'il renseigne et de la source qui fait foi"
       onChange={(e) => onChange(e.target.value === 'ignore' ? 'ignore' : isDocKind(e.target.value) ? e.target.value : null)}
-      className={`text-xs border rounded px-1 py-0.5 bg-background ${value ? '' : 'border-amber-400 text-amber-700'}`}>
+      className={`text-xs border rounded px-1 py-0.5 bg-background ${value ? '' : 'border-warn/50 text-warn'}`}>
       <option value="">— à classer —</option>
       {DOC_KINDS.map((k) => <option key={k} value={k}>{KIND_LABELS[k]}</option>)}
       <option value="ignore">Ne pas lire ce fichier</option>

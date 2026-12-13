@@ -5,16 +5,16 @@ import type { FlowMap, OutCategory } from '../../../supabase/functions/_shared/f
 
 export type GroupKey = 'structure' | 'in' | Exclude<OutCategory, 'interne'>;
 export const GROUPS: { key: GroupKey; label: string; color: string; hint: string }[] = [
-  { key: 'structure', label: 'Sociétés & associés', color: '#1F2937', hint: '' },
-  { key: 'in', label: 'Encaissements', color: '#1E7B4F', hint: 'te payent' },
-  { key: 'stock', label: 'Fournisseurs', color: '#7C3AED', hint: 'tu payes' },
-  { key: 'logistique', label: 'Logistique', color: '#0F766E', hint: 'tu payes' },
-  { key: 'pub', label: 'Pub', color: '#C2410C', hint: 'tu payes' },
-  { key: 'équipe', label: 'Équipe', color: '#2563EB', hint: 'tu payes' },
-  { key: 'impôts & taxes', label: 'État', color: '#B7791F', hint: 'tu payes' },
-  { key: 'financement', label: 'Banques & financement', color: '#BE185D', hint: 'tu rembourses' },
-  { key: 'outils', label: 'Outils', color: '#65A30D', hint: 'tu payes' },
-  { key: 'autre', label: 'Autres', color: '#64748B', hint: 'tu payes' },
+  { key: 'structure', label: 'Sociétés & associés', color: '#14374B', hint: '' },
+  { key: 'in', label: 'Encaissements', color: '#2F7A57', hint: 'te payent' },
+  { key: 'stock', label: 'Fournisseurs', color: '#6E3329', hint: 'tu payes' },
+  { key: 'logistique', label: 'Logistique', color: '#2E6F73', hint: 'tu payes' },
+  { key: 'pub', label: 'Pub', color: '#C28467', hint: 'tu payes' },
+  { key: 'équipe', label: 'Équipe', color: '#4F86A6', hint: 'tu payes' },
+  { key: 'impôts & taxes', label: 'État', color: '#A8782F', hint: 'tu payes' },
+  { key: 'financement', label: 'Banques & financement', color: '#7A4E6B', hint: 'tu rembourses' },
+  { key: 'outils', label: 'Outils', color: '#6F8F5A', hint: 'tu payes' },
+  { key: 'autre', label: 'Autres', color: '#8A8580', hint: 'tu payes' },
 ];
 export const GCOLOR = Object.fromEntries(GROUPS.map((g) => [g.key, g.color])) as Record<GroupKey, string>;
 

@@ -9,10 +9,11 @@
 //  le titre du hero pour que chaque vidéo retrouve sa promesse à l'arrivée.
 //  Textes dans src/landing-hong-kong/content.ts, valeurs dans config.ts.
 //
-//  Même doctrine éditoriale que la landing Portugal de la plateforme :
-//   1. Un seul objet encadré sur la page : le bloc offre, en navy. Le reste est
+//  Même doctrine éditoriale que la landing Portugal de la plateforme, à la charte
+//  Daftime (marque nocturne : en-tête, hero et pied en bleu nuit, lecture sur coton) :
+//   1. Un seul objet encadré sur la page : le bloc offre, en bleu nuit. Le reste est
 //      séparé par des filets, pas par des conteneurs.
-//   2. Aucune série de blocs jumeaux : des listes, des hairlines.
+//   2. Aucune série de blocs jumeaux : des listes, des filets.
 //   3. Aucun carré d'icône teinté ; les icônes ponctuent, ne décorent pas.
 //   Pas d'apparition au scroll : l'essentiel du trafic arrive par la webview
 //   Instagram, le contenu doit être visible sans qu'aucun effet ne s'exécute.
@@ -24,9 +25,8 @@
 // ═══════════════════════════════════════════════════════════════════════════
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowRight, Check, ShieldCheck, Stamp } from 'lucide-react';
-import daftimeLogo from '@/assets/daftime-logo-trans.png';
-import daftimeLogoWhite from '@/assets/daftime-logo-white-en.png';
-import { Button } from '@/components/ui/button';
+import { DaftimeLogo } from '@/components/brand/Logo';
+import { Etiquette, LienCharte } from '@/components/brand/charte';
 import { WorldMap } from '@/components/landing/WorldMap';
 
 import { type Angle, FLAGS, HOST, LEGAL, LINKS, PRICING, calFor } from '@/landing-hong-kong/config';
@@ -47,7 +47,7 @@ function useHeroVariant(angle: Angle) {
 /** Titre de section — une seule échelle typographique sur toute la page. */
 function SectionTitle({ children }: { children: React.ReactNode }) {
   return (
-    <h2 className="max-w-2xl text-[26px] font-semibold leading-[1.15] tracking-tight sm:text-[34px]">
+    <h2 className="titre max-w-2xl text-[32px] sm:text-[44px]">
       {children}
     </h2>
   );
@@ -79,22 +79,22 @@ export default function LandingHongKong({ angle }: { angle: Angle }) {
   return (
     <div className="min-h-screen bg-background text-foreground antialiased">
       {/* ───────────────────────────────────────────────────────── En-tête ── */}
-      <header className="border-b">
+      <header className="sur-nuit border-b">
         <div className="mx-auto flex h-14 max-w-5xl items-center gap-3 px-5">
-          <img src={daftimeLogo} alt="Daftime" width={96} height={22} className="h-[22px] w-auto" />
+          <DaftimeLogo className="h-[18px] w-auto text-coton" />
           <span className="h-4 w-px bg-border" aria-hidden />
-          <span className="text-[11px] font-bold uppercase tracking-[0.28em] text-primary">{c.label}</span>
+          <span className="legende text-ciel">{c.label}</span>
         </div>
       </header>
 
       {/* ───────────────────────────────────────────────────────────── Hero ──
           Texte à gauche, carte des implantations à droite sur desktop : c'est
           la preuve « on est des deux côtés » que les trois vidéos répètent. */}
-      <section className="mx-auto grid max-w-5xl items-center gap-10 px-5 pb-12 pt-12 lg:grid-cols-[1.1fr_0.9fr] lg:gap-14 sm:pb-16 sm:pt-20">
+      <section className="sur-nuit trame border-b">
+      <div className="mx-auto grid max-w-5xl items-center gap-10 px-5 pb-12 pt-12 lg:grid-cols-[1.1fr_0.9fr] lg:gap-14 sm:pb-16 sm:pt-20">
         <div>
-          <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-muted-foreground">{hero.eyebrow}</p>
-          <span className="mt-3.5 block h-1 w-14 rounded-full bg-accent" aria-hidden />
-          <h1 className="mt-6 max-w-3xl text-[32px] font-semibold leading-[1.1] tracking-tight sm:text-[46px]">
+          <Etiquette>{hero.eyebrow}</Etiquette>
+          <h1 className="titre mt-6 max-w-3xl text-[40px] sm:text-[60px]">
             {hero.title}
           </h1>
           <p className="mt-6 max-w-xl text-[17px] leading-relaxed text-muted-foreground sm:text-lg">
@@ -103,25 +103,26 @@ export default function LandingHongKong({ angle }: { angle: Angle }) {
           <div className="mt-9">
             <CtaButton page={c.key} placement="hero" />
             <p className="mt-3.5 flex items-start gap-2 text-[15px] leading-relaxed text-muted-foreground">
-              <Check className="mt-1 h-4 w-4 flex-shrink-0 text-emerald-600" aria-hidden />
+              <Check className="mt-1 h-4 w-4 flex-shrink-0 text-good" aria-hidden />
               <span>{HERO_REASSURANCE}</span>
             </p>
           </div>
         </div>
         <figure className="mx-auto w-full max-w-md lg:max-w-none">
           <WorldMap cities={c.cities} />
-          <figcaption className="mt-2 text-center text-[13px] text-muted-foreground">{c.mapCaption}</figcaption>
+          <figcaption className="legende mt-3 text-center text-muted-foreground">{c.mapCaption}</figcaption>
         </figure>
+      </div>
       </section>
 
       {/* ──────────────────────────────────────────── Preuve (position 2) ── */}
-      <section className="bg-primary text-primary-foreground">
+      <section className="sur-marine border-b">
         <div className="mx-auto max-w-5xl px-5 py-7">
           <ul className="grid grid-cols-2 gap-x-6 gap-y-5 lg:grid-cols-4">
             {c.proof.map((p) => (
               <li key={p.label}>
-                <p className="text-[13px] font-semibold text-accent">{p.label}</p>
-                <p className="mt-1.5 text-[13px] leading-snug text-primary-foreground/70">{p.detail}</p>
+                <p className="legende text-ciel">{p.label}</p>
+                <p className="mt-2 text-[13px] leading-snug text-muted-foreground">{p.detail}</p>
               </li>
             ))}
           </ul>
@@ -136,19 +137,19 @@ export default function LandingHongKong({ angle }: { angle: Angle }) {
         <div className="mt-8 sm:mt-10">
           <div className="hidden grid-cols-[1.1fr_1fr_1fr] gap-x-8 border-b pb-3 sm:grid">
             <span />
-            <span className="text-[11px] font-bold uppercase tracking-[0.18em] text-muted-foreground">{c.comparison.cols[0]}</span>
-            <span className="text-[11px] font-bold uppercase tracking-[0.18em] text-primary">{c.comparison.cols[1]}</span>
+            <span className="legende text-muted-foreground">{c.comparison.cols[0]}</span>
+            <span className="legende text-primary">{c.comparison.cols[1]}</span>
           </div>
           <dl className="border-t sm:border-t-0">
             {c.comparison.rows.map((r) => (
               <div key={r.label} className="grid gap-y-2 border-b py-5 sm:grid-cols-[1.1fr_1fr_1fr] sm:gap-x-8 sm:py-5">
                 <dt className="text-[16px] font-medium leading-snug tracking-tight">{r.label}</dt>
                 <dd className="text-[15px] leading-relaxed text-muted-foreground">
-                  <span className="mr-2 text-[11px] font-bold uppercase tracking-[0.18em] sm:hidden">{c.comparison.cols[0]} ·</span>
+                  <span className="legende mr-2 sm:hidden">{c.comparison.cols[0]} ·</span>
                   {r.a}
                 </dd>
                 <dd className="text-[15px] leading-relaxed text-foreground">
-                  <span className="mr-2 text-[11px] font-bold uppercase tracking-[0.18em] text-primary sm:hidden">{c.comparison.cols[1]} ·</span>
+                  <span className="legende mr-2 text-primary sm:hidden">{c.comparison.cols[1]} ·</span>
                   {r.b}
                 </dd>
               </div>
@@ -168,7 +169,7 @@ export default function LandingHongKong({ angle }: { angle: Angle }) {
               <li key={a.quote} className="grid gap-x-10 gap-y-2.5 border-b py-6 sm:grid-cols-2 sm:py-7">
                 <p className="text-[17px] font-medium leading-snug tracking-tight sm:text-lg">{a.quote}</p>
                 <p className="text-[15px] leading-relaxed text-muted-foreground">
-                  <span className="font-semibold text-foreground">{a.answer}.</span> {a.detail}
+                  <span className="font-medium text-foreground">{a.answer}.</span> {a.detail}
                 </p>
               </li>
             ))}
@@ -177,54 +178,53 @@ export default function LandingHongKong({ angle }: { angle: Angle }) {
       </section>
 
       {/* ────────────────────────────────────────────────────────────── Équipe ──
-          Deux colonnes de texte, pas deux cartes. Le filet jaune remplace le cadre. */}
+          Deux colonnes de texte, pas deux cartes. Un filet en tête remplace le cadre. */}
       <section className="mx-auto max-w-5xl px-5 py-12 sm:py-20">
         <SectionTitle>{c.team.title}</SectionTitle>
         <div className="mt-10 grid gap-10 sm:mt-12 sm:grid-cols-2 sm:gap-12">
           {c.team.members.map((m) => (
-            <div key={m.label}>
-              <h3 className="text-lg font-semibold tracking-tight">{m.label}</h3>
-              <span className="mt-3 block h-0.5 w-9 bg-accent" aria-hidden />
-              <p className="mt-4 text-[15px] leading-relaxed text-muted-foreground">{m.body}</p>
+            <div key={m.label} className="border-t border-marine pt-5">
+              <h3 className="titre text-[24px]">{m.label}</h3>
+              <p className="mt-3 text-[15px] leading-relaxed text-muted-foreground">{m.body}</p>
             </div>
           ))}
         </div>
       </section>
 
       {/* ──────────────────────────────────────────────────────────── Offre ──
-          LE seul objet encadré de la page, en navy : le point de bascule. */}
-      <section className="border-y bg-secondary">
+          LE seul objet encadré de la page, en bleu nuit : le point de bascule. */}
+      <section className="sur-beige border-y">
         <div className="mx-auto max-w-5xl px-5 py-12 sm:py-20">
           <SectionTitle>{c.offer.title}</SectionTitle>
           <p className="mt-4 max-w-xl text-[15px] leading-relaxed text-muted-foreground">{c.offer.intro}</p>
 
-          <div className="mt-10 rounded-2xl bg-primary p-7 text-primary-foreground sm:p-11">
+          <div className="sur-nuit trame mt-10 border p-7 sm:p-11">
             {PRICING.from ? (
               <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                <span className="text-[15px] text-primary-foreground/65">À partir de</span>
-                <span className="text-[46px] font-semibold leading-none tracking-tight tabular-nums sm:text-[64px]">
+                <span className="text-[15px] text-muted-foreground">À partir de</span>
+                <span className="chiffre text-[52px] sm:text-[76px]">
                   {PRICING.from} {PRICING.currency}
                 </span>
-                <span className="text-[15px] text-primary-foreground/65">{PRICING.period}</span>
+                <span className="text-[15px] text-muted-foreground">{PRICING.period}</span>
               </p>
             ) : (
-              <p className="text-[22px] font-semibold leading-snug tracking-tight sm:text-[28px]">{PRICE_LINE}</p>
+              <p className="titre text-[26px] sm:text-[34px]">{PRICE_LINE}</p>
             )}
 
-            <ul className="mt-9 space-y-3.5 border-t border-white/15 pt-8">
+            <ul className="mt-9 space-y-3.5 border-t pt-8">
               {c.offer.included.map((x) => (
                 <li key={x} className="flex items-start gap-3 text-[15px] leading-relaxed">
-                  <Check className="mt-1 h-4 w-4 flex-shrink-0 text-accent" aria-hidden />
+                  <Check className="mt-1 h-4 w-4 flex-shrink-0 text-ciel" aria-hidden />
                   {x}
                 </li>
               ))}
             </ul>
 
-            <p className="mt-8 text-[13px] leading-relaxed text-primary-foreground/60">{PRICING.footnote}</p>
+            <p className="mt-8 text-[13px] leading-relaxed text-muted-foreground">{PRICING.footnote}</p>
 
             <div className="mt-9">
-              <CtaButton page={c.key} placement="offre" variant="secondary" />
-              <p className="mt-3.5 text-[15px] leading-relaxed text-primary-foreground/70">{CTA_REASSURANCE}</p>
+              <CtaButton page={c.key} placement="offre" />
+              <p className="mt-3.5 text-[15px] leading-relaxed text-muted-foreground">{CTA_REASSURANCE}</p>
             </div>
           </div>
         </div>
@@ -264,24 +264,24 @@ export default function LandingHongKong({ angle }: { angle: Angle }) {
       </section>
 
       {/* ────────────────────────────────────────────────── CTA de fin de page ── */}
-      <section className="bg-primary text-primary-foreground">
+      <section className="sur-ciel trame">
         <div className="mx-auto flex max-w-5xl flex-col items-start gap-5 px-5 py-12 sm:py-16">
-          <ShieldCheck className="h-8 w-8 text-accent" aria-hidden />
-          <h2 className="max-w-xl text-[26px] font-semibold leading-[1.15] tracking-tight sm:text-[34px]">{c.final.title}</h2>
-          <p className="max-w-lg text-[15px] leading-relaxed text-primary-foreground/75">{c.final.body}</p>
+          <ShieldCheck className="h-8 w-8" aria-hidden />
+          <h2 className="titre max-w-xl text-[32px] sm:text-[44px]">{c.final.title}</h2>
+          <p className="max-w-lg text-[15px] leading-relaxed text-foreground/80">{c.final.body}</p>
           <div className="w-full sm:w-auto">
-            <CtaButton page={c.key} placement="final" variant="secondary" />
+            <CtaButton page={c.key} placement="final" />
           </div>
         </div>
       </section>
 
       {/* ─────────────────────────────────────────────────────── Réservation ── */}
-      <section id={BOOKING_ANCHOR} className="border-b bg-secondary scroll-mt-4">
+      <section id={BOOKING_ANCHOR} className="sur-beige scroll-mt-4 border-b">
         <div className="mx-auto max-w-5xl px-5 py-12 sm:py-16">
           <SectionTitle>{BOOKING.title}</SectionTitle>
           <p className="mt-4 max-w-xl text-[15px] leading-relaxed text-muted-foreground">{BOOKING.sub}</p>
           {booked && (
-            <p role="status" className="mt-6 border-l-2 border-emerald-600 bg-emerald-50 px-4 py-3 text-[15px] font-medium text-emerald-900">
+            <p role="status" className="mt-6 border-l-2 border-good bg-good/10 px-4 py-3 text-[15px] font-medium text-good">
               {BOOKING.confirmed}
             </p>
           )}
@@ -293,39 +293,36 @@ export default function LandingHongKong({ angle }: { angle: Angle }) {
 
       {/* ─────────────────────────────────────────────────────────────── Pied ──
           pb-24 sur mobile : la barre CTA collante ne doit pas masquer les mentions. */}
-      <footer className="bg-primary text-primary-foreground/75">
+      <footer className="sur-nuit text-muted-foreground">
         <div className="mx-auto max-w-5xl px-5 py-10 pb-24 sm:pb-10">
           <div className="flex flex-col gap-7 sm:flex-row sm:items-start sm:justify-between">
             <div className="space-y-0.5 text-[13px] leading-relaxed">
-              <img src={daftimeLogoWhite} alt="Daftime" width={112} height={28} className="mb-4 h-7 w-auto" />
-              <p className="flex items-center gap-1.5 font-semibold text-primary-foreground">
-                <Stamp className="h-3.5 w-3.5 text-accent" aria-hidden />
+              <DaftimeLogo className="mb-5 h-[22px] w-auto text-coton" />
+              <p className="flex items-center gap-1.5 font-medium text-foreground">
+                <Stamp className="h-3.5 w-3.5 text-ciel" aria-hidden />
                 {LEGAL.name}
               </p>
               <p>{LEGAL.qualifier}</p>
               <p>{LEGAL.address} — {LEGAL.country}</p>
               <p>
-                <a href={`mailto:${LEGAL.email}`} className="inline-flex min-h-[44px] items-center underline underline-offset-2 hover:text-primary-foreground">
+                <a href={`mailto:${LEGAL.email}`} className="inline-flex min-h-[44px] items-center underline underline-offset-2 hover:text-foreground">
                   {LEGAL.email}
                 </a>
               </p>
-              <p className="text-[11px] leading-relaxed text-primary-foreground/50">Hébergement : {HOST}</p>
+              <p className="text-[11px] leading-relaxed text-muted-foreground/70">Hébergement : {HOST}</p>
             </div>
 
             <div className="flex flex-wrap items-center gap-x-6 gap-y-3 sm:flex-col sm:items-start">
-              <Button asChild variant="secondary" className="h-11 touch-manipulation px-5">
-                <a href={LINKS.mainSite} target="_blank" rel="noopener noreferrer">
-                  Découvrir Daftime
-                  <ArrowRight className="ml-2 h-4 w-4" aria-hidden />
-                </a>
-              </Button>
-              <a href={LINKS.privacy} className="inline-flex min-h-[44px] items-center text-[13px] underline underline-offset-2 hover:text-primary-foreground">
+              <LienCharte variante="contour" petit href={LINKS.mainSite} target="_blank" rel="noopener noreferrer">
+                Découvrir Daftime
+              </LienCharte>
+              <a href={LINKS.privacy} className="inline-flex min-h-[44px] items-center text-[13px] underline underline-offset-2 hover:text-foreground">
                 Politique de confidentialité
               </a>
             </div>
           </div>
 
-          <p className="mt-8 border-t border-white/10 pt-5 text-[11px] leading-relaxed text-primary-foreground/50">
+          <p className="mt-8 border-t pt-5 text-[11px] leading-relaxed text-muted-foreground/70">
             © {new Date().getFullYear()} {LEGAL.name}. Tous droits réservés. Les informations fiscales et
             réglementaires présentées sur cette page sont données à titre indicatif et ne constituent pas un
             conseil personnalisé.
@@ -339,7 +336,7 @@ export default function LandingHongKong({ angle }: { angle: Angle }) {
       {FLAGS.stickyMobileCta && (
         <div
           aria-hidden={!showSticky}
-          className={`fixed inset-x-0 bottom-0 z-40 border-t bg-card/95 p-3 backdrop-blur transition-transform duration-200 motion-reduce:transition-none sm:hidden ${
+          className={`sur-nuit fixed inset-x-0 bottom-0 z-40 border-t p-3 transition-transform duration-200 motion-reduce:transition-none sm:hidden ${
             showSticky ? 'translate-y-0' : 'invisible translate-y-full'
           }`}
         >

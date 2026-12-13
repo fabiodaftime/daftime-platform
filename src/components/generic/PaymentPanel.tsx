@@ -65,7 +65,7 @@ export function PaymentPanel({ clientId, clientName, userId, canSend }: { client
               <span className="font-medium">Payé le {day(p.paid_at)}</span>
               {p.amount_total != null && p.currency && <span>{formatAmount(p.amount_total, p.currency)}</span>}
               {p.email && <span className="text-muted-foreground">par {p.email}</span>}
-              {!p.livemode && <span className="text-[11px] rounded bg-amber-100 text-amber-800 px-1.5">test</span>}
+              {!p.livemode && <span className="text-[11px] rounded bg-warn/10 text-warn px-1.5">test</span>}
             </li>
           ))}
           {welcomes.map((w) => (
