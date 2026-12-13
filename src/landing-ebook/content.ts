@@ -12,7 +12,7 @@ export type MenuLine = { name: string; target: string };
 export type EbookContent = {
   docTitle: string;
   label: string;                 // court, pour les boutons et l'en-tête
-  title: [string, string];       // deux lignes, la seconde en italique
+  title: [string, string];       // deux temps : le second prend la couleur d’accent (jamais d’italique)
   subtitle: string;
   bullets: string[];
   meta: string;                  // PDF · pages · lecture

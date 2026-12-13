@@ -26,17 +26,17 @@ export function CalEmbed({ ebook, market }: { ebook: EbookKey; market: Market | 
 
   const full = withLeadContext(CAL.fullUrl, ebook, market);
   return (
-    <div className="overflow-hidden rounded-xl border border-[#e4ddd3] bg-white">
+    <div className="overflow-hidden border border-[#14374B]/25 bg-[#F2ECE9]">
       {inApp && (
-        <a href={full} target="_blank" rel="noopener noreferrer" className="flex items-center justify-center border-b border-amber-200 bg-amber-50 px-4 py-2.5 text-xs font-medium text-amber-800">
+        <a href={full} target="_blank" rel="noopener noreferrer" className="flex items-center justify-center border-b border-[#C28467]/50 bg-[#C28467]/15 px-4 py-2.5 text-xs font-medium text-[#6E3329]">
           Le calendrier ne s’affiche pas ? Appuie ici pour l’ouvrir
         </a>
       )}
       <div className="relative h-[640px] overscroll-contain">
         {!loaded && (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-3">
-            <div className="h-6 w-6 animate-spin rounded-full border-2 border-[#e4ddd3] border-t-[#0F2B3C]" />
-            <p className="text-sm text-[#5B6469]">Chargement du calendrier…</p>
+            <div className="h-6 w-6 animate-spin rounded-full border-2 border-[#14374B]/20 border-t-[#14374B]" />
+            <p className="text-sm text-[#030E15]/65">Chargement du calendrier…</p>
           </div>
         )}
         <iframe
@@ -46,8 +46,8 @@ export function CalEmbed({ ebook, market }: { ebook: EbookKey; market: Market | 
           className="relative h-full w-full border-0"
         />
       </div>
-      <a href={full} target="_blank" rel="noopener noreferrer" className="block border-t border-[#e4ddd3] bg-[#f6f1ee] py-2.5 text-center text-xs text-[#5B6469] hover:text-[#0F2B3C]">
-        Le calendrier ne s’affiche pas ? <span className="font-medium text-[#0F2B3C]">Ouvrir dans ton navigateur</span>
+      <a href={full} target="_blank" rel="noopener noreferrer" className="block border-t border-[#14374B]/20 bg-[#EAE0DA] py-2.5 text-center text-xs text-[#030E15]/65 hover:text-[#030E15]">
+        Le calendrier ne s’affiche pas ? <span className="font-medium text-[#14374B]">Ouvrir dans ton navigateur</span>
       </a>
     </div>
   );
