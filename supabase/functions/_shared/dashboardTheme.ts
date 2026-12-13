@@ -69,6 +69,25 @@ export function reportPalette(candidates: string[], bg: string): string[] {
   return out;
 }
 
+// HABILLAGE DAFTIME (charte graphique V1.0) : le repli d'un dossier SANS charte. Un dossier qui a ses couleurs
+// (site lu par extract-brand, ou saisies par le conseiller) les garde : rien de ce bloc ne s'applique à lui.
+const DAFTIME = {
+  nuit: "#030E15",    // texte, titres, filets forts
+  marine: "#14374B",  // couleur principale : première série des graphiques, liens
+  ciel: "#79A5BE",    // accent (aplat ; trop clair pour du texte sur fond clair)
+  coton: "#F2ECE9",   // fond de page
+  carte: "#F8F4F2",   // fond des blocs
+  filet: "#D8D0CB", grille: "#EAE0DA", discret: "#4A5A64",
+};
+// Séries des graphiques : les quatre couleurs de la charte lisibles sur fond clair, puis deux teintes à mi-chemin
+// (marine → ciel, sable → rouille) pour rester dans la même famille quand un graphique a plus de quatre séries.
+const DAFTIME_SERIES = [DAFTIME.marine, DAFTIME.ciel, "#C28467", "#6E3329", "#3F6E8A", "#9A5A45"];
+/** Le dossier a sa propre charte dès qu'une couleur exploitable y figure (texte, principale, accent ou palette). */
+export function hasBrandColors(brand: Record<string, unknown> | null | undefined): boolean {
+  const b = brand ?? {}, c = (b.colors ?? {}) as Record<string, unknown>;
+  return [c.text, c.primary, c.secondary, c.accent, b.primary, b.accent, ...(Array.isArray(b.palette) ? b.palette : [])].some(isHex);
+}
+
 const VIVID = ["#6366f1", "#ec4899", "#f59e0b", "#10b981", "#3b82f6", "#8b5cf6", "#ef4444", "#14b8a6"];
 
 // ---- palette de graphes DÉRIVÉE des couleurs de marque (les couleurs restent celles du site) ----
@@ -109,7 +128,7 @@ export const PRESETS: Record<string, Preset> = {
   neon:      { background: "dark",     header: "dark",     kpi: "icon",   radius: 16, palette: ["#22d3ee", "#a78bfa", "#f472b6", "#34d399", "#facc15"], accent: "#22d3ee", googleFont: "Space Grotesk" },
   royal:     { background: "plain",    header: "solid",    kpi: "accent", radius: 12, palette: ["#1b2a5b", "#c5a253", "#475569", "#64748b", "#0ea5e9"], primary: "#1b2a5b", accent: "#c5a253", googleFont: "Sora" },
   slate:     { background: "plain",    header: "solid",    kpi: "accent", radius: 12, palette: ["#334155", "#0ea5e9", "#64748b", "#94a3b8", "#1d4ed8"], primary: "#1e293b", accent: "#0ea5e9", googleFont: "Inter" },
-  corporate: { background: "plain",    header: "solid",    kpi: "accent", radius: 12, palette: ["#1A1D56", "#475569", "#64748b", "#94a3b8", "#0ea5e9"], googleFont: "Inter" },
+  corporate: { background: "plain",    header: "solid",    kpi: "accent", radius: 12, palette: ["#14374B", "#475569", "#64748b", "#94a3b8", "#0ea5e9"], googleFont: "Inter" },
   pastel:    { background: "soft",     header: "minimal",  kpi: "gradient", radius: 18, palette: ["#818cf8", "#f0abfc", "#6ee7b7", "#fcd34d", "#7dd3fc"], bgColor: "#f7f7fb", googleFont: "DM Sans" },
   editorial: { background: "soft",     header: "minimal",  kpi: "plain",  radius: 14, palette: ["#1f2937", "#b45309", "#6b7280", "#0f766e", "#9333ea"], bgColor: "#faf7f0", googleFont: "Fraunces" },
   glass:     { background: "glass",    header: "gradient", kpi: "glass",  radius: 18, palette: VIVID, googleFont: "Sora" },
@@ -135,27 +154,31 @@ const CHART_STYLES: Record<string, Partial<ChartStyle>> = {
 //  - fond clair toujours ; encre = texte de marque si assez foncé (contraste ≥ 9), sinon quasi-noir ;
 //  - accent = accent de marque ; version « texte » assombrie automatiquement si trop pâle ;
 //  - graphes = couleurs de marque lisibles + palette testée ; sémantique vert/ambre/rouge séparée ;
-//  - polices = celles du site (titres / texte), chargées depuis Google Fonts.
+//  - polices = celles du site (titres / texte), chargées depuis Google Fonts ;
+//  - dossier SANS charte : habillage Daftime (fond coton, texte bleu nuit, bleu marine en couleur principale, bleu
+//    ciel en accent). Les couleurs neutres d'avant ne servent plus qu'à un dossier dont la charte est incomplète.
 function resolveReport(b: Record<string, any>, t: Theme): ResolvedTheme {
-  const bg = "#FAFAF8", surface = "#FFFFFF";
+  const house = !hasBrandColors(b);
+  const bg = house ? DAFTIME.coton : "#FAFAF8", surface = house ? DAFTIME.carte : "#FFFFFF";
   const c = (b.colors ?? {}) as Record<string, string>;
-  const inkCand = [c.text, c.primary, c.secondary, "#171717"].find((x) => isHex(x) && contrast(x, surface) >= 9) ?? "#171717";
-  const accent = [t.accent, c.accent, b.accent, "#C2410C"].find((x) => isHex(x) && contrast(x as string, surface) >= 1.6) as string;
-  const accentInk = contrast(accent, surface) >= 4.5 ? accent : darkenTo(accent, surface, 4.5);
-  const brandColors = [inkCand, ...(Array.isArray(b.palette) ? b.palette : []), c.primary, c.accent, c.secondary].filter(isHex) as string[];
+  const inkCand = house ? DAFTIME.nuit : ([c.text, c.primary, c.secondary, "#171717"].find((x) => isHex(x) && contrast(x, surface) >= 9) ?? "#171717");
+  const accent = [t.accent, c.accent, b.accent, house ? DAFTIME.ciel : "#C2410C"].find((x) => isHex(x) && contrast(x as string, surface) >= 1.6) as string;
+  // Sur fond clair le bleu ciel ne se lit pas en texte : l'accent « texte » de l'habillage Daftime est le bleu marine.
+  const accentInk = house && accent === DAFTIME.ciel ? DAFTIME.marine : contrast(accent, surface) >= 4.5 ? accent : darkenTo(accent, surface, 4.5);
+  const brandColors = house ? DAFTIME_SERIES : [inkCand, ...(Array.isArray(b.palette) ? b.palette : []), c.primary, c.accent, c.secondary].filter(isHex) as string[];
   const palette = (t.palette && t.palette.length) ? t.palette : reportPalette(brandColors, surface);
   const safeFam = (s: unknown) => String(s ?? "").replace(/['"]/g, "").split(",")[0].replace(/[^a-zA-Z0-9 ]/g, "").trim().slice(0, 40);
   const body = safeFam(b.fonts?.body ?? b.googleFont ?? b.typography?.googleFont) || "Inter";
   const heading = safeFam(b.fonts?.heading ?? b.typography?.heading) || body;
   const minimal = Array.isArray(b.style) && b.style.some((s: string) => /minimal|luxe|fashion|mode/i.test(s));
   return {
-    mood: "report", primary: inkCand, accent, palette, background: "plain", header: "report", kpi: "report",
+    mood: "report", primary: house ? DAFTIME.marine : inkCand, accent, palette, background: "plain", header: "report", kpi: "report",
     radius: t.radius ?? (minimal ? 4 : 8), density: "comfortable",
     font: `'${body}', 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif`,
     googleFont: body, googleFonts: [...new Set([heading, body])],
     headingFont: `'${heading}', '${body}', 'Inter', system-ui, sans-serif`,
     icons: t.icons ?? {},
-    bg, surface, ink: inkCand, muted: "#6B6B6B", border: "#E7E5E0", grid: "#EFEDE8", dark: false,
+    bg, surface, ink: inkCand, muted: house ? DAFTIME.discret : "#6B6B6B", border: house ? DAFTIME.filet : "#E7E5E0", grid: house ? DAFTIME.grille : "#EFEDE8", dark: false,
     chart: { area: false, smooth: true, grid: true, barRadius: 2, glow: false, lineWidth: 2, ...(t.chart ?? {}) },
     report: true, accentInk, good: "#1E7B4F", warn: "#B7791F", bad: "#B42318",
   };
@@ -168,9 +191,9 @@ export function resolveTheme(brand: Record<string, any> | null | undefined, t: T
   if (!(t as { legacy?: boolean }).legacy || !t.mood || !PRESETS[t.mood]) return resolveReport(b, t);
   const mood = t.mood;
   const p = PRESETS[mood];
-  // la marque prime pour les couleurs identitaires ; sinon on prend celles du preset.
-  const primary = t.primary ?? b.colors?.primary ?? b.primary ?? p.primary ?? "#1A1D56";
-  const accent = t.accent ?? b.colors?.accent ?? b.accent ?? p.accent ?? "#D6D303";
+  // la marque prime pour les couleurs identitaires ; sinon on prend celles du preset, puis celles de Daftime.
+  const primary = t.primary ?? b.colors?.primary ?? b.primary ?? p.primary ?? DAFTIME.marine;
+  const accent = t.accent ?? b.colors?.accent ?? b.accent ?? p.accent ?? DAFTIME.ciel;
   const background = (t.background ?? p.background ?? "soft") as string;
   const dark = background === "dark";
   // Couleurs = marque. Priorité : palette explicite > PALETTE DU SITE (extraite) > dérivée de primary/accent.
@@ -189,7 +212,7 @@ export function resolveTheme(brand: Record<string, any> | null | undefined, t: T
     density: (t.density ?? p.density ?? "comfortable") as string,
     font: stack, googleFont,
     icons: t.icons ?? {},
-    bg: dark ? "#0f1221" : (bgColor ?? "#f4f5f9"),
+    bg: dark ? "#0f1221" : (bgColor ?? (hasBrandColors(b) ? "#f4f5f9" : DAFTIME.coton)),
     surface: dark ? "#191d2e" : "#ffffff",
     ink: dark ? "#eef0f8" : "#171a2b",
     muted: dark ? "#9aa0bd" : "#6b7180",

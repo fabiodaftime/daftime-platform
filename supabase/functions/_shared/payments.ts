@@ -2,6 +2,8 @@
 // cockpit (lien à envoyer), le webhook stripe-advisory-webhook et doc-reminders (e-mail de bienvenue).
 // Testée dans __tests__/payments.test.ts. Rédaction pour le client : pas de tiret long.
 
+import { MAIL_SOFT, mailButton, mailShell } from "./emailBrand.ts";
+
 // ───────────────────────────────────────────── signature des webhooks Stripe ──
 // En-tête Stripe-Signature : t=<horodatage>,v1=<hmac>[,v1=…] ; HMAC-SHA256 de « t.corps » avec le secret du webhook.
 export function parseSignatureHeader(header: string | null): { t: number; v1: string[] } | null {
@@ -118,7 +120,7 @@ export function paymentFromSession(s: Obj, eventCreated?: number): PaymentRow | 
 // ──────────────────────────────────────────────────────── e-mail de bienvenue ──
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
-/** E-mail de bienvenue après paiement, à la charte Daftime, avec le lien d'accès (valable 7 jours). */
+/** E-mail de bienvenue après paiement, au gabarit commun des e-mails Daftime (emailBrand.ts), avec le lien d'accès (valable 7 jours). */
 export function welcomeEmail(i: { firstName?: string | null; establishment: string; link: string; days?: number }): { subject: string; html: string; text: string } {
   const fn = firstNameOf(i.firstName);
   const days = i.days ?? 7;
@@ -133,20 +135,11 @@ export function welcomeEmail(i: { firstName?: string | null; establishment: stri
     "Ton conseiller Daftime revient vers toi très vite pour la suite.", "",
     "À très vite,", "L'équipe Daftime",
   ].join("\n");
-  const html = `<!DOCTYPE html><html><body style="margin:0;background:#F4F5F9;font-family:Helvetica,Arial,sans-serif;color:#1A1D56">
-<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#F4F5F9;padding:24px 0"><tr><td align="center">
-<table role="presentation" width="560" cellspacing="0" cellpadding="0" style="max-width:560px;width:100%;background:#ffffff;border-radius:12px;overflow:hidden">
-<tr><td style="background:#1A1D56;padding:22px 28px;color:#ffffff;font-size:20px;font-weight:bold;letter-spacing:0.5px">Daftime</td></tr>
-<tr><td style="height:4px;background:#D8D403;line-height:4px;font-size:0">&nbsp;</td></tr>
-<tr><td style="padding:28px;font-size:15px;line-height:1.55">
-<p style="margin:0 0 14px">${esc(hello)}</p>
+  const html = mailShell(`<p style="margin:0 0 14px">${esc(hello)}</p>
 <p style="margin:0 0 14px">Merci, ton paiement est bien reçu : le suivi de <strong>${esc(i.establishment)}</strong> démarre.</p>
 <p style="margin:0 0 22px">Voici ton accès personnel à ton tableau de bord. Tu y choisiras ton mot de passe à la première connexion.</p>
-<p style="margin:0 0 22px"><a href="${esc(i.link)}" style="display:inline-block;background:#1A1D56;color:#ffffff;text-decoration:none;padding:12px 22px;border-radius:8px;font-weight:bold">Accéder à mon tableau de bord</a></p>
-<p style="margin:0 0 14px;color:#5B5F86;font-size:13px">Ce lien est valable ${days} jours et ne sert qu'une fois. S'il a expiré, réponds simplement à cet e-mail et on t'en envoie un nouveau.</p>
-<p style="margin:0">Ton conseiller Daftime revient vers toi très vite pour la suite.</p>
-</td></tr>
-<tr><td style="padding:16px 28px;border-top:1px solid #ECEDF3;color:#8A8DA8;font-size:12px">Daftime Advisory · Direction financière externalisée</td></tr>
-</table></td></tr></table></body></html>`;
+${mailButton(i.link, "Accéder à mon tableau de bord")}
+<p style="margin:0 0 14px;${MAIL_SOFT};font-size:13px">Ce lien est valable ${days} jours et ne sert qu'une fois. S'il a expiré, réponds simplement à cet e-mail et on t'en envoie un nouveau.</p>
+<p style="margin:0">Ton conseiller Daftime revient vers toi très vite pour la suite.</p>`);
   return { subject, html, text };
 }

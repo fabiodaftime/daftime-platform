@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Image de partage Daftime</title>
+<!-- Gabarit des images de partage (1200 × 630), charte graphique Daftime V1.0. Une image par ancre : og.html#restauration.
+     Rendu : ./render.sh (Chrome sans interface). Règles : logo officiel non modifié en haut à gauche, les couleurs de
+     la charte seulement, titre en serif regular (l'accent se fait par la couleur), étiquette et pied en mono capitales,
+     trame de petits traits en biais pour seule texture, ni ombre ni arrondi. -->
+<link href="https://fonts.googleapis.com/css2?family=Chivo+Mono:wght@400&family=Inter:wght@400;500&family=Instrument+Serif&display=block" rel="stylesheet">
+<style>
+:root{--nuit:#030E15;--marine:#14374B;--ciel:#79A5BE;--coton:#F2ECE9;
+  --trame:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='16' height='16'><path d='M2 7l6-5M10 15l6-5' fill='none' stroke='%2314374B' stroke-opacity='.3' stroke-width='1.6'/></svg>")}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:1200px;height:630px;overflow:hidden}
+body{background:var(--nuit) var(--trame);color:var(--coton);font-family:'Inter',sans-serif;font-weight:400;letter-spacing:-.01em;
+  -webkit-font-smoothing:antialiased;text-rendering:geometricPrecision;display:flex;flex-direction:column;padding:0 64px}
+.head{flex:none;padding-top:58px}
+.logo{display:block;width:216px;height:auto}
+.lead{flex:1;min-height:0;display:flex;flex-direction:column;justify-content:center;padding:14px 0 4px}
+.tag{align-self:flex-start;display:inline-flex;align-items:stretch;gap:5px;height:32px;font:400 16px/32px 'Chivo Mono',monospace;letter-spacing:.06em;text-transform:uppercase;white-space:nowrap}
+.tag::before{content:"";flex:none;width:32px;background:var(--ciel)}
+.tag span{padding:0 11px;background:rgba(121,165,190,.16)}
+h1{margin-top:20px;max-width:1040px;font:400 var(--h1,66px)/1.08 'Instrument Serif',serif;letter-spacing:-.02em;text-wrap:balance}
+h1 span{color:var(--ciel)}
+h1 span.ligne{display:block}
+.sub{margin-top:18px;max-width:920px;font-size:23px;line-height:1.4;color:rgba(242,236,233,.8);text-wrap:pretty}
+.foot{flex:none;border-top:1px solid var(--marine);padding:19px 0 30px;font:400 15px/1 'Chivo Mono',monospace;letter-spacing:.08em;text-transform:uppercase;color:var(--ciel)}
+</style>
+</head>
+<body>
+<div class="head"><img class="logo" src="../../src/assets/brand/daftime-logo-negative.svg" alt="Daftime"></div>
+<div class="lead"><div class="tag"><span id="tag"></span></div><h1 id="h1"></h1><p class="sub" id="sub"></p></div>
+<div class="foot">Dubaï · Hong Kong · Lisbonne · Paris</div>
+<script>
+// Une entrée par image : étiquette, titre (début en coton, fin en bleu ciel), sous-titre. Textes des pages, inchangés.
+// ligne : la fin du titre passe à la ligne (deux propositions), sinon elle suit le début dans la phrase.
+const IMAGES = {
+  ecommerce:    { tag: "Audit financier offert", a: "Ton shop fait du CA.", b: "Mais il gagne combien ?", ligne: true, sub: "Ton directeur financier externalisé, spécialisé e-commerce : ta vraie marge, ton ROAS net, ta trésorerie." },
+  consultation: { tag: "Consultation e-commerce", a: "20 min pour remettre ta structure e-commerce d’aplomb.", b: "Offertes.", sub: "Société · résidence · flux · encaissements" },
+  "hong-kong":  { tag: "Daftime Hong Kong", a: "Une société à Hong Kong,", b: "déclarée là où tu vis.", ligne: true, sub: "Création, secrétariat, compta, audit et régime offshore à Hong Kong, plus la déclaration aux Émirats, en France ou au Portugal." },
+  portugal:     { tag: "Daftime Portugal", a: "Ta compta portugaise,", b: "expliquée en français.", ligne: true, sub: "Contabilista certificada portugaise + interlocuteur francophone. Déclarations annuelles comprises." },
+  restauration: { tag: "Restauration", a: "Tes chiffres parlent.", b: "Encore faut-il savoir les écouter.", ligne: true, sub: "Un directeur financier pour ton restaurant, ton café ou ton hôtel" },
+};
+const d = IMAGES[location.hash.slice(1)] ?? IMAGES.ecommerce;
+document.getElementById("tag").textContent = d.tag;
+document.getElementById("h1").append(d.a + " ", Object.assign(document.createElement("span"), { textContent: d.b, className: d.ligne ? "ligne" : "" }));
+document.getElementById("sub").textContent = d.sub;
+// Contrôle des polices : si l'une des trois manque (Google Fonts injoignable), render.sh le lit et prévient.
+document.fonts.ready.then(() => {
+  const ok = new Set([...document.fonts].filter((f) => f.status === "loaded").map((f) => f.family.replace(/["']/g, "")));
+  document.documentElement.dataset.policesAbsentes = ["Instrument Serif", "Inter", "Chivo Mono"].filter((n) => !ok.has(n)).join(", ");
+});
+</script>
+</body>
+</html>
