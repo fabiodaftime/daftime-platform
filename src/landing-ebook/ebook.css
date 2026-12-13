@@ -1,46 +1,37 @@
-/* Univers des e-books (couverture bleu nuit, papier crème, Instrument Serif), limité aux landings e-books. */
+/* Charte graphique Daftime V1.0 (octobre 2026), limitée aux landings e-books.
+   Palette : bleu nuit #030E15 (dominant), bleu marine #14374B (filets, bandes, bouton), bleu ciel #79A5BE (accent, aplats),
+   coton #F2ECE9, beige #EAE0DA, crème #CCB6AB, sable #C28467, rouille #6E3329 (tons chauds : ponctuation seulement).
+   Typographie : la charte prévoit Feature Display et FFF Acid Grotesk (licences payantes). Comme dans les e-books,
+   on utilise leurs équivalents libres, Instrument Serif et Inter, et Chivo Mono (police de la charte) pour les étiquettes.
+   Règles : titres en Regular, jamais en gras ni en italique ; texte en 400 / 500 ; pas d'ombres, pas de cartes arrondies. */
 .ebook-page {
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  letter-spacing: -0.02em;
   -webkit-font-smoothing: antialiased;
 }
 .ebook-page .font-display {
   font-family: 'Instrument Serif', Georgia, 'Times New Roman', serif;
   font-weight: 400;
-  letter-spacing: -0.01em;
+  font-style: normal;
+  letter-spacing: -0.03em;
 }
 .ebook-page .font-mono {
-  font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: 'Chivo Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-weight: 400;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
 }
-/* Fond du hero : bleu nuit avec une lumière douce et un grain léger (aucune image à charger). */
-.ebook-hero {
-  background:
-    radial-gradient(1200px 600px at 85% -10%, rgba(121, 165, 190, 0.22), transparent 60%),
-    radial-gradient(900px 500px at -10% 110%, rgba(226, 176, 143, 0.12), transparent 60%),
-    linear-gradient(180deg, #06141d 0%, #030e15 100%);
+/* La trame : petits traits obliques bleu marine, pour donner de la matière aux grands aplats sans concurrencer le texte. */
+.ebook-trame {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='9' height='9'%3E%3Cpath d='M2.5 6.5 6 3' stroke='%2314374B' stroke-opacity='.45' stroke-width='1' stroke-linecap='round'/%3E%3C/svg%3E");
 }
-.ebook-grain {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.05'/%3E%3C/svg%3E");
-}
-/* Couverture en volume : légère rotation, tranche et ombre portée. */
-.ebook-cover {
-  transform: perspective(1400px) rotateY(-16deg) rotateX(3deg);
-  transform-origin: left center;
-  box-shadow: 30px 30px 60px -20px rgba(0, 0, 0, 0.65), 0 2px 0 rgba(255, 255, 255, 0.06) inset;
-  border-radius: 3px 8px 8px 3px;
-}
-.ebook-cover::before {
-  content: '';
-  position: absolute;
-  inset: 0 auto 0 0;
-  width: 14px;
-  background: linear-gradient(90deg, rgba(0, 0, 0, 0.45), rgba(255, 255, 255, 0.08) 60%, transparent);
-  border-radius: 3px 0 0 3px;
-  z-index: 1;
+.ebook-trame-claire {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='9' height='9'%3E%3Cpath d='M2.5 6.5 6 3' stroke='%2314374B' stroke-opacity='.1' stroke-width='1' stroke-linecap='round'/%3E%3C/svg%3E");
 }
 /* Pointillés de la carte « menu » entre le nom et le repère. */
 .ebook-leader {
   flex: 1;
   margin: 0 0.6rem;
-  border-bottom: 1.5px dotted rgba(3, 14, 21, 0.28);
+  border-bottom: 1px dotted rgba(3, 14, 21, 0.35);
   transform: translateY(-0.35em);
 }
