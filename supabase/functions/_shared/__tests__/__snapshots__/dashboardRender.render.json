@@ -3,36 +3,36 @@
   "2026-08-01": {
    "octets": 121977,
    "graphiques": 12,
-   "empreinte": "d63ce18b6a53defe9c0d810d447e6a34"
+   "empreinte": "db9285c07c05bcbec91f63352148f919"
   },
   "2026-09-01": {
    "octets": 137285,
    "graphiques": 21,
-   "empreinte": "79c70ffdc918ea6381f5dbfdd4840a00"
+   "empreinte": "317c631e6ee1b3900b80a82d13a02058"
   },
   "2026-10-01": {
    "octets": 141828,
    "graphiques": 64,
-   "empreinte": "7c025776d6d6d529132f9cbedae2701c"
+   "empreinte": "889c03aebd256b0d9ab8efab216a5a17"
   },
   "2026-11-01": {
    "octets": 145670,
    "graphiques": 64,
-   "empreinte": "539c1e7686001fd382000dadc3eeb111"
+   "empreinte": "56aeb8f969778f764721f58ebcf0fdc3"
   }
  },
  "dar_zefira": {
   "2026-10-01": {
    "octets": 100350,
    "graphiques": 8,
-   "empreinte": "2bf8f0af73fbd2bb14b0612e82aefb48"
+   "empreinte": "56ff3ccfec51dc3f393e0a0f164f14ff"
   }
  },
  "tous_les_blocs": {
   "rapport": {
    "octets": 147282,
    "graphiques": 65,
-   "empreinte": "75eeb4c81a2e233763a0a42433a89c57"
+   "empreinte": "0d28c39cecf946350b4c8bd9f392dfd3"
   },
   "rapport_marque": {
    "octets": 147545,
@@ -42,7 +42,7 @@
   "rapport_euros": {
    "octets": 146692,
    "graphiques": 65,
-   "empreinte": "9e6b4cf076d7a8ce754a6e703a648590"
+   "empreinte": "4bfbc28bf8f9bc2ce1b2daf93866eec3"
   },
   "ambiance_aurora": {
    "octets": 141523,

@@ -35,6 +35,36 @@ describe("thème rapport dérivé de la marque", () => {
   });
 });
 
+describe("dossier sans charte : habillage Daftime", () => {
+  const th = resolveTheme(null, {});
+  it("fond coton, texte bleu nuit, bleu marine en couleur principale, bleu ciel en accent", () => {
+    expect(th.report).toBe(true);
+    expect([th.bg, th.surface, th.ink, th.primary, th.accent]).toEqual(["#F2ECE9", "#F8F4F2", "#030E15", "#14374B", "#79A5BE"]);
+    expect(th.accentInk).toBe("#14374B"); // le bleu ciel ne se lit pas en texte sur fond clair
+    expect(contrast(th.ink, th.surface)).toBeGreaterThanOrEqual(9);
+  });
+  it("graphiques : couleurs de la charte d'abord, toutes lisibles sur la carte", () => {
+    expect(th.palette.slice(0, 4)).toEqual(["#14374B", "#79A5BE", "#C28467", "#6E3329"]);
+    expect(th.palette.length).toBe(7);
+    for (const c of th.palette) expect(contrast(c, th.surface)).toBeGreaterThanOrEqual(1.8);
+  });
+  it("un logo ou une police seuls ne font pas une charte ; un accent choisi par le conseiller est gardé", () => {
+    expect(resolveTheme({ logo_url: "https://exemple.test/logo.png", fonts: { body: "Abel" } }, {}).bg).toBe("#F2ECE9");
+    expect(resolveTheme({}, { accent: "#C2410C" }).accent).toBe("#C2410C");
+  });
+  it("un dossier qui a ses couleurs les garde, fond compris", () => {
+    const own = resolveTheme(ERROR_BRAND, {});
+    expect([own.bg, own.surface, own.ink, own.accent]).toEqual(["#FAFAF8", "#FFFFFF", "#212121", "#F78080"]);
+    expect(resolveTheme({ colors: { accent: "#F78080" } }, {}).ink).toBe("#171717"); // charte incomplète : encre neutre, pas celle de Daftime
+  });
+  it("ancienne ambiance imposée : mêmes replis, et seulement sans charte", () => {
+    const bare = resolveTheme(null, { mood: "corporate", legacy: true });
+    expect([bare.primary, bare.accent, bare.bg, bare.palette[0]]).toEqual(["#14374B", "#79A5BE", "#F2ECE9", "#14374B"]);
+    const own = resolveTheme(ERROR_BRAND, { mood: "corporate", legacy: true });
+    expect([own.primary, own.accent, own.bg]).toEqual(["#000000", "#F78080", "#f4f5f9"]);
+  });
+});
+
 describe("mise en page doctrinale", () => {
   const M = (v: number) => ({ value: v, label: "x", unit: "EUR" });
   const d = {
