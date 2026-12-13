@@ -49,7 +49,15 @@
       "destination": "/consultation-ecommerce/index.html"
     },
     {
-      "source": "/((?!assets/|dashboards/|portugal/|hong-kong/|consultation-ecommerce/|restauration/|.*\\..*).*)",
+      "source": "/ebook/10-chiffres",
+      "destination": "/ebook/10-chiffres/index.html"
+    },
+    {
+      "source": "/ebook/tresorerie",
+      "destination": "/ebook/tresorerie/index.html"
+    },
+    {
+      "source": "/((?!assets/|dashboards/|portugal/|hong-kong/|consultation-ecommerce/|restauration/|ebook/|ebooks/|.*\\..*).*)",
       "destination": "/index.html"
     }
   ]

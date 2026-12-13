@@ -1,0 +1,80 @@
+<!doctype html>
+<!--
+  Entrée HTML autonome de la landing « e-book 10-chiffres » (voir build.rollupOptions dans vite.config.ts).
+  Même principe que restauration/index.html : lang="fr", Open Graph propres, bundle sans l'application.
+  `?m=ae|hk|pt` (lien de la pub) adapte l'accroche et la devise (src/landing-ebook/content.ts).
+  Pixel Meta posé ici, avant React (même ID que les autres LP) ; « Lead » part au téléchargement réussi.
+-->
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#030E15" />
+
+    <link rel="preconnect" href="https://emsixhbnlvnhpfleecln.supabase.co" crossorigin />
+    <link rel="preload" as="image" href="/ebooks/apercus/10-chiffres-p01.webp" />
+
+    <!-- Polices des e-books : Instrument Serif (titres), Inter (texte), IBM Plex Mono (étiquettes), non bloquantes -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="stylesheet" media="print" onload="this.media='all'"
+      href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" />
+    <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" /></noscript>
+
+    <link rel="canonical" href="https://www.daftime-advisory-platform.com/ebook/10-chiffres" />
+    <title>Les 10 chiffres qu’un restaurateur doit regarder chaque semaine · E-book gratuit Daftime</title>
+    <meta name="description" content="E-book gratuit pour restaurateurs : food cost, prime cost, seuil de rentabilité, trésorerie. Formules, bons niveaux et quoi faire lundi s’ils dérapent. 20 minutes de lecture." />
+    <meta name="robots" content="index, follow" />
+
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content="fr_FR" />
+    <meta property="og:site_name" content="Daftime Advisory" />
+    <meta property="og:title" content="E-book gratuit : les 10 chiffres qu’un restaurateur doit regarder chaque semaine" />
+    <meta property="og:description" content="Formules, repères, exemples chiffrés et actions concrètes. Par Daftime, cabinet d’expertise comptable pour restaurateurs (Dubaï, Hong Kong, Lisbonne, Paris)." />
+    <meta property="og:url" content="https://www.daftime-advisory-platform.com/ebook/10-chiffres" />
+    <meta property="og:image" content="https://www.daftime-advisory-platform.com/og-ebook-10-chiffres.jpg" />
+    <meta property="og:image:secure_url" content="https://www.daftime-advisory-platform.com/og-ebook-10-chiffres.jpg" />
+    <meta property="og:image:type" content="image/jpeg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="E-book gratuit : les 10 chiffres qu’un restaurateur doit regarder chaque semaine" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="E-book gratuit : les 10 chiffres qu’un restaurateur doit regarder chaque semaine" />
+    <meta name="twitter:description" content="Formules, repères, exemples chiffrés et actions concrètes. Par Daftime, cabinet d’expertise comptable pour restaurateurs (Dubaï, Hong Kong, Lisbonne, Paris)." />
+    <meta name="twitter:image" content="https://www.daftime-advisory-platform.com/og-ebook-10-chiffres.jpg" />
+
+    <link rel="icon" href="/favicon.ico" sizes="any" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="256x256" href="/favicon.png" />
+    <link rel="apple-touch-icon" href="/favicon.png" />
+    <meta name="facebook-domain-verification" content="bah4ze2xh3iduliiw7n4oyac5xfupg" />
+    <!-- Pixel Meta + Clarity coupés en local : les visites de développement ne polluent pas les statistiques pub. -->
+    <script>window.__dftLocal = /^(localhost|127\.0\.0\.1|\[::1\])$|\.localhost$/.test(location.hostname);</script>
+
+    <!-- Meta Pixel Code -->
+    <script>
+      if (!window.__dftLocal) {
+      !function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,document,'script','https://connect.facebook.net/en_US/fbevents.js');
+      fbq('init', '2166358790810988');
+      fbq('track', 'PageView');
+      }
+    </script>
+    <!-- End Meta Pixel Code -->
+
+    <!-- Microsoft Clarity (heatmaps + rejeux de session) — même projet que les autres LP, filtrer sur l'URL /ebook/10-chiffres.
+         Les ouvertures de FAQ y sont taguées (faq_ouverte) via src/lib/tracking.ts. -->
+    <script type="text/javascript">
+      if (!window.__dftLocal) (function(c,l,a,r,i,t,y){
+          c[a]=c[a]||function(){(c[a].q=c[a].q||[]).push(arguments)};
+          t=l.createElement(r);t.async=1;t.src="https://www.clarity.ms/tag/"+i;
+          y=l.getElementsByTagName(r)[0];y.parentNode.insertBefore(t,y);
+      })(window, document, "clarity", "script", "z1na59v72o");
+    </script>
+  </head>
+
+  <body>
+    <noscript><img height="1" width="1" style="display:none" src="https://www.facebook.com/tr?id=2166358790810988&ev=PageView&noscript=1"/></noscript>
+    <div id="root"></div>
+    <script type="module" src="/src/ebook.tsx"></script>
+  </body>
+</html>

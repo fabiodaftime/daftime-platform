@@ -6,7 +6,7 @@
 // classer un lead en une seconde.
 
 export type LeadStage = 'nouveau' | 'rdv_pris' | 'rdv_fait' | 'diagnostic' | 'proposition' | 'gagne' | 'perdu';
-export type LeadSource = 'rdv' | 'documents' | 'manuel';
+export type LeadSource = 'rdv' | 'documents' | 'manuel' | 'ebook';
 
 export type Lead = {
   id: string;
@@ -57,7 +57,7 @@ export const STAGES: { key: LeadStage; label: string; hint: string }[] = [
 export const CLOSED: LeadStage[] = ['gagne', 'perdu'];
 export const stageLabel = (s: string) => STAGES.find((x) => x.key === s)?.label ?? s;
 
-export const SOURCE_LABEL: Record<LeadSource, string> = { rdv: 'Rendez-vous', documents: 'Documents', manuel: 'Ajout manuel' };
+export const SOURCE_LABEL: Record<LeadSource, string> = { rdv: 'Rendez-vous', documents: 'Documents', manuel: 'Ajout manuel', ebook: 'E-book' };
 
 /** Landing ou offre d'origine. Clé inconnue → affichée telle quelle. */
 export const ORIGIN_LABEL: Record<string, string> = {
@@ -66,6 +66,8 @@ export const ORIGIN_LABEL: Record<string, string> = {
   ecommerce: 'E-commerce',
   'hong-kong': 'Hong Kong',
   portugal: 'Portugal',
+  'ebook-10-chiffres': 'E-book 10 chiffres',
+  'ebook-tresorerie': 'E-book trésorerie',
   autre: 'Autre',
 };
 export const originLabel = (o: string | null) => (o ? ORIGIN_LABEL[o] ?? o : 'Origine inconnue');
