@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chunks, feedbackGuidance, geminiParts, guessKind, matchByTitle, nameTokens, parseGeminiTitle, peopleInTitle, toSeconds, transcriptText } from "../calls";
+import { chunks, feedbackGuidance, geminiParts, guessKind, guestsInTitle, leadForSlot, matchByTitle, nameTokens, parseGeminiTitle, peopleInTitle, samePerson, toSeconds, transcriptText } from "../calls";
 
 const CLIENTS = [
   { id: "prime", name: "Digit - Prime Circle Group" },
@@ -32,6 +32,53 @@ describe("rattachement d'un call à son dossier", () => {
   });
   it("lit les personnes d'un intitulé cal.com", () => {
     expect(peopleInTitle("12-03 Intro Call - Daftime Hong Kong (20min) between Fabio VIEIRA and Mohand Touazi")).toEqual(["Fabio VIEIRA", "Mohand Touazi"]);
+  });
+});
+
+describe("rendez-vous à la même heure que le call", () => {
+  const TEAM = ["Fabio Vieira"];
+  const andre = { id: "andre", name: "André Martin" };
+
+  it("ne rattache pas le call d'une autre personne au seul rendez-vous du créneau", () => {
+    expect(leadForSlot("Intro Call - Daftime Portugal (20min) between Fabio VIEIRA and Loïs", [andre], TEAM)).toBeNull();
+    expect(leadForSlot("Intro Call - Daftime Group (Sabrina FILALI)", [{ id: "autre", name: "Karim Benali" }], TEAM)).toBeNull();
+    // Même sans connaître l'équipe : ni l'hôte ni l'invité ne sont ce prospect.
+    expect(leadForSlot("Intro Call - Daftime Portugal (20min) between Fabio VIEIRA and Loïs", [andre])).toBeNull();
+  });
+  it("rattache quand l'intitulé nomme bien le prospect du rendez-vous", () => {
+    const ayme = { id: "ayme", name: "Ayme" };
+    expect(leadForSlot("Intro Call - Daftime Advisory between Fabio VIEIRA and Ayme", [ayme], TEAM)).toBe(ayme);
+    expect(leadForSlot("Intro Call - Daftime Advisory between Fabio VIEIRA and Ayme", [andre, ayme], TEAM)).toBe(ayme);
+    const sabrina = { id: "sabrina", name: "Filali Sabrina" };
+    expect(leadForSlot("Intro Call - Daftime Group (Sabrina FILALI)", [sabrina], TEAM)).toBe(sabrina);
+  });
+  it("compare les noms avec souplesse : casse, accents, prénom seul ou nom complet, ordre", () => {
+    expect(samePerson("Loïs", "lois MARTIN")).toBe(true);
+    expect(samePerson("Sabrina FILALI", "Filali Sabrina")).toBe(true);
+    expect(samePerson("Niamke rose Miezan", "Niamke Miezan")).toBe(true);
+    expect(samePerson("Alika De lepine", "Alika Delépine")).toBe(true);
+    expect(samePerson("Adam D", "Adam Dubois")).toBe(true);
+    expect(samePerson("Sabrina FILALI", "Sabrina Martin")).toBe(false);
+    expect(samePerson("Loïs", "André")).toBe(false);
+    expect(samePerson("", "André")).toBe(false);
+  });
+  it("lit l'interlocuteur dans l'intitulé, sans le membre de l'équipe ni la durée", () => {
+    expect(guestsInTitle("Intro Call - Daftime Hong Kong (20min) between Fabio VIEIRA and Mohand Touazi", TEAM)).toEqual(["Mohand Touazi"]);
+    expect(guestsInTitle("Intro Call - Daftime Portugal (20min) between Fabio VIEIRA and Fabio", TEAM)).toEqual(["Fabio"]);
+    expect(guestsInTitle("Intro Call - Daftime Group (Axelle Alibert )")).toEqual(["Axelle Alibert"]);
+    expect(guestsInTitle("Daftime X M&C - Introduction meeting - Fabio (20min) (Nino Besson)", TEAM)).toEqual(["Nino Besson"]);
+    expect(guestsInTitle("Intro Call - Daftime Hong Kong (20min)")).toEqual([]);
+    expect(guestsInTitle("Dashboard Skalis Dubaï - Présentation mensuelle")).toEqual([]);
+  });
+  it("ne prend pas le membre de l'équipe pour le prospect", () => {
+    const fabio = { id: "test", name: "Fabio" };
+    expect(leadForSlot("Intro Call - Daftime Portugal (20min) between Fabio VIEIRA and Loïs", [fabio], TEAM)).toBeNull();
+  });
+  it("garde la règle d'avant quand l'intitulé ne nomme personne", () => {
+    expect(leadForSlot("Intro Call - Daftime Hong Kong (20min)", [andre])).toBe(andre);
+    expect(leadForSlot("Point André Martin", [andre, { id: "lois", name: "Loïs Durand" }])).toBe(andre);
+    expect(leadForSlot("Intro Call - Daftime Hong Kong (20min)", [andre, { id: "lois", name: "Loïs Durand" }])).toBeNull();
+    expect(leadForSlot("Intro Call - Daftime Hong Kong (20min)", [])).toBeNull();
   });
 });
 
