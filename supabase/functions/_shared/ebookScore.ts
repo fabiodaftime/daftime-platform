@@ -103,16 +103,22 @@ export function scoreLead(a: Answers): { score: number; grade: Grade; detail: Re
 export const revenueLabel = (country: Country, r: Revenue) =>
   r === 'nsp' ? REVENUE_NSP_LABEL : REVENUE_BANDS[COUNTRIES[country].currency][r];
 
-/** Numéro au format international sans « + » (pour wa.me), ou '' si trop court. */
+/** Numéro au format international sans « + » (pour wa.me), ou '' s'il n'est pas plausible.
+ *  Le numéro est obligatoire pour télécharger : cette règle sert au formulaire et à l'edge function.
+ *  Plausible = 8 à 15 chiffres, au moins 7 après l'indicatif du pays, pas un seul chiffre répété. */
 export function intlDigits(phone: string, country: Country): string {
   const raw = phone.trim();
   let d = raw.replace(/\D/g, '');
   if (!d) return '';
-  if (raw.startsWith('+')) return d.length >= 8 ? d : '';
-  if (d.startsWith('00')) d = d.slice(2);
-  else {
-    const dial = COUNTRIES[country].dial;
-    if (dial && !d.startsWith(dial)) d = dial + d.replace(/^0+/, '');
+  const dial = COUNTRIES[country].dial;
+  if (!raw.startsWith('+')) {
+    if (d.startsWith('00')) d = d.slice(2);
+    else if (dial && !d.startsWith(dial)) d = dial + d.replace(/^0+/, '');
   }
-  return d.length >= 8 ? d : '';
+  // « +33 (0)6… » ou « +971 050… » : le zéro après l'indicatif ne se compose pas depuis l'étranger.
+  if (dial && d.startsWith(dial + '0')) d = dial + d.slice(dial.length).replace(/^0+/, '');
+  if (d.length < 8 || d.length > 15) return '';
+  const national = dial && d.startsWith(dial) ? d.slice(dial.length) : d;
+  if (national.length < 7 || /^(\d)\1+$/.test(national)) return '';
+  return d;
 }
