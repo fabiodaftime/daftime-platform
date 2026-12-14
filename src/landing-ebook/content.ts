@@ -206,10 +206,10 @@ export const FORM = {
   recontactTitle: 'Veux-tu qu’un expert Daftime regarde tes chiffres avec toi ?',
   recontactHint: '30 minutes offertes, en visio, en français. Tu repars avec tes priorités.',
   phone: 'Ton WhatsApp (ou téléphone)',
-  phoneHint: 'Uniquement pour caler l’échange avec toi.',
+  phoneHint: 'Pour qu’un expert Daftime puisse te joindre au sujet de l’e-book.',
   submit: 'Télécharger l’e-book',
   back: 'Retour',
-  consent: 'En téléchargeant, tu acceptes de recevoir l’e-book et nos conseils par e-mail. Tes réponses restent chez Daftime, voir notre politique de',
+  consent: 'En téléchargeant, tu acceptes de recevoir l’e-book et nos conseils par e-mail, et qu’un expert Daftime te contacte sur WhatsApp ou par téléphone. Tes réponses restent chez Daftime, voir notre politique de',
   roles: [
     { key: 'proprietaire', label: 'Propriétaire ou associé' },
     { key: 'gerant', label: 'Gérant ou directeur' },
@@ -238,7 +238,7 @@ export const FORM = {
     email: 'Cet e-mail ne semble pas valide.',
     country: 'Choisis le pays de ton restaurant.',
     answers: 'Réponds aux questions, ça prend 10 secondes.',
-    phone: 'Indique ton numéro pour qu’on puisse te rappeler.',
+    phone: 'Indique ton numéro WhatsApp ou téléphone, avec l’indicatif du pays.',
     generic: 'Le téléchargement n’a pas abouti. Réessaie dans une minute.',
   },
 } as const;

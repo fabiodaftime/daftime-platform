@@ -4,8 +4,9 @@
 //   - un champ piège pour les robots et une limite d'envois par connexion (IP hachée) et par jour ;
 //   - aucune donnée renvoyée au navigateur, sauf le lien du PDF (public de toute façon).
 //
-// Body { ebook, first_name, email, country, company?, role, sites, revenue, recontact, phone?, market?, utm?,
+// Body { ebook, first_name, email, phone, country, company?, role, sites, revenue, recontact, market?, utm?,
 //        website? (piège) }
+//   Le numéro (WhatsApp ou téléphone) est obligatoire pour tout le monde, y compris « Non merci, juste l'e-book ».
 //   → { ok, download_url, file_name }
 //
 // Pour chaque téléchargement :
@@ -168,7 +169,7 @@ Deno.serve(async (req) => {
       return json({ error: "Réponds aux questions du formulaire, ça prend 10 secondes." }, 400);
     }
     const digits = intlDigits(phone, country);
-    if (recontact !== "non" && !digits) return json({ error: "Indique ton numéro (WhatsApp de préférence) pour qu’on puisse te rappeler." }, 400);
+    if (!digits) return json({ error: "Indique ton numéro WhatsApp ou téléphone, avec l’indicatif du pays." }, 400);
 
     const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
       auth: { autoRefreshToken: false, persistSession: false },

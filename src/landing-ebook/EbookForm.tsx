@@ -1,6 +1,6 @@
 // Formulaire de téléchargement en deux temps (le second ne demande que des clics) :
-//   1. prénom, e-mail, pays du restaurant ;
-//   2. rôle, établissements, CA mensuel (dans la devise du pays), souhait d'être rappelé (+ WhatsApp si oui).
+//   1. prénom, e-mail, pays du restaurant, WhatsApp ou téléphone (obligatoire pour tout le monde) ;
+//   2. rôle, établissements, CA mensuel (dans la devise du pays), souhait d'être rappelé.
 // Un seul envoi, à la fin, vers l'edge function ebook-intake : elle note le lead et prévient l'équipe.
 // Conversion Meta « Lead » au téléchargement réussi (c'est l'événement à optimiser pour cette campagne).
 import { useEffect, useRef, useState } from 'react';
@@ -10,6 +10,8 @@ import { COUNTRIES, INTAKE_URL, LINKS, PDF, countryOf, utmOf, type Country, type
 import { EBOOKS, FORM, SUCCESS } from './content';
 import { CalEmbed } from './CalEmbed';
 import { BTN_CONTOUR, BTN_PRINCIPAL, BoutonLibelle } from './ui';
+// Même règle que l'edge function : un numéro refusé ici le serait aussi par le serveur.
+import { intlDigits } from '../../supabase/functions/_shared/ebookScore';
 
 type Answers = {
   firstName: string; email: string; country: Country | '';
@@ -24,7 +26,7 @@ async function send(ebook: EbookKey, a: Answers, market: Market | null): Promise
     body: JSON.stringify({
       ebook, first_name: a.firstName.trim(), email: a.email.trim(), country: a.country, company: a.company.trim(),
       role: a.role, sites: a.sites, revenue: a.revenue, recontact: a.recontact,
-      phone: a.recontact === 'non' ? '' : a.phone.trim(), market, utm: utmOf(), website: a.website,
+      phone: a.phone.trim(), market, utm: utmOf(), website: a.website,
     }),
   });
   const data = (await res.json().catch(() => ({}))) as Reply;
@@ -100,6 +102,7 @@ function EbookFormSteps({ ebook, market, onDone, top }: { ebook: EbookKey; marke
     if (a.firstName.trim().length < 2) return setError(FORM.errors.firstName);
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(a.email.trim())) return setError(FORM.errors.email);
     if (!a.country) return setError(FORM.errors.country);
+    if (!intlDigits(a.phone, a.country)) return setError(FORM.errors.phone);
     setError(null);
     setStep(2);
     track('ebook_step1', { ebook, country: a.country });
@@ -110,7 +113,7 @@ function EbookFormSteps({ ebook, market, onDone, top }: { ebook: EbookKey; marke
     e.preventDefault();
     if (sending) return;
     if (!a.role || !a.sites || !a.revenue || !a.recontact) return setError(FORM.errors.answers);
-    if (a.recontact !== 'non' && a.phone.replace(/\D/g, '').length < 7) return setError(FORM.errors.phone);
+    if (!a.country || !intlDigits(a.phone, a.country)) { setStep(1); return setError(FORM.errors.phone); }
     setError(null);
     setSending(true);
     try {
@@ -238,13 +241,6 @@ function EbookFormSteps({ ebook, market, onDone, top }: { ebook: EbookKey; marke
             <span className="block text-[14.5px] font-medium text-[#030E15]">{FORM.recontactTitle}</span>
             <span className="mt-0.5 block text-[13px] text-[#030E15]/70">{FORM.recontactHint}</span>
             <Chips name={FORM.recontactTitle} value={a.recontact} options={FORM.recontact} onChange={set('recontact')} cols={3} />
-            {a.recontact && a.recontact !== 'non' && (
-              <label className={`${label} mt-3`}>
-                {FORM.phone}
-                <input className={field} type="tel" inputMode="tel" value={a.phone} onChange={(e) => set('phone')(e.target.value)} autoComplete="tel" maxLength={40} disabled={sending} />
-                <span className="mt-1 block text-[12.5px] font-normal text-[#030E15]/65">{FORM.phoneHint}</span>
-              </label>
-            )}
           </div>
         </div>
 
@@ -284,6 +280,11 @@ function EbookFormSteps({ ebook, market, onDone, top }: { ebook: EbookKey; marke
         <span className={label}>{FORM.country}</span>
         <Chips name={FORM.country} value={a.country} options={COUNTRIES.map((c) => ({ key: c.key, label: c.label }))} onChange={set('country')} cols={5} />
       </div>
+      <label className={`${label} mt-4`}>
+        {FORM.phone}
+        <input className={field} type="tel" inputMode="tel" value={a.phone} onChange={(e) => set('phone')(e.target.value)} autoComplete="tel" maxLength={40} placeholder="Indicatif + numéro" required />
+        <span className="mt-1 block text-[12.5px] font-normal text-[#030E15]/65">{FORM.phoneHint}</span>
+      </label>
       {/* Champ piège pour les robots : hors écran, hors tabulation, ignoré des lecteurs d'écran. */}
       <div aria-hidden className="absolute -left-[9999px] h-0 w-0 overflow-hidden">
         <label>Site web<input tabIndex={-1} autoComplete="off" value={a.website} onChange={(e) => set('website')(e.target.value)} /></label>

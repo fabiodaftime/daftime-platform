@@ -46,6 +46,25 @@ describe('grille de notation des leads e-books', () => {
     expect(intlDigits('9123 4567', 'hk')).toBe('85291234567');
     expect(intlDigits('12', 'pt')).toBe('');
   });
+
+  it('retire le zéro après l’indicatif', () => {
+    expect(intlDigits('+971 050 123 4567', 'ae')).toBe('971501234567');
+    expect(intlDigits('+33 (0)6 12 34 56 78', 'fr')).toBe('33612345678');
+  });
+
+  it('refuse un numéro vide, réduit à l’indicatif, trop court, trop long ou fait d’un seul chiffre', () => {
+    expect(intlDigits('', 'ae')).toBe('');
+    expect(intlDigits('+971 ', 'ae')).toBe('');
+    expect(intlDigits('+351 91234', 'pt')).toBe('');
+    expect(intlDigits('+852 1111 1111', 'hk')).toBe('');
+    expect(intlDigits('+971 0000000', 'ae')).toBe('');
+    expect(intlDigits('+971 50 123 4567 8901 2345', 'ae')).toBe('');
+  });
+
+  it('accepte un numéro d’un autre pays que celui du restaurant', () => {
+    expect(intlDigits('+33 6 12 34 56 78', 'pt')).toBe('33612345678');
+    expect(intlDigits('+44 7911 123456', 'autre')).toBe('447911123456');
+  });
 });
 
 describe('actionOf', () => {
