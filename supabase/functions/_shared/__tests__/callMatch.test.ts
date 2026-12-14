@@ -77,6 +77,17 @@ describe("matchCall : rendez-vous à la même heure", () => {
     expect(await matchCall(base([leads[1]]), call("Intro Call - Daftime Portugal (20min)"))).toMatchObject({ lead_id: null, match_by: null });
   });
 
+  it("ne rattache pas au prospect qui a annulé son rendez-vous", async () => {
+    const annule = lead("andre", "André Martin", "2026-12-11T17:30:00.000Z", { booking_status: "cancelled" });
+    expect(await matchCall(base([annule]), call("Intro Call - Daftime Portugal (20min)"))).toMatchObject({ lead_id: null, match_by: null });
+    // Un autre rendez-vous, maintenu, dans le même créneau : c'est lui.
+    const maintenu = lead("lois", "Loïs Durand", "2026-12-11T17:00:00.000Z", { booking_status: "active" });
+    expect(await matchCall(base([annule, maintenu]), call("Intro Call - Daftime Portugal (20min)"))).toMatchObject({ lead_id: "lois", match_by: "rdv" });
+    // Nommé en toutes lettres dans l'intitulé, le prospect reste reconnu par son nom (et non plus par l'horaire).
+    expect(await matchCall(base([annule]), call("Intro Call - Daftime Portugal (20min) between Fabio VIEIRA and André Martin")))
+      .toMatchObject({ lead_id: "andre", match_by: "lead" });
+  });
+
   it("suit le dossier du prospect reconnu", async () => {
     const leads = [lead("ayme", "Ayme Durand", "2026-12-11T17:30:00.000Z", { client_id: "dossier-ayme" })];
     expect(await matchCall(base(leads), call("Intro Call - Daftime Advisory between Fabio VIEIRA and Ayme")))

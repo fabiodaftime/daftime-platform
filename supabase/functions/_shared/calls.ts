@@ -90,8 +90,11 @@ export function guestsInTitle(title: string, team: string[] = []): string[] {
  *  L'horaire seul ne prouve rien : les calls se suivent dans l'agenda, et celui d'un autre démarre dans le créneau d'un
  *  prospect qui n'est pas venu. Quand l'intitulé nomme l'interlocuteur, l'horaire ne rattache donc que ce prospect-là ;
  *  s'il nomme quelqu'un d'autre, rien n'est rattaché (le call reste « à classer »).
- *  Quand l'intitulé ne nomme personne : le seul rendez-vous du créneau, ou celui dont le nom est dans l'intitulé. */
-export function leadForSlot<T extends { name?: unknown }>(title: string, rows: T[], team: string[] = []): T | null {
+ *  Quand l'intitulé ne nomme personne : le seul rendez-vous du créneau, ou celui dont le nom est dans l'intitulé.
+ *  Un rendez-vous annulé ne compte pas : l'annulation garde l'heure sur le lead (`booking_status = "cancelled"`), mais
+ *  le call qui démarre à cette heure-là est celui de quelqu'un d'autre. */
+export function leadForSlot<T extends { name?: unknown; booking_status?: unknown }>(title: string, slot: T[], team: string[] = []): T | null {
+  const rows = slot.filter((r) => r.booking_status !== "cancelled");
   if (!rows.length) return null;
   const guests = guestsInTitle(title, team);
   if (guests.length) {
