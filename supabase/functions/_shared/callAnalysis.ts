@@ -62,15 +62,16 @@ export async function matchCall(admin: SupabaseClient, call: { title?: string | 
     if (ids.size > 1 && !lead?.client_id) return { client_id: null, lead_id: lead ? String(lead.id) : null, match_by: lead ? by : null, candidates: [...ids].slice(0, 5) };
   }
 
-  // 1. Rendez-vous cal.com qui commence à moins de 45 minutes du début de l'enregistrement.
+  // 1. Rendez-vous cal.com, non annulé, qui commence à moins de 45 minutes du début de l'enregistrement.
   if (!lead && call.started_at) {
     const t = new Date(call.started_at).getTime();
     if (isFinite(t)) {
-      const { data } = await admin.from("leads").select("id, name, client_id, booking_start")
-        .gte("booking_start", new Date(t - 45 * 60_000).toISOString()).lte("booking_start", new Date(t + 45 * 60_000).toISOString()).limit(5);
+      const { data } = await admin.from("leads").select("id, name, client_id, booking_start, booking_status")
+        .gte("booking_start", new Date(t - 45 * 60_000).toISOString()).lte("booking_start", new Date(t + 45 * 60_000).toISOString()).limit(20);
       const rows = (data ?? []) as Row[];
       // L'horaire seul ne suffit pas : si l'intitulé nomme l'interlocuteur, il faut que ce soit ce prospect-là
-      // (leadForSlot). Plusieurs rendez-vous dans le créneau : celui que l'intitulé nomme, sinon aucun.
+      // (leadForSlot). Plusieurs rendez-vous dans le créneau : celui que l'intitulé nomme, sinon aucun. Les rendez-vous
+      // annulés sont écartés là aussi : la limite est large pour qu'ils ne prennent pas la place des autres.
       lead = rows.length ? leadForSlot(title, rows, await hostNames(admin, call.recorded_by)) : null;
       if (lead) by = "rdv";
     }

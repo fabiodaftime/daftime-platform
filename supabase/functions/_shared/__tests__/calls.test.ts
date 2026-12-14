@@ -80,6 +80,15 @@ describe("rendez-vous à la même heure que le call", () => {
     expect(leadForSlot("Intro Call - Daftime Hong Kong (20min)", [andre, { id: "lois", name: "Loïs Durand" }])).toBeNull();
     expect(leadForSlot("Intro Call - Daftime Hong Kong (20min)", [])).toBeNull();
   });
+  it("ne compte pas un rendez-vous annulé", () => {
+    const annule = { id: "andre", name: "André Martin", booking_status: "cancelled" };
+    const lois = { id: "lois", name: "Loïs Durand", booking_status: "active" };
+    expect(leadForSlot("Intro Call - Daftime Hong Kong (20min)", [annule])).toBeNull();
+    expect(leadForSlot("Intro Call - Daftime Hong Kong (20min)", [annule, lois])).toBe(lois);
+    expect(leadForSlot("Intro Call - Daftime Portugal (20min) between Fabio VIEIRA and André Martin", [annule], TEAM)).toBeNull();
+    // Un statut absent (lead saisi à la main) n'est pas une annulation.
+    expect(leadForSlot("Intro Call - Daftime Hong Kong (20min)", [{ id: "andre", name: "André Martin", booking_status: null }])).not.toBeNull();
+  });
 });
 
 describe("type de call", () => {
