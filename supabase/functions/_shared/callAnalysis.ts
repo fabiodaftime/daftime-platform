@@ -14,15 +14,25 @@ import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.45.0
 import { callAnthropicTool, MODELS } from "./anthropic.ts";
 import { updateContextFromText } from "./contextDoc.ts";
 import { baselineFor, baselineText, cleanSuggestions, DOC_SUGGEST_SYSTEM, DOC_SUGGEST_TOOL, wantsDocSuggestions, type RawSuggestion } from "./docSuggestions.ts";
-import { chunks, FEEDBACK_CATEGORIES, guessKind, matchByTitle, nameTokens, norm, peopleInTitle, toSeconds, type CallKind } from "./calls.ts";
+import { chunks, FEEDBACK_CATEGORIES, guessKind, leadForSlot, matchByTitle, nameTokens, peopleInTitle, toSeconds, type CallKind } from "./calls.ts";
 
 type Row = Record<string, unknown>;
 
 // ───────────────────────────────────────────────────────────── rattachement ──
 
+/** Le nom du membre de l'équipe qui a fait le call, tel qu'il peut figurer dans l'intitulé (« … between Fabio VIEIRA
+ *  and … ») : il n'est pas l'interlocuteur. À défaut de nom sur son profil, le début de son adresse. */
+async function hostNames(admin: SupabaseClient, userId?: string | null): Promise<string[]> {
+  if (!userId) return [];
+  const { data } = await admin.from("profiles").select("full_name, email").eq("id", userId).maybeSingle();
+  const p = (data ?? {}) as Row;
+  const name = [p.full_name, p.email].find((s) => typeof s === "string" && s.trim()) as string | undefined;
+  return name ? [name.split("@")[0]] : [];
+}
+
 /** Trouve le dossier (ou à défaut le lead) d'un call : e-mail d'un invité (compte client, invitation, prospect),
- *  rendez-vous cal.com à la même heure, prospect nommé dans l'intitulé, puis nom du dossier dans le titre.
- *  Rien de sûr : le call reste « à classer ». */
+ *  rendez-vous cal.com à la même heure (si l'intitulé ne nomme pas quelqu'un d'autre), prospect nommé dans l'intitulé,
+ *  puis nom du dossier dans le titre. Rien de sûr : le call reste « à classer ». */
 export async function matchCall(admin: SupabaseClient, call: { title?: string | null; started_at?: string | null; recorded_by?: string | null; emails?: string[] }):
   Promise<{ client_id: string | null; lead_id: string | null; match_by: string | null; candidates: string[] }> {
   const title = call.title ?? "";
@@ -59,9 +69,9 @@ export async function matchCall(admin: SupabaseClient, call: { title?: string | 
       const { data } = await admin.from("leads").select("id, name, client_id, booking_start")
         .gte("booking_start", new Date(t - 45 * 60_000).toISOString()).lte("booking_start", new Date(t + 45 * 60_000).toISOString()).limit(5);
       const rows = (data ?? []) as Row[];
-      // Plusieurs rendez-vous dans le créneau : celui dont le nom est dans l'intitulé, sinon aucun.
-      const named = rows.filter((r) => typeof r.name === "string" && nameTokens(r.name).some((w) => norm(title).split(" ").includes(w)));
-      lead = rows.length === 1 ? rows[0] : named.length === 1 ? named[0] : null;
+      // L'horaire seul ne suffit pas : si l'intitulé nomme l'interlocuteur, il faut que ce soit ce prospect-là
+      // (leadForSlot). Plusieurs rendez-vous dans le créneau : celui que l'intitulé nomme, sinon aucun.
+      lead = rows.length ? leadForSlot(title, rows, await hostNames(admin, call.recorded_by)) : null;
       if (lead) by = "rdv";
     }
   }

@@ -2,6 +2,7 @@
 //   - lire une transcription quelle que soit sa forme (texte, liste de répliques Plaud / Zapier) ;
 //   - reconnaître le dossier d'un call d'après son titre (« 12-03 Flo Prime Circle ») ou le nom du prospect cal.com
 //     (« Intro Call - Daftime Hong Kong (20min) between Fabio VIEIRA and Mohand Touazi ») ;
+//   - ne rattacher un call au rendez-vous de la même heure que si l'intitulé ne nomme pas quelqu'un d'autre ;
 //   - deviner le type de call ;
 //   - écrire les retours du client actifs comme consignes pour la génération du rapport.
 
@@ -52,6 +53,54 @@ export function matchByTitle(title: string, rows: NamedRow[]): { id: string | nu
 export function peopleInTitle(title: string): string[] {
   const m = title.match(/\b(?:between|entre)\s+(.+?)\s+(?:and|et)\s+(.+?)\s*$/i);
   return m ? [m[1].trim(), m[2].trim()] : [];
+}
+
+// Les mots d'un nom de personne. Pas de liste de mots génériques ici (« Hong », « Kong » ou « Paris » sont aussi des
+// noms de personnes) ; une initiale seule (« Adam D ») ne compte pas.
+const personWords = (name: string) => [...new Set(norm(name).split(" ").filter((w) => w.length >= 2))];
+
+/** Deux écritures du même nom : casse, accents et ordre prénom / nom indifférents (« Fabio VIEIRA », « Vieira Fabio »),
+ *  prénom seul d'un côté et nom complet de l'autre (« Loïs », « Lois Martin »), espaces en plus ou en moins
+ *  (« De Lépine », « Delepine »). Tous les mots de l'écriture la plus courte doivent se retrouver dans l'autre. */
+export function samePerson(a: string, b: string): boolean {
+  const wa = personWords(a), wb = personWords(b);
+  if (!wa.length || !wb.length) return false;
+  if (norm(a).replace(/ /g, "") === norm(b).replace(/ /g, "")) return true;
+  const [short, long] = wa.length <= wb.length ? [wa, wb] : [wb, wa];
+  return short.every((w) => long.includes(w));
+}
+
+/** Les interlocuteurs que l'intitulé nomme : la personne de « … between Fabio VIEIRA and Mohand Touazi » (cal.com) ou
+ *  le nom entre parenthèses qui termine l'intitulé, « Intro Call - Daftime Group (Sabrina FILALI) » (prise de
+ *  rendez-vous de Google Agenda). Une durée, « (20min) », n'est pas un nom. `team` : les noms du membre de l'équipe qui
+ *  a fait le call, pour ne pas le prendre pour l'interlocuteur. Vide quand l'intitulé ne nomme personne. */
+export function guestsInTitle(title: string, team: string[] = []): string[] {
+  let named = peopleInTitle(title);
+  if (!named.length) {
+    const inside = title.match(/\(([^()]*)\)\s*$/)?.[1].replace(/\s+/g, " ").trim() ?? "";
+    if (inside && !/\d/.test(inside)) named = [inside];
+  }
+  named = named.filter((p) => personWords(p).length > 0);
+  // Un seul hôte par call : « between Fabio VIEIRA and Fabio » garde le second.
+  const host = named.findIndex((p) => team.some((t) => samePerson(p, t)));
+  return named.filter((_, i) => i !== host);
+}
+
+/** Parmi les prospects qui ont un rendez-vous à l'heure du call (`rows`), celui du call, ou aucun.
+ *  L'horaire seul ne prouve rien : les calls se suivent dans l'agenda, et celui d'un autre démarre dans le créneau d'un
+ *  prospect qui n'est pas venu. Quand l'intitulé nomme l'interlocuteur, l'horaire ne rattache donc que ce prospect-là ;
+ *  s'il nomme quelqu'un d'autre, rien n'est rattaché (le call reste « à classer »).
+ *  Quand l'intitulé ne nomme personne : le seul rendez-vous du créneau, ou celui dont le nom est dans l'intitulé. */
+export function leadForSlot<T extends { name?: unknown }>(title: string, rows: T[], team: string[] = []): T | null {
+  if (!rows.length) return null;
+  const guests = guestsInTitle(title, team);
+  if (guests.length) {
+    const same = rows.filter((r) => typeof r.name === "string" && guests.some((g) => samePerson(g, r.name as string)));
+    return same.length === 1 ? same[0] : null;
+  }
+  const words = norm(title).split(" ");
+  const named = rows.filter((r) => typeof r.name === "string" && nameTokens(r.name).some((w) => words.includes(w)));
+  return rows.length === 1 ? rows[0] : named.length === 1 ? named[0] : null;
 }
 
 /** Type de call deviné : un intitulé de découverte, ou le tout premier call d'un dossier, est un onboarding ; un call
