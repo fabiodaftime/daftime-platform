@@ -3,6 +3,7 @@
 //
 //    /restauration        une seule page pour les quatre pubs ; `?a=1..4`
 //                         change uniquement le titre du hero (voir content.ts).
+//    /restauration-en     la même page en anglais, pour les flyers imprimés (voir locale.ts).
 //
 //  Deux actions, comme dans les vidéos :
 //    1. prendre rendez-vous (cal.com, RDV découverte 30 min, pixel inchangé) ;
@@ -12,17 +13,27 @@
 //      Les textes sont dans content.ts ; les composants ne contiennent aucune valeur.
 // ═══════════════════════════════════════════════════════════════════════════
 import { BOOKINGS } from '@/lib/config';
+import { LANG } from './locale';
+
+const EN = LANG === 'en';
 
 /** Adresse publique (canonical / Open Graph). */
 export const SITE_URL = 'https://www.daftime-advisory-platform.com';
-export const PAGE_PATH = '/restauration';
-/** Clé de tracking : préfixe des sources Lead / Schedule / faq_open. */
-export const PAGE_KEY = 'restauration';
+export const PAGE_PATH = EN ? '/restauration-en' : '/restauration';
+/**
+ * Clé de la page : préfixe des sources Lead / Schedule / faq_open, `page` de l'envoi de documents et
+ * `metadata[origin]` du rendez-vous. La version anglaise a SA clé : ses leads se distinguent dans le suivi
+ * commercial (« Restauration (EN) »), et les mails automatiques rédigés en français pour l'origine
+ * `restauration` ne lui sont pas adressés.
+ */
+export const PAGE_KEY = EN ? 'restauration-en' : 'restauration';
 
 // ───────────────────────────────────────────────────────────────── Cal.com ──
 /**
  * Même event que les landings dashboard : « Rendez-vous découverte Daftime
  * Advisory (30 min) ». Rien à créer côté cal.com.
+ * La version anglaise prend le même event (son intitulé et sa description s'affichent donc en français dans
+ * le calendrier) : le jour où un event en anglais existe, le brancher ici pour `EN`.
  */
 export type Cal = { url: string; fullUrl: string };
 export const CAL: Cal = { url: BOOKINGS.default.url, fullUrl: BOOKINGS.default.fullUrl };
@@ -104,7 +115,11 @@ export const UPLOAD = {
   extensions: ['pdf', 'xls', 'xlsx', 'xlsm', 'csv', 'txt', 'doc', 'docx', 'jpg', 'jpeg', 'png', 'heic', 'webp'],
 } as const;
 
-/** Types d'établissement proposés dans le formulaire. */
+/**
+ * Types d'établissement proposés dans le formulaire. Ce sont les VALEURS enregistrées, les mêmes dans les
+ * deux langues (l'équipe lit du français, et le secteur du dossier essai s'en déduit) ; la version anglaise
+ * n'en traduit que le libellé affiché (KIND_LABELS, content.en.ts).
+ */
 export const KINDS = [
   'Restaurant',
   'Café / coffee shop',
@@ -125,17 +140,17 @@ export const FLAGS = {
 /** Éditeur de la page et responsable du traitement — identique à /mentions-legales. */
 export const LEGAL = {
   name: 'Daftime Advisory - FZCO',
-  qualifier: 'Licence n° 80085',
+  qualifier: EN ? 'Licence No. 80085' : 'Licence n° 80085',
   address: 'Jumeirah Terrace Building, Office 411, 4th Floor, Dubai',
-  country: 'Émirats arabes unis',
+  country: EN ? 'United Arab Emirates' : 'Émirats arabes unis',
   email: 'fabio@daftime.ae',
 } as const;
 
 /** Hébergeur — mention obligatoire. */
-export const HOST = 'Vercel Inc., 340 S Lemon Ave #4133, Walnut, CA 91789, États-Unis';
+export const HOST = `Vercel Inc., 340 S Lemon Ave #4133, Walnut, CA 91789, ${EN ? 'United States' : 'États-Unis'}`;
 
 export const LINKS = {
   mainSite: 'https://www.daftime.ae',
-  /** Politique de confidentialité de l'application (route /confidentialite de la plateforme). */
+  /** Politique de confidentialité de l'application (route /confidentialite de la plateforme, en français seulement). */
   privacy: '/confidentialite',
 } as const;

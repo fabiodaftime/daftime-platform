@@ -41,6 +41,10 @@
       "destination": "/restauration/index.html"
     },
     {
+      "source": "/restauration-en",
+      "destination": "/restauration-en/index.html"
+    },
+    {
       "source": "/consultation-ecommerce",
       "destination": "/consultation-ecommerce/index.html"
     },
@@ -57,7 +61,7 @@
       "destination": "/ebook/tresorerie/index.html"
     },
     {
-      "source": "/((?!assets/|dashboards/|portugal/|hong-kong/|consultation-ecommerce/|restauration/|ebook/|ebooks/|.*\\..*).*)",
+      "source": "/((?!assets/|dashboards/|portugal/|hong-kong/|consultation-ecommerce/|restauration/|restauration-en/|ebook/|ebooks/|.*\\..*).*)",
       "destination": "/index.html"
     }
   ]

@@ -1,12 +1,12 @@
 #!/bin/zsh
 # Rend les images de partage (1200 × 630) dans public/ depuis og.html : ./scripts/og/render.sh [ecommerce portugal …]
-# Sans argument : les cinq. Il faut Google Chrome et un accès à Google Fonts (les trois polices sont vérifiées).
+# Sans argument : les six. Il faut Google Chrome et un accès à Google Fonts (les trois polices sont vérifiées).
 cd "${0:A:h}"
 CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 OPTS=(--headless=new --disable-gpu --hide-scrollbars --force-device-scale-factor=1 --allow-file-access-from-files --virtual-time-budget=5000)
 typeset -A FILES
-FILES=(ecommerce og-ecommerce.png consultation og-consultation.png portugal og-portugal.png hong-kong og-hong-kong.jpg restauration og-restauration.jpg)
-list=("$@"); (( ${#list} )) || list=(ecommerce consultation portugal hong-kong restauration)
+FILES=(ecommerce og-ecommerce.png consultation og-consultation.png portugal og-portugal.png hong-kong og-hong-kong.jpg restauration og-restauration.jpg restauration-en og-restauration-en.jpg)
+list=("$@"); (( ${#list} )) || list=(ecommerce consultation portugal hong-kong restauration restauration-en)
 tmp=$(mktemp -d)
 for k in $list; do
   f=${FILES[$k]}

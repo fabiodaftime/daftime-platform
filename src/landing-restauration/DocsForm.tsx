@@ -13,7 +13,8 @@ import { Check, FileText, Loader2, Paperclip, X } from 'lucide-react';
 import { BoutonCharte, boutonCharte } from '@/components/brand/charte';
 import { trackSubmitApplication } from '@/lib/tracking';
 import { AD_VARIANTS, INTAKE_URL, KINDS, LEGAL, LINKS, PAGE_KEY, UPLOAD } from './config';
-import { DOCS } from './content';
+import { DOCS, KIND_LABELS, UI } from './content';
+import { LANG } from './locale';
 
 type Fields = { name: string; establishment: string; kind: string; city: string; email: string; whatsapp: string; message: string; website: string };
 const EMPTY: Fields = { name: '', establishment: '', kind: KINDS[0], city: '', email: '', whatsapp: '', message: '', website: '' };
@@ -21,7 +22,8 @@ type Phase = 'idle' | 'sending' | 'done';
 
 const MB = 1024 * 1024;
 const extOf = (name: string) => (name.includes('.') ? name.split('.').pop()!.toLowerCase() : '');
-const prettySize = (bytes: number) => (bytes >= MB ? `${(bytes / MB).toFixed(1).replace('.', ',')} Mo` : `${Math.max(1, Math.round(bytes / 1024))} Ko`);
+const prettySize = (bytes: number) =>
+  bytes >= MB ? `${(bytes / MB).toFixed(1).replace('.', UI.form.decimal)} ${UI.form.mb}` : `${Math.max(1, Math.round(bytes / 1024))} ${UI.form.kb}`;
 
 /** Paramètres d'attribution de l'URL (variante de pub, UTM) : joints à la demande, jamais affichés. */
 function attribution() {
@@ -114,7 +116,8 @@ export function DocsForm() {
         files: files.map((x) => ({ name: x.name, size: x.size, type: x.type })),
       });
       if (!start.ok || !start.data?.ok) {
-        setError(start.status === 429 ? DOCS.errors.rate : start.data?.error || DOCS.errors.generic);
+        // Les messages de la fonction sont rédigés en français : la version anglaise affiche le sien.
+        setError(start.status === 429 ? DOCS.errors.rate : (LANG === 'fr' && start.data?.error) || DOCS.errors.generic);
         setPhase('idle');
         return;
       }
@@ -165,7 +168,7 @@ export function DocsForm() {
         <label className={labelClass}>
           {DOCS.fields.kind}
           <select className={inputClass} value={f.kind} onChange={set('kind')} disabled={sending}>
-            {KINDS.map((k) => <option key={k} value={k}>{k}</option>)}
+            {KINDS.map((k) => <option key={k} value={k}>{KIND_LABELS[k] ?? k}</option>)}
           </select>
         </label>
         <label className={labelClass}>
@@ -190,7 +193,7 @@ export function DocsForm() {
 
       {/* Champ piège pour les robots : hors écran, hors tabulation, ignoré des lecteurs d'écran. */}
       <div aria-hidden className="absolute -left-[9999px] h-0 w-0 overflow-hidden">
-        <label>Site web<input tabIndex={-1} autoComplete="off" value={f.website} onChange={set('website')} /></label>
+        <label>{UI.form.honeypot}<input tabIndex={-1} autoComplete="off" value={f.website} onChange={set('website')} /></label>
       </div>
 
       {/* ───────────────────────────────────────────────────── Fichiers ── */}
@@ -229,15 +232,15 @@ export function DocsForm() {
                     <span className="min-w-0 flex-1 truncate text-[15px]">{file.name}</span>
                     <span className="flex-shrink-0 text-[13px] tabular-nums text-muted-foreground">{prettySize(file.size)}</span>
                     {sending ? (
-                      p === 1 ? <Check className="h-5 w-5 flex-shrink-0 text-good" aria-label="Envoyé" />
-                        : p === -1 ? <X className="h-5 w-5 flex-shrink-0 text-bad" aria-label="Échec" />
+                      p === 1 ? <Check className="h-5 w-5 flex-shrink-0 text-good" aria-label={UI.form.sent} />
+                        : p === -1 ? <X className="h-5 w-5 flex-shrink-0 text-bad" aria-label={UI.form.failed} />
                         : <Loader2 className="h-5 w-5 flex-shrink-0 animate-spin text-muted-foreground motion-reduce:animate-none" aria-hidden />
                     ) : (
                       <button
                         type="button"
                         onClick={() => setFiles((cur) => cur.filter((_, idx) => idx !== i))}
                         className="-mr-2 flex h-11 w-11 flex-shrink-0 touch-manipulation items-center justify-center text-muted-foreground hover:text-foreground"
-                        aria-label={`Retirer ${file.name}`}
+                        aria-label={UI.form.remove(file.name)}
                       >
                         <X className="h-5 w-5" aria-hidden />
                       </button>
@@ -272,7 +275,7 @@ export function DocsForm() {
         </BoutonCharte>
         <p className="mt-4 max-w-xl text-[13px] leading-relaxed text-muted-foreground">
           {DOCS.consent}{' '}
-          <a href={LINKS.privacy} className="underline underline-offset-2 hover:text-foreground">Politique de confidentialité</a>.
+          <a href={LINKS.privacy} className="underline underline-offset-2 hover:text-foreground">{UI.privacy}</a>.
         </p>
       </div>
     </form>

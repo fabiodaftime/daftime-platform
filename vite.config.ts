@@ -57,6 +57,9 @@ export default defineConfig(() => ({
         hongkongPortugal: path.resolve(__dirname, "hong-kong/portugal/index.html"),
         // Landing « restauration » (pubs hospitality : RDV ou envoi de documents). Voir src/restauration.tsx.
         restauration: path.resolve(__dirname, "restauration/index.html"),
+        // La même landing en anglais (/restauration-en, flyers imprimés) : même script, c'est le lang de l'entrée
+        // HTML qui choisit les textes. Voir src/landing-restauration/locale.ts.
+        restaurationEn: path.resolve(__dirname, "restauration-en/index.html"),
         // Landings « e-book » restaurateurs (campagne Meta Émirats, Hong Kong, Portugal). Voir src/ebook.tsx.
         ebook10: path.resolve(__dirname, "ebook/10-chiffres/index.html"),
         ebookTreso: path.resolve(__dirname, "ebook/tresorerie/index.html"),
