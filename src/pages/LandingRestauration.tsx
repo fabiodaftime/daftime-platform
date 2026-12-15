@@ -7,6 +7,8 @@
 //                           que chaque pub retrouve sa promesse à l'arrivée
 //                           (1 à 4 : vidéos ; 5 à 8 : statiques, aussi reconnues
 //                           par leur identifiant Meta, voir config.ts).
+//    /restauration-en       la même page en anglais (flyers imprimés). Même composant :
+//                           seuls les textes changent (src/landing-restauration/locale.ts).
 //
 //  DEUX actions, comme annoncé dans les vidéos (« vous avez deux options ») :
 //    1. prendre rendez-vous  → section #reserver  (cal.com, RDV découverte 30 min)
@@ -37,7 +39,7 @@ import { Etiquette, LienCharte } from '@/components/brand/charte';
 import { CAL, FLAGS, HOST, LEGAL, LINKS, PAGE_KEY, heroVariantOf } from '@/landing-restauration/config';
 import {
   ADVISOR, BOOKING, CTA_REASSURANCE, DOCS, DOC_TITLE, FAQ, FIRST_STATIC_VARIANT, HEADER_LABEL,
-  HERO_REASSURANCE, HERO_SUBTITLE, HERO_VARIANTS, KPI_PREVIEW, OFFER, OPTIONS, PROOF,
+  HERO_REASSURANCE, HERO_SUBTITLE, HERO_VARIANTS, KPI_PREVIEW, OFFER, OPTIONS, PROOF, UI,
 } from '@/landing-restauration/content';
 import { BOOKING_ANCHOR, CtaButtons, DOCS_ANCHOR } from '@/landing-restauration/CtaButtons';
 import { CalEmbed } from '@/landing-restauration/CalEmbed';
@@ -162,7 +164,7 @@ export default function LandingRestauration() {
             <img src={ADVISOR.photo} alt="" width={44} height={44} decoding="async"
               className="h-11 w-11 flex-shrink-0 rounded-full object-cover ring-1 ring-ciel" />
             <p className="text-[14px] leading-snug text-muted-foreground">
-              Avec <span className="font-medium text-foreground">{ADVISOR.name}</span>, {ADVISOR.role} chez Daftime Advisory
+              {UI.advisorBefore}<span className="font-medium text-foreground">{ADVISOR.name}</span>{UI.advisorAfter(ADVISOR.role)}
             </p>
           </div>
           <div className="mt-7" ref={heroCta}>
@@ -219,7 +221,7 @@ export default function LandingRestauration() {
           scroll-mt-16 : l'en-tête collant ne doit pas recouvrir le titre à l'arrivée. */}
       <section id={BOOKING_ANCHOR} className="sur-beige scroll-mt-16 border-y">
         <div className="mx-auto max-w-5xl px-5 py-12 sm:py-16">
-          <Etiquette>Option 1</Etiquette>
+          <Etiquette>{OPTIONS.items[0].step}</Etiquette>
           <div className="mt-4">
             <SectionTitle>{BOOKING.title}</SectionTitle>
           </div>
@@ -238,7 +240,7 @@ export default function LandingRestauration() {
       {/* ──────────────────────────────────────────── Envoi de documents ── */}
       <section id={DOCS_ANCHOR} className="scroll-mt-16">
         <div className="mx-auto max-w-5xl px-5 py-12 sm:py-16">
-          <Etiquette>Option 2</Etiquette>
+          <Etiquette>{OPTIONS.items[1].step}</Etiquette>
           <div className="mt-4">
             <SectionTitle>{DOCS.title}</SectionTitle>
           </div>
@@ -291,7 +293,7 @@ export default function LandingRestauration() {
           Après les deux actions : elle répond à ceux qui hésitent encore, sans
           retarder ceux qui sont décidés. <details> natif : zéro JS. */}
       <section className="mx-auto max-w-5xl px-5 py-12 sm:py-16">
-        <SectionTitle>Questions fréquentes</SectionTitle>
+        <SectionTitle>{UI.faqTitle}</SectionTitle>
         <div className="mt-8 border-t">
           {FAQ.map((f) => (
             <details
@@ -335,22 +337,21 @@ export default function LandingRestauration() {
                   {LEGAL.email}
                 </a>
               </p>
-              <p className="text-[11px] leading-relaxed text-muted-foreground/70">Hébergement : {HOST}</p>
+              <p className="text-[11px] leading-relaxed text-muted-foreground/70">{UI.hosting} {HOST}</p>
             </div>
 
             <div className="flex flex-wrap items-center gap-x-6 gap-y-3 sm:flex-col sm:items-start">
               <LienCharte variante="contour" petit href={LINKS.mainSite} target="_blank" rel="noopener noreferrer">
-                Découvrir Daftime
+                {UI.discover}
               </LienCharte>
               <a href={LINKS.privacy} className="inline-flex min-h-[44px] items-center text-[13px] underline underline-offset-2 hover:text-foreground">
-                Politique de confidentialité
+                {UI.privacy}
               </a>
             </div>
           </div>
 
           <p className="mt-8 border-t pt-5 text-[11px] leading-relaxed text-muted-foreground/70">
-            © {new Date().getFullYear()} {LEGAL.name}. Tous droits réservés. Les montants cités sur cette page sont des
-            exemples et ne constituent ni une promesse de résultat ni un conseil personnalisé.
+            {UI.rights(new Date().getFullYear(), LEGAL.name)}
           </p>
         </div>
       </footer>

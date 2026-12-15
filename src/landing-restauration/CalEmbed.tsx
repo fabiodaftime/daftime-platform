@@ -6,6 +6,7 @@
 // global casse avec une iframe qu'il n'a pas créée).
 import { useEffect, useRef, useState } from 'react';
 import { withLeadContext, type Cal } from './config';
+import { UI } from './content';
 import { isInAppBrowser } from '@/lib/inApp';
 import { trackSchedule } from '@/lib/tracking';
 
@@ -59,20 +60,20 @@ export function CalEmbed({ cal, page, onBooked }: { cal: Cal; page: string; onBo
           rel="noopener noreferrer"
           className="flex items-center justify-center gap-1.5 border-b border-warn/30 bg-warn/10 px-4 py-2.5 text-xs font-medium text-warn"
         >
-          📱 Le calendrier ne s’affiche pas ? Appuie ici pour l’ouvrir →
+          {UI.cal.inApp}
         </a>
       )}
       <div className="relative h-[680px] overscroll-contain sm:h-[720px]">
         {!loaded && (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-3">
             <div className="h-6 w-6 animate-spin rounded-full border-2 border-muted border-t-primary" />
-            <p className="text-sm text-muted-foreground">Chargement du calendrier…</p>
+            <p className="text-sm text-muted-foreground">{UI.cal.loading}</p>
           </div>
         )}
         {visible && (
           <iframe
             src={withLeadContext(cal.url)}
-            title="Prendre rendez-vous avec Daftime Advisory (30 minutes)"
+            title={UI.cal.iframeTitle}
             loading="lazy"
             onLoad={() => setLoaded(true)}
             className="relative h-full w-full border-0"
@@ -85,8 +86,8 @@ export function CalEmbed({ cal, page, onBooked }: { cal: Cal; page: string; onBo
         rel="noopener noreferrer"
         className="block border-t bg-muted/40 py-2.5 text-center text-xs text-muted-foreground hover:text-primary"
       >
-        Le calendrier ne s’affiche pas ?{' '}
-        <span className="font-medium text-primary">Ouvrir dans ton navigateur →</span>
+        {UI.cal.fallback}{' '}
+        <span className="font-medium text-primary">{UI.cal.fallbackAction}</span>
       </a>
     </div>
   );

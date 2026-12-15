@@ -31,7 +31,7 @@ h1 span.ligne{display:block}
 <body>
 <div class="head"><img class="logo" src="../../src/assets/brand/daftime-logo-negative.svg" alt="Daftime"></div>
 <div class="lead"><div class="tag"><span id="tag"></span></div><h1 id="h1"></h1><p class="sub" id="sub"></p></div>
-<div class="foot">Dubaï · Hong Kong · Lisbonne · Paris</div>
+<div class="foot" id="foot">Dubaï · Hong Kong · Lisbonne · Paris</div>
 <script>
 // Une entrée par image : étiquette, titre (début en coton, fin en bleu ciel), sous-titre. Textes des pages, inchangés.
 // ligne : la fin du titre passe à la ligne (deux propositions), sinon elle suit le début dans la phrase.
@@ -41,11 +41,14 @@ const IMAGES = {
   "hong-kong":  { tag: "Daftime Hong Kong", a: "Une société à Hong Kong,", b: "déclarée là où tu vis.", ligne: true, sub: "Création, secrétariat, compta, audit et régime offshore à Hong Kong, plus la déclaration aux Émirats, en France ou au Portugal." },
   portugal:     { tag: "Daftime Portugal", a: "Ta compta portugaise,", b: "expliquée en français.", ligne: true, sub: "Contabilista certificada portugaise + interlocuteur francophone. Déclarations annuelles comprises." },
   restauration: { tag: "Restauration", a: "Tes chiffres parlent.", b: "Encore faut-il savoir les écouter.", ligne: true, sub: "Un directeur financier pour ton restaurant, ton café ou ton hôtel" },
+  // La landing restauration en anglais (/restauration-en) : seul le pied change aussi (pied : texte du bas, si différent).
+  "restauration-en": { tag: "Hospitality", a: "Your numbers are talking.", b: "You just need to know how to listen.", ligne: true, sub: "A CFO for your restaurant, café or hotel", pied: "Dubai · Hong Kong · Lisbon · Paris" },
 };
 const d = IMAGES[location.hash.slice(1)] ?? IMAGES.ecommerce;
 document.getElementById("tag").textContent = d.tag;
 document.getElementById("h1").append(d.a + " ", Object.assign(document.createElement("span"), { textContent: d.b, className: d.ligne ? "ligne" : "" }));
 document.getElementById("sub").textContent = d.sub;
+if (d.pied) document.getElementById("foot").textContent = d.pied;
 // Contrôle des polices : si l'une des trois manque (Google Fonts injoignable), render.sh le lit et prévient.
 document.fonts.ready.then(() => {
   const ok = new Set([...document.fonts].filter((f) => f.status === "loaded").map((f) => f.family.replace(/["']/g, "")));

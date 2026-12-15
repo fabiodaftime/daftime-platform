@@ -62,6 +62,7 @@ export const SOURCE_LABEL: Record<LeadSource, string> = { rdv: 'Rendez-vous', do
 /** Landing ou offre d'origine. Clé inconnue → affichée telle quelle. */
 export const ORIGIN_LABEL: Record<string, string> = {
   restauration: 'Restauration',
+  'restauration-en': 'Restauration (EN)',
   advisory: 'Advisory',
   ecommerce: 'E-commerce',
   'hong-kong': 'Hong Kong',
@@ -75,7 +76,7 @@ export const originLabel = (o: string | null) => (o ? ORIGIN_LABEL[o] ?? o : 'Or
 /** `?a=` de la landing restauration → pub d'origine. */
 export const RESTAURATION_ADS: Record<string, string> = { '1': 'Trois chiffres', '2': 'Vos chiffres parlent', '3': 'Restaurant plein', '4': 'Cas client' };
 export const adLabel = (lead: Pick<Lead, 'origin' | 'variant' | 'utm'>) =>
-  (lead.origin === 'restauration' && lead.variant ? RESTAURATION_ADS[lead.variant] : null) ?? lead.utm?.utm_content ?? lead.utm?.utm_campaign ?? null;
+  ((lead.origin === 'restauration' || lead.origin === 'restauration-en') && lead.variant ? RESTAURATION_ADS[lead.variant] : null) ?? lead.utm?.utm_content ?? lead.utm?.utm_campaign ?? null;
 
 const DAY = 86_400_000;
 const today = (now: Date) => new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
