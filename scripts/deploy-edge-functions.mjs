@@ -36,6 +36,7 @@ const PLATFORM = {
   "nango-connect-session": true, "nango-webhook": false, "flow-map": true,
   "client-invite-accept": false, // lien d'invitation client ouvert SANS session : jeton Daftime vérifié dans le code
   "lead-intake": false, // rendez-vous cal.com transmis par Make au suivi commercial : jeton d'intégration vérifié dans le code
+  "hk-lead-intake": false, // rendez-vous cal.com Hong Kong transmis par Make au hub Hong Kong : jeton d'intégration vérifié dans le code (phase 72)
   "meta-ads-sync": true, // suivi des publicités Meta (équipe connectée, super admin pour le jeton) : phase 56
   "accounting-bank-sync": true, // banque via le logiciel comptable du client (Xero, QuickBooks, Zoho Books) par Nango
   "call-intake": false, // transcriptions de calls envoyées par Zapier (Plaud) : jeton personnel de l'équipe vérifié dans le code (phase 57)

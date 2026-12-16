@@ -83,6 +83,7 @@ const AdminActivities = lazy(() => import("./pages/admin/AdminActivities"));
 const AdminCatalog = lazy(() => import("./pages/admin/AdminCatalog"));
 const AdminProspects = lazy(() => import("./pages/admin/AdminProspects"));
 const ClientSpace = lazy(load.ClientSpace);
+const HubHk = lazy(() => import("./hub-hk/HubHk")); // hub commercial et marketing Hong Kong (phase 72)
 const NotFound = lazy(() => import("./pages/NotFound"));
 
 const queryClient = new QueryClient();
@@ -225,6 +226,7 @@ const App = () => {
                 </ProtectedRoute>
               }
             />
+            <Route path="/hub-hk/*" element={<HubHk />} />
             <Route path="*" element={<NotFound />} />
           </Routes>
           </Suspense>

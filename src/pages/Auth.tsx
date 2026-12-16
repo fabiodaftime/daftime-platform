@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, useSearchParams, Link } from 'react-router-dom';
 import { useAuth } from '@/hooks/useAuth';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -20,7 +20,10 @@ export default function Auth() {
   const navigate = useNavigate();
   const { toast } = useToast();
 
-  useEffect(() => { if (user) navigate('/'); }, [user, navigate]);
+  // Retour à la page demandée avant la connexion : le hub Hong Kong seulement (jamais une adresse libre).
+  const [params] = useSearchParams();
+  const next = /^\/hub-hk(\/[a-z]+)?$/.test(params.get('next') ?? '') ? params.get('next')! : '/';
+  useEffect(() => { if (user) navigate(next, { replace: true }); }, [user, navigate, next]);
 
   // Réinitialise les bandeaux de bienvenue : ils se réafficheront après cette connexion.
   useEffect(() => {

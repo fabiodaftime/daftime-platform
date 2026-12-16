@@ -14,8 +14,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { byDay, customRange, CUSTOM_MAX_DAYS, groupBy, LEVELS, PERIODS, periodRange, rates, resultKind, sumRows, type Level, type Period, type ResultKind, type Totals } from '../../../supabase/functions/_shared/metaAds';
-import { adLeads, costPer, dubaiDay, entityOf, funnelOf, type AdLead } from '@/lib/adLeads';
-import { stageLabel } from '@/lib/leads';
+import { adLeads, costPer, dubaiDay, entityOf, type AdLead } from '@/lib/adLeads';
+import { ADVISORY_ADS, type AdsHub } from './adsHub';
 import { useAdEntities, useAdInsights, useAdReach, useDeleteMetaAccount, useMetaAccount, useRecentLeads, useSaveMetaAccount, useSyncMeta, type MetaAccount } from './adsApi';
 import { askConfirm } from '@/components/common/ConfirmDialog';
 
@@ -56,11 +56,11 @@ function useFormat(currency: string) {
   }, [currency]);
 }
 
-export function AdsPanel() {
+export function AdsPanel({ hub = ADVISORY_ADS }: { hub?: AdsHub }) {
   const navigate = useNavigate();
   const { isSuperAdmin } = useAuth();
   const today = todayDubai();
-  const account = useMetaAccount();
+  const account = useMetaAccount(hub);
   const acc = account.data ?? null;
   const [period, setPeriod] = useState<Period | 'custom'>('30d');
   // Période personnalisée : la saisie (draft) et la dernière période lisible (custom), qui seule part aux requêtes.
@@ -73,11 +73,11 @@ export function AdsPanel() {
   const editCustom = (next: { since: string; until: string }) => { setDraft(next); const ok = customRange(next.since, next.until, today); if (ok) setCustom(ok); };
   const draftBad = period === 'custom' && customRange(draft.since, draft.until, today) === null;
 
-  const insights = useAdInsights(range, Boolean(acc));
-  const entities = useAdEntities(Boolean(acc));
-  const leadsQ = useRecentLeads(range.since, Boolean(acc));
-  const reach = useAdReach(range, Boolean(acc));
-  const sync = useSyncMeta();
+  const insights = useAdInsights(range, acc?.id);
+  const entities = useAdEntities(acc?.id);
+  const leadsQ = useRecentLeads(hub, range.since, Boolean(acc));
+  const reach = useAdReach(hub, range, Boolean(acc));
+  const sync = useSyncMeta(hub);
 
   // Relevé automatique à l'ouverture quand le dernier a plus de 3 heures (une fois par affichage).
   const autoSynced = useRef(false);
@@ -100,7 +100,7 @@ export function AdsPanel() {
   const freq = (id: string): number | null => reach.data?.[`${level}:${id}`]?.frequency ?? null;
 
   const { matched, unmatched } = useMemo(() => adLeads(leadsQ.data ?? [], entities.data?.campaign ?? [], range), [leadsQ.data, entities.data, range]);
-  const funnel = funnelOf(matched);
+  const funnel = hub.funnel(matched);
   // Leads par entité du niveau affiché (campagne, ensemble ou publicité), par le marqueur du lien.
   const leadsBy = useMemo(() => {
     const m = new Map<string, AdLead[]>();
@@ -116,15 +116,15 @@ export function AdsPanel() {
 
   const header = (
     <div>
-      <span className="eyebrow">Commercial</span>
+      <span className="eyebrow">{hub.group}</span>
       <h1 className="mt-1 text-2xl font-semibold tracking-tight">Publicités</h1>
-      <p className="text-sm text-muted-foreground">Ce que Meta dit des campagnes « dashboard » et les leads qu’elles ont amenés sur la plateforme.</p>
+      <p className="text-sm text-muted-foreground">{hub.intro}</p>
     </div>
   );
 
   if (account.isLoading) return <>{header}<p className="text-sm text-muted-foreground">Chargement…</p></>;
   if (account.error) return <>{header}<p className="text-sm text-destructive">Lecture du compte publicitaire impossible : {(account.error as Error).message}</p></>;
-  if (!acc || editing) return <>{header}<ConnectCard account={acc} canEdit={isSuperAdmin} onDone={() => setEditing(false)} /></>;
+  if (!acc || editing) return <>{header}<ConnectCard hub={hub} account={acc} canEdit={isSuperAdmin} onDone={() => setEditing(false)} /></>;
 
   const rangeLabel = `${dateFr(range.since)} – ${dateFr(range.until)}`;
   const failed = acc.status === 'reauth_required' || acc.status === 'error';
@@ -139,7 +139,7 @@ export function AdsPanel() {
     { label: 'Leads', n: funnel.leads },
     { label: 'Rendez-vous pris', n: funnel.booked },
     { label: 'Rendez-vous faits', n: funnel.met },
-    { label: 'Propositions', n: funnel.proposed },
+    { label: hub.proposed, n: funnel.proposed },
     { label: 'Clients gagnés', n: funnel.won },
   ];
   const syncNow = () => sync.mutate(undefined, {
@@ -226,7 +226,7 @@ export function AdsPanel() {
             ))}
           </ul>
           <p className="mt-3 text-[11px] text-muted-foreground">
-            Leads créés sur la période dont le lien de la publicité porte une campagne suivie. L’étape est celle d’aujourd’hui ; un lead perdu ne garde que son rendez-vous.
+            Leads créés sur la période dont le lien de la publicité porte une campagne suivie. L’étape est celle d’aujourd’hui{hub.key === 'advisory' ? ' ; un lead perdu ne garde que son rendez-vous' : ''}.
             {funnel.lost ? ` ${funnel.lost} perdu${funnel.lost > 1 ? 's' : ''}.` : ''}
             {unmatched.length ? ` ${unmatched.length} autre${unmatched.length > 1 ? 's' : ''} lead${unmatched.length > 1 ? 's' : ''} venu${unmatched.length > 1 ? 's' : ''} de Meta sans campagne suivie (autre bureau ou lien sans marqueur), non comptés.` : ''}
           </p>
@@ -287,7 +287,7 @@ export function AdsPanel() {
       <section className="surface min-w-0">
         <div className="flex flex-wrap items-center justify-between gap-2 p-4 pb-2">
           <h2 className="eyebrow">Leads venus des publicités</h2>
-          <Button type="button" variant="ghost" size="sm" className="h-8 rounded-lg text-xs" onClick={() => navigate('/?view=commercial')}>Ouvrir le suivi des leads</Button>
+          <Button type="button" variant="ghost" size="sm" className="h-8 rounded-lg text-xs" onClick={() => navigate(hub.leadsPath)}>Ouvrir le suivi des leads</Button>
         </div>
         {leadsQ.isLoading ? <p className="px-4 pb-4 text-sm text-muted-foreground">Chargement…</p> : leadsQ.error ? <p className="px-4 pb-4 text-sm text-destructive">Leads non chargés : {(leadsQ.error as Error).message ?? String(leadsQ.error)}</p> : !matched.length ? <p className="px-4 pb-4 text-sm text-muted-foreground">Aucun lead rattaché aux campagnes suivies sur la période.</p> : (
           <div className="overflow-x-auto">
@@ -298,9 +298,9 @@ export function AdsPanel() {
               <tbody>
                 {matched.map((l) => (
                   <tr key={l.id} className="border-b last:border-b-0">
-                    <td className="py-2.5 px-4 max-w-[18rem]"><div className="truncate font-medium">{l.name || l.email}</div><div className="truncate text-xs text-muted-foreground">{l.company || l.email}</div></td>
+                    <td className="py-2.5 px-4 max-w-[18rem]"><div className="truncate font-medium">{l.name || l.email || '—'}</div><div className="truncate text-xs text-muted-foreground">{l.company || l.email}</div></td>
                     <td className="py-2.5 px-3 whitespace-nowrap">{dateFr(dubaiDay(l.created_at))}</td>
-                    <td className="py-2.5 px-3 whitespace-nowrap">{stageLabel(l.stage)}</td>
+                    <td className="py-2.5 px-3 whitespace-nowrap">{hub.stageLabel(l.stage)}</td>
                     <td className="py-2.5 px-4 max-w-[22rem] truncate text-muted-foreground">{nameOf(l) ?? '—'}</td>
                   </tr>
                 ))}
@@ -334,10 +334,10 @@ function GroupCard({ name, parent, totals, kind, frequency, leads, currency }: {
   );
 }
 
-function ConnectCard({ account, canEdit, onDone }: { account: MetaAccount | null; canEdit: boolean; onDone: () => void }) {
-  const save = useSaveMetaAccount();
-  const remove = useDeleteMetaAccount();
-  const [f, setF] = useState({ ad_account_id: account?.ad_account_id ?? '', access_token: '', campaign_filter: account?.campaign_filter ?? 'dashboard' });
+function ConnectCard({ hub, account, canEdit, onDone }: { hub: AdsHub; account: MetaAccount | null; canEdit: boolean; onDone: () => void }) {
+  const save = useSaveMetaAccount(hub);
+  const remove = useDeleteMetaAccount(hub);
+  const [f, setF] = useState({ ad_account_id: account?.ad_account_id ?? '', access_token: '', campaign_filter: account?.campaign_filter ?? hub.filter });
   if (!canEdit) return <p className="surface p-6 text-sm text-muted-foreground">Le compte publicitaire n’est pas encore connecté. Un super admin le fait depuis cet écran.</p>;
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -354,10 +354,10 @@ function ConnectCard({ account, canEdit, onDone }: { account: MetaAccount | null
         <div className="space-y-1.5"><Label htmlFor="ma_id" className="text-xs text-muted-foreground">Identifiant du compte publicitaire</Label>
           <Input id="ma_id" className={inputCls} inputMode="numeric" autoComplete="off" required value={f.ad_account_id} onChange={(e) => setF({ ...f, ad_account_id: e.target.value })} placeholder="act_1234567890 ou 1234567890" /></div>
         <div className="space-y-1.5"><Label htmlFor="ma_token" className="text-xs text-muted-foreground">Jeton d’accès</Label>
-          <Input id="ma_token" type="password" className={inputCls} autoComplete="off" required={!account} value={f.access_token} onChange={(e) => setF({ ...f, access_token: e.target.value })} placeholder={account ? 'Laisser vide pour garder le jeton actuel' : ''} />
+          <Input id="ma_token" type="password" className={inputCls} autoComplete="off" required={!account && hub.key === 'advisory'} value={f.access_token} onChange={(e) => setF({ ...f, access_token: e.target.value })} placeholder={account ? 'Laisser vide pour garder le jeton actuel' : hub.key === 'advisory' ? '' : 'Laisser vide si c’est le compte déjà suivi par Advisory'} />
           <p className="text-[11px] text-muted-foreground">Rangé côté serveur, jamais relu par le navigateur. Le même jeton que celui du hub Portugal convient s’il a accès au compte.</p></div>
         <div className="space-y-1.5"><Label htmlFor="ma_filter" className="text-xs text-muted-foreground">Campagnes suivies (le nom contient…)</Label>
-          <Input id="ma_filter" className={inputCls} autoComplete="off" value={f.campaign_filter} onChange={(e) => setF({ ...f, campaign_filter: e.target.value })} placeholder="dashboard" />
+          <Input id="ma_filter" className={inputCls} autoComplete="off" value={f.campaign_filter} onChange={(e) => setF({ ...f, campaign_filter: e.target.value })} placeholder={hub.filter} />
           <p className="text-[11px] text-muted-foreground">Fragments séparés par des virgules, sans casse ni accents. Vide = toutes les campagnes du compte, y compris celles des autres bureaux.</p></div>
         <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
           <div className="flex gap-2">

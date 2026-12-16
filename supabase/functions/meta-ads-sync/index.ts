@@ -1,4 +1,5 @@
-// meta-ads-sync — suivi des publicités Meta (phase 56, repris du hub Daftime Portugal). POST {action} :
+// meta-ads-sync — suivi des publicités Meta (phase 56, repris du hub Daftime Portugal). POST {action, hub} :
+//   hub : « advisory » (défaut) ou « hong-kong » (phase 72) ; chaque hub a son compte suivi et son filtre de campagnes.
 //   sync            relève les statistiques par publicité et par jour (équipe qui suit les leads ; l'écran le
 //                   déclenche tout seul quand le dernier relevé a plus de 3 heures)
 //   reach {since, until}  portée et répétition de la période, par campagne, ensemble et publicité : lues chez Meta à
@@ -17,7 +18,8 @@ import { accountUrl, apiVersion, insightsUrl, LEVELS, matchesCampaign, metaError
 
 const BUDGET_MS = 40_000;
 const MAX_PAGES = 40;
-const DEFAULT_FILTER = "dashboard";
+const DEFAULT_FILTER = { advisory: "dashboard", "hong-kong": "hong kong" } as const;
+type Hub = keyof typeof DEFAULT_FILTER;
 
 type Account = {
   id: string; ad_account_id: string; name: string | null; currency: string | null; timezone: string | null;
@@ -42,13 +44,18 @@ async function graph(url: string, token: string): Promise<GraphResult> {
   }
 }
 
-async function loadAccount(db: SupabaseClient): Promise<Account | null> {
-  const { data } = await db.from("meta_ad_account").select("id, ad_account_id, name, currency, timezone, campaign_filter, last_day, status, last_sync_at").order("created_at").limit(1).maybeSingle();
+async function loadAccount(db: SupabaseClient, hub: Hub): Promise<Account | null> {
+  const { data } = await db.from("meta_ad_account").select("id, ad_account_id, name, currency, timezone, campaign_filter, last_day, status, last_sync_at").eq("hub", hub).maybeSingle();
   return (data as Account | null) ?? null;
 }
 async function loadToken(db: SupabaseClient, accountId: string): Promise<string | null> {
   const { data } = await db.from("meta_ad_token").select("access_token").eq("account_id", accountId).maybeSingle();
   return (data?.access_token as string | undefined) ?? null;
+}
+// Autre hub, même compte publicitaire : son jeton sert aussi (un super admin n'a pas à le recoller).
+async function sharedToken(db: SupabaseClient, adAccount: string): Promise<string | null> {
+  const { data } = await db.from("meta_ad_account").select("id").eq("ad_account_id", adAccount).limit(1).maybeSingle();
+  return data ? loadToken(db, data.id as string) : null;
 }
 // Version de l'API Graph : celle du module (v25.0), ou le secret META_API_VERSION s'il est posé et bien formé.
 const API_VERSION = apiVersion(Deno.env.get("META_API_VERSION"));
@@ -126,7 +133,9 @@ Deno.serve(async (req: Request) => {
 
     const body = await req.json().catch(() => ({})) as Record<string, unknown>;
     const action = String(body.action ?? "sync");
-    const account = await loadAccount(db);
+    const hub = String(body.hub ?? "advisory") as Hub;
+    if (!Object.hasOwn(DEFAULT_FILTER, hub)) return json({ ok: false, reason: "unknown_hub" }, 400);
+    const account = await loadAccount(db, hub);
 
     if (action === "sync") {
       if (!account) return json({ ok: true, skipped: "no_account" });
@@ -152,9 +161,9 @@ Deno.serve(async (req: Request) => {
       const adAccount = normalizeAccountId(body.ad_account_id);
       if (!adAccount) return json({ ok: false, reason: "bad_account_id" }, 400);
       const given = String(body.access_token ?? "").trim();
-      const token = given || (account ? await loadToken(db, account.id) : null) || "";
+      const token = given || (account ? await loadToken(db, account.id) : null) || (await sharedToken(db, adAccount)) || "";
       if (!token) return json({ ok: false, reason: "token_required" }, 400);
-      const filter = String(body.campaign_filter ?? DEFAULT_FILTER).trim().slice(0, 200) || null;
+      const filter = String(body.campaign_filter ?? DEFAULT_FILTER[hub]).trim().slice(0, 200) || null;
 
       // Le compte et le jeton sont essayés auprès de Meta avant d'être rangés ; la phrase exacte du refus revient.
       const check = await graph(accountUrl(API_VERSION, adAccount), token);
@@ -172,13 +181,13 @@ Deno.serve(async (req: Request) => {
         // autre compte ou autre filtre : les anciennes lignes ne correspondent plus, on repart d'un relevé complet
         if (changed) await db.from("ad_insight_daily").delete().eq("account_id", id);
       } else {
-        const { data, error } = await db.from("meta_ad_account").insert({ ...row, created_by: userId }).select("id").single();
+        const { data, error } = await db.from("meta_ad_account").insert({ ...row, hub, created_by: userId }).select("id").single();
         if (error) return json({ ok: false, reason: error.message }, 500);
         id = data.id as string;
       }
       const { error: tokErr } = await db.from("meta_ad_token").upsert({ account_id: id, access_token: token, updated_at: new Date().toISOString() }, { onConflict: "account_id" });
       if (tokErr) return json({ ok: false, reason: tokErr.message }, 500);
-      const fresh = await loadAccount(db);
+      const fresh = await loadAccount(db, hub);
       const first = fresh ? await sync(db, fresh) : { ok: false, reason: "not_connected" };
       return json({ ok: true, name: info.name ?? null, currency: info.currency ?? null, sync: first });
     }
