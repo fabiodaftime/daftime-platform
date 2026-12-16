@@ -27,6 +27,9 @@ verify_jwt = false
 [functions.lead-intake]
 verify_jwt = false
 
+[functions.hk-lead-intake]
+verify_jwt = false
+
 [functions.call-intake]
 verify_jwt = false
 

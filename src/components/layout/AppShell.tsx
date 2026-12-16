@@ -33,7 +33,7 @@ export interface ShellNavItem { key: string; label: string; short?: string; icon
 
 export function AppShell({
   title, onBack, actions, children, maxWidth = SHELL_WIDTH,
-  nav, active, onNav, aside, navCompact = false,
+  nav, active, onNav, aside, navCompact = false, search = true,
 }: {
   title?: ReactNode;
   onBack?: () => void;
@@ -45,6 +45,7 @@ export function AppShell({
   onNav?: (key: string) => void;
   aside?: ReactNode;                    // contenu sous le menu latéral (ex. carte du conseiller)
   navCompact?: boolean;                 // grand écran : menu latéral réduit aux icônes, pour laisser la largeur au contenu
+  search?: boolean;                     // recherche de clients (Ctrl K) : sans objet dans un hub commercial
 }) {
   const navigate = useNavigate();
   const { user, signOut, roles } = useAuth();
@@ -80,7 +81,7 @@ export function AppShell({
           <DaftimeLogo className="h-[20px] w-auto shrink-0" />
           {title && <div className="font-medium text-sm md:text-[15px] border-l pl-3 truncate text-foreground/90">{title}</div>}
           <div className="flex-1" />
-          {isStaff && <StaffCommand />}
+          {isStaff && search && <StaffCommand />}
           {/* Ordinateur : actions dans la barre. Téléphone : rangée sous la barre (plus rien ne pousse le compte hors écran). */}
           {actions && <div className={`hidden md:flex ${ACTIONS_CLASS}`} style={ACTIONS_STYLE}>{actions}</div>}
           {user && (
