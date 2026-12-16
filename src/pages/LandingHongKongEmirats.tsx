@@ -73,7 +73,7 @@ function SectionTitle({ children }: { children: React.ReactNode }) {
 
 export default function LandingHongKongEmirats() {
   const hero = useHero();
-  const cal = useMemo(() => calWithParams(calFor('emirats')), []);
+  const cal = useMemo(() => calWithParams(calFor('emirats'), 'emirats'), []);
   const [booked, setBooked] = useState(false);
   const [pastHero, setPastHero] = useState(false);
   const [bookingInView, setBookingInView] = useState(false);

@@ -32,6 +32,7 @@ import { WorldMap } from '@/components/landing/WorldMap';
 import { type Angle, FLAGS, HOST, LEGAL, LINKS, PRICING, calFor } from '@/landing-hong-kong/config';
 import { BOOKING, CONTENT, CTA_REASSURANCE, HERO_REASSURANCE, PRICE_LINE } from '@/landing-hong-kong/content';
 import { BOOKING_ANCHOR, CtaButton } from '@/landing-hong-kong/CtaButton';
+import { calWithParams } from '@/landing-hong-kong/params';
 import { CalEmbed } from '@/landing-hong-kong/CalEmbed';
 import { trackFaqOpen, trackViewContent } from '@/lib/tracking';
 
@@ -55,7 +56,7 @@ function SectionTitle({ children }: { children: React.ReactNode }) {
 
 export default function LandingHongKong({ angle }: { angle: Angle }) {
   const c = CONTENT[angle];
-  const cal = calFor(angle);
+  const cal = useMemo(() => calWithParams(calFor(angle), angle), [angle]);
   const hero = useHeroVariant(angle);
   const [booked, setBooked] = useState(false);
   const [showSticky, setShowSticky] = useState(false);
