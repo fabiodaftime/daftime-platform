@@ -57,6 +57,9 @@ verify_jwt = false
 [functions.stripe-advisory-webhook]
 verify_jwt = false
 
+[functions.mail-unsubscribe]
+verify_jwt = false
+
 # ── Fonctions appelées par l'équipe ou le client connectés ──
 [functions.generate-dashboard]
 verify_jwt = true
@@ -104,6 +107,9 @@ verify_jwt = true
 verify_jwt = true
 
 [functions.meta-ads-sync]
+verify_jwt = true
+
+[functions.mail-sequences]
 verify_jwt = true
 
 [functions.accounting-bank-sync]

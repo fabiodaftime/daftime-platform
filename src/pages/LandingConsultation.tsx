@@ -23,6 +23,7 @@
 //   - le visage de Fabio dans le hero : on réserve avec une personne, pas avec un cabinet.
 // ═══════════════════════════════════════════════════════════════════════════
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useOpenOnAnchor } from '@/lib/landingAnchor';
 import { ArrowRight, CalendarCheck, Check } from 'lucide-react';
 import { DaftimeLogo } from '@/components/brand/Logo';
 import { Etiquette, LienCharte } from '@/components/brand/charte';
@@ -85,6 +86,8 @@ export default function LandingConsultation() {
   const [pastHero, setPastHero] = useState(false);
   const [bookingInView, setBookingInView] = useState(false);
   const bookingRef = useRef<HTMLElement>(null);
+  // Lien d'un mail de séquence (« #reserver ») : la page s'ouvre sur le calendrier.
+  useOpenOnAnchor(BOOKING_ANCHOR);
 
   // Barre CTA mobile après le hero.
   useEffect(() => {

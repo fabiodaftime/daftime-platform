@@ -28,6 +28,7 @@ const RULES: [RegExp, string | null][] = [
   [/^\/auth/, 'Connexion'],
   [/^\/mentions-legales/, 'Mentions légales'],
   [/^\/confidentialite/, 'Confidentialité'],
+  [/^\/desinscription/, 'Désinscription'],
   [/^\/shopify/, 'Connexion Shopify'],
   [/^\/$/, 'Accueil'],
 ];
@@ -35,7 +36,7 @@ const RULES: [RegExp, string | null][] = [
 // Vues de l'accueil de l'équipe (« /?view=… ») : chacune son titre d'onglet.
 const VIEW_TITLES: Record<string, string> = {
   production: 'Production', clients: 'Portefeuille', calls: 'Calls clients', commercial: 'Suivi des leads',
-  publicites: 'Publicités', checklists: 'Checklists documents',
+  publicites: 'Publicités', sequences: 'Séquences de mails', checklists: 'Checklists documents',
 };
 
 export function RouteTitle() {
