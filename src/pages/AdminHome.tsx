@@ -20,6 +20,7 @@ import { periodFromParam, periodLabel, productionPeriod, shiftPeriod, STATUS_LAB
 import { DocChecklistPanel } from '@/components/generic/DocChecklistPanel';
 import { LeadPipelineContainer } from '@/components/commercial/LeadPipelineContainer';
 import { AdsPanel } from '@/components/ads/AdsPanel';
+import { SequencesPanel } from '@/components/commercial/SequencesPanel';
 import { CallsInbox } from '@/components/calls/CallsInbox';
 import { reliabilityTone } from '@/components/generic/ControlsPanel';
 import { liveScore } from '../../supabase/functions/_shared/verdict';
@@ -607,6 +608,9 @@ export default function AdminHome() {
 
           {/* ───────── PUBLICITÉS : campagnes Meta « dashboard » et leads qu'elles ont amenés (phase 56) ───────── */}
           {view === 'publicites' && <AdsPanel />}
+
+          {/* ───────── SÉQUENCES DE MAILS : mails automatiques aux leads, par Brevo (phase 73) ───────── */}
+          {view === 'sequences' && <SequencesPanel />}
 
           {/* ───────── CHECKLISTS DOCUMENTS ───────── */}
           {view === 'checklists' && (

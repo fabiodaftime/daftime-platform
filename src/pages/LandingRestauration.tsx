@@ -32,6 +32,7 @@
 //   Instagram, le contenu doit être visible sans qu'aucun effet ne s'exécute.
 // ═══════════════════════════════════════════════════════════════════════════
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useOpenOnAnchor } from '@/lib/landingAnchor';
 import { ArrowRight, Check, Stamp } from 'lucide-react';
 import { DaftimeLogo } from '@/components/brand/Logo';
 import { Etiquette, LienCharte } from '@/components/brand/charte';
@@ -107,6 +108,8 @@ export default function LandingRestauration() {
   useEffect(() => {
     document.title = DOC_TITLE;
   }, []);
+  // Lien d'un mail de séquence (« #reserver ») : la page s'ouvre sur le calendrier.
+  useOpenOnAnchor(BOOKING_ANCHOR);
 
   // Barre d'actions mobile + signal d'intérêt à mi-page (convention des LP du repo).
   // La barre apparaît dès que les boutons du hero sortent de l'écran, et s'efface tant que le

@@ -1,0 +1,295 @@
+// SÉQUENCES DE MAILS ADVISORY (phase 73) : règles pures, sans Deno ni navigateur. Partagées par l'edge function
+// mail-sequences (envoi) et par l'écran Commercial → Séquences (aperçu, qui entrerait), testées par vitest.
+//
+// Une séquence = quelques mails écrits une fois (mailSequenceContent.ts), espacés de quelques jours, envoyés à un
+// lead qui a donné son accord. Les blocs du mail changent selon le pays et le secteur du lead. La séquence
+// s'arrête dès que le lead prend rendez-vous, devient client, passe en perdu ou se désinscrit.
+//
+// Décisions de Fabio (20 déc. 2026) :
+//   - toutes les séquences poussent le dashboard, et CHAQUE mail rappelle que le dashboard vient avec un directeur
+//     financier, et que des missions de directeur financier sans dashboard existent (bloc OFFER_NOTE, posé ici
+//     par le rendu : un mail ne peut pas l'oublier) ;
+//   - une séquence validée une fois part ensuite seule ; un texte modifié doit être réapprouvé (contentHash) ;
+//   - accord : le formulaire d'un e-book le recueille ; pour un rendez-vous, c'est l'échange qui a eu lieu qui
+//     vaut accord (même règle que la newsletter du hub Portugal).
+import { MAIL, MAIL_LINK, MAIL_SOFT, mailButton, mailShell } from "./emailBrand.ts";
+
+export type Country = "ae" | "hk" | "pt" | "fr";
+export type Sector = "restaurant" | "hotel" | "ecommerce";
+export type SequenceKey = "ebook-10-chiffres" | "ebook-tresorerie" | "apres-rdv";
+export const SEQUENCE_KEYS: SequenceKey[] = ["ebook-10-chiffres", "ebook-tresorerie", "apres-rdv"];
+
+export const COUNTRY_LABEL: Record<Country, string> = { ae: "Émirats", hk: "Hong Kong", pt: "Portugal", fr: "France" };
+export const SECTOR_LABEL: Record<Sector, string> = { restaurant: "Restauration", hotel: "Hôtellerie", ecommerce: "E-commerce" };
+export const isCountry = (v: unknown): v is Country => v === "ae" || v === "hk" || v === "pt" || v === "fr";
+export const isSector = (v: unknown): v is Sector => v === "restaurant" || v === "hotel" || v === "ecommerce";
+
+/** Ce que le texte d'un mail connaît de son lecteur. */
+export type Ctx = { prenom: string; country: Country | null; sector: Sector | null };
+/** Un bloc du corps : paragraphe (texte, **gras** admis), liste, ou le bouton de rendez-vous (un seul par mail). */
+export type Block = string | { list: string[] } | { cta: string };
+// Dans un paragraphe ou une ligne de liste : **gras** et [libellé](https://lien).
+export type MailDef = {
+  /** Jours après le mail précédent ; pour le premier, jours après l'événement d'entrée. */
+  delayDays: number;
+  subject: (c: Ctx) => string;
+  preheader: (c: Ctx) => string;
+  body: (c: Ctx) => Block[];
+};
+export type SequenceDef = {
+  key: SequenceKey;
+  name: string;
+  /** Qui entre, en une phrase (affichée dans l'écran). */
+  entry: string;
+  /** Pourquoi le lecteur reçoit ces mails (pied de mail). */
+  why: string;
+  mails: MailDef[];
+};
+
+/** Rappel présent dans CHAQUE mail (décision de Fabio du 20 déc. 2026). */
+export const OFFER_NOTE =
+  "Le dashboard Daftime ne vient jamais seul : un directeur financier le lit avec toi et te dit quoi décider. " +
+  "Et si tu as besoin d’un directeur financier sans dashboard, ces missions existent aussi : réponds à ce mail, on en parle.";
+export const SIGNATURE = ["Fabio Vieira", "Partner, Daftime Advisory"] as const;
+
+// ── Montants d'exemple, dans la devise du pays (mêmes ordres de grandeur que les e-books) ─────────────────────
+export type Money = { EUR: string; AED: string; HKD: string };
+export const money = (c: Ctx, m: Money) => (c.country === "ae" ? m.AED : c.country === "hk" ? m.HKD : m.EUR);
+/** Choix d'un texte selon le pays, avec un texte par défaut. */
+export const byCountry = (c: Ctx, v: Partial<Record<Country, string>> & { autre: string }) => (c.country && v[c.country]) || v.autre;
+export const bySector = (c: Ctx, v: Partial<Record<Sector, string>> & { autre: string }) => (c.sector && v[c.sector]) || v.autre;
+
+// ── Segment d'un lead ────────────────────────────────────────────────────────────────────────────────────────
+export type LeadLite = {
+  id: string; email: string | null; name: string | null; kind: string | null; city: string | null;
+  source: string | null; origin: string | null; variant: string | null; stage: string;
+  booking_start: string | null; booking_status: string | null; client_id: string | null;
+  next_action_at: string | null; last_event_at: string;
+};
+export type DownloadLite = { ebook: string; country: string | null; created_at: string };
+
+const plain = (s: string | null | undefined) => (s ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+const CITY_HINTS: [Country, RegExp][] = [
+  ["ae", /emirat|dubai|dubay|abu ?dhabi|sharjah|\buae\b|\beau\b/],
+  ["hk", /hong ?kong|\bhk\b|kowloon/],
+  ["pt", /portugal|lisbo|porto|algarve|faro|cascais/],
+  ["fr", /france|paris|lyon|marseille|bordeaux|nice|toulouse|nantes|lille/],
+];
+
+/** Pays du lead : celui dit dans le formulaire e-book, sinon la ville de la fiche, sinon le marché de la pub. */
+export function countryOf(lead: Pick<LeadLite, "city" | "variant">, downloads: DownloadLite[] = []): Country | null {
+  const said = [...downloads].sort((a, b) => b.created_at.localeCompare(a.created_at)).map((d) => d.country).find(isCountry);
+  if (said) return said;
+  const city = plain(lead.city);
+  for (const [k, re] of CITY_HINTS) if (city && re.test(city)) return k;
+  return isCountry(lead.variant) ? lead.variant : null;
+}
+
+/** Secteur du lead : le type d'établissement de la fiche, sinon la landing d'origine. */
+export function sectorOf(lead: Pick<LeadLite, "kind" | "origin">): Sector | null {
+  const kind = plain(lead.kind), origin = plain(lead.origin);
+  if (/hotel|hostel|resort|riad|chambre/.test(kind)) return "hotel";
+  if (/e-?commerce|boutique en ligne|shop/.test(kind) || /ecommerce/.test(origin)) return "ecommerce";
+  if (/restau|bar|cafe|brasserie|traiteur|boulanger|dark kitchen|food/.test(kind) || /^(restauration|ebook-)/.test(origin)) return "restaurant";
+  return null;
+}
+
+/** Langue du lead. Les séquences n'existent qu'en français : un lead anglophone n'y entre pas. */
+export const langOf = (lead: Pick<LeadLite, "origin">): "fr" | "en" => (/-en$/.test(lead.origin ?? "") ? "en" : "fr");
+
+// ── Entrée dans une séquence ─────────────────────────────────────────────────────────────────────────────────
+const DAY = 86_400_000;
+const OPEN_AFTER_RDV = ["rdv_fait", "diagnostic", "proposition"];
+/** Jours sans mouvement après un rendez-vous avant de relancer par mail. */
+export const IDLE_DAYS_AFTER_RDV = 10;
+
+export const hasUpcomingBooking = (l: Pick<LeadLite, "booking_start" | "booking_status">, now: Date) =>
+  l.booking_status === "active" && !!l.booking_start && new Date(l.booking_start).getTime() >= now.getTime() - 3_600_000;
+
+const frDate = (iso: string) => new Date(iso).toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "UTC" });
+const ebookOf = (key: SequenceKey) => (key === "ebook-tresorerie" ? "tresorerie" : key === "ebook-10-chiffres" ? "10-chiffres" : null);
+
+export type EntryState = {
+  now: Date;
+  optedOut: boolean;
+  /** Séquences où le lead est déjà passé (en cours, finie ou arrêtée). */
+  enrolledKeys: string[];
+  hasActive: boolean;
+};
+export type Entry = { ok: true; consent: string; startAfter: Date } | { ok: false; why: string };
+
+/** Le lead entre-t-il dans cette séquence maintenant ? `why` dit en clair ce qui l'en empêche. */
+export function entryOf(key: SequenceKey, lead: LeadLite, downloads: DownloadLite[], s: EntryState): Entry {
+  const no = (why: string): Entry => ({ ok: false, why });
+  if (!lead.email || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(lead.email)) return no("pas d’e-mail");
+  if (s.optedOut) return no("désinscrit");
+  if (s.enrolledKeys.includes(key)) return no("déjà passé par cette séquence");
+  if (s.hasActive) return no("déjà dans une autre séquence");
+  if (lead.stage === "gagne") return no("déjà client");
+  if (lead.stage === "perdu") return no("lead perdu");
+  if (lead.client_id) return no("dossier ouvert : l’équipe s’en occupe");
+  if (langOf(lead) !== "fr") return no("lead anglophone : pas de version anglaise");
+  if (hasUpcomingBooking(lead, s.now)) return no("rendez-vous à venir");
+
+  const ebook = ebookOf(key);
+  if (ebook) {
+    const mine = downloads.filter((d) => d.ebook === ebook).sort((a, b) => a.created_at.localeCompare(b.created_at))[0];
+    if (!mine) return no("n’a pas téléchargé cet e-book");
+    if (lead.stage !== "nouveau") return no("déjà en échange avec l’équipe");
+    if (s.enrolledKeys.some((k) => ebookOf(k as SequenceKey))) return no("a déjà reçu la séquence de l’autre e-book");
+    // Deux e-books téléchargés : c'est le premier qui décide de la séquence.
+    const first = [...downloads].sort((a, b) => a.created_at.localeCompare(b.created_at))[0];
+    if (first && first.ebook !== ebook) return no("a d’abord téléchargé l’autre e-book");
+    return { ok: true, consent: `Formulaire e-book du ${frDate(mine.created_at)}`, startAfter: new Date(mine.created_at) };
+  }
+
+  // Après un rendez-vous : l'échange a eu lieu, plus rien ne bouge et rien n'est prévu.
+  if (!OPEN_AFTER_RDV.includes(lead.stage)) return no("pas de rendez-vous fait");
+  const idleSince = new Date(lead.last_event_at);
+  if (s.now.getTime() - idleSince.getTime() < IDLE_DAYS_AFTER_RDV * DAY) return no(`échange de moins de ${IDLE_DAYS_AFTER_RDV} jours`);
+  if (lead.next_action_at && new Date(`${lead.next_action_at}T23:59:59Z`).getTime() >= s.now.getTime()) return no("prochaine action prévue par l’équipe");
+  return { ok: true, consent: `Rendez-vous fait (dernier échange le ${frDate(lead.last_event_at)})`, startAfter: new Date(idleSince.getTime() + IDLE_DAYS_AFTER_RDV * DAY) };
+}
+
+/** Une séquence en cours doit-elle s'arrêter ? Rend la raison (clé de STOP_LABEL) ou null. */
+export function stopReasonOf(lead: LeadLite | null, now: Date, optedOut: boolean): string | null {
+  if (optedOut) return "desinscrit";
+  if (!lead || !lead.email) return "manuel";
+  if (lead.stage === "gagne") return "client";
+  if (lead.stage === "perdu") return "perdu";
+  if (hasUpcomingBooking(lead, now)) return "rdv_pris";
+  if (lead.client_id) return "dossier";
+  return null;
+}
+export const STOP_LABEL: Record<string, string> = {
+  rdv_pris: "Rendez-vous pris", client: "Devenu client", perdu: "Lead perdu", dossier: "Dossier ouvert",
+  desinscrit: "Désinscrit", adresse_invalide: "Adresse invalide", signalement: "Signalé comme indésirable",
+  manuel: "Arrêtée par l’équipe", echec_envoi: "Envoi en échec",
+};
+
+// ── Calendrier d'envoi : en semaine, à 9 h, heure du pays du lead ───────────────────────────────────────────
+export const SEND_HOUR = 9;
+const TZ: Record<Country | "autre", string> = { ae: "Asia/Dubai", hk: "Asia/Hong_Kong", pt: "Europe/Lisbon", fr: "Europe/Paris", autre: "Europe/Paris" };
+
+function localParts(d: Date, tz: string) {
+  const p: Record<string, string> = {};
+  for (const x of new Intl.DateTimeFormat("en-GB", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23", weekday: "short" }).formatToParts(d)) p[x.type] = x.value;
+  return { y: +p.year, m: +p.month, d: +p.day, h: +p.hour, min: +p.minute, weekday: p.weekday };
+}
+function zonedToUtc(y: number, m: number, d: number, h: number, tz: string): Date {
+  const guess = Date.UTC(y, m - 1, d, h);
+  const p = localParts(new Date(guess), tz);
+  return new Date(guess - (Date.UTC(p.y, p.m - 1, p.d, p.h, p.min) - guess));
+}
+
+/** Premier créneau d'envoi à partir de `from` : un jour de semaine, à 9 h dans le fuseau du pays. */
+export function nextWindow(from: Date, country: Country | null): Date {
+  const tz = TZ[country ?? "autre"];
+  const p = localParts(from, tz);
+  for (let i = 0; i < 10; i++) {
+    const slot = zonedToUtc(p.y, p.m, p.d + i, SEND_HOUR, tz);
+    const wd = localParts(slot, tz).weekday;
+    if (slot.getTime() >= from.getTime() && wd !== "Sat" && wd !== "Sun") return slot;
+  }
+  return new Date(from.getTime() + DAY);
+}
+
+/** Date du mail n° `step` (1 = premier). `after` : l'événement d'entrée pour le premier, l'envoi précédent sinon. */
+export function sendAtFor(def: SequenceDef, step: number, after: Date, country: Country | null, now = after): Date | null {
+  const mail = def.mails[step - 1];
+  if (!mail) return null;
+  const earliest = new Date(Math.max(after.getTime() + mail.delayDays * DAY, now.getTime()));
+  return nextWindow(earliest, country);
+}
+
+// ── Liens ────────────────────────────────────────────────────────────────────────────────────────────────────
+export const SITE = "https://www.daftime-advisory-platform.com";
+/**
+ * Lien du bouton : la landing du secteur, ouverte sur son calendrier intégré (jamais une page cal.com à part).
+ * Les utm_* suivent jusqu'au rendez-vous (la landing les transmet à cal.com) : un rendez-vous pris depuis un mail
+ * arrive dans le suivi des leads avec utm_campaign = seq-<séquence>.
+ */
+export function bookingUrl(key: SequenceKey, step: number, sector: Sector | null, site = SITE): string {
+  const q = `utm_source=email&utm_medium=sequence&utm_campaign=seq-${key}&utm_content=mail-${step}`;
+  return `${site}/${sector === "ecommerce" ? "consultation-ecommerce" : "restauration"}?${q}#reserver`;
+}
+
+// ── Rendu ────────────────────────────────────────────────────────────────────────────────────────────────────
+const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+const LINK = /\[([^\]]+)\]\((https:\/\/[^)\s]+)\)/g;
+/** Texte d'un paragraphe : **gras** et [libellé](https://lien) admis, tout le reste est échappé. */
+const rich = (s: string) => esc(s).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>").replace(LINK, `<a href="$2" style="${MAIL_LINK}">$1</a>`);
+const bare = (s: string) => s.replace(/\*\*(.+?)\*\*/g, "$1").replace(LINK, "$1 ($2)");
+const P = `margin:0 0 16px`;
+
+/** Prénom propre pour la salutation (« karim BEN ALI » → « Karim ») ; vide si le nom n'en est pas un. */
+export function firstNameOf(name: string | null | undefined): string {
+  const w = (name ?? "").trim().split(/\s+/)[0] ?? "";
+  if (!/^[\p{L}'’-]{2,30}$/u.test(w)) return "";
+  return w.charAt(0).toUpperCase() + w.slice(1).toLowerCase();
+}
+
+export type Rendered = { subject: string; preheader: string; html: string; text: string };
+
+/** Le mail n° `step` (1 = premier) tel qu'il part : objet, HTML à la charte, version texte. */
+export function renderMail(def: SequenceDef, step: number, ctx: Ctx, links: { booking: string; unsubscribe: string }): Rendered {
+  const mail = def.mails[step - 1];
+  if (!mail) throw new Error(`Séquence ${def.key} : pas de mail n° ${step}`);
+  const hello = ctx.prenom ? `Bonjour ${ctx.prenom},` : "Bonjour,";
+  const blocks = mail.body(ctx);
+  const html: string[] = [], text: string[] = [hello, ""];
+  const preheader = mail.preheader(ctx);
+  html.push(`<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:${MAIL.carte}">${esc(preheader)}</div>`);
+  html.push(`<p style="${P}">${esc(hello)}</p>`);
+  for (const b of blocks) {
+    if (typeof b === "string") { html.push(`<p style="${P}">${rich(b)}</p>`); text.push(bare(b), ""); }
+    else if ("list" in b) {
+      html.push(`<ul style="margin:0 0 16px;padding-left:20px">${b.list.map((x) => `<li style="margin:0 0 6px">${rich(x)}</li>`).join("")}</ul>`);
+      text.push(...b.list.map((x) => `- ${bare(x)}`), "");
+    } else { html.push(mailButton(links.booking, b.cta)); text.push(`${b.cta} : ${links.booking}`, ""); }
+  }
+  html.push(`<p style="${P};${MAIL_SOFT}">${esc(OFFER_NOTE)}</p>`);
+  text.push(OFFER_NOTE, "");
+  html.push(`<p style="margin:0 0 22px">${SIGNATURE.map(esc).join("<br>")}</p>`);
+  text.push(...SIGNATURE, "");
+  html.push(`<p style="margin:0;font-size:12px;line-height:1.5;${MAIL_SOFT}">${esc(def.why)} <a href="${esc(links.unsubscribe)}" style="${MAIL_LINK}">Ne plus recevoir ces mails</a>.</p>`);
+  text.push(`${def.why} Ne plus recevoir ces mails : ${links.unsubscribe}`);
+  return { subject: mail.subject(ctx), preheader, html: mailShell(html.join("\n")), text: text.join("\n") };
+}
+
+/** Segments possibles : chaque pays (ou aucun) × chaque secteur (ou aucun). */
+export const ALL_SEGMENTS: { country: Country | null; sector: Sector | null }[] =
+  ([null, "ae", "hk", "pt", "fr"] as const).flatMap((country) => ([null, "restaurant", "hotel", "ecommerce"] as const).map((sector) => ({ country, sector })));
+
+/**
+ * Empreinte du texte d'une séquence : tous ses mails, rendus pour tous les segments. Le moindre mot changé (texte,
+ * délai, rappel commun, signature) change l'empreinte, et la séquence doit être réapprouvée avant de repartir.
+ */
+export async function contentHash(def: SequenceDef): Promise<string> {
+  const parts: string[] = [def.key, def.why];
+  def.mails.forEach((m, i) => {
+    parts.push(`#${i + 1}+${m.delayDays}j`);
+    for (const seg of ALL_SEGMENTS) {
+      const r = renderMail(def, i + 1, { prenom: "Prénom", ...seg }, { booking: bookingUrl(def.key, i + 1, seg.sector), unsubscribe: "u" });
+      parts.push(r.subject, r.text);
+    }
+  });
+  const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(parts.join("\u241E")));
+  return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/** Textes interdits dans un mail envoyé à un prospect : tiret cadratin (règle de Fabio) et vouvoiement. */
+export function textProblems(def: SequenceDef): string[] {
+  const out: string[] = [];
+  def.mails.forEach((_, i) => {
+    for (const seg of ALL_SEGMENTS) {
+      const r = renderMail(def, i + 1, { prenom: "Prénom", ...seg }, { booking: "b", unsubscribe: "u" });
+      const all = `${r.subject}\n${r.preheader}\n${r.text}`;
+      const where = `${def.key} mail ${i + 1} (${seg.country ?? "pays inconnu"}, ${seg.sector ?? "secteur inconnu"})`;
+      if (/[—–]/.test(all)) out.push(`${where} : tiret long`);
+      if (/(?<!rendez-)\b(vous|votre|vos)\b/i.test(all)) out.push(`${where} : vouvoiement`);
+      if (r.subject.length > 70) out.push(`${where} : objet de plus de 70 caractères`);
+    }
+  });
+  return [...new Set(out)];
+}

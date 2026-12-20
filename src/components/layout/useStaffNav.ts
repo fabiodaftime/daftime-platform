@@ -6,12 +6,12 @@
 // tous les dossiers. Une entrée absente du menu reste de toute façon refusée par la page.
 import { useMemo } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Boxes, Briefcase, ClipboardList, FileText, Headset, Home, ListChecks, Megaphone, Mic, Target, Users } from 'lucide-react';
+import { Boxes, Briefcase, ClipboardList, FileText, Headset, Home, ListChecks, Mails, Megaphone, Mic, Target, Users } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import type { ShellNavItem } from './AppShell';
 
-export type StaffView = 'accueil' | 'production' | 'clients' | 'calls' | 'commercial' | 'publicites' | 'checklists';
-export const STAFF_VIEWS: StaffView[] = ['accueil', 'production', 'clients', 'calls', 'commercial', 'publicites', 'checklists'];
+export type StaffView = 'accueil' | 'production' | 'clients' | 'calls' | 'commercial' | 'publicites' | 'sequences' | 'checklists';
+export const STAFF_VIEWS: StaffView[] = ['accueil', 'production', 'clients', 'calls', 'commercial', 'publicites', 'sequences', 'checklists'];
 
 // Dernière liste de l'équipe ouverte (accueil et ses vues : Production, Portefeuille, Calls…), notée par l'accueil
 // le temps de l'onglet : le bouton retour d'un dossier y ramène au lieu de toujours renvoyer à l'accueil.
@@ -29,6 +29,7 @@ const ENTRIES: Entry[] = [
   { key: 'calls', label: 'Calls clients', short: 'Calls', icon: Mic, path: '/?view=calls', group: 'Pilotage' },
   { key: 'commercial', label: 'Suivi des leads', short: 'Leads', icon: Target, path: '/?view=commercial', group: 'Commercial' },
   { key: 'publicites', label: 'Publicités', short: 'Pubs', icon: Megaphone, path: '/?view=publicites', group: 'Commercial' },
+  { key: 'sequences', label: 'Séquences de mails', short: 'Mails', icon: Mails, path: '/?view=sequences', group: 'Commercial' },
   { key: 'prospects', label: 'Envois de documents', short: 'Envois', icon: FileText, path: '/admin/prospects', group: 'Commercial', need: 'all' },
   { key: 'checklists', label: 'Checklists documents', short: 'Checklists', icon: ListChecks, path: '/?view=checklists', group: 'Commercial' },
   { key: 'users', label: 'Utilisateurs', icon: Users, path: '/admin/users', group: 'Configuration', need: 'super' },

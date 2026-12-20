@@ -56,6 +56,8 @@ const PLATFORM = {
   "cloudbeds-connect": true, "cloudbeds-sync": true, // logiciel hôtelier Cloudbeds en direct (clé API livrée automatiquement, gardée dans Vault), journées rangées dans src_pms_days : phase 69
   "cloudbeds-callback": false, // retour du navigateur depuis Cloudbeds (code et state, sans session) : code échangé ici, puis renvoi vers /connect/cloudbeds/callback de la plateforme
   "foodics-connect": true, "foodics-sync": true, // caisse Foodics branchée en direct (hors Nango), jeton dans Supabase Vault : phase 62
+  "mail-sequences": true, // séquences de mails Advisory par Brevo : équipe connectée, ou passage horaire pg_cron (clé publique + jeton x-mail-token vérifié dans le code) : phase 73
+  "mail-unsubscribe": false, // page publique /desinscription (lecteur sans compte) : jeton du lien de désinscription vérifié dans le code (phase 73)
   "stripe-advisory-webhook": false, // paiements Stripe du compte Daftime Advisory : signature Stripe-Signature vérifiée dans le code (phase 60)
 };
 // Retirées du dépôt le 7 déc. 2026 (chantier « ménage », audit de production C54) : chat-iterate, distill-feedback,
