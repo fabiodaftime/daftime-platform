@@ -318,7 +318,7 @@ function EbookFormSteps({ ebook, market, onDone, top }: { ebook: EbookKey; marke
 
       {/* Un visage derrière l'e-book. */}
       <div className="mt-4 flex items-center gap-3.5 border-t border-[#14374B]/20 pt-4">
-        <img src={PROOF.photo} alt="Fabio, Daftime Advisory" width={56} height={56} loading="lazy" className="h-14 w-14 flex-shrink-0 border border-[#14374B]/40 object-cover" style={{ filter: 'brightness(1.15) saturate(1.06)' }} />
+        <img src={PROOF.photo} alt="Fabio, Daftime Advisory" width={56} height={56} loading="lazy" className="h-14 w-14 flex-shrink-0 border border-[#14374B]/40 object-cover" />
         <div>
           <p className="text-[13.5px] leading-snug text-[#030E15]">« {PROOF.quote[ebook]} »</p>
           <p className="mt-1.5 font-mono text-[10px] text-[#14374B]">{PROOF.name}</p>
