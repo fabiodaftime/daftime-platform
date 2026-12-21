@@ -42,6 +42,8 @@ export type Encadre = { label: string; text: string };
 export type Duel = { left: { label: string; lines: string[] }; right: { label: string; lines: string[] } };
 /** Extrait de dashboard : quelques lignes étiquetées. */
 export type Apercu = { title: string; lines: { tag: string; text: string }[]; note?: string };
+/** Calcul posé ligne à ligne, comme le « cas fil rouge » des e-books : libellé, montant, puis le résultat. */
+export type Calcul = { title: string; rows: { label: string; value: string }[]; total: { label: string; value: string }; note?: string };
 /** Le bouton de rendez-vous, dans son bloc. */
 export type Cta = { cta: string; label?: string; lead?: string };
 
@@ -56,7 +58,8 @@ export type Block =
   | { etapes: Etapes }
   | { encadre: Encadre }
   | { duel: Duel }
-  | { apercu: Apercu };
+  | { apercu: Apercu }
+  | { calcul: Calcul };
 
 // ── Briques ──────────────────────────────────────────────────────────────────────────────────────────────────
 const GAP = "margin:0 0 22px";
@@ -153,6 +156,16 @@ function apercuHtml(b: Apercu): string {
   return dark(b.title, rows, b.note);
 }
 
+function calculHtml(b: Calcul): string {
+  const row = (label: string, value: string, color: string, top: string, strong = false) =>
+    `<tr><td style="${top}padding:9px 0;font-family:${SANS};font-size:15px;line-height:21px;color:${color};${strong ? "font-weight:600" : ""}">${esc(label)}</td>` +
+    `<td align="right" style="${top}padding:9px 0 9px 12px;white-space:nowrap;font-family:${SANS};font-size:15px;line-height:21px;color:${color};${strong ? "font-weight:600" : ""}">${esc(value)}</td></tr>`;
+  const rows = `<table role="presentation" width="100%" cellspacing="0" cellpadding="0">` +
+    b.rows.map((r, i) => row(r.label, r.value, C.coton, i ? `border-top:1px solid ${C.ligne};` : "")).join("") +
+    row(b.total.label, b.total.value, C.sable, `border-top:1px solid ${C.ciel};`, true) + `</table>`;
+  return dark(b.title, rows, b.note);
+}
+
 const listHtml = (items: string[]) =>
   `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:0 0 18px">` + items.map((x) =>
     `<tr><td valign="top" width="22" style="width:22px;padding:5px 0;line-height:24px">${square(C.ciel)}</td>` +
@@ -183,6 +196,7 @@ export function blockHtml(b: Block, booking: string): string {
   if ("etapes" in b) return etapesHtml(b.etapes);
   if ("encadre" in b) return encadreHtml(b.encadre);
   if ("duel" in b) return duelHtml(b.duel);
+  if ("calcul" in b) return calculHtml(b.calcul);
   return apercuHtml(b.apercu);
 }
 
@@ -198,6 +212,7 @@ export function blockText(b: Block, booking: string): string[] {
   if ("etapes" in b) return [...(b.etapes.title ? [`${b.etapes.title} :`] : []), ...b.etapes.items.map((it, i) => `${i + 1}. ${it.title ? `${it.title}${it.text ? " : " : ""}` : ""}${bare(it.text)}`), ""];
   if ("encadre" in b) return [`${b.encadre.label} : ${bare(b.encadre.text)}`, ""];
   if ("duel" in b) return [`${b.duel.left.label} : ${b.duel.left.lines.map(bare).join(" ")}`, `${b.duel.right.label} : ${b.duel.right.lines.map(bare).join(" ")}`, ""];
+  if ("calcul" in b) return [`${b.calcul.title} :`, ...b.calcul.rows.map((r) => `- ${r.label} : ${r.value}`), `= ${b.calcul.total.label} : ${b.calcul.total.value}`, ...(b.calcul.note ? [bare(b.calcul.note)] : []), ""];
   return [`${b.apercu.title} :`, ...b.apercu.lines.map((l, i) => `${i + 1}. ${l.tag} : ${bare(l.text)}`), ...(b.apercu.note ? [bare(b.apercu.note)] : []), ""];
 }
 

@@ -59,6 +59,20 @@ export const SIGNATURE = ["Fabio Vieira", "Partner, Daftime Advisory"] as const;
 // ── Montants d'exemple, dans la devise du pays (mêmes ordres de grandeur que les e-books) ─────────────────────
 export type Money = { EUR: string; AED: string; HKD: string };
 export const money = (c: Ctx, m: Money) => (c.country === "ae" ? m.AED : c.country === "hk" ? m.HKD : m.EUR);
+/** Taux des landings e-book pour les exemples (1 € ≈ 4,2 AED ≈ 9 HKD) : un ordre de grandeur, pas un cours. */
+const RATE = { EUR: 1, AED: 4.2, HKD: 9 } as const;
+/**
+ * Un montant d'un e-book (écrit en euros) dans la devise du lecteur. Sert aux calculs posés ligne à ligne, où
+ * chaque ligne doit rester la somme des autres : la conversion est donc exacte, sans arrondi « commercial ».
+ * `signed` écrit le signe devant (« + 6 000 € », « − 2 100 € »).
+ */
+export function amount(c: Ctx, eur: number, signed = false): string {
+  const cur = c.country === "ae" ? "AED" : c.country === "hk" ? "HKD" : "EUR";
+  const n = Math.round(Math.abs(eur) * RATE[cur]);
+  const digits = String(n).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+  const sign = signed ? (eur < 0 ? "− " : "+ ") : eur < 0 ? "− " : "";
+  return `${sign}${digits} ${cur === "EUR" ? "€" : cur}`;
+}
 /** Choix d'un texte selon le pays, avec un texte par défaut. */
 export const byCountry = (c: Ctx, v: Partial<Record<Country, string>> & { autre: string }) => (c.country && v[c.country]) || v.autre;
 export const bySector = (c: Ctx, v: Partial<Record<Sector, string>> & { autre: string }) => (c.sector && v[c.sector]) || v.autre;
