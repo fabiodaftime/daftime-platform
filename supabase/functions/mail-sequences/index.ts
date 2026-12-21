@@ -25,7 +25,7 @@ import { serviceClient } from "../_shared/supabaseClients.ts";
 import { SEQUENCES } from "../_shared/mailSequenceContent.ts";
 import { EVENTS_TAG, EXPECTED_MAX_AGE_MS, EXPECTED_MIN_AGE_MS, collectEvents, eventsPath, oldestFirst, type BrevoEvent } from "../_shared/mailEvents.ts";
 import {
-  SEQUENCE_KEYS, SITE, bookingUrl, contentHash, countryOf, entryOf, firstNameOf, isCountry, isSector, renderMail,
+  SAMPLE_COMPANY, SEQUENCE_KEYS, SITE, bookingUrl, contentHash, countryOf, entryOf, firstNameOf, isCountry, isSector, renderMail,
   sectorOf, sendAtFor, stopReasonOf, STOP_LABEL,
   type Country, type DownloadLite, type LeadLite, type Sector, type SequenceKey,
 } from "../_shared/mailSequences.ts";
@@ -184,7 +184,7 @@ async function pullEvents(db: SupabaseClient, now: Date): Promise<Row> {
 async function sendOne(db: SupabaseClient, s: Settings, e: Row, lead: Lead, now: Date): Promise<"envoye" | "echec" | "attente"> {
   const key = e.sequence_key as SequenceKey, def = SEQUENCES[key], step = Number(e.step) + 1;
   const country = isCountry(e.country) ? e.country : null, sector = isSector(e.sector) ? e.sector : null;
-  const mail = renderMail(def, step, { prenom: firstNameOf(lead.name), country, sector }, { booking: bookingUrl(key, step, sector), unsubscribe: unsubscribeUrl(String(e.token)) });
+  const mail = renderMail(def, step, { prenom: firstNameOf(lead.name), country, sector, company: lead.company }, { booking: bookingUrl(key, step, sector), unsubscribe: unsubscribeUrl(String(e.token)) });
 
   // Une ligne par mail et par inscription : la contrainte d'unicité empêche deux passages d'envoyer le même mail.
   let sendId: string, attempts = 0;
@@ -397,7 +397,7 @@ Deno.serve(async (req) => {
       if (!isMail(to)) return json({ error: "Ton compte n’a pas d’adresse e-mail." }, 400);
       const sector = isSector(body.sector) ? body.sector : null;
       const meta = (guard.user.user_metadata ?? {}) as Row;
-      const mail = renderMail(def, step, { prenom: firstNameOf(String(meta.first_name ?? meta.full_name ?? meta.name ?? "")), country: isCountry(body.country) ? body.country : null, sector },
+      const mail = renderMail(def, step, { prenom: firstNameOf(String(meta.first_name ?? meta.full_name ?? meta.name ?? "")), country: isCountry(body.country) ? body.country : null, sector, company: SAMPLE_COMPANY },
         { booking: bookingUrl(body.key, step, sector), unsubscribe: `${SITE}/desinscription?t=essai` });
       const r = await brevo("/smtp/email", { method: "POST", body: JSON.stringify({
         sender: { name: settings.sender_name, email: settings.sender_email }, to: [{ email: to }],

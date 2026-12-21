@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { SEQUENCES } from './mailSequenceContent';
+import { blockHtml, blockText, type Block } from './mailSequenceLayout';
 import {
-  ALL_SEGMENTS, OFFER_NOTE, SEQUENCE_KEYS, bookingUrl, contentHash, countryOf, entryOf, firstNameOf, langOf, nextWindow,
-  renderMail, sectorOf, sendAtFor, stopReasonOf, textProblems, type EntryState, type LeadLite,
+  ALL_READERS, ALL_SEGMENTS, OFFER_NOTE, SEQUENCE_KEYS, SUBJECT_MAX, bookingUrl, companyOf, contentHash, countryOf, entryOf, firstNameOf, fit, langOf,
+  named, nextWindow, renderMail, sectorOf, sendAtFor, stopReasonOf, textProblems, type EntryState, type LeadLite,
 } from './mailSequences';
 
 const NOW = new Date('2026-12-21T10:00:00Z'); // un lundi
@@ -166,7 +167,7 @@ describe('rendu des mails', () => {
     const r = renderMail(SEQUENCES['apres-rdv'], 1, { prenom: '', country: null, sector: null }, links);
     expect(r.text.startsWith('Bonjour,')).toBe(true);
     const bold = renderMail(SEQUENCES['apres-rdv'], 2, { prenom: '', country: null, sector: null }, links);
-    expect(bold.html).toContain('<strong>trois points à regarder, une ligne chacun</strong>');
+    expect(bold.html).toContain('<strong style="font-weight:600">trois points à regarder, une ligne chacun</strong>');
     expect(bold.html).not.toContain('**');
     expect(bold.text).not.toContain('**');
   });
@@ -174,6 +175,84 @@ describe('rendu des mails', () => {
     const r = renderMail(SEQUENCES['ebook-10-chiffres'], 5, { prenom: '', country: 'hk', sector: 'restaurant' }, links);
     expect(r.html).toContain('href="https://www.daftime-advisory-platform.com/ebook/tresorerie?m=hk&amp;utm_source=email&amp;utm_medium=sequence"');
     expect(r.text).toContain('Trésorerie à 3 mois (https://www.daftime-advisory-platform.com/ebook/tresorerie?m=hk&utm_source=email&utm_medium=sequence)');
+  });
+  it('l’objet est personnel sans être racoleur : prénom ou nom de l’établissement, jamais plus de 70 caractères', () => {
+    const dix = SEQUENCES['ebook-10-chiffres'], rdv = SEQUENCES['apres-rdv'];
+    const karim = { prenom: 'Karim', country: 'ae' as const, sector: 'restaurant' as const };
+    expect(renderMail(dix, 1, karim, links).subject).toBe('Karim, si tu ne suis qu’un chiffre cette semaine');
+    expect(renderMail(dix, 1, { ...karim, prenom: '' }, links).subject).toBe('Si tu ne suis qu’un chiffre cette semaine');
+    expect(renderMail(dix, 2, { ...karim, company: 'Le Comptoir' }, links).subject).toBe('Le Comptoir : combien de couverts avant le premier euro ?');
+    expect(renderMail(dix, 2, karim, links).subject).toBe('Karim, combien de couverts avant ton premier euro ?');
+    // Un nom trop long pour l'objet : on revient à la version au prénom.
+    expect(renderMail(dix, 2, { ...karim, company: 'Brasserie du Grand Marché Central' }, links).subject).toBe('Karim, combien de couverts avant ton premier euro ?');
+    expect(renderMail(rdv, 4, karim, links).subject).toBe('Je clos ton dossier, Karim ?');
+    expect(renderMail(rdv, 4, { ...karim, prenom: '' }, links).subject).toBe('Je clos ton dossier ?');
+    for (const key of SEQUENCE_KEYS) SEQUENCES[key].mails.forEach((_, i) => {
+      for (const ctx of ALL_READERS) {
+        const subject = renderMail(SEQUENCES[key], i + 1, { ...ctx, prenom: ctx.prenom && 'Jean-Christophe', company: ctx.company && 'La Table du Vieux Port de Dubaï' }, links).subject;
+        expect(subject.length).toBeLessThanOrEqual(SUBJECT_MAX);
+        expect(subject).not.toMatch(/!|\b(gratuit|urgent|offre)\b/i);
+        expect(subject).not.toMatch(/^[a-zàâéèêç]/);
+      }
+    });
+  });
+  it('le nom de l’établissement n’entre dans un mail que s’il est propre', () => {
+    expect(companyOf('  Le   Comptoir ')).toBe('Le Comptoir');
+    for (const bad of [null, '', 'x', 'N/A', 'restaurant', 'test', '12345', '<b>Chez moi</b>', 'https://resto.com', 'Un nom d’établissement beaucoup trop long pour un objet']) expect(companyOf(bad)).toBe('');
+    expect(fit('a'.repeat(71), 'court')).toBe('court');
+    expect(named({ prenom: 'Karim', country: null, sector: null }, 'Ton lundi')).toBe('Karim, ton lundi');
+    expect(named({ prenom: '', country: null, sector: null }, 'Ton lundi')).toBe('Ton lundi');
+    const sale = renderMail(SEQUENCES['ebook-10-chiffres'], 1, { prenom: 'Karim', country: null, sector: null, company: '<b>x</b>' }, links);
+    expect(sale.html).not.toContain('<b>');
+    expect(sale.text).toContain('Fais le calcul sur ta dernière semaine complète');
+    expect(renderMail(SEQUENCES['ebook-10-chiffres'], 1, { prenom: 'Karim', country: null, sector: null, company: 'Le Comptoir' }, links).text).toContain('Fais le calcul pour Le Comptoir');
+  });
+  it('chaque mail porte un titre, une étiquette numérotée et au moins un schéma ou un encadré', () => {
+    for (const key of SEQUENCE_KEYS) {
+      const def = SEQUENCES[key];
+      def.mails.forEach((m, i) => {
+        for (const seg of ALL_SEGMENTS) {
+          const ctx = { prenom: 'Karim', ...seg };
+          const r = renderMail(def, i + 1, ctx, links);
+          expect(r.html).toContain(`${def.kicker} · ${i + 1}/${def.mails.length}`);
+          expect(m.title(ctx)[0].length).toBeGreaterThan(3);
+          expect(r.text).toContain(m.title(ctx)[0]);
+          expect(m.body(ctx).some((b) => typeof b === 'object' && !('cta' in b) && !('list' in b))).toBe(true);
+          // Rien qu'une messagerie retire ou bloque : ni script, ni SVG, une seule image (le logo).
+          expect(r.html).not.toMatch(/<script|<svg|<iframe|<form/i);
+          expect(r.html.match(/<img /g)).toHaveLength(1);
+        }
+      });
+    }
+  });
+  it('un schéma se lit aussi en texte : chaque valeur dessinée est écrite', () => {
+    const barres: Block = { barres: { title: 'Repères', rows: [{ label: 'Food cost', value: '28 à 32 %', pct: 32 }, { label: 'Plein', value: '100 %', pct: 140, tone: 'sable' }], note: 'Rester **sous** 65 %.' } };
+    expect(blockText(barres, 'b')).toEqual(['Repères :', '- Food cost : 28 à 32 %', '- Plein : 100 %', 'Rester sous 65 %.', '']);
+    expect(blockHtml(barres, 'b')).toContain('width="32%"');
+    expect(blockHtml(barres, 'b')).toContain('width="68%"');
+    expect(blockHtml(barres, 'b')).toContain('width="100%" height="10"');
+    const partage: Block = { partage: { title: 'Solde', parts: [{ label: 'Dû', pct: 59, tone: 'ciel' }, { label: 'Libre <b>', pct: 41, tone: 'sable', strong: true }] } };
+    expect(blockText(partage, 'b')).toEqual(['Solde :', '- Dû : 59 %', '- Libre <b> : 41 %', '']);
+    expect(blockHtml(partage, 'b')).toContain('Libre &lt;b&gt;');
+    const courbe: Block = { courbe: { title: 'Solde', points: [{ level: 100 }, { level: 0, low: true, tick: '22/2' }], callout: 'Point bas : 200 €', legend: ['Au-dessus', 'Sous le seuil'] } };
+    expect(blockText(courbe, 'b')).toEqual(['Solde : Point bas : 200 €', '']);
+    expect(blockHtml(courbe, 'b')).toContain('height="112"');
+    expect(blockHtml(courbe, 'b')).toContain('height="2"');
+    expect(blockText({ etapes: { title: 'Calcul', items: [{ title: 'Un', text: 'premier' }, { text: 'second' }] } }, 'b')).toEqual(['Calcul :', '1. Un : premier', '2. second', '']);
+    expect(blockText({ duel: { left: { label: 'À 3 mois', lines: ['Tu négocies.'] }, right: { label: 'À 3 semaines', lines: ['Tu subis.'] } } }, 'b')).toEqual(['À 3 mois : Tu négocies.', 'À 3 semaines : Tu subis.', '']);
+    expect(blockText({ cta: 'Réserver', lead: 'On en parle.' }, 'https://rdv')).toEqual(['On en parle.', 'Réserver : https://rdv', '']);
+    expect(blockHtml({ cta: 'Réserver' }, 'https://rdv?a=1&b=2')).toContain('href="https://rdv?a=1&amp;b=2"');
+  });
+  it('le graphique de trésorerie reprend l’exemple de l’e-book : quatre semaines sous le seuil, point bas le 22 février', () => {
+    const body = SEQUENCES['ebook-tresorerie'].mails[0].body({ prenom: 'Karim', country: 'pt', sector: 'restaurant' });
+    const courbe = body.find((b): b is Extract<Block, { courbe: unknown }> => typeof b === 'object' && 'courbe' in b)!.courbe;
+    expect(courbe.points).toHaveLength(13);
+    expect(courbe.points.filter((p) => p.low)).toHaveLength(4);
+    expect(courbe.callout).toBe('Point bas : 200 €, le 22 février');
+    const partage = SEQUENCES['ebook-tresorerie'].mails[1].body({ prenom: '', country: null, sector: null })
+      .find((b): b is Extract<Block, { partage: unknown }> => typeof b === 'object' && 'partage' in b)!.partage;
+    expect(partage.parts.reduce((n, x) => n + x.pct, 0)).toBe(100);
+    expect(partage.parts.filter((x) => !x.strong).reduce((n, x) => n + x.pct, 0)).toBe(59);
   });
   it('le bouton mène à la landing du secteur, ouverte sur son calendrier, avec la séquence en utm', () => {
     expect(bookingUrl('ebook-tresorerie', 3, 'restaurant')).toBe('https://www.daftime-advisory-platform.com/restauration?utm_source=email&utm_medium=sequence&utm_campaign=seq-ebook-tresorerie&utm_content=mail-3#reserver');
@@ -192,5 +271,8 @@ describe('empreinte du texte', () => {
     expect(await contentHash({ ...def, mails })).not.toBe(h);
     expect(await contentHash({ ...def, mails: def.mails.map((m, i) => (i === 1 ? { ...m, delayDays: m.delayDays + 1 } : m)) })).not.toBe(h);
     expect(await contentHash(SEQUENCES['ebook-10-chiffres'])).not.toBe(h);
+    // Le titre du bandeau et l'étiquette font partie du texte approuvé.
+    expect(await contentHash({ ...def, mails: def.mails.map((m, i) => (i === 2 ? { ...m, title: () => ['Autre titre'] as [string] } : m)) })).not.toBe(h);
+    expect(await contentHash({ ...def, kicker: 'Autre étiquette' })).not.toBe(h);
   });
 });

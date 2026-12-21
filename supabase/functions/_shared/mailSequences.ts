@@ -12,7 +12,8 @@
 //   - une séquence validée une fois part ensuite seule ; un texte modifié doit être réapprouvé (contentHash) ;
 //   - accord : le formulaire d'un e-book le recueille ; pour un rendez-vous, c'est l'échange qui a eu lieu qui
 //     vaut accord (même règle que la newsletter du hub Portugal).
-import { MAIL, MAIL_LINK, MAIL_SOFT, mailButton, mailShell } from "./emailBrand.ts";
+import { blockHtml, blockText, isCta, sequenceShell, type Block } from "./mailSequenceLayout.ts";
+export type { Block } from "./mailSequenceLayout.ts";
 
 export type Country = "ae" | "hk" | "pt" | "fr";
 export type Sector = "restaurant" | "hotel" | "ecommerce";
@@ -24,21 +25,24 @@ export const SECTOR_LABEL: Record<Sector, string> = { restaurant: "Restauration"
 export const isCountry = (v: unknown): v is Country => v === "ae" || v === "hk" || v === "pt" || v === "fr";
 export const isSector = (v: unknown): v is Sector => v === "restaurant" || v === "hotel" || v === "ecommerce";
 
-/** Ce que le texte d'un mail connaît de son lecteur. */
-export type Ctx = { prenom: string; country: Country | null; sector: Sector | null };
-/** Un bloc du corps : paragraphe (texte, **gras** admis), liste, ou le bouton de rendez-vous (un seul par mail). */
-export type Block = string | { list: string[] } | { cta: string };
-// Dans un paragraphe ou une ligne de liste : **gras** et [libellé](https://lien).
+/** Ce que le texte d'un mail connaît de son lecteur. `company` : le nom de son établissement, s'il est propre. */
+export type Ctx = { prenom: string; country: Country | null; sector: Sector | null; company?: string | null };
+// Un bloc du corps (mailSequenceLayout.ts) : paragraphe, liste, schéma, encadré, ou le bouton de rendez-vous (un
+// seul par mail). Dans un texte : **gras** et [libellé](https://lien).
 export type MailDef = {
   /** Jours après le mail précédent ; pour le premier, jours après l'événement d'entrée. */
   delayDays: number;
   subject: (c: Ctx) => string;
   preheader: (c: Ctx) => string;
+  /** Grand titre du bandeau : la partie claire, puis la partie mise en avant. */
+  title: (c: Ctx) => [string, string?];
   body: (c: Ctx) => Block[];
 };
 export type SequenceDef = {
   key: SequenceKey;
   name: string;
+  /** Étiquette du bandeau, suivie du numéro du mail (« Les 10 chiffres · 1/5 »). */
+  kicker: string;
   /** Qui entre, en une phrase (affichée dans l'écran). */
   entry: string;
   /** Pourquoi le lecteur reçoit ces mails (pied de mail). */
@@ -215,19 +219,29 @@ export function bookingUrl(key: SequenceKey, step: number, sector: Sector | null
 }
 
 // ── Rendu ────────────────────────────────────────────────────────────────────────────────────────────────────
-const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-const LINK = /\[([^\]]+)\]\((https:\/\/[^)\s]+)\)/g;
-/** Texte d'un paragraphe : **gras** et [libellé](https://lien) admis, tout le reste est échappé. */
-const rich = (s: string) => esc(s).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>").replace(LINK, `<a href="$2" style="${MAIL_LINK}">$1</a>`);
-const bare = (s: string) => s.replace(/\*\*(.+?)\*\*/g, "$1").replace(LINK, "$1 ($2)");
-const P = `margin:0 0 16px`;
-
 /** Prénom propre pour la salutation (« karim BEN ALI » → « Karim ») ; vide si le nom n'en est pas un. */
 export function firstNameOf(name: string | null | undefined): string {
   const w = (name ?? "").trim().split(/\s+/)[0] ?? "";
   if (!/^[\p{L}'’-]{2,30}$/u.test(w)) return "";
   return w.charAt(0).toUpperCase() + w.slice(1).toLowerCase();
 }
+
+/** Nom d'établissement utilisable dans un objet ou une phrase ; vide s'il est absent, trop long ou sans vraie valeur. */
+export function companyOf(company: string | null | undefined): string {
+  const c = (company ?? "").replace(/\s+/g, " ").trim();
+  if (c.length < 2 || c.length > 32 || !/\p{L}{2}/u.test(c) || /[<>@{}[\]|\\]|https?:|www\./i.test(c)) return "";
+  if (/^(n\/?a|none|aucun|aucune|non|test|x+|-+|\?+|restaurant|resto|mon restaurant|société|societe|entreprise|perso|particulier)$/i.test(c)) return "";
+  return c;
+}
+
+/** Nom d'établissement d'exemple, pour l'aperçu de l'écran et le mail d'essai. */
+export const SAMPLE_COMPANY = "Le Comptoir";
+
+/** Objet d'un mail : la première proposition qui tient dans la longueur visible d'une boîte de réception. */
+export const SUBJECT_MAX = 70;
+export const fit = (...candidates: string[]) => candidates.find((x) => x.length <= SUBJECT_MAX) ?? candidates[candidates.length - 1];
+/** « Karim, » en tête d'objet quand le prénom est connu ; la suite garde alors sa minuscule. */
+export const named = (c: Ctx, rest: string) => (c.prenom ? `${c.prenom}, ${rest.charAt(0).toLowerCase()}${rest.slice(1)}` : rest);
 
 export type Rendered = { subject: string; preheader: string; html: string; text: string };
 
@@ -237,41 +251,40 @@ export function renderMail(def: SequenceDef, step: number, ctx: Ctx, links: { bo
   if (!mail) throw new Error(`Séquence ${def.key} : pas de mail n° ${step}`);
   const hello = ctx.prenom ? `Bonjour ${ctx.prenom},` : "Bonjour,";
   const blocks = mail.body(ctx);
-  const html: string[] = [], text: string[] = [hello, ""];
-  const preheader = mail.preheader(ctx);
-  html.push(`<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:${MAIL.carte}">${esc(preheader)}</div>`);
-  html.push(`<p style="${P}">${esc(hello)}</p>`);
-  for (const b of blocks) {
-    if (typeof b === "string") { html.push(`<p style="${P}">${rich(b)}</p>`); text.push(bare(b), ""); }
-    else if ("list" in b) {
-      html.push(`<ul style="margin:0 0 16px;padding-left:20px">${b.list.map((x) => `<li style="margin:0 0 6px">${rich(x)}</li>`).join("")}</ul>`);
-      text.push(...b.list.map((x) => `- ${bare(x)}`), "");
-    } else { html.push(mailButton(links.booking, b.cta)); text.push(`${b.cta} : ${links.booking}`, ""); }
-  }
-  html.push(`<p style="${P};${MAIL_SOFT}">${esc(OFFER_NOTE)}</p>`);
-  text.push(OFFER_NOTE, "");
-  html.push(`<p style="margin:0 0 22px">${SIGNATURE.map(esc).join("<br>")}</p>`);
-  text.push(...SIGNATURE, "");
-  html.push(`<p style="margin:0;font-size:12px;line-height:1.5;${MAIL_SOFT}">${esc(def.why)} <a href="${esc(links.unsubscribe)}" style="${MAIL_LINK}">Ne plus recevoir ces mails</a>.</p>`);
-  text.push(`${def.why} Ne plus recevoir ces mails : ${links.unsubscribe}`);
-  return { subject: mail.subject(ctx), preheader, html: mailShell(html.join("\n")), text: text.join("\n") };
+  if (blocks.filter(isCta).length !== 1) throw new Error(`Séquence ${def.key}, mail ${step} : il faut un bouton, et un seul`);
+  const preheader = mail.preheader(ctx), title = mail.title(ctx);
+  const text: string[] = [hello, "", title.filter(Boolean).join(" "), ""];
+  for (const b of blocks) text.push(...blockText(b, links.booking));
+  text.push(...SIGNATURE, "", OFFER_NOTE, "", `${def.why} Ne plus recevoir ces mails : ${links.unsubscribe}`);
+  const html = sequenceShell({
+    preheader, kicker: `${def.kicker} · ${step}/${def.mails.length}`, title, hello,
+    body: blocks.map((b) => blockHtml(b, links.booking)).join("\n"),
+    offer: OFFER_NOTE, signature: SIGNATURE, why: def.why, unsubscribe: links.unsubscribe,
+  });
+  return { subject: mail.subject(ctx), preheader, html, text: text.join("\n") };
 }
 
 /** Segments possibles : chaque pays (ou aucun) × chaque secteur (ou aucun). */
 export const ALL_SEGMENTS: { country: Country | null; sector: Sector | null }[] =
   ([null, "ae", "hk", "pt", "fr"] as const).flatMap((country) => ([null, "restaurant", "hotel", "ecommerce"] as const).map((sector) => ({ country, sector })));
+/** Tous les lecteurs possibles d'un texte : chaque segment, avec ou sans prénom, avec ou sans nom d'établissement. */
+export const ALL_READERS: Ctx[] = ALL_SEGMENTS.flatMap((seg) => [
+  { prenom: "Prénom", company: "Établissement", ...seg },
+  { prenom: "Prénom", company: null, ...seg },
+  { prenom: "", company: null, ...seg },
+]);
 
 /**
  * Empreinte du texte d'une séquence : tous ses mails, rendus pour tous les segments. Le moindre mot changé (texte,
  * délai, rappel commun, signature) change l'empreinte, et la séquence doit être réapprouvée avant de repartir.
  */
 export async function contentHash(def: SequenceDef): Promise<string> {
-  const parts: string[] = [def.key, def.why];
+  const parts: string[] = [def.key, def.kicker, def.why];
   def.mails.forEach((m, i) => {
     parts.push(`#${i + 1}+${m.delayDays}j`);
-    for (const seg of ALL_SEGMENTS) {
-      const r = renderMail(def, i + 1, { prenom: "Prénom", ...seg }, { booking: bookingUrl(def.key, i + 1, seg.sector), unsubscribe: "u" });
-      parts.push(r.subject, r.text);
+    for (const ctx of ALL_READERS) {
+      const r = renderMail(def, i + 1, ctx, { booking: bookingUrl(def.key, i + 1, ctx.sector), unsubscribe: "u" });
+      parts.push(r.subject, r.preheader, r.text);
     }
   });
   const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(parts.join("\u241E")));
@@ -282,13 +295,14 @@ export async function contentHash(def: SequenceDef): Promise<string> {
 export function textProblems(def: SequenceDef): string[] {
   const out: string[] = [];
   def.mails.forEach((_, i) => {
-    for (const seg of ALL_SEGMENTS) {
-      const r = renderMail(def, i + 1, { prenom: "Prénom", ...seg }, { booking: "b", unsubscribe: "u" });
+    for (const ctx of ALL_READERS) {
+      const r = renderMail(def, i + 1, ctx, { booking: "b", unsubscribe: "u" });
       const all = `${r.subject}\n${r.preheader}\n${r.text}`;
-      const where = `${def.key} mail ${i + 1} (${seg.country ?? "pays inconnu"}, ${seg.sector ?? "secteur inconnu"})`;
+      const where = `${def.key} mail ${i + 1} (${ctx.country ?? "pays inconnu"}, ${ctx.sector ?? "secteur inconnu"})`;
       if (/[—–]/.test(all)) out.push(`${where} : tiret long`);
       if (/(?<!rendez-)\b(vous|votre|vos)\b/i.test(all)) out.push(`${where} : vouvoiement`);
-      if (r.subject.length > 70) out.push(`${where} : objet de plus de 70 caractères`);
+      if (r.subject.length > SUBJECT_MAX) out.push(`${where} : objet de plus de ${SUBJECT_MAX} caractères`);
+      if (/[!]{2,}|\b(GRATUIT|URGENT|OFFRE)\b/.test(r.subject)) out.push(`${where} : objet racoleur`);
     }
   });
   return [...new Set(out)];
