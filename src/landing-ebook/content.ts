@@ -183,7 +183,7 @@ export const HOOK_INTRO: Record<EbookKey, string> = {
 /** Un visage près du formulaire. Rien d'inventé : la phrase reprend le texte de pub validé par Fabio (10 chiffres)
  *  et la présentation du cabinet (trésorerie). */
 export const PROOF = {
-  photo: '/ebooks/fabio-daftime.jpg',
+  photo: '/ebooks/fabio-evenement.jpg', // en conférence, micro en main : la même que la carte de contact de la newsletter Portugal
   name: 'Fabio · Daftime Advisory',
   quote: {
     '10-chiffres': 'Quand j’ouvre les comptes d’un restaurant, je regarde toujours ces 10 chiffres en premier.',
