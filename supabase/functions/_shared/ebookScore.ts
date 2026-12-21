@@ -6,7 +6,8 @@
 //
 // Score sur 100 = rappel souhaité (30) + chiffre d'affaires mensuel (25) + rôle (20) + établissements (15) + pays (10).
 // Lettre : A ≥ 70, B ≥ 50, C ≥ 30, D en dessous. Un prospect qui répond « Non merci » au rappel n'est jamais
-// appelé : sa lettre est plafonnée à C (e-mail seulement).
+// appelé : sa lettre est plafonnée à C. Un lead C qui a laissé son numéro est relancé par WhatsApp (message écrit,
+// pas d'appel) ; sans numéro, par e-mail.
 
 export type Ebook = '10-chiffres' | 'tresorerie';
 export type Country = 'ae' | 'hk' | 'pt' | 'fr' | 'autre';
@@ -64,6 +65,9 @@ export const GRADE_ACTION: Record<Grade, { action: string; status: string; callW
   C: { action: 'Relance par e-mail', status: 'À relancer par e-mail', callWithinDays: null },
   D: { action: 'E-book seulement, pas d’appel', status: 'E-book seulement', callWithinDays: null },
 };
+/** Lead C qui a laissé son numéro : un message WhatsApp plutôt qu'un e-mail (décision de Fabio, 21 déc. 2026).
+ *  Toujours pas d'appel : `callWithinDays` reste vide, l'action vit dans la file du Google Sheet. */
+export const WHATSAPP_ACTION: (typeof GRADE_ACTION)[Grade] = { action: 'Relance par WhatsApp', status: 'À relancer par WhatsApp', callWithinDays: null };
 
 export type Answers = { country: Country; role: Role; sites: Sites; revenue: Revenue; recontact: Recontact };
 
@@ -77,14 +81,16 @@ export const isRecontact = (v: unknown): v is Recontact => has(RECONTACT, v);
 
 export function gradeOf(score: number, recontact: Recontact): Grade {
   const g: Grade = score >= 70 ? 'A' : score >= 50 ? 'B' : score >= 30 ? 'C' : 'D';
-  // « Non merci » : on respecte le choix, jamais d'appel (au mieux une relance e-mail).
+  // « Non merci » : on respecte le choix, jamais d'appel (au mieux une relance écrite, WhatsApp ou e-mail).
   if (recontact === 'non' && (g === 'A' || g === 'B')) return 'C';
   return g;
 }
 
-/** Action conseillée : celle de la note, sauf « oui, mais plus tard » qui ne déclenche jamais d'appel sous 24 h. */
-export function actionOf(grade: Grade, recontact: Recontact): (typeof GRADE_ACTION)[Grade] {
+/** Action conseillée : celle de la note, sauf « oui, mais plus tard » qui ne déclenche jamais d'appel sous 24 h,
+ *  et un lead C joignable par WhatsApp (`hasPhone`), relancé par message plutôt que par e-mail. */
+export function actionOf(grade: Grade, recontact: Recontact, hasPhone = false): (typeof GRADE_ACTION)[Grade] {
   if (recontact === 'plus_tard' && grade === 'A') return GRADE_ACTION.B;
+  if (grade === 'C' && hasPhone) return WHATSAPP_ACTION;
   return GRADE_ACTION[grade];
 }
 
