@@ -4,7 +4,7 @@
 // RIEN D'INVENTÉ : chiffres et exemples repris des e-books (restaurant exemple de 60 places), montants convertis
 // en ordre de grandeur (1 € ≈ 4,2 AED ≈ 9 HKD). Pas de nombre de clients, pas de témoignage, pas de logo.
 // Aucun tiret cadratin dans les textes affichés.
-import type { Country, EbookKey, Market } from './config';
+import type { Country, EbookKey, HookKey, Market } from './config';
 
 type Money = { EUR: string; AED: string; HKD: string };
 
@@ -155,6 +155,42 @@ export const EBOOKS: Record<EbookKey, EbookContent> = {
   },
 };
 
+/** Accroches des pubs (visuels v2), reprises mot pour mot en titre de page quand le lien porte `?a=`.
+ *  Deux temps comme le titre du livre : le second prend la couleur d'accent. Trésorerie : une accroche par marché. */
+type Hook = { title: [string, string]; signature?: string };
+const HOOKS: Record<Exclude<HookKey, 'treso'>, Hook> = {
+  menu: { title: ['Un café, 20 minutes.', 'Tes 10 chiffres en main.'] },
+  salle: { title: ['Salle pleine.', 'Et ta marge ?'] },
+  chef: { title: ['Tu gères le coup de feu.', 'Qui gère ta marge ?'] },
+  fabio: { title: ['Les 10 chiffres que je regarde', 'en premier dans un restaurant.'], signature: 'Fabio · Daftime Advisory' },
+};
+const HOOKS_TRESO: Record<Market, Hook> = {
+  pt: { title: ['14 salaires par an.', 'Ta trésorerie est prête ?'] },
+  ae: { title: ['Loyer en chèques, TVA, visas.', 'La même semaine ?'] },
+  hk: { title: ['Double salaire, loyer, impôt.', 'Ta trésorerie tient ?'] },
+};
+export function hookOf(key: HookKey | null, market: Market | null): Hook | null {
+  if (!key) return null;
+  if (key === 'treso') return market ? HOOKS_TRESO[market] : null;
+  return HOOKS[key];
+}
+/** Sous une accroche de pub : la phrase qui dit que la réponse est dans l'e-book. */
+export const HOOK_INTRO: Record<EbookKey, string> = {
+  '10-chiffres': 'La réponse tient dans un e-book gratuit : les 10 chiffres à regarder chaque semaine, leur bon niveau et quoi faire lundi s’ils dérapent.',
+  tresorerie: 'La réponse tient dans un e-book gratuit : la prévision à 13 semaines et les 12 pièges de trésorerie, avec comment les résoudre.',
+};
+
+/** Un visage près du formulaire. Rien d'inventé : la phrase reprend le texte de pub validé par Fabio (10 chiffres)
+ *  et la présentation du cabinet (trésorerie). */
+export const PROOF = {
+  photo: '/ebooks/fabio-daftime.jpg',
+  name: 'Fabio · Daftime Advisory',
+  quote: {
+    '10-chiffres': 'Quand j’ouvre les comptes d’un restaurant, je regarde toujours ces 10 chiffres en premier.',
+    tresorerie: 'La prévision à 13 semaines, c’est la méthode qu’on applique avec nos clients restaurateurs.',
+  } as Record<EbookKey, string>,
+};
+
 /** Accroche du marché (au-dessus du titre) et phrase locale sous les puces. */
 export const MARKETS: Record<Market | 'default', { eyebrow: string; local: Record<EbookKey, string> }> = {
   default: {
@@ -194,6 +230,8 @@ export const FORM = {
   firstName: 'Prénom',
   email: 'E-mail',
   country: 'Ton restaurant est…',
+  countryKnown: 'Pays du restaurant :',
+  countryChange: 'Changer',
   next: 'Recevoir l’e-book',
   trust: 'Gratuit · Aucun spam · Données jamais revendues',
   step2Title: 'Dernière étape, 10 secondes',
@@ -206,7 +244,6 @@ export const FORM = {
   recontactTitle: 'Veux-tu qu’un expert Daftime regarde tes chiffres avec toi ?',
   recontactHint: '30 minutes offertes, en visio, en français. Tu repars avec tes priorités.',
   phone: 'Ton WhatsApp (ou téléphone)',
-  phoneHint: 'Pour qu’un expert Daftime puisse te joindre au sujet de l’e-book.',
   submit: 'Télécharger l’e-book',
   back: 'Retour',
   consent: 'En téléchargeant, tu acceptes de recevoir l’e-book et nos conseils par e-mail, et qu’un expert Daftime te contacte sur WhatsApp ou par téléphone. Tes réponses restent chez Daftime, voir notre politique de',
