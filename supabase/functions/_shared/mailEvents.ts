@@ -1,0 +1,103 @@
+// SUIVI DES MAILS (phase 73) : lecture du journal d'événements de Brevo. Règles pures, sans Deno ni réseau : l'appel
+// à Brevo est passé en paramètre, ce qui permet de les tester par vitest.
+//
+// Pourquoi ce fichier : le compte Brevo peut être partagé avec un autre produit (le hub Portugal envoie lui aussi
+// des mails à l'unité). Le journal est celui du COMPTE : sans filtre, les événements des autres mails peuvent
+// pousser les nôtres hors de la page lue, et une ouverture, un rejet ou un signalement serait perdu.
+//
+//   1. Lecture filtrée sur l'étiquette posée sur chaque mail de séquence (EVENTS_TAG), page après page.
+//   2. Contrôle : tout mail parti récemment doit apparaître dans cette lecture (Brevo journalise chaque envoi).
+//      S'il en manque, si Brevo refuse le filtre ou si la lecture est tronquée, le filtre n'est pas fiable.
+//   3. Dans ce cas, lecture complète du journal du compte, page après page. Le rattachement se fait de toute façon
+//      par identifiant de message : un mail d'un autre produit n'est jamais compté sur un lead.
+//
+// Le format du filtre (« serialized and urlencoded array » dans la doc Brevo) n'a pas pu être essayé sans clé :
+// c'est le contrôle n° 2 qui garantit le résultat, pas le format.
+
+export type BrevoEvent = { messageId?: unknown; event?: unknown; date?: unknown; [k: string]: unknown };
+export type EventPage = { ok: boolean; status: number; events: BrevoEvent[] };
+/** Appel à Brevo : une page du journal, à partir de `offset`, filtrée ou non sur l'étiquette des séquences. */
+export type FetchPage = (offset: number, tagged: boolean) => Promise<EventPage>;
+
+/** Étiquette posée sur chaque mail de séquence à l'envoi (pas sur les mails d'essai). */
+export const EVENTS_TAG = "sequence";
+export const EVENTS_DAYS = 3;
+export const EVENTS_PAGE = 2500;
+/** Plafonds de lecture par passage : 10 000 événements filtrés, 30 000 sans filtre. */
+export const MAX_PAGES_TAGGED = 4;
+export const MAX_PAGES_ALL = 12;
+/** Fenêtre des mails « partis récemment » qui doivent figurer au journal : assez vieux pour y être écrits, assez
+ *  récents pour être dans les EVENTS_DAYS jours lus, quel que soit le fuseau de Brevo. */
+export const EXPECTED_MIN_AGE_MS = 30 * 60_000;
+export const EXPECTED_MAX_AGE_MS = 36 * 3_600_000;
+
+export function eventsPath(offset: number, tagged: boolean): string {
+  const q = new URLSearchParams({ days: String(EVENTS_DAYS), limit: String(EVENTS_PAGE), offset: String(offset), sort: "desc" });
+  if (tagged) q.set("tags", JSON.stringify([EVENTS_TAG]));
+  return `/smtp/statistics/events?${q.toString()}`;
+}
+
+type Read = { events: BrevoEvent[]; pages: number; complete: boolean; error: string | null };
+
+/** Lit le journal page après page. `complete` : la dernière page n'était pas pleine, donc tout a été lu. */
+async function readPages(fetchPage: FetchPage, tagged: boolean, maxPages: number): Promise<Read> {
+  const events: BrevoEvent[] = [];
+  for (let pages = 0; pages < maxPages; pages++) {
+    const p = await fetchPage(pages * EVENTS_PAGE, tagged);
+    if (!p.ok) return { events, pages, complete: false, error: `Brevo ${p.status}` };
+    events.push(...p.events);
+    if (p.events.length < EVENTS_PAGE) return { events, pages: pages + 1, complete: true, error: null };
+  }
+  return { events, pages: maxPages, complete: false, error: null };
+}
+
+const idOf = (e: BrevoEvent) => String(e.messageId ?? "");
+const missingFrom = (events: BrevoEvent[], expectedIds: string[]) => {
+  const seen = new Set(events.map(idOf));
+  return expectedIds.filter((id) => !seen.has(id));
+};
+
+export type Collected = {
+  events: BrevoEvent[];
+  /** `filtre` : lecture filtrée seule, jugée fiable. `complet` : tout le journal du compte a été lu. */
+  mode: "filtre" | "complet";
+  pages: number;
+  /** Pourquoi le filtre n'a pas suffi (absent quand il a suffi). */
+  filtre?: string;
+  /** Le plafond de lecture a été atteint : des événements anciens ont pu ne pas être lus. */
+  tronque: boolean;
+  /** Mails partis récemment que le journal ne montre pas, même lu en entier. */
+  introuvables: number;
+  erreur?: string;
+};
+
+/**
+ * Événements des mails de séquence, sur les derniers jours. `expectedIds` : identifiants des mails partis
+ * récemment, qui doivent tous figurer au journal.
+ */
+export async function collectEvents(fetchPage: FetchPage, expectedIds: string[]): Promise<Collected> {
+  const tagged = await readPages(fetchPage, true, MAX_PAGES_TAGGED);
+  const missing = missingFrom(tagged.events, expectedIds);
+  if (!tagged.error && tagged.complete && !missing.length) {
+    return { events: tagged.events, mode: "filtre", pages: tagged.pages, tronque: false, introuvables: 0 };
+  }
+  const filtre = tagged.error ? `refusé par Brevo (${tagged.error})`
+    : !tagged.complete ? "lecture filtrée incomplète"
+    : `${missing.length} mail(s) parti(s) absent(s) de la lecture filtrée`;
+
+  const all = await readPages(fetchPage, false, MAX_PAGES_ALL);
+  // Les deux lectures se complètent : un même événement lu deux fois ne change rien (la première date est gardée).
+  const events = [...all.events, ...tagged.events];
+  return {
+    events, mode: "complet", pages: tagged.pages + all.pages, filtre,
+    tronque: !all.complete && !all.error,
+    introuvables: missingFrom(events, expectedIds).length,
+    ...(all.error ? { erreur: all.error } : {}),
+  };
+}
+
+/** Du plus ancien au plus récent (les lectures arrivent du plus récent au plus ancien, et peuvent se recouvrir). */
+export function oldestFirst(events: BrevoEvent[]): BrevoEvent[] {
+  const t = (e: BrevoEvent) => { const n = Date.parse(String(e.date ?? "")); return Number.isNaN(n) ? 0 : n; };
+  return events.map((e, i) => ({ e, i })).sort((a, b) => t(a.e) - t(b.e) || b.i - a.i).map((x) => x.e);
+}

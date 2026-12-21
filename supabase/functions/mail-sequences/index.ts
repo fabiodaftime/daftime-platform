@@ -23,6 +23,7 @@ import { corsHeaders, json } from "../_shared/cors.ts";
 import { requireStaff } from "../_shared/guard.ts";
 import { serviceClient } from "../_shared/supabaseClients.ts";
 import { SEQUENCES } from "../_shared/mailSequenceContent.ts";
+import { EVENTS_TAG, EXPECTED_MAX_AGE_MS, EXPECTED_MIN_AGE_MS, collectEvents, eventsPath, oldestFirst, type BrevoEvent } from "../_shared/mailEvents.ts";
 import {
   SEQUENCE_KEYS, SITE, bookingUrl, contentHash, countryOf, entryOf, firstNameOf, isCountry, isSector, renderMail,
   sectorOf, sendAtFor, stopReasonOf, STOP_LABEL,
@@ -126,13 +127,32 @@ async function endEnrollment(db: SupabaseClient, e: Row, status: "terminee" | "a
   await note(db, String(e.lead_id), status === "terminee" ? `Séquence de mails « ${name} » terminée` : `Séquence de mails « ${name} » arrêtée : ${STOP_LABEL[reason ?? ""] ?? reason ?? "sans raison"}`);
 }
 
-/** Ce que Brevo dit des mails partis : remis, ouvert, cliqué ; adresse invalide, signalement ou désinscription → plus jamais écrit. */
-async function pullEvents(db: SupabaseClient): Promise<Row> {
-  const r = await brevo("/smtp/statistics/events?days=3&limit=2500&sort=desc");
-  if (!r.ok) return { erreur: `Brevo ${r.status}` };
-  const events = (r.data.events as Row[] | undefined) ?? [];
+/**
+ * Ce que Brevo dit des mails partis : remis, ouvert, cliqué ; adresse invalide, signalement ou désinscription → plus
+ * jamais écrit. Le journal est lu filtré sur l'étiquette des séquences (compte Brevo partageable avec un autre
+ * produit), avec repli sur une lecture complète si le filtre ne rend pas tous les mails partis.
+ */
+async function pullEvents(db: SupabaseClient, now: Date): Promise<Row> {
+  // Mails partis récemment : ils doivent tous figurer au journal lu, sinon le filtre n'est pas fiable (mailEvents.ts).
+  const { data: recent } = await db.from("mail_sends").select("provider_id").eq("status", "envoye").not("provider_id", "is", null)
+    .gte("sent_at", new Date(now.getTime() - EXPECTED_MAX_AGE_MS).toISOString())
+    .lte("sent_at", new Date(now.getTime() - EXPECTED_MIN_AGE_MS).toISOString());
+  const expected = [...new Set(((recent ?? []) as Row[]).map((x) => String(x.provider_id)))];
+  const got = await collectEvents(async (offset, tagged) => {
+    const r = await brevo(eventsPath(offset, tagged));
+    return { ok: r.ok, status: r.status, events: Array.isArray(r.data.events) ? (r.data.events as BrevoEvent[]) : [] };
+  }, expected);
+  // Ce que le passage garde en trace : comment le journal a été lu, et ce qui cloche (mail_runs.report.suivi).
+  const how: Row = {
+    lecture: got.mode, pages: got.pages,
+    ...(got.filtre ? { filtre: got.filtre } : {}),
+    ...(got.tronque ? { tronque: true } : {}),
+    ...(got.introuvables ? { introuvables: got.introuvables } : {}),
+    ...(got.erreur ? { erreur: got.erreur } : {}),
+  };
+  const events = got.events;
   const ids = [...new Set(events.map((e) => String(e.messageId ?? "")).filter(Boolean))];
-  if (!ids.length) return { evenements: 0 };
+  if (!ids.length) return { evenements: 0, ...how };
   const sends = new Map<string, Row>();
   for (let i = 0; i < ids.length; i += 200) {
     const { data } = await db.from("mail_sends").select("id, lead_id, to_email, provider_id, delivered_at, opened_at, clicked_at, bounced_at").in("provider_id", ids.slice(i, i + 200));
@@ -142,7 +162,7 @@ async function pullEvents(db: SupabaseClient): Promise<Row> {
   const COL: Record<string, string> = { delivered: "delivered_at", opened: "opened_at", clicks: "clicked_at", hardBounces: "bounced_at", invalid: "bounced_at", blocked: "bounced_at" };
   const OUT: Record<string, string> = { hardBounces: "adresse_invalide", invalid: "adresse_invalide", blocked: "adresse_invalide", spam: "signalement", unsubscribed: "desinscrit" };
   // Du plus ancien au plus récent : la première date de chaque étape est gardée.
-  for (const ev of [...events].reverse()) {
+  for (const ev of oldestFirst(events)) {
     const s = sends.get(String(ev.messageId ?? ""));
     if (!s) continue;
     const kind = String(ev.event ?? ""), col = COL[kind];
@@ -158,7 +178,7 @@ async function pullEvents(db: SupabaseClient): Promise<Row> {
       await db.from("mail_optouts").upsert({ email: String(s.to_email).toLowerCase(), lead_id: s.lead_id, reason: OUT[kind] }, { onConflict: "email", ignoreDuplicates: true });
     }
   }
-  return { evenements: events.length, appliques: applied };
+  return { evenements: events.length, appliques: applied, ...how };
 }
 
 async function sendOne(db: SupabaseClient, s: Settings, e: Row, lead: Lead, now: Date): Promise<"envoye" | "echec" | "attente"> {
@@ -188,7 +208,7 @@ async function sendOne(db: SupabaseClient, s: Settings, e: Row, lead: Lead, now:
     to: [{ email: lead.email, ...(lead.name ? { name: lead.name.slice(0, 70) } : {}) }],
     ...(s.reply_to ? { replyTo: { email: s.reply_to } } : {}),
     subject: mail.subject, htmlContent: mail.html, textContent: mail.text,
-    tags: ["sequence", key],
+    tags: [EVENTS_TAG, key],
   }) });
   if (!r.ok) {
     await db.from("mail_sends").update({ status: "echec", attempts: attempts + 1, error: `Brevo ${r.status} ${String(r.data.message ?? r.data.code ?? "").slice(0, 200)}`.trim() }).eq("id", sendId);
@@ -218,7 +238,7 @@ async function tick(db: SupabaseClient): Promise<Row> {
   const states = await sequenceStates(db);
   const blocked = blockedWhy(settings);
   const report: Row = { bloque: blocked, sequences_actives: states.filter((s) => s.live).map((s) => s.key) };
-  if (KEY) report.suivi = await pullEvents(db);
+  if (KEY) report.suivi = await pullEvents(db, now);
 
   let w = await loadWorld(db);
   const byId = new Map(w.leads.map((l) => [l.id, l]));
