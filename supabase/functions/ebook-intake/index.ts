@@ -196,7 +196,7 @@ Deno.serve(async (req) => {
     }
 
     const { score, grade, detail } = scoreLead({ country, role, sites, revenue, recontact });
-    const act = actionOf(grade, recontact);
+    const act = actionOf(grade, recontact, Boolean(digits));
     const lead = await attachLead(admin, {
       email, firstName, company, phone: digits ? `+${digits}` : "", country, ebook, score, grade,
       recontactLabel: RECONTACT[recontact].label, utm, market, act,

@@ -73,4 +73,19 @@ describe('actionOf', () => {
     expect(actionOf('A', 'semaine').action).toBe('Appeler sous 24 h');
     expect(actionOf('C', 'non').status).toBe('À relancer par e-mail');
   });
+
+  it('relance par WhatsApp, sans appel, un lead C qui a laissé son numéro', () => {
+    const act = actionOf('C', 'non', true);
+    expect(act.action).toBe('Relance par WhatsApp');
+    expect(act.status).toBe('À relancer par WhatsApp');
+    expect(act.callWithinDays).toBeNull();
+    expect(actionOf('C', 'semaine', true).status).toBe('À relancer par WhatsApp');
+  });
+
+  it('ne change rien aux autres notes quand le numéro est connu', () => {
+    expect(actionOf('A', 'semaine', true).action).toBe('Appeler sous 24 h');
+    expect(actionOf('A', 'plus_tard', true).action).toBe('Appeler sous 72 h');
+    expect(actionOf('B', 'plus_tard', true).action).toBe('Appeler sous 72 h');
+    expect(actionOf('D', 'non', true).status).toBe('E-book seulement');
+  });
 });
