@@ -294,11 +294,15 @@ async function tick(db: SupabaseClient): Promise<Row> {
 
 async function state(db: SupabaseClient): Promise<Row> {
   const now = new Date();
-  const [settings, states, w, { data: sends }, { data: runs }] = await Promise.all([
+  const SEND_COLS = "id, enrollment_id, lead_id, sequence_key, step, subject, status, error, sent_at, delivered_at, opened_at, clicked_at, bounced_at";
+  const readSends = (cols: string) => db.from("mail_sends").select(cols).order("created_at", { ascending: false }).limit(2000);
+  const [settings, states, w, first, { data: runs }] = await Promise.all([
     loadSettings(db), sequenceStates(db), loadWorld(db),
-    db.from("mail_sends").select("id, enrollment_id, lead_id, sequence_key, step, subject, status, error, sent_at, delivered_at, opened_at, clicked_at, bounced_at").order("created_at", { ascending: false }).limit(2000),
+    readSends(`${SEND_COLS}, booked_at`),
     db.from("mail_runs").select("ran_at, detail").order("id", { ascending: false }).limit(1),
   ]);
+  // booked_at date de la phase 74 : sans elle (base pas encore migrée), l'écran garde tout le reste.
+  const sends = first.error ? (await readSends(SEND_COLS)).data : first.data;
   let senderOk: boolean | null = null;
   if (KEY && settings.sender_email) {
     const r = await brevo("/senders");

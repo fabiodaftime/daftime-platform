@@ -22,6 +22,8 @@ export type Send = {
   id: string; enrollment_id: string; lead_id: string; sequence_key: SequenceKey; step: number; subject: string;
   status: 'en_cours' | 'envoye' | 'echec'; error: string | null; sent_at: string | null; delivered_at: string | null;
   opened_at: string | null; clicked_at: string | null; bounced_at: string | null;
+  /** Rendez-vous pris depuis le bouton de ce mail (phase 74) ; absent tant que la base n'a pas la colonne. */
+  booked_at?: string | null;
 };
 export type MailState = {
   can_admin: boolean;
