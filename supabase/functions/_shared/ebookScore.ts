@@ -7,7 +7,7 @@
 // Score sur 100 = rappel souhaité (30) + chiffre d'affaires mensuel (25) + rôle (20) + établissements (15) + pays (10).
 // Lettre : A ≥ 70, B ≥ 50, C ≥ 30, D en dessous. Un prospect qui répond « Non merci » au rappel n'est jamais
 // appelé : sa lettre est plafonnée à C. Un lead C qui a laissé son numéro est relancé par WhatsApp (message écrit,
-// pas d'appel) ; sans numéro, par e-mail.
+// pas d'appel) ; sans numéro, par e-mail. Un prospect qui n'a pas répondu aux questions (contact seul) est noté C.
 
 export type Ebook = '10-chiffres' | 'tresorerie';
 export type Country = 'ae' | 'hk' | 'pt' | 'fr' | 'autre';
@@ -71,6 +71,9 @@ export const WHATSAPP_ACTION: (typeof GRADE_ACTION)[Grade] = { action: 'Relance 
 
 export type Answers = { country: Country; role: Role; sites: Sites; revenue: Revenue; recontact: Recontact };
 
+/** Libellé des questions restées sans réponse (formulaire en deux temps), recopié dans le Google Sheet. */
+export const UNANSWERED_LABEL = 'Non répondu';
+
 const has = <T extends string>(o: Record<T, unknown>, k: unknown): k is T => typeof k === 'string' && Object.prototype.hasOwnProperty.call(o, k);
 export const isEbook = (v: unknown): v is Ebook => has(EBOOKS, v);
 export const isCountry = (v: unknown): v is Country => has(COUNTRIES, v);
@@ -104,6 +107,15 @@ export function scoreLead(a: Answers): { score: number; grade: Grade; detail: Re
   };
   const score = Object.values(detail).reduce((s, n) => s + n, 0);
   return { score, grade: gradeOf(score, a.recontact), detail };
+}
+
+/** Contact seul : l'e-book est livré dès la première étape (prénom, e-mail, pays, numéro), les questions sont
+ *  facultatives. Sans réponse, on ne connaît que le pays : le score ne compte que lui, et la note est C par
+ *  convention, pour qu'un prospect joignable soit relancé par WhatsApp plutôt que classé « e-book seulement ».
+ *  Dès que les questions sont répondues, la note est recalculée par `scoreLead`. */
+export function scoreContactOnly(country: Country): { score: number; grade: Grade; detail: { pays: number } } {
+  const pays = COUNTRIES[country].points;
+  return { score: pays, grade: 'C', detail: { pays } };
 }
 
 export const revenueLabel = (country: Country, r: Revenue) =>

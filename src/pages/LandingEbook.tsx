@@ -3,8 +3,10 @@
 //
 //    /ebook/10-chiffres     /ebook/tresorerie       `?m=ae|hk|pt` : accroche et devise du marché
 //
-//  Une seule action : télécharger l'e-book (formulaire en deux temps, puis rendez-vous proposé à ceux
-//  qui veulent être rappelés).
+//  Une seule action : télécharger l'e-book. Le formulaire le remet dès le premier temps (prénom, e-mail, pays,
+//  WhatsApp) ; les questions et le rendez-vous viennent après, facultatifs.
+//  `?a=` reprend en titre l'accroche de la pub d'où vient le visiteur (voir HOOKS dans content.ts).
+//  Sur téléphone, le premier écran montre la promesse, la couverture et le formulaire : en-tête et titre resserrés.
 //  Habillage : charte graphique Daftime V1.0 (logo officiel, palette de 8 couleurs, étiquettes de section,
 //  bouton bleu marine à pastille, filets de 1 px, ni ombre ni carte arrondie). Voir ebook.css et ui.tsx.
 //  Textes dans src/landing-ebook/content.ts, valeurs dans config.ts.
@@ -14,8 +16,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, Check, MapPin } from 'lucide-react';
 import logoNegative from '@/assets/brand/daftime-logo-negative.svg';
 import { trackFaqOpen, trackViewContent } from '@/lib/tracking';
-import { FX, HOST, LEGAL, LINKS, ebookFromPath, marketFromSearch, type EbookKey } from '@/landing-ebook/config';
-import { ABOUT, EBOOKS, FAQ, MARKETS, currencyFor, money } from '@/landing-ebook/content';
+import { FX, HOST, LEGAL, LINKS, ebookFromPath, hookFromSearch, marketFromSearch, type EbookKey } from '@/landing-ebook/config';
+import { ABOUT, EBOOKS, FAQ, HOOK_INTRO, MARKETS, currencyFor, hookOf, money } from '@/landing-ebook/content';
 import { EbookForm } from '@/landing-ebook/EbookForm';
 import { BTN_PRINCIPAL, BoutonLibelle, Etiquette } from '@/landing-ebook/ui';
 import '@/landing-ebook/ebook.css';
@@ -108,6 +110,7 @@ function Forecast({ currency }: { currency: 'EUR' | 'AED' | 'HKD' }) {
 export default function LandingEbook() {
   const ebook = useMemo(() => ebookFromPath(), []);
   const market = useMemo(() => marketFromSearch(), []);
+  const hook = useMemo(() => hookOf(hookFromSearch(ebook), market), [ebook, market]);
   const c = EBOOKS[ebook];
   const m = MARKETS[market ?? 'default'];
   const currency = currencyFor(market);
@@ -143,10 +146,10 @@ export default function LandingEbook() {
     <div className="ebook-page min-h-screen bg-[#F2ECE9] text-[#030E15]">
       {/* ─────────────────────────────────────────────────────────── En-tête ── */}
       <header className="sticky top-0 z-30 border-b border-[#14374B] bg-[#030E15]">
-        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-5">
+        <div className="mx-auto flex h-12 max-w-6xl items-center justify-between px-5 sm:h-16">
           <a href={LINKS.mainSite} target="_blank" rel="noopener noreferrer" className="flex items-center gap-5">
             {/* Logo officiel, déclinaison négative (coton sur bleu nuit) ; 120 px de large au minimum. */}
-            <img src={logoNegative} alt="Daftime" className="h-[26px] w-auto" width={147} height={26} />
+            <img src={logoNegative} alt="Daftime" className="h-[22px] w-auto sm:h-[26px]" width={147} height={26} />
             <span className="hidden border-l border-[#14374B] pl-5 font-mono text-[10.5px] text-[#79A5BE] sm:inline">E-book gratuit</span>
           </a>
           {!done && <CtaButton label={c.cta} petit className="hidden sm:inline-flex" />}
@@ -156,17 +159,30 @@ export default function LandingEbook() {
       {/* ──────────────────────────────────────────────────────────────── Hero ── */}
       <section className="relative overflow-hidden border-b border-[#14374B] bg-[#030E15]">
         <div className="ebook-trame absolute inset-0" aria-hidden />
-        <div className="relative mx-auto grid max-w-6xl gap-8 px-5 pb-14 pt-9 sm:pt-14 lg:grid-cols-[1.08fr_0.92fr] lg:gap-14 lg:pb-20">
+        <div className="relative mx-auto grid max-w-6xl gap-6 px-5 pb-14 pt-6 sm:gap-8 sm:pt-14 lg:grid-cols-[1.08fr_0.92fr] lg:gap-14 lg:pb-20">
           <div className="lg:col-start-1 lg:row-start-1">
             <Etiquette>{m.eyebrow}</Etiquette>
-            <h1 className="mt-5 font-display text-[40px] leading-[1.06] text-[#F2ECE9] sm:text-[58px] lg:text-[64px]">
-              {c.title[0]} <span className="text-[#79A5BE]">{c.title[1]}</span>
-            </h1>
-            <p className="mt-5 max-w-xl text-[16.5px] leading-[1.45] text-[#F2ECE9]/80 sm:text-[18px]">{c.subtitle}</p>
+            {hook ? (
+              <>
+                {/* L'accroche de la pub, mot pour mot : le visiteur retrouve ce sur quoi il vient de cliquer. */}
+                <h1 className="mt-4 font-display text-[40px] leading-[1.04] text-[#F2ECE9] sm:mt-5 sm:text-[58px] lg:text-[64px]">
+                  {hook.title[0]} <span className="text-[#79A5BE]">{hook.title[1]}</span>
+                </h1>
+                {hook.signature && <p className="mt-3 font-mono text-[11px] text-[#79A5BE]">{hook.signature}</p>}
+                <p className="mt-4 max-w-xl text-[15.5px] leading-[1.45] text-[#F2ECE9]/80 sm:mt-5 sm:text-[18px]">{HOOK_INTRO[ebook]}</p>
+              </>
+            ) : (
+              <>
+                <h1 className="mt-4 font-display text-[34px] leading-[1.06] text-[#F2ECE9] sm:mt-5 sm:text-[58px] lg:text-[64px]">
+                  {c.title[0]} <span className="text-[#79A5BE]">{c.title[1]}</span>
+                </h1>
+                <p className="mt-4 max-w-xl text-[15.5px] leading-[1.45] text-[#F2ECE9]/80 sm:mt-5 sm:text-[18px]">{c.subtitle}</p>
+              </>
+            )}
           </div>
 
           <div id={ANCHOR} ref={formRef} className="scroll-mt-20 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:self-start">
-            <div className="border border-[#14374B] bg-[#EAE0DA] p-5 sm:p-7">
+            <div className="border border-[#14374B] bg-[#EAE0DA] p-4 sm:p-7">
               <EbookForm ebook={ebook} market={market} onDone={() => setDone(true)} />
             </div>
           </div>

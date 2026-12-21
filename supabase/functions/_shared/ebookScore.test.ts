@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { actionOf, gradeOf, intlDigits, revenueLabel, scoreLead } from './ebookScore';
+import { actionOf, gradeOf, intlDigits, revenueLabel, scoreContactOnly, scoreLead } from './ebookScore';
 
 describe('grille de notation des leads e-books', () => {
   it('note le lead idéal 100/100, lettre A', () => {
@@ -87,5 +87,11 @@ describe('actionOf', () => {
     expect(actionOf('A', 'plus_tard', true).action).toBe('Appeler sous 72 h');
     expect(actionOf('B', 'plus_tard', true).action).toBe('Appeler sous 72 h');
     expect(actionOf('D', 'non', true).status).toBe('E-book seulement');
+  });
+
+  it('note C par convention un contact qui n’a pas répondu aux questions, avec les seuls points du pays', () => {
+    expect(scoreContactOnly('pt')).toEqual({ score: 10, grade: 'C', detail: { pays: 10 } });
+    expect(scoreContactOnly('fr').score).toBe(6);
+    expect(scoreContactOnly('autre').grade).toBe('C');
   });
 });

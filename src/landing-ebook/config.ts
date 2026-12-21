@@ -6,6 +6,7 @@
 //
 //  `?m=ae|hk|pt` (posé dans le lien de chaque pub) adapte l'accroche au marché et présélectionne le pays
 //  du formulaire ; les montants d'exemple passent dans la devise locale. Sans paramètre : page générique.
+//  `?a=menu|salle|chef|fabio|treso` reprend en titre l'accroche de la pub d'où vient le visiteur.
 //
 //  Le formulaire part vers l'edge function ebook-intake (note du lead, suivi commercial, puis Make :
 //  Google Sheet de l'équipe + e-mail avec l'e-book). Les textes sont dans content.ts.
@@ -28,6 +29,19 @@ export function marketFromSearch(search = window.location.search): Market | null
   try {
     const m = new URLSearchParams(search).get('m')?.trim().toLowerCase();
     return m === 'ae' || m === 'hk' || m === 'pt' ? m : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Accroche de la pub, reprise en titre de la page (`?a=` dans le lien de la pub) : le visiteur retrouve la
+ *  promesse sur laquelle il vient de cliquer. Sans paramètre, ou s'il ne correspond pas à l'e-book : titre du livre. */
+export type HookKey = 'menu' | 'salle' | 'chef' | 'fabio' | 'treso';
+const HOOK_EBOOK: Record<HookKey, EbookKey> = { menu: '10-chiffres', salle: '10-chiffres', chef: '10-chiffres', fabio: '10-chiffres', treso: 'tresorerie' };
+export function hookFromSearch(ebook: EbookKey, search = window.location.search): HookKey | null {
+  try {
+    const a = new URLSearchParams(search).get('a')?.trim().toLowerCase() ?? '';
+    return a in HOOK_EBOOK && HOOK_EBOOK[a as HookKey] === ebook ? (a as HookKey) : null;
   } catch {
     return null;
   }
