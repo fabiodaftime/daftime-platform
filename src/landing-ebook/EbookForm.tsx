@@ -1,5 +1,6 @@
 // Formulaire de téléchargement en deux temps (le second ne demande que des clics) :
-//   1. prénom, e-mail, pays du restaurant, WhatsApp ou téléphone (obligatoire pour tout le monde) ;
+//   1. prénom, e-mail, pays du restaurant (une ligne si le lien de la pub le donne), WhatsApp ou téléphone
+//      (obligatoire pour tout le monde, sans mention dessous) ; la couverture et un visage encadrent ce premier écran ;
 //   2. rôle, établissements, CA mensuel (dans la devise du pays), souhait d'être rappelé.
 // Un seul envoi, à la fin, vers l'edge function ebook-intake : elle note le lead et prévient l'équipe.
 // Conversion Meta « Lead » au téléchargement réussi (c'est l'événement à optimiser pour cette campagne).
@@ -7,7 +8,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Check, Lock } from 'lucide-react';
 import { track, trackLead } from '@/lib/tracking';
 import { COUNTRIES, INTAKE_URL, LINKS, PDF, countryOf, utmOf, type Country, type EbookKey, type Market } from './config';
-import { EBOOKS, FORM, SUCCESS } from './content';
+import { EBOOKS, FORM, PROOF, SUCCESS } from './content';
 import { CalEmbed } from './CalEmbed';
 import { BTN_CONTOUR, BTN_PRINCIPAL, BoutonLibelle } from './ui';
 // Même règle que l'edge function : un numéro refusé ici le serait aussi par le serveur.
@@ -86,6 +87,7 @@ function EbookFormSteps({ ebook, market, onDone, top }: { ebook: EbookKey; marke
   const [error, setError] = useState<string | null>(null);
   const [pdf, setPdf] = useState<string>(PDF[ebook]);
   const [other, setOther] = useState<'idle' | 'sending' | 'done'>('idle');
+  const [countryOpen, setCountryOpen] = useState(false); // pays donné par le lien : replié sur une ligne
   const set = (k: keyof Answers) => (v: string) => setA((cur) => ({ ...cur, [k]: v }));
   const country = a.country ? countryOf(a.country) : null;
 
@@ -263,10 +265,16 @@ function EbookFormSteps({ ebook, market, onDone, top }: { ebook: EbookKey; marke
   // ───────────────────────────────────────────────────────────── Étape 1 ──
   return (
     <form onSubmit={next} noValidate>
-      <p className="font-mono text-[10.5px] text-[#14374B]">E-book offert · Étape 1 sur 2</p>
-      <h2 className="mt-1.5 font-display text-[30px] leading-[1.08] text-[#030E15]">{FORM.step1Title}</h2>
-      <p className="mt-1.5 text-[14px] leading-relaxed text-[#030E15]/65">{FORM.step1Hint}</p>
-      <div className="mt-5 grid gap-4 sm:grid-cols-2">
+      {/* Le produit sous les yeux (téléphone : la grande couverture est plus bas dans la page). */}
+      <div className="flex items-center gap-3.5">
+        <img src={EBOOKS[ebook].cover} alt="" width={46} height={82} className="w-[46px] flex-shrink-0 border border-[#14374B]/40 lg:hidden" />
+        <div>
+          <p className="font-mono text-[10.5px] text-[#14374B]">E-book offert · Étape 1 sur 2</p>
+          <h2 className="mt-1.5 font-display text-[27px] leading-[1.05] text-[#030E15] sm:text-[30px]">{FORM.step1Title}</h2>
+        </div>
+      </div>
+      <p className="mt-1.5 hidden text-[14px] leading-relaxed text-[#030E15]/65 sm:block">{FORM.step1Hint}</p>
+      <div className="mt-4 grid gap-3.5 sm:mt-5 sm:grid-cols-2 sm:gap-4">
         <label className={label}>
           {FORM.firstName}
           <input className={field} value={a.firstName} onChange={(e) => set('firstName')(e.target.value)} autoComplete="given-name" maxLength={80} required />
@@ -276,14 +284,22 @@ function EbookFormSteps({ ebook, market, onDone, top }: { ebook: EbookKey; marke
           <input className={field} type="email" inputMode="email" value={a.email} onChange={(e) => set('email')(e.target.value)} autoComplete="email" maxLength={160} required />
         </label>
       </div>
-      <div className="mt-4">
-        <span className={label}>{FORM.country}</span>
-        <Chips name={FORM.country} value={a.country} options={COUNTRIES.map((c) => ({ key: c.key, label: c.label }))} onChange={set('country')} cols={5} />
-      </div>
-      <label className={`${label} mt-4`}>
+      {countryOpen || !market || !country ? (
+        <div className="mt-3.5 sm:mt-4">
+          <span className={label}>{FORM.country}</span>
+          <Chips name={FORM.country} value={a.country} options={COUNTRIES.map((c) => ({ key: c.key, label: c.label }))} onChange={set('country')} cols={5} />
+        </div>
+      ) : (
+        // Le pays est connu par le lien de la pub : une ligne suffit, modifiable d'un geste.
+        <p className="mt-3.5 text-[13.5px] text-[#030E15]/75 sm:mt-4">
+          {FORM.countryKnown} <span className="font-medium text-[#030E15]">{country.label}</span>
+          {' · '}
+          <button type="button" onClick={() => setCountryOpen(true)} className="underline underline-offset-2 hover:text-[#030E15]">{FORM.countryChange}</button>
+        </p>
+      )}
+      <label className={`${label} mt-3.5 sm:mt-4`}>
         {FORM.phone}
         <input className={field} type="tel" inputMode="tel" value={a.phone} onChange={(e) => set('phone')(e.target.value)} autoComplete="tel" maxLength={40} placeholder="Indicatif + numéro" required />
-        <span className="mt-1 block text-[12.5px] font-normal text-[#030E15]/65">{FORM.phoneHint}</span>
       </label>
       {/* Champ piège pour les robots : hors écran, hors tabulation, ignoré des lecteurs d'écran. */}
       <div aria-hidden className="absolute -left-[9999px] h-0 w-0 overflow-hidden">
@@ -292,13 +308,22 @@ function EbookFormSteps({ ebook, market, onDone, top }: { ebook: EbookKey; marke
       {errorBox}
       <button
         type="submit"
-        className={`mt-5 h-14 w-full text-[17px] ${BTN_PRINCIPAL}`}
+        className={`mt-4 h-14 w-full text-[17px] sm:mt-5 ${BTN_PRINCIPAL}`}
       >
         <BoutonLibelle>{FORM.next}</BoutonLibelle>
       </button>
       <p className="mt-3 flex items-center justify-center gap-1.5 text-[12.5px] text-[#030E15]/65">
-        <Lock className="h-3.5 w-3.5" aria-hidden /> {FORM.trust}
+        <Lock className="h-3.5 w-3.5 flex-shrink-0" aria-hidden /> {FORM.trust}
       </p>
+
+      {/* Un visage derrière l'e-book. */}
+      <div className="mt-4 flex items-center gap-3.5 border-t border-[#14374B]/20 pt-4">
+        <img src={PROOF.photo} alt="Fabio, Daftime Advisory" width={56} height={56} loading="lazy" className="h-14 w-14 flex-shrink-0 border border-[#14374B]/40 object-cover" style={{ filter: 'brightness(1.15) saturate(1.06)' }} />
+        <div>
+          <p className="text-[13.5px] leading-snug text-[#030E15]">« {PROOF.quote[ebook]} »</p>
+          <p className="mt-1.5 font-mono text-[10px] text-[#14374B]">{PROOF.name}</p>
+        </div>
+      </div>
     </form>
   );
 }
