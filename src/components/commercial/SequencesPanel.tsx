@@ -19,7 +19,7 @@ import { askConfirm } from '@/components/common/ConfirmDialog';
 import { StatusBadge, TONE_BANNER, type Tone } from '@/components/common/StatusBadge';
 import { SEQUENCES } from '../../../supabase/functions/_shared/mailSequenceContent';
 import {
-  COUNTRY_LABEL, SECTOR_LABEL, SEND_HOUR, STOP_LABEL, bookingUrl, isCountry, isSector, renderMail,
+  COUNTRY_LABEL, SAMPLE_COMPANY, SECTOR_LABEL, SEND_HOUR, STOP_LABEL, bookingUrl, isCountry, isSector, renderMail,
   type Country, type Sector, type SequenceKey,
 } from '../../../supabase/functions/_shared/mailSequences';
 import { useMailAction, useMailState, type Enrollment, type MailState, type Send, type SequenceState } from './sequencesApi';
@@ -63,7 +63,7 @@ function Preview({ seqKey, canTest }: { seqKey: SequenceKey; canTest: boolean })
   const [sector, setSector] = useState<Sector | null>('restaurant');
   const action = useMailAction();
   const mail = useMemo(
-    () => renderMail(def, step, { prenom: 'Karim', country, sector }, { booking: bookingUrl(seqKey, step, sector), unsubscribe: '#' }),
+    () => renderMail(def, step, { prenom: 'Karim', country, sector, company: SAMPLE_COMPANY }, { booking: bookingUrl(seqKey, step, sector), unsubscribe: '#' }),
     [def, seqKey, step, country, sector],
   );
   const day = def.mails.slice(0, step).reduce((n, m) => n + m.delayDays, 0);
