@@ -4,7 +4,8 @@
 //   - lire chaque mail tel qu'il part, pour un pays et un secteur donnés (le rendu est celui de l'envoi, calculé
 //     ici avec le même code partagé) ;
 //   - approuver une séquence (admin) : tant qu'elle ne l'est pas, ou si son texte a changé depuis, rien ne part ;
-//   - voir qui entrerait, qui est inscrit, ce qui est parti et ce que ça a donné ;
+//   - voir qui entrerait, qui est inscrit, ce qui est parti et ce que ça a donné, séquence par séquence et mail par
+//     mail (ouvertures, clics, rendez-vous pris depuis le bouton du mail : voir sequenceStats.ts) ;
 //   - arrêter la séquence d'un lead, corriger son pays ou son secteur.
 // Le texte se modifie dans le code (supabase/functions/_shared/mailSequenceContent.ts), pas ici.
 import { useEffect, useMemo, useState } from 'react';
@@ -23,6 +24,7 @@ import {
   type Country, type Sector, type SequenceKey,
 } from '../../../supabase/functions/_shared/mailSequences';
 import { useMailAction, useMailState, type Enrollment, type MailState, type Send, type SequenceState } from './sequencesApi';
+import { sequenceStats, share, type SequenceStats } from './sequenceStats';
 
 const tool = 'rounded-lg border px-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary/25 h-9 bg-card';
 const dateTimeFr = (iso: string | null) => (iso ? new Date(iso).toLocaleString('fr-FR', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—');
@@ -104,20 +106,72 @@ function Preview({ seqKey, canTest }: { seqKey: SequenceKey; canTest: boolean })
   );
 }
 
+/** Ce que chaque mail de la séquence a donné : c'est ici qu'on voit lequel est lu, cliqué, et lequel amène des rendez-vous. */
+function MailTable({ seqKey, stats }: { seqKey: SequenceKey; stats: SequenceStats }) {
+  const def = SEQUENCES[seqKey];
+  let day = 0;
+  const num = 'px-3 py-2 text-right tabular-nums whitespace-nowrap';
+  const rate = (n: number, total: number) => (total > 0 ? <>{n} <span className="text-xs text-muted-foreground">{share(n, total)}</span></> : <span className="text-muted-foreground">—</span>);
+  return (
+    <div>
+      <h3 className="eyebrow">Mail par mail</h3>
+      <div className="mt-2 overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="text-left text-xs text-muted-foreground">
+              <th className="py-2 pr-3 font-medium">Mail</th>
+              <th className="px-3 py-2 font-medium text-right">Partis</th>
+              <th className="px-3 py-2 font-medium text-right">Ouverts</th>
+              <th className="px-3 py-2 font-medium text-right">Cliqués</th>
+              <th className="px-3 py-2 font-medium text-right">Rendez-vous</th>
+              <th className="pl-3 py-2 font-medium text-right">Désinscrits</th>
+            </tr>
+          </thead>
+          <tbody>
+            {stats.mails.map((m) => {
+              const mail = def.mails[m.step - 1];
+              day += mail.delayDays;
+              return (
+                <tr key={m.step} className="border-t align-top">
+                  <td className="py-2 pr-3 min-w-[11rem] sm:min-w-[16rem]">
+                    <div><span className="tabular-nums text-muted-foreground">{m.step}.</span> {mail.subject({ prenom: '', country: null, sector: null })}</div>
+                    <div className="text-xs text-muted-foreground">jour {day}{m.bounced ? ` · ${plural(m.bounced, 'adresse rejetée', 'adresses rejetées')}` : ''}</div>
+                  </td>
+                  <td className={num}>{m.sent || <span className="text-muted-foreground">—</span>}</td>
+                  <td className={num}>{rate(m.opened, m.sent)}</td>
+                  <td className={num}>{rate(m.clicked, m.sent)}</td>
+                  <td className={cn(num, m.booked > 0 && 'font-semibold')}>{m.sent > 0 ? m.booked : <span className="text-muted-foreground">—</span>}</td>
+                  <td className={cn(num, 'pr-0')}>{m.sent > 0 ? m.optouts : <span className="text-muted-foreground">—</span>}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      <p className="mt-2 text-xs text-muted-foreground">
+        Rendez-vous : réservations faites depuis le bouton de ce mail. Désinscrits : leads partis alors que ce mail était le dernier reçu.
+        Les ouvertures sont indicatives (certaines messageries ouvrent les mails toutes seules) ; les clics et les rendez-vous sont fiables.
+      </p>
+    </div>
+  );
+}
+
 function SequenceCard({ s, state, sends, enrollments }: { s: SequenceState; state: MailState; sends: Send[]; enrollments: Enrollment[] }) {
   const def = SEQUENCES[s.key];
   const [open, setOpen] = useState(false);
   const [showWho, setShowWho] = useState(false);
   const action = useMailAction();
   const st = statusOf(s);
-  const mine = enrollments.filter((e) => e.sequence_key === s.key);
-  const sent = sends.filter((x) => x.sequence_key === s.key && x.status === 'envoye');
+  const totals = useMemo(() => sequenceStats(s.key, def.mails.length, enrollments, sends), [s.key, def.mails.length, enrollments, sends]);
   const stats = [
-    { label: 'En cours', value: mine.filter((e) => e.status === 'active').length },
-    { label: 'Mails partis', value: sent.length },
-    { label: 'Ouverts', value: sent.filter((x) => x.opened_at).length },
-    { label: 'Cliqués', value: sent.filter((x) => x.clicked_at).length },
-    { label: 'Rendez-vous pris', value: mine.filter((e) => e.stop_reason === 'rdv_pris').length },
+    { label: 'En cours', value: totals.active, hint: totals.entered > totals.active ? `${totals.entered} entrés en tout` : '' },
+    { label: 'Mails partis', value: totals.sent, hint: totals.bounced ? plural(totals.bounced, 'adresse rejetée', 'adresses rejetées') : '' },
+    { label: 'Ouverts', value: totals.opened, hint: totals.sent ? `${share(totals.opened, totals.sent)} des mails partis` : '' },
+    { label: 'Cliqués', value: totals.clicked, hint: totals.sent ? `${share(totals.clicked, totals.sent)} des mails partis` : '' },
+    {
+      label: 'Rendez-vous pris', value: totals.booked,
+      hint: totals.booked ? `${share(totals.booked, totals.entered)} des leads entrés · ${totals.bookedFromMail} depuis le bouton d’un mail` : '',
+    },
   ];
   const n = s.candidates.length;
 
@@ -169,9 +223,11 @@ function SequenceCard({ s, state, sends, enrollments }: { s: SequenceState; stat
             <div key={x.label}>
               <dt className="eyebrow">{x.label}</dt>
               <dd className="text-xl font-semibold tabular-nums">{x.value}</dd>
+              {x.hint && <dd className="text-xs text-muted-foreground">{x.hint}</dd>}
             </div>
           ))}
         </dl>
+        <MailTable seqKey={s.key} stats={totals} />
         <div className="text-sm">
           {n === 0 ? <span className="text-muted-foreground">Aucun lead n’entrerait aujourd’hui.</span> : (
             <button className="inline-flex items-center gap-1 underline-offset-2 hover:underline" onClick={() => setShowWho(!showWho)} aria-expanded={showWho}>
@@ -249,7 +305,7 @@ function SettingsCard({ state }: { state: MailState }) {
   );
 }
 
-function EnrollmentRow({ e, lastSend }: { e: Enrollment; lastSend: Send | undefined }) {
+function EnrollmentRow({ e, lastSend, bookedSend }: { e: Enrollment; lastSend: Send | undefined; bookedSend: Send | undefined }) {
   const action = useMailAction();
   const total = SEQUENCES[e.sequence_key]?.mails.length ?? 0;
   const active = e.status === 'active';
@@ -282,6 +338,7 @@ function EnrollmentRow({ e, lastSend }: { e: Enrollment; lastSend: Send | undefi
         {active ? <>Prochain mail le {dateTimeFr(e.next_send_at)}</>
           : e.status === 'terminee' ? <StatusBadge tone="neutral">Terminée</StatusBadge>
           : <StatusBadge tone={e.stop_reason === 'rdv_pris' || e.stop_reason === 'client' ? 'good' : 'neutral'}>{STOP_LABEL[e.stop_reason ?? ''] ?? 'Arrêtée'}</StatusBadge>}
+        {bookedSend && <div className="text-xs text-muted-foreground mt-1">Rendez-vous pris depuis le mail {bookedSend.step}, le {dateTimeFr(bookedSend.booked_at ?? null)}</div>}
       </td>
       <td className="px-4 py-2.5 text-right">{active && <Button variant="ghost" size="sm" onClick={stop} disabled={action.isPending}>Arrêter</Button>}</td>
     </tr>
@@ -303,6 +360,7 @@ export function SequencesPanel() {
   if (q.error || !q.data) return <>{header}<p className="text-sm text-destructive">Lecture des séquences impossible : {(q.error as Error | null)?.message ?? 'réponse vide'}</p></>;
   const state = q.data;
   const lastSendOf = (id: string) => state.sends.filter((s) => s.enrollment_id === id).sort((a, b) => b.step - a.step)[0];
+  const bookedSendOf = (id: string) => state.sends.find((s) => s.enrollment_id === id && s.booked_at);
   const rows = [...state.enrollments].sort((a, b) => Number(b.status === 'active') - Number(a.status === 'active') || b.enrolled_at.localeCompare(a.enrolled_at));
   const anyLive = state.sequences.some((s) => s.live);
 
@@ -336,7 +394,7 @@ export function SequencesPanel() {
                   <th className="px-4 py-2 font-medium">Mails partis</th><th className="px-4 py-2 font-medium">État</th><th className="px-4 py-2" />
                 </tr>
               </thead>
-              <tbody>{rows.map((e) => <EnrollmentRow key={e.id} e={e} lastSend={lastSendOf(e.id)} />)}</tbody>
+              <tbody>{rows.map((e) => <EnrollmentRow key={e.id} e={e} lastSend={lastSendOf(e.id)} bookedSend={bookedSendOf(e.id)} />)}</tbody>
             </table>
           </div>
         )}

@@ -17,6 +17,9 @@
 // documents avec une autre garde une seule fiche. Un rendez-vous pris fait passer « nouveau » (ou « perdu ») à « rdv_pris » ;
 // une étape plus avancée n'est jamais reculée. Une annulation remet « rdv_pris » à « nouveau » (à relancer).
 // Les rendez-vous « clientèle » (clients existants) sont ignorés.
+// Rendez-vous pris depuis le bouton d'un mail de séquence (utm_campaign = seq-<séquence>, utm_content = mail-<n>,
+// phase 74) : l'historique du lead le dit et le mail concerné est daté (mail_sends.booked_at), pour que
+// Commercial → Séquences sache quel mail amène des rendez-vous. La fiche garde sa première origine.
 // Volontairement autonome (pas d'import _shared) : une fonction, un fichier.
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
@@ -26,6 +29,20 @@ const json = (body: unknown, status = 200) =>
 const sha256 = async (s: string) =>
   [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)))].map((b) => b.toString(16).padStart(2, "0")).join("");
 const clean = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/[\u0000-\u001f\u007f]+/g, " ").trim().slice(0, max) : "");
+
+/** Noms des séquences de mails, pour l'historique du lead (mêmes noms que _shared/mailSequenceContent.ts). */
+const SEQUENCE_NAMES: Record<string, string> = {
+  "ebook-10-chiffres": "E-book « Les 10 chiffres »",
+  "ebook-tresorerie": "E-book « Trésorerie à 3 mois »",
+  "apres-rdv": "Après un rendez-vous resté sans suite",
+};
+/** Mail de séquence dont le bouton a amené la réservation, lu dans les utm_* ; null si elle vient d'ailleurs. */
+function mailOriginOf(utm: Record<string, string>): { key: string; step: number; label: string } | null {
+  const key = /^seq-([a-z0-9-]{1,40})$/.exec(utm.utm_campaign ?? "")?.[1];
+  const step = Number(/^mail-(\d{1,2})$/.exec(utm.utm_content ?? "")?.[1]);
+  if (!key || !Number.isInteger(step) || step < 1) return null;
+  return { key, step, label: `depuis le mail ${step} de la séquence « ${SEQUENCE_NAMES[key] ?? key} »` };
+}
 
 /** Offre / landing d'origine, déduite de l'intitulé quand la landing ne l'a pas transmise. */
 const originFromTitle = (title: string) =>
@@ -93,7 +110,20 @@ Deno.serve(async (req) => {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return json({ error: "E-mail du prospect manquant." }, 400);
     const booking = { booking_uid: uid, booking_title: title || null, booking_start: startIso, booking_status: "active", booking_url: videoUrl || null };
     const moved = event === "BOOKING_RESCHEDULED";
-    const detail = `${moved ? "Rendez-vous déplacé" : "Rendez-vous pris"}${title ? ` : ${title}` : ""}${startIso ? `, le ${when(startIso)}` : ""}`;
+    const fromMail = mailOriginOf(utm);
+    const detail = `${moved ? "Rendez-vous déplacé" : "Rendez-vous pris"}${title ? ` : ${title}` : ""}${startIso ? `, le ${when(startIso)}` : ""}${fromMail ? `, ${fromMail.label}` : ""}`;
+    // Date le mail dont le bouton a amené ce rendez-vous. Ne doit jamais empêcher d'enregistrer la réservation.
+    const markMail = async (leadId: string) => {
+      if (!fromMail) return;
+      try {
+        const { data: sends } = await admin.from("mail_sends").select("id, booked_at")
+          .eq("lead_id", leadId).eq("sequence_key", fromMail.key).eq("step", fromMail.step).order("created_at", { ascending: false }).limit(1);
+        const send = sends?.[0];
+        if (send && !send.booked_at) await admin.from("mail_sends").update({ booked_at: new Date().toISOString() }).eq("id", send.id);
+      } catch (e) {
+        console.error("lead-intake mail d'origine:", e);
+      }
+    };
 
     const find = async () => {
       if (moved && oldUid) {
@@ -118,6 +148,7 @@ Deno.serve(async (req) => {
       }).select("*").single();
       if (created) {
         await admin.from("lead_events").insert({ lead_id: created.id, kind: moved ? "rdv_deplace" : "rdv_pris", detail });
+        await markMail(created.id);
         return json({ ok: true, lead_id: created.id, created: true });
       }
       if (error?.code !== "23505") { console.error("lead-intake insert:", error); return json({ error: "Enregistrement impossible." }, 500); }
@@ -145,6 +176,7 @@ Deno.serve(async (req) => {
       lead_id: lead.id, kind: moved ? "rdv_deplace" : "rdv_pris",
       detail: otherEmail ? `${detail} (réservation faite avec une autre adresse : ${email})` : detail,
     });
+    await markMail(lead.id);
     return json({ ok: true, lead_id: lead.id });
   } catch (e) {
     console.error("lead-intake:", e);

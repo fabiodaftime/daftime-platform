@@ -14,7 +14,12 @@ export function withForwardParams(url: string): string {
     const u = new URL(url);
     for (const k of FORWARDED_PARAMS) {
       const v = sp.get(k);
-      if (v) u.searchParams.set(k, v.slice(0, 200));
+      if (!v) continue;
+      u.searchParams.set(k, v.slice(0, 200));
+      // cal.com ne recopie dans son webhook que les `metadata[...]` : c'est là que Make lit les utm_* pour le
+      // suivi commercial (même convention que /restauration). Sans eux, un rendez-vous pris depuis un mail de
+      // séquence arrivait sans son origine.
+      if (k.startsWith('utm_')) u.searchParams.set(`metadata[${k}]`, v.slice(0, 200));
     }
     return u.toString();
   } catch {
