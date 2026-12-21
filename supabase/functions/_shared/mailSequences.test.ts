@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { SEQUENCES } from './mailSequenceContent';
 import { blockHtml, blockText, type Block } from './mailSequenceLayout';
 import {
-  ALL_READERS, ALL_SEGMENTS, OFFER_NOTE, SEQUENCE_KEYS, SUBJECT_MAX, bookingUrl, companyOf, contentHash, countryOf, entryOf, firstNameOf, fit, langOf,
+  ALL_READERS, ALL_SEGMENTS, OFFER_NOTE, SEQUENCE_KEYS, SUBJECT_MAX, amount, bookingUrl, companyOf, contentHash, countryOf, entryOf, firstNameOf, fit, langOf,
   named, nextWindow, renderMail, sectorOf, sendAtFor, stopReasonOf, textProblems, type EntryState, type LeadLite,
 } from './mailSequences';
 
@@ -253,6 +253,43 @@ describe('rendu des mails', () => {
       .find((b): b is Extract<Block, { partage: unknown }> => typeof b === 'object' && 'partage' in b)!.partage;
     expect(partage.parts.reduce((n, x) => n + x.pct, 0)).toBe(100);
     expect(partage.parts.filter((x) => !x.strong).reduce((n, x) => n + x.pct, 0)).toBe(59);
+  });
+  it('séquences e-book : cinq mails sur trois semaines, puis un par mois ; seul le dernier dit « dernier mail »', () => {
+    for (const key of ['ebook-10-chiffres', 'ebook-tresorerie'] as const) {
+      const def = SEQUENCES[key];
+      expect(def.mails.map((m) => m.delayDays)).toEqual([2, 3, 4, 5, 7, 30, 30, 30]);
+      const texts = def.mails.map((_, i) => renderMail(def, i + 1, { prenom: 'Karim', country: 'fr', sector: 'restaurant' }, links));
+      // Le mail 5 annonce le changement de rythme et ne promet plus de s'arrêter.
+      expect(texts[4].subject).toBe('Karim, je passe à un mail par mois');
+      expect(texts[4].text).toContain('un mail par mois, trois fois');
+      texts.slice(0, 7).forEach((r) => expect(`${r.subject} ${r.preheader} ${r.text}`).not.toMatch(/dernier mail|je te laisse tranquille|ne t’écrirai plus/i));
+      expect(texts[7].text).toContain('C’est mon dernier mail');
+      expect(texts[7].text).toContain('Je ne t’écrirai plus à ce sujet');
+      // Un mail qui part des mois plus tard ne parle pas comme une relance du téléchargement.
+      texts.slice(5).forEach((r) => expect(r.text).not.toMatch(/Tu as téléchargé «/));
+    }
+    // Après un rendez-vous : inchangée, elle se clôt au quatrième mail.
+    expect(SEQUENCES['apres-rdv'].mails.map((m) => m.delayDays)).toEqual([0, 5, 7, 10]);
+  });
+  it('les montants des e-books suivent la devise du lecteur, et un calcul posé reste juste dans chaque devise', () => {
+    const ctx = (country: 'ae' | 'hk' | 'pt' | null) => ({ prenom: '', country, sector: 'restaurant' as const });
+    expect(amount(ctx('pt'), 6000, true)).toBe('+ 6 000 €');
+    expect(amount(ctx('ae'), -2100, true)).toBe('− 8 820 AED');
+    expect(amount(ctx('hk'), 2000)).toBe('18 000 HKD');
+    expect(amount(ctx(null), -80)).toBe('− 80 €');
+    const num = (v: string) => Number(v.replace(/[^\d−]/g, '').replace('−', '-'));
+    for (const country of ['ae', 'hk', 'pt', null] as const) {
+      for (const [key, step] of [['ebook-tresorerie', 6], ['ebook-10-chiffres', 6]] as const) {
+        const calcul = SEQUENCES[key].mails[step - 1].body(ctx(country))
+          .find((b): b is Extract<Block, { calcul: unknown }> => typeof b === 'object' && 'calcul' in b)!.calcul;
+        // Lignes signées : leur somme est le total. Lignes de retrait : la première moins les autres.
+        const values = calcul.rows.map((r) => num(r.value));
+        expect(values.reduce((a, b) => a + b, 0)).toBe(num(calcul.total.value));
+      }
+    }
+    const calcul: Block = { calcul: { title: 'Un mois', rows: [{ label: 'Résultat', value: '+ 6 000 €' }, { label: 'Four <b>', value: '− 4 800 €' }], total: { label: 'Variation', value: '+ 1 200 €' }, note: 'À **suivre**.' } };
+    expect(blockText(calcul, 'b')).toEqual(['Un mois :', '- Résultat : + 6 000 €', '- Four <b> : − 4 800 €', '= Variation : + 1 200 €', 'À suivre.', '']);
+    expect(blockHtml(calcul, 'b')).toContain('Four &lt;b&gt;');
   });
   it('le bouton mène à la landing du secteur, ouverte sur son calendrier, avec la séquence en utm', () => {
     expect(bookingUrl('ebook-tresorerie', 3, 'restaurant')).toBe('https://www.daftime-advisory-platform.com/restauration?utm_source=email&utm_medium=sequence&utm_campaign=seq-ebook-tresorerie&utm_content=mail-3#reserver');
