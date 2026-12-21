@@ -4,7 +4,7 @@
 // RIEN D'INVENTÉ : chiffres et exemples repris des e-books (restaurant exemple de 60 places), montants convertis
 // en ordre de grandeur (1 € ≈ 4,2 AED ≈ 9 HKD). Pas de nombre de clients, pas de témoignage, pas de logo.
 // Aucun tiret cadratin dans les textes affichés.
-import type { Country, EbookKey, Market } from './config';
+import type { Country, EbookKey, HookKey, Market } from './config';
 
 type Money = { EUR: string; AED: string; HKD: string };
 
@@ -155,6 +155,42 @@ export const EBOOKS: Record<EbookKey, EbookContent> = {
   },
 };
 
+/** Accroches des pubs (visuels v2), reprises mot pour mot en titre de page quand le lien porte `?a=`.
+ *  Deux temps comme le titre du livre : le second prend la couleur d'accent. Trésorerie : une accroche par marché. */
+type Hook = { title: [string, string]; signature?: string };
+const HOOKS: Record<Exclude<HookKey, 'treso'>, Hook> = {
+  menu: { title: ['Un café, 20 minutes.', 'Tes 10 chiffres en main.'] },
+  salle: { title: ['Salle pleine.', 'Et ta marge ?'] },
+  chef: { title: ['Tu gères le coup de feu.', 'Qui gère ta marge ?'] },
+  fabio: { title: ['Les 10 chiffres que je regarde', 'en premier dans un restaurant.'], signature: 'Fabio · Daftime Advisory' },
+};
+const HOOKS_TRESO: Record<Market, Hook> = {
+  pt: { title: ['14 salaires par an.', 'Ta trésorerie est prête ?'] },
+  ae: { title: ['Loyer en chèques, TVA, visas.', 'La même semaine ?'] },
+  hk: { title: ['Double salaire, loyer, impôt.', 'Ta trésorerie tient ?'] },
+};
+export function hookOf(key: HookKey | null, market: Market | null): Hook | null {
+  if (!key) return null;
+  if (key === 'treso') return market ? HOOKS_TRESO[market] : null;
+  return HOOKS[key];
+}
+/** Sous une accroche de pub : la phrase qui dit que la réponse est dans l'e-book. */
+export const HOOK_INTRO: Record<EbookKey, string> = {
+  '10-chiffres': 'La réponse tient dans un e-book gratuit : les 10 chiffres à regarder chaque semaine, leur bon niveau et quoi faire lundi s’ils dérapent.',
+  tresorerie: 'La réponse tient dans un e-book gratuit : la prévision à 13 semaines et les 12 pièges de trésorerie, avec comment les résoudre.',
+};
+
+/** Un visage près du formulaire. Rien d'inventé : la phrase reprend le texte de pub validé par Fabio (10 chiffres)
+ *  et la présentation du cabinet (trésorerie). */
+export const PROOF = {
+  photo: '/ebooks/fabio-daftime.jpg',
+  name: 'Fabio · Daftime Advisory',
+  quote: {
+    '10-chiffres': 'Quand j’ouvre les comptes d’un restaurant, je regarde toujours ces 10 chiffres en premier.',
+    tresorerie: 'La prévision à 13 semaines, c’est la méthode qu’on applique avec nos clients restaurateurs.',
+  } as Record<EbookKey, string>,
+};
+
 /** Accroche du marché (au-dessus du titre) et phrase locale sous les puces. */
 export const MARKETS: Record<Market | 'default', { eyebrow: string; local: Record<EbookKey, string> }> = {
   default: {
@@ -190,26 +226,28 @@ export const MARKETS: Record<Market | 'default', { eyebrow: string; local: Recor
 /** Libellés du formulaire. Les clés des réponses sont celles de la grille de notation (_shared/ebookScore.ts). */
 export const FORM = {
   step1Title: 'Reçois l’e-book gratuitement',
-  step1Hint: 'Tu le télécharges tout de suite, et on te l’envoie aussi par e-mail.',
   firstName: 'Prénom',
   email: 'E-mail',
   country: 'Ton restaurant est…',
-  next: 'Recevoir l’e-book',
+  countryKnown: 'Pays du restaurant :',
+  countryChange: 'Changer',
+  phone: 'Ton WhatsApp',
+  phoneHint: 'On t’y envoie aussi l’e-book.',
+  next: 'Recevoir l’e-book gratuit',
   trust: 'Gratuit · Aucun spam · Données jamais revendues',
-  step2Title: 'Dernière étape, 10 secondes',
-  step2Hint: 'Pour qu’on sache à qui on parle (et pour t’envoyer les repères adaptés à ton restaurant).',
+  consent: 'En demandant l’e-book, tu acceptes de le recevoir avec nos conseils par e-mail, et qu’un expert Daftime te contacte sur WhatsApp ou par téléphone. Tes réponses restent chez Daftime, voir notre politique de',
+  // Deuxième temps, facultatif : l'e-book est déjà livré.
+  optional: 'Facultatif · 10 secondes',
+  recontactTitle: 'Veux-tu qu’un expert Daftime regarde tes chiffres avec toi ?',
+  recontactHint: '30 minutes offertes, en visio, en français. Tu repars avec tes priorités.',
+  aboutYou: 'Et pour qu’on sache à qui on parle :',
   company: 'Nom de ton restaurant',
   companyOptional: 'facultatif',
   role: 'Tu es…',
   sites: 'Combien d’établissements ?',
   revenue: 'Chiffre d’affaires mensuel HT',
-  recontactTitle: 'Veux-tu qu’un expert Daftime regarde tes chiffres avec toi ?',
-  recontactHint: '30 minutes offertes, en visio, en français. Tu repars avec tes priorités.',
-  phone: 'Ton WhatsApp (ou téléphone)',
-  phoneHint: 'Pour qu’un expert Daftime puisse te joindre au sujet de l’e-book.',
-  submit: 'Télécharger l’e-book',
-  back: 'Retour',
-  consent: 'En téléchargeant, tu acceptes de recevoir l’e-book et nos conseils par e-mail, et qu’un expert Daftime te contacte sur WhatsApp ou par téléphone. Tes réponses restent chez Daftime, voir notre politique de',
+  submit: 'Envoyer mes réponses',
+  skip: 'Passer cette étape',
   roles: [
     { key: 'proprietaire', label: 'Propriétaire ou associé' },
     { key: 'gerant', label: 'Gérant ou directeur' },
@@ -237,7 +275,7 @@ export const FORM = {
     firstName: 'Indique ton prénom.',
     email: 'Cet e-mail ne semble pas valide.',
     country: 'Choisis le pays de ton restaurant.',
-    answers: 'Réponds aux questions, ça prend 10 secondes.',
+    answers: 'Réponds aux 4 questions, ça prend 10 secondes.',
     phone: 'Indique ton numéro WhatsApp ou téléphone, avec l’indicatif du pays.',
     generic: 'Le téléchargement n’a pas abouti. Réessaie dans une minute.',
   },
@@ -245,9 +283,10 @@ export const FORM = {
 
 export const SUCCESS = {
   title: (firstName: string) => `C’est parti, ${firstName} !`,
-  ready: 'Ton e-book est prêt. Le téléchargement démarre tout seul, sinon :',
+  ready: 'Ton e-book est prêt.',
   download: 'Télécharger le PDF',
-  email: 'On te l’a aussi envoyé par e-mail (pense à regarder tes spams si tu ne le vois pas).',
+  email: 'On te l’envoie aussi par e-mail dans quelques minutes (pense à regarder tes spams si tu ne le vois pas).',
+  thanks: 'Merci, c’est noté.',
   callSoon: 'Clément, de l’équipe Daftime, t’écrit sur WhatsApp dans les 24 heures ouvrées pour caler vos 30 minutes.',
   callLater: 'Bien noté : on te recontacte plus tard, sans insister.',
   pickSlot: 'Tu préfères choisir ton créneau tout de suite ?',
@@ -261,7 +300,7 @@ export const FAQ: { q: string; a: string }[] = [
   { q: 'C’est vraiment gratuit ?', a: 'Oui. Tu télécharges le PDF tout de suite, sans carte bancaire ni engagement. On te propose ensuite un échange de 30 minutes, seulement si tu le souhaites.' },
   { q: 'Mon restaurant est à Dubaï, Hong Kong ou Lisbonne : ça s’applique ?', a: 'Oui. Les repères sont des ordres de grandeur issus de benchmarks internationaux et les exemples sont en euros pour l’illustration : la logique est la même dans toutes les devises. On accompagne des restaurateurs dans ces trois pays.' },
   { q: 'Qui est derrière l’e-book ?', a: 'Daftime Advisory, un cabinet d’expertise comptable et de pilotage financier avec des bureaux à Dubaï, Hong Kong, Lisbonne et Paris. On construit les tableaux de bord financiers de nos clients restaurateurs.' },
-  { q: 'Que faites-vous de mes coordonnées ?', a: 'Elles servent à t’envoyer l’e-book et, si tu l’as demandé, à te recontacter. Elles ne sont ni vendues ni partagées. Tu peux te désinscrire à tout moment en répondant à n’importe lequel de nos e-mails.' },
+  { q: 'Que faites-vous de mes coordonnées ?', a: 'Elles servent à t’envoyer l’e-book, par e-mail et sur WhatsApp, et à te recontacter à son sujet. Elles ne sont ni vendues ni partagées. Tu peux te désinscrire à tout moment en répondant à n’importe lequel de nos e-mails.' },
 ];
 
 export const ABOUT = {
