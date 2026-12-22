@@ -90,9 +90,10 @@ export const EXAMPLE_IMAGES: Record<ExampleKey, { src: string; width: number; he
 
 /**
  * Numéro WhatsApp affiché sur la page, au format international sans « + » ni espace (ex. 9715XXXXXXXX).
- * VIDE = aucun lien WhatsApp n'apparaît. À renseigner avec le numéro que Fabio choisit de rendre public.
+ * VIDE = aucun lien WhatsApp n'apparaît. Numéro de Fabio, choisi par lui le 22 déc. 2026 (« Le mien »),
+ * repris de sa fiche conseiller de la plateforme (table advisors).
  */
-export const WHATSAPP_NUMBER = '';
+export const WHATSAPP_NUMBER = '971585608944';
 
 /** Lien wa.me avec le message prérempli, ou `null` sans numéro. */
 export function whatsappUrl(message: string, number: string = WHATSAPP_NUMBER): string | null {
