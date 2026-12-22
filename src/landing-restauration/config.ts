@@ -80,6 +80,26 @@ export function heroVariantOf(search?: string): number {
  */
 export const KPI_ON_PHONE: ReadonlySet<number> = new Set([0, 2]);
 
+/** Extraits du rapport montrés en exemple (content, EXAMPLE). Tailles réelles des fichiers, pour réserver la place. */
+export type ExampleKey = 'points' | 'indicateurs' | 'tresorerie';
+export const EXAMPLE_IMAGES: Record<ExampleKey, { src: string; width: number; height: number }> = {
+  points: { src: '/restauration/exemple-points.webp', width: 816, height: 942 },
+  indicateurs: { src: '/restauration/exemple-indicateurs.webp', width: 816, height: 1024 },
+  tresorerie: { src: '/restauration/exemple-tresorerie.webp', width: 816, height: 914 },
+};
+
+/**
+ * Numéro WhatsApp affiché sur la page, au format international sans « + » ni espace (ex. 9715XXXXXXXX).
+ * VIDE = aucun lien WhatsApp n'apparaît. À renseigner avec le numéro que Fabio choisit de rendre public.
+ */
+export const WHATSAPP_NUMBER = '';
+
+/** Lien wa.me avec le message prérempli, ou `null` sans numéro. */
+export function whatsappUrl(message: string, number: string = WHATSAPP_NUMBER): string | null {
+  const digits = number.replace(/[^0-9]/g, '');
+  return digits ? `https://wa.me/${digits}?text=${encodeURIComponent(message)}` : null;
+}
+
 export function withLeadContext(url: string, search?: string): string {
   try {
     const from = new URLSearchParams(search ?? window.location.search);

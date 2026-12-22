@@ -41,11 +41,12 @@ import { DaftimeLogo } from '@/components/brand/Logo';
 import { Etiquette, LienCharte } from '@/components/brand/charte';
 
 import {
-  CAL, EBOOK_COVER, FLAGS, HOST, KPI_ON_PHONE, LEGAL, LINKS, PAGE_KEY, ebookForVariant, ebookUrl, heroVariantOf, type EbookKey,
+  CAL, EBOOK_COVER, EXAMPLE_IMAGES, FLAGS, HOST, KPI_ON_PHONE, LEGAL, LINKS, PAGE_KEY, ebookForVariant, ebookUrl, heroVariantOf,
+  whatsappUrl, type EbookKey,
 } from '@/landing-restauration/config';
 import {
-  ADVISOR, BOOKING, CTA_REASSURANCE, DOCS, DOC_TITLE, EBOOK, FAQ, HEADER_LABEL,
-  HERO_REASSURANCE, HERO_SUBTITLE, HERO_VARIANTS, KPI_PREVIEW, OFFER, OPTIONS, PROOF, UI,
+  ADVISOR, BOOKING, CTA_REASSURANCE, DOCS, DOC_TITLE, EBOOK, EXAMPLE, FAQ, HEADER_LABEL,
+  HERO_REASSURANCE, HERO_SUBTITLE, HERO_VARIANTS, KPI_PREVIEW, OFFER, OPTIONS, PROOF, UI, WHATSAPP,
 } from '@/landing-restauration/content';
 import { BOOKING_ANCHOR, CtaButtons, DOCS_ANCHOR } from '@/landing-restauration/CtaButtons';
 import { CalEmbed } from '@/landing-restauration/CalEmbed';
@@ -74,6 +75,11 @@ function useEbook() {
 }
 /** Clic vers la landing e-book : événement personnalisé. Le « Lead » part de la landing e-book, formulaire validé. */
 const onEbookClick = (placement: string, ebook: EbookKey) => track('ebook_option_click', { page: PAGE_KEY, placement, ebook });
+/** Clic vers WhatsApp : événement personnalisé (ni « Lead » ni « Schedule », réservés aux deux actions de la page). */
+const onWhatsappClick = (placement: string) => track('whatsapp_click', { page: PAGE_KEY, placement });
+/** Lien discret sur fond nuit (hero) : zone de toucher de 44 px. */
+const softLink =
+  'inline-flex min-h-[44px] items-center gap-1.5 font-medium text-foreground underline decoration-ciel underline-offset-4 hover:text-ciel';
 
 /** Titre de section — une seule échelle typographique sur toute la page. */
 function SectionTitle({ children }: { children: React.ReactNode }) {
@@ -119,6 +125,7 @@ function KpiPreview() {
 export default function LandingRestauration() {
   const hero = useHeroVariant();
   const ebook = useEbook();
+  const whatsapp = useMemo(() => whatsappUrl(WHATSAPP.message), []);
   const [booked, setBooked] = useState(false);
   const [showSticky, setShowSticky] = useState(false);
   const heroCta = useRef<HTMLDivElement>(null);
@@ -199,16 +206,35 @@ export default function LandingRestauration() {
                 {HERO_REASSURANCE.rest}
               </span>
             </p>
-            {/* La porte de sortie, dès le premier écran : un lien, pas un troisième bouton. */}
+            {/* Les portes de sortie, dès le premier écran : des liens, pas un troisième bouton. Avec un numéro
+                WhatsApp, les deux partagent la ligne (libellés courts) pour ne pas pousser le premier écran. */}
             {EBOOK && ebook && (
               <p className="mt-1 text-[15px] leading-relaxed text-muted-foreground">
                 {EBOOK.heroBefore}
-                <a
-                  href={ebook.href}
-                  onClick={() => onEbookClick('hero', ebook.key)}
-                  className="inline-flex min-h-[44px] items-center gap-1.5 font-medium text-foreground underline decoration-ciel underline-offset-4 hover:text-ciel"
-                >
-                  {EBOOK.heroLink}
+                {whatsapp ? (
+                  <span className="flex items-center gap-x-6">
+                    <a href={whatsapp} target="_blank" rel="noopener noreferrer" onClick={() => onWhatsappClick('hero')} className={softLink}>
+                      {WHATSAPP.heroLink}
+                      <ArrowRight className="h-4 w-4 flex-shrink-0 text-ciel" aria-hidden />
+                    </a>
+                    <a href={ebook.href} onClick={() => onEbookClick('hero', ebook.key)} className={softLink}>
+                      {EBOOK.heroLinkShort}
+                      <ArrowRight className="h-4 w-4 flex-shrink-0 text-ciel" aria-hidden />
+                    </a>
+                  </span>
+                ) : (
+                  <a href={ebook.href} onClick={() => onEbookClick('hero', ebook.key)} className={softLink}>
+                    {EBOOK.heroLink}
+                    <ArrowRight className="h-4 w-4 flex-shrink-0 text-ciel" aria-hidden />
+                  </a>
+                )}
+              </p>
+            )}
+            {!EBOOK && whatsapp && (
+              <p className="mt-1 text-[15px] leading-relaxed text-muted-foreground">
+                {WHATSAPP.footerBefore}
+                <a href={whatsapp} target="_blank" rel="noopener noreferrer" onClick={() => onWhatsappClick('hero')} className={softLink}>
+                  {WHATSAPP.link}
                   <ArrowRight className="h-4 w-4 flex-shrink-0 text-ciel" aria-hidden />
                 </a>
               </p>
@@ -236,6 +262,41 @@ export default function LandingRestauration() {
           </ul>
         </div>
       </section>
+
+      {/* ─────────────────────────────────────────────── Exemple de rapport ──
+          Ce que le visiteur recevra, montré avant qu'on lui demande un rendez-vous : trois extraits du
+          vrai rapport, rendu sur le dossier de démonstration (données fictives, dit sur la page).
+          Téléphone : une rangée à faire glisser (défilement natif, la carte suivante dépasse). */}
+      {EXAMPLE && (
+        <section className="border-b">
+          <div className="mx-auto max-w-5xl px-5 py-12 sm:py-16">
+            <Etiquette>{EXAMPLE.eyebrow}</Etiquette>
+            <div className="mt-4">
+              <SectionTitle>{EXAMPLE.title}</SectionTitle>
+            </div>
+            <p className="mt-4 max-w-xl text-[15px] leading-relaxed text-muted-foreground">{EXAMPLE.intro}</p>
+            <div className="-mx-5 mt-8 flex snap-x snap-mandatory items-start gap-4 overflow-x-auto px-5 pb-2 [scrollbar-width:none] sm:mx-0 sm:grid sm:grid-cols-3 sm:gap-6 sm:overflow-visible sm:px-0 sm:pb-0">
+              {EXAMPLE.items.map((item) => {
+                const img = EXAMPLE_IMAGES[item.key];
+                return (
+                  <figure key={item.key} className="w-[82%] flex-shrink-0 snap-center sm:w-auto">
+                    <img src={img.src} alt={item.alt} width={img.width} height={img.height} loading="lazy" decoding="async"
+                      className="h-auto w-full" />
+                    <figcaption className="mt-3">
+                      <p className="legende text-foreground">{item.label}</p>
+                      <p className="mt-1.5 text-[13px] leading-snug text-muted-foreground">{item.detail}</p>
+                    </figcaption>
+                  </figure>
+                );
+              })}
+            </div>
+            <p className="mt-5 text-[12px] leading-relaxed text-muted-foreground">{EXAMPLE.note}</p>
+            <div className="mt-7">
+              <CtaButtons placement="exemple" only="booking" />
+            </div>
+          </div>
+        </section>
+      )}
 
       {/* ───────────────────────────────────────── Deux façons de démarrer ──
           La promesse de fin de vidéo, tenue dès le deuxième écran : deux
@@ -296,6 +357,17 @@ export default function LandingRestauration() {
           <div className="mt-8">
             <CalEmbed cal={CAL} page={PAGE_KEY} onBooked={() => setBooked(true)} />
           </div>
+          {/* Arrivé au calendrier sans créneau qui convient : un message plutôt qu'un départ. */}
+          {whatsapp && (
+            <p className="mt-4 text-[15px] leading-relaxed text-muted-foreground">
+              {WHATSAPP.calBefore}
+              <a href={whatsapp} target="_blank" rel="noopener noreferrer" onClick={() => onWhatsappClick('calendrier')}
+                className="inline-flex min-h-[44px] items-center gap-1.5 font-medium text-foreground underline decoration-primary underline-offset-4 hover:text-primary">
+                {WHATSAPP.link}
+                <ArrowRight className="h-4 w-4 flex-shrink-0" aria-hidden />
+              </a>
+            </p>
+          )}
         </div>
       </section>
 
@@ -378,6 +450,21 @@ export default function LandingRestauration() {
         </div>
         <div className="mt-10">
           <CtaButtons placement="apres_faq" />
+          {whatsapp && (
+            <p className="mt-2 text-[15px] leading-relaxed text-muted-foreground">
+              {WHATSAPP.footerBefore}
+              <a
+                href={whatsapp}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => onWhatsappClick('apres_faq')}
+                className="inline-flex min-h-[44px] items-center gap-1.5 font-medium text-foreground underline decoration-marine underline-offset-4"
+              >
+                {WHATSAPP.link}
+                <ArrowRight className="h-4 w-4 flex-shrink-0" aria-hidden />
+              </a>
+            </p>
+          )}
           {EBOOK && ebook && (
             <p className="mt-2 text-[15px] leading-relaxed text-muted-foreground">
               {EBOOK.footerBefore}

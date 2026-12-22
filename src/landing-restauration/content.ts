@@ -8,7 +8,7 @@ import { LANG } from './locale';
 
 export type { HeroVariant } from './content.fr';
 import type { HeroVariant } from './content.fr';
-import type { EbookKey } from './config';
+import type { EbookKey, ExampleKey } from './config';
 
 export type Texts = {
   HERO_VARIANTS: Readonly<Record<number, HeroVariant>>;
@@ -36,12 +36,22 @@ export type Texts = {
   EBOOK: {
     heroBefore: string;
     heroLink: string;
+    heroLinkShort: string;
     eyebrow: string;
     title: string;
     cta: string;
     footerBefore: string;
     books: Readonly<Record<EbookKey, { name: string; pitch: string; meta: string }>>;
   } | null;
+  /** Extraits du rapport ; `null` dans une langue où le rapport n'est pas capturé (anglais). */
+  EXAMPLE: {
+    eyebrow: string;
+    title: string;
+    intro: string;
+    items: readonly { key: ExampleKey; label: string; detail: string; alt: string }[];
+    note: string;
+  } | null;
+  WHATSAPP: { heroLink: string; calBefore: string; footerBefore: string; link: string; message: string };
   OFFER: { title: string; intro: string; headline: string; included: readonly string[]; footnote: string };
   FAQ: readonly { q: string; a: string }[];
   DOCS: {
@@ -94,5 +104,5 @@ const T = LANG === 'en' ? EN : FR;
 
 export const {
   HERO_VARIANTS, ADVISOR, HERO_SUBTITLE, DOC_TITLE, HEADER_LABEL, CTA, HERO_REASSURANCE,
-  CTA_REASSURANCE, PROOF, KPI_PREVIEW, OPTIONS, EBOOK, OFFER, FAQ, DOCS, BOOKING, KIND_LABELS, UI,
+  CTA_REASSURANCE, PROOF, KPI_PREVIEW, OPTIONS, EBOOK, EXAMPLE, WHATSAPP, OFFER, FAQ, DOCS, BOOKING, KIND_LABELS, UI,
 } = T;

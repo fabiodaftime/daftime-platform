@@ -26,12 +26,10 @@ const EYEBROW = 'Restaurants, cafés, hôtels';
 /**
  * `?a=N` (ou la pub reconnue par son identifiant, voir config.ts) → titre du hero. 0 = arrivée sans paramètre.
  *
- * Vidéos (1 à 4) : le sous-titre PROLONGE la vidéo que le visiteur vient de voir (ce qu'on a trouvé, en combien
- * de temps), puis ramène à lui. 22 déc. 2026 : depuis le 6 déc., 63 visites venues des vidéos, aucun clic sur un
- * bouton ; le sous-titre générique ne reprenait rien de l'histoire racontée. Faits repris des vidéos
- * (video/public/data/hosp*.verbatim.txt), sans le montant en dirhams de hosp4 : la page n'annonce pas de marché.
+ * Vidéos (1 à 4) : le sous-titre PROLONGE le sujet de la vidéo que le visiteur vient de voir, puis ramène à lui.
+ * Les cas racontés dans les vidéos sont des cas FICTIFS (confirmé par Fabio le 22 déc. 2026) : le sous-titre
+ * décrit donc ce qu'on fait et ce que l'outil montre, jamais un résultat obtenu chez un client.
  */
-const SAME_FOR_YOU = 'On fait la même chose avec tes chiffres.';
 export const HERO_VARIANTS: Record<number, HeroVariant> = {
   0: { eyebrow: EYEBROW, title: 'Pilote ton établissement avec des chiffres fiables, pas avec ton solde bancaire.' },
   1: {
@@ -42,23 +40,29 @@ export const HERO_VARIANTS: Record<number, HeroVariant> = {
   2: {
     eyebrow: EYEBROW,
     title: 'Ta caisse te donne 50 chiffres. Un seul peut te coûter 3 000 € par mois.',
-    sub: 'Dans ce restaurant, c’étaient les commissions des plateformes : de 3\u00a0000\u00a0€ à 1\u00a0300\u00a0€ par mois, à chiffre d’affaires égal. On cherche la ligne qui te coûte, toi.',
+    sub: 'Souvent, ce sont les commissions des plateformes de livraison. On cherche dans tes chiffres la ligne qui te coûte, toi, et on te dit quoi en faire.',
   },
   3: {
     eyebrow: EYEBROW,
     title: 'Salle pleine tous les soirs, et pourtant la marge fond.',
-    sub: `On a connecté sa caisse et sa banque : 48\u00a0heures plus tard, on voyait trois fuites dans sa marge. ${SAME_FOR_YOU}`,
+    sub: 'Caisse et banque rapprochées, on voit en 48\u00a0heures où part la marge : achats, livraison, personnel. On le fait avec tes chiffres.',
   },
   4: {
     eyebrow: EYEBROW,
     title: 'En mars, elle a vu le trou de trésorerie de juillet.',
-    sub: `On a connecté sa banque et sa caisse : 48\u00a0heures plus tard, elle voyait le manque de cash 13\u00a0semaines à l’avance. ${SAME_FOR_YOU}`,
+    sub: 'Une prévision de trésorerie à 13\u00a0semaines montre le manque de cash des mois à l’avance. On construit la tienne en 48\u00a0heures, avec tes chiffres.',
   },
   // Pubs statiques (affiche et carrousels du 3 déc. 2026) : l'accroche du visuel, au « tu » de la page.
   5: { eyebrow: EYEBROW, title: 'Salle pleine, compte vide ? Ton diagnostic financier en 48 heures.' }, // Ordonnance
   6: { eyebrow: EYEBROW, title: 'Pourquoi tu as du chiffre, mais pas de cash ?' }, // CA mais pas de cash
   7: { eyebrow: EYEBROW, title: 'À partir de combien de couverts ton restaurant est-il rentable ?' }, // Point mort
   8: { eyebrow: EYEBROW, title: 'Pourquoi un DAF pour ton restaurant ? Ta caisse, ta banque et ton comptable ne disent pas la même chose.' }, // Conversation avec client
+  // Pub de relance (`?a=9`) : pour qui a déjà vu une vidéo sans réserver. L'offre, sans détour.
+  9: {
+    eyebrow: EYEBROW,
+    title: 'Ton premier diagnostic est gratuit. Tu l’as sous 48 heures.',
+    sub: 'Un directeur financier rapproche ta caisse, ta banque et ta comptabilité, et te dit où part ta marge. 30\u00a0minutes en visio pour démarrer.',
+  },
 };
 
 /** La personne avec qui on prend rendez-vous (ligne sous le sous-titre du hero). */
@@ -119,6 +123,57 @@ export const KPI_PREVIEW = {
   caption: 'Illustration. Sur ton écran, la ligne qui coûte n’est pas en rouge : c’est notre travail de la trouver.',
 } as const;
 
+/**
+ * L'exemple de rapport, juste après le bandeau de preuve : le visiteur voit ce qu'il recevra avant qu'on lui
+ * demande un rendez-vous. Trois extraits du VRAI rapport de la plateforme, rendu sur le dossier de démonstration
+ * « Le Pavillon Démo » (données fictives, HKD). Images : public/restauration/exemple-*.webp (config.ts).
+ * Pour les refaire : rendre le rapport du dossier fictif avec le moteur, le capturer à 430 px de large.
+ */
+export const EXAMPLE = {
+  eyebrow: 'Exemple',
+  title: 'Voilà à quoi ressemble ton rapport',
+  intro:
+    'Trois extraits du rapport mensuel, tel qu’on le livre. Le restaurant est un dossier de démonstration : ' +
+    'ses chiffres sont fictifs, la présentation est la vraie.',
+  items: [
+    {
+      key: 'points' as const,
+      label: 'Les 3 points du mois',
+      detail: 'Ce qu’il faut retenir et décider, en clair, avant le moindre tableau.',
+      alt: 'Extrait du rapport : les trois points du mois, rédigés en phrases.',
+    },
+    {
+      key: 'indicateurs' as const,
+      label: 'Tes indicateurs',
+      detail: 'Résultat, prime cost, couverts par jour, trésorerie : chacun avec son repère.',
+      alt: 'Extrait du rapport : six indicateurs avec leur évolution sur le mois.',
+    },
+    {
+      key: 'tresorerie' as const,
+      label: 'Ta trésorerie à 13 semaines',
+      detail: 'Le point bas à venir, pour décider avant d’y être.',
+      alt: 'Extrait du rapport : courbe de la trésorerie prévue sur 13 semaines.',
+    },
+  ],
+  note: 'Dossier de démonstration, données fictives, en dollars de Hong Kong.',
+} as const;
+
+/**
+ * Le contact à faible effort : un message WhatsApp, pour qui n'est prêt ni au rendez-vous ni à l'envoi de
+ * documents. Affiché seulement si un numéro est renseigné (config.ts, WHATSAPP_NUMBER).
+ */
+export const WHATSAPP = {
+  /** Lien court du hero, à côté de l'e-book. */
+  heroLink: 'WhatsApp',
+  /** Sous le calendrier. */
+  calBefore: 'Aucun créneau ne te convient ? ',
+  /** Après la FAQ. */
+  footerBefore: 'Une question d’abord ? ',
+  link: 'Écris-nous sur WhatsApp',
+  /** Message prérempli dans WhatsApp. */
+  message: 'Bonjour, je viens de la page restauration de Daftime Advisory. J’aimerais mon premier diagnostic gratuit.',
+} as const;
+
 /** Les deux façons de démarrer, telles qu'annoncées dans les vidéos. */
 export const OPTIONS = {
   title: 'Deux façons de démarrer',
@@ -152,6 +207,8 @@ export const EBOOK = {
   /** Sous les boutons du hero : « Pas encore prêt ? Commence par l'e-book gratuit ». */
   heroBefore: 'Pas encore prêt ? ',
   heroLink: 'Commence par l’e-book gratuit',
+  /** Version courte, quand le lien WhatsApp partage la ligne. */
+  heroLinkShort: 'E-book gratuit',
   /** Ligne sous les deux options. */
   eyebrow: 'Pas encore prêt ?',
   title: 'Commence par l’e-book gratuit',
