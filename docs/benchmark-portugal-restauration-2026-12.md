@@ -1,12 +1,26 @@
 # Restauration au Portugal : caisses et banques
 
-Audit du 22 décembre 2026. Les chiffres de clients sont ceux que les éditeurs publient eux-mêmes : il n'existe pas de part de marché officielle.
+Audit du 22 décembre 2026, complété le même jour avec ce que Fabio voit chez les prospects. Les chiffres de clients sont ceux que les éditeurs publient eux-mêmes : il n'existe pas de part de marché officielle.
+
+## Ce qu'on voit sur le terrain
+
+| Vu chez les prospects | Où on en est |
+|---|---|
+| **Vendus** (caisse et factures) | Connexion directe en ligne, à essayer avec un vrai compte |
+| **InvoiceXpress** (factures) | Connexion directe en ligne. Daftime Portugal a déjà un compte : c'est le premier essai à faire |
+| **Une caisse espagnole**, sans doute **HIOPOS** (nom à confirmer) | Par dépôt du SAF-T |
+| **Zone Soft** (connu de Fabio) | Par dépôt du SAF-T, accès direct à demander |
+| **Revolut, Millennium BCP, ActivoBank** | Les trois passent par Enable Banking, comptes professionnels compris. Revolut est en service normal ; Millennium et ActivoBank sont encore marqués « bêta » |
+
+XD et WinRest (Grupo PIE) ne sont pas vus chez nos prospects : on ne les contacte pas pour l'instant.
+
+**Pourquoi HIOPOS ?** C'est la caisse de l'éditeur espagnol ICG. Elle est certifiée au Portugal (n° 2824), et ICG y a une dizaine de logiciels certifiés depuis 2010, dont ICG Front Rest pour les restaurants. Sur la [liste officielle](https://www.portaldasfinancas.gov.pt/pt/consultaProgCertificadosM24.action), l'autre caisse de restaurant espagnole que j'ai trouvée est **Revo Xef** (n° 2951). Holded, Ágora, Glop, Last.app et Qamarero n'y figurent pas sous ces noms.
 
 ## L'essentiel
 
 1. **Un seul fichier ouvre presque toutes les caisses portugaises : le SAF-T.** C'est le fichier des ventes que chaque logiciel de caisse ou de facturation certifié doit savoir produire pour les impôts. La plateforme sait maintenant le lire. Un restaurant sur Zone Soft, XD ou WinRest peut donc être suivi sans attendre d'accord avec l'éditeur.
 2. **Vendus est la caisse de restaurant la plus simple à relier en direct** : le client copie une clé, c'est tout. InvoiceXpress marche pareil, mais c'est un logiciel de factures, rarement une caisse de restaurant.
-3. **Les plus gros en restauration (WinRest, Zone Soft, XD) n'ont pas d'accès ouvert à tous.** Il faut leur demander.
+3. **Les plus gros en restauration (WinRest, Zone Soft, XD) n'ont pas d'accès ouvert à tous.** Il faut leur demander, à commencer par Zone Soft.
 4. **Côté banques, Enable Banking couvre presque tout le Portugal d'un coup.** Il faut un contrat.
 5. **Qonto est au Portugal depuis 2024, pas depuis hier.** La nouveauté est sa licence bancaire. Il n'a pas encore d'IBAN portugais.
 
@@ -19,6 +33,8 @@ Audit du 22 décembre 2026. Les chiffres de clients sont ceux que les éditeurs 
 | **XD Software** | [33 000](https://www.xdsoftware.pt/empresa) à [40 000 clients](https://www.xdsoftware.pt/) selon la page, plusieurs pays | Très présent (XD Rest) | Aucun accès public trouvé | Par dépôt du SAF-T |
 | **Vendus** (« by Shine ») | Non publiée | [Mode restaurant](https://www.vendus.pt/restaurantes/), petites structures | [Clé en libre-service](https://www.vendus.pt/ajuda/implementar-api-vendus/) | **Connexion directe** |
 | **InvoiceXpress** | Non publiée | Faible : surtout prestataires et boutiques | [Clé en libre-service](https://docs.invoicexpress.com/v3.md) | **Connexion directe** |
+| **HIOPOS** (ICG, Espagne) | Non publiée pour le Portugal | [Restaurants, cafés, commerces](https://www.hiopos.com/pt/) | Aucun accès public trouvé | Par dépôt du SAF-T |
+| **Revo Xef** (Espagne) | Non publiée | Restaurants | Non étudié | Par dépôt du SAF-T |
 | **Moloni** | [+40 000 entreprises](https://www.moloni.pt/) | Moyenne : facturation d'abord | [Ouvert, après inscription de Daftime](https://www.moloni.pt/dev/) | Par dépôt du SAF-T |
 | **Loyverse** | Non étudiée ici | Cafés, petits restaurants | Jeton en libre-service | Déjà en place |
 
@@ -51,12 +67,15 @@ Sage, PHC et Wintouch passent aussi par le SAF-T.
 
 | Priorité | Action | Pourquoi |
 |---|---|---|
-| 1 | Demander à chaque prospect portugais **quel logiciel de caisse et quelle banque** il utilise | C'est la seule vraie mesure de notre marché : elle dira quel éditeur contacter d'abord |
-| 2 | Créer le compte **Enable Banking** et demander leurs tarifs | Les essais sur nos propres comptes sont gratuits ; la mise en service demande un contrat, avec un minimum mensuel |
-| 3 | Écrire à **Zone Soft**, **XD** et **Grupo PIE** | Pour passer du dépôt mensuel à la connexion directe |
-| 4 | Inscrire Daftime chez **Moloni** | Seulement si des prospects l'utilisent |
+| 1 | Coller la clé **InvoiceXpress de Daftime Portugal** dans un dossier de test | Premier essai réel, sans attendre un client |
+| 2 | Créer le compte **Enable Banking** : [une adresse e-mail suffit](https://enablebanking.com/sign-in/) | Les essais sur nos propres comptes sont gratuits et immédiats |
+| 3 | Envoyer le mail à **Enable Banking** pour le tarif et le contrat | Obligatoire pour lire les comptes des clients |
+| 4 | Confirmer le nom de la **caisse espagnole** | Pour savoir s'il faut écrire à ICG |
+| 5 | Écrire à **Zone Soft** | Pour passer du dépôt mensuel à la connexion directe |
 
-### Message pour Zone Soft, XD et Grupo PIE
+**Tarif d'Enable Banking** : ils facturent [par compte bancaire relié et par mois](https://enablebanking.com/knowledge-base), sans supplément pour le nombre de lectures. Le montant n'est pas publié.
+
+### Message pour Zone Soft (ou un autre éditeur de caisse)
 
 > Assunto: Integração com a vossa solução para restauração
 >
@@ -71,20 +90,9 @@ Sage, PHC et Wintouch passent aussi par le SAF-T.
 > Obrigado,
 > Fabio, Daftime Advisory
 
-### Message pour Enable Banking (info@enablebanking.com)
+### Message pour Enable Banking
 
-> Subject: Business account data in Portugal
->
-> Hello,
->
-> Daftime Advisory provides financial reporting to restaurants. With each client's consent, we would like to read balances and transactions from their Portuguese business accounts. Read only, no payments.
->
-> Could you share your pricing, including any monthly minimum, and the steps and documents needed for production access? We expect to start with a small number of clients in Portugal.
->
-> Which Portuguese banks are fully live for business accounts today, and do you plan to add Montepio and EuroBic?
->
-> Thank you,
-> Fabio, Daftime Advisory
+Prêt en brouillon dans le Gmail de Fabio, à l'adresse info@enablebanking.com.
 
 ### Une fois le compte Enable Banking créé
 
