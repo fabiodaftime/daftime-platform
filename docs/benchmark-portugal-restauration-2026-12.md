@@ -8,13 +8,15 @@ Audit du 22 décembre 2026, complété le même jour avec ce que Fabio voit chez
 |---|---|
 | **Vendus** (caisse et factures) | Connexion directe en ligne, à essayer avec un vrai compte |
 | **InvoiceXpress** (factures) | Connexion directe en ligne. Daftime Portugal a déjà un compte : c'est le premier essai à faire |
-| **Une caisse espagnole**, sans doute **HIOPOS** (nom à confirmer) | Par dépôt du SAF-T |
+| **Un compte pro avec terminal de paiement**, sans doute **myPOS** (nom à confirmer) | Relevé à déposer pour l'instant, connexion directe possible |
 | **Zone Soft** (connu de Fabio) | Par dépôt du SAF-T, accès direct à demander |
 | **Revolut, Millennium BCP, ActivoBank** | Les trois passent par Enable Banking, comptes professionnels compris. Revolut est en service normal ; Millennium et ActivoBank sont encore marqués « bêta » |
 
 XD et WinRest (Grupo PIE) ne sont pas vus chez nos prospects : on ne les contacte pas pour l'instant.
 
-**Pourquoi HIOPOS ?** C'est la caisse de l'éditeur espagnol ICG. Elle est certifiée au Portugal (n° 2824), et ICG y a une dizaine de logiciels certifiés depuis 2010, dont ICG Front Rest pour les restaurants. Sur la [liste officielle](https://www.portaldasfinancas.gov.pt/pt/consultaProgCertificadosM24.action), l'autre caisse de restaurant espagnole que j'ai trouvée est **Revo Xef** (n° 2951). Holded, Ágora, Glop, Last.app et Qamarero n'y figurent pas sous ces noms.
+**Pourquoi myPOS ?** C'est un [compte professionnel gratuit](https://www.mypos.com/pt-pt/abrir-conta-online) relié à un terminal de paiement, et c'est le seul de ce type cité dans un dossier du Hub Portugal. Il n'est pas espagnol : sa licence est irlandaise.
+
+**À surveiller :** chez un restaurant client, les ventes encaissées par myPOS ressortent en espèces dans les rapports de Zone Soft. La caisse seule ne suffit donc pas pour séparer la carte des espèces : il faut le relevé myPOS à côté.
 
 ## L'essentiel
 
@@ -51,6 +53,18 @@ Sage, PHC et Wintouch passent aussi par le SAF-T.
 | **Qonto** | Les comptes Qonto | [Une clé copiée par le client](https://docs.qonto.com/guides/authentication/api-key.md) | **Connexion directe** |
 | **Relevé déposé** | Toutes les banques | Rien | Déjà en place |
 
+### Les comptes avec terminal de paiement
+
+L'argent des cartes arrive sur ces comptes avant la banque. Sans eux, on ne voit que les virements, pas les ventes ni les commissions.
+
+| Solution | Par Enable Banking | Connexion directe |
+|---|---|---|
+| **myPOS** | Non, absent de la liste | [Oui](https://developers.mypos.com/apis/banking), si Daftime s'inscrit comme partenaire. Le client valide ensuite par un lien. Ventes, commissions et virements y sont séparés |
+| **Viva.com** | Oui, comptes professionnels, en bêta | Pas étudiée |
+| **SumUp** | Oui, comptes professionnels, en bêta | Pas étudiée |
+
+### À savoir sur les banques
+
 - **Absents de la liste Enable Banking** : Montepio et EuroBic. Leurs relevés se déposent, comme aujourd'hui.
 - **L'accord du client dure 180 jours au plus.** La carte le prévient 14 jours avant.
 - **Beaucoup de banques ne donnent [que 90 jours d'historique](https://enablebanking.com/docs/faq/) passé la première heure.** La plateforme lit donc tout dès le retour de la banque et garde ce qu'elle a lu.
@@ -59,7 +73,7 @@ Sage, PHC et Wintouch passent aussi par le SAF-T.
 
 ## Le reste de l'écosystème (repéré, pas étudié)
 
-- **Terminaux de paiement** : SIBS, REDUNIQ (Unicre), Viva, SumUp. Utile pour recouper caisse, carte et banque.
+- **Autres terminaux de paiement** : SIBS, REDUNIQ (Unicre). Utile pour recouper caisse, carte et banque.
 - **Livraison** : Uber Eats, Glovo, Bolt Food. Leurs relevés se déposent.
 - **e-Fatura** (portail des impôts) : piste possible pour les factures d'achat.
 
@@ -70,7 +84,7 @@ Sage, PHC et Wintouch passent aussi par le SAF-T.
 | 1 | Coller la clé **InvoiceXpress de Daftime Portugal** dans un dossier de test | Premier essai réel, sans attendre un client |
 | 2 | Créer le compte **Enable Banking** : [une adresse e-mail suffit](https://enablebanking.com/sign-in/) | Les essais sur nos propres comptes sont gratuits et immédiats |
 | 3 | Envoyer le mail à **Enable Banking** pour le tarif et le contrat | Obligatoire pour lire les comptes des clients |
-| 4 | Confirmer le nom de la **caisse espagnole** | Pour savoir s'il faut écrire à ICG |
+| 4 | Confirmer **myPOS**, puis créer le [compte partenaire](https://partners.mypos.com) | Pour lire les ventes par carte et les commissions en direct |
 | 5 | Écrire à **Zone Soft** | Pour passer du dépôt mensuel à la connexion directe |
 
 **Tarif d'Enable Banking** : ils facturent [par compte bancaire relié et par mois](https://enablebanking.com/knowledge-base), sans supplément pour le nombre de lectures. Le montant n'est pas publié.
