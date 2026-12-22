@@ -18,25 +18,48 @@
 // n'y en a pas de réel. Les montants cités sont ceux des vidéos. Aucun tiret
 // cadratin dans les textes affichés.
 
-export type HeroVariant = { eyebrow: string; title: string };
+/** `sub` : sous-titre propre à la pub. Absent, la page affiche HERO_SUBTITLE. */
+export type HeroVariant = { eyebrow: string; title: string; sub?: string };
 
 const EYEBROW = 'Restaurants, cafés, hôtels';
 
-/** `?a=N` (ou la pub reconnue par son identifiant, voir config.ts) → titre du hero. 0 = arrivée sans paramètre. */
+/**
+ * `?a=N` (ou la pub reconnue par son identifiant, voir config.ts) → titre du hero. 0 = arrivée sans paramètre.
+ *
+ * Vidéos (1 à 4) : le sous-titre PROLONGE la vidéo que le visiteur vient de voir (ce qu'on a trouvé, en combien
+ * de temps), puis ramène à lui. 22 déc. 2026 : depuis le 6 déc., 63 visites venues des vidéos, aucun clic sur un
+ * bouton ; le sous-titre générique ne reprenait rien de l'histoire racontée. Faits repris des vidéos
+ * (video/public/data/hosp*.verbatim.txt), sans le montant en dirhams de hosp4 : la page n'annonce pas de marché.
+ */
+const SAME_FOR_YOU = 'On fait la même chose avec tes chiffres.';
 export const HERO_VARIANTS: Record<number, HeroVariant> = {
   0: { eyebrow: EYEBROW, title: 'Pilote ton établissement avec des chiffres fiables, pas avec ton solde bancaire.' },
-  1: { eyebrow: EYEBROW, title: 'Ta caisse, ta banque et ton comptable ne te donnent pas le même chiffre. Lequel croire ?' },
-  2: { eyebrow: EYEBROW, title: 'Ta caisse te donne 50 chiffres. Un seul peut te coûter 3 000 € par mois.' },
-  3: { eyebrow: EYEBROW, title: 'Salle pleine tous les soirs, et pourtant la marge fond.' },
-  4: { eyebrow: EYEBROW, title: 'En mars, elle a vu le trou de trésorerie de juillet.' },
+  1: {
+    eyebrow: EYEBROW,
+    title: 'Ta caisse, ta banque et ton comptable ne te donnent pas le même chiffre. Lequel croire ?',
+    sub: 'Tant que ces trois chiffres ne sont pas rapprochés, toute analyse est fausse. Un directeur financier audite tes données, puis te livre ton dashboard.',
+  },
+  2: {
+    eyebrow: EYEBROW,
+    title: 'Ta caisse te donne 50 chiffres. Un seul peut te coûter 3 000 € par mois.',
+    sub: 'Dans ce restaurant, c’étaient les commissions des plateformes : de 3\u00a0000\u00a0€ à 1\u00a0300\u00a0€ par mois, à chiffre d’affaires égal. On cherche la ligne qui te coûte, toi.',
+  },
+  3: {
+    eyebrow: EYEBROW,
+    title: 'Salle pleine tous les soirs, et pourtant la marge fond.',
+    sub: `On a connecté sa caisse et sa banque : 48\u00a0heures plus tard, on voyait trois fuites dans sa marge. ${SAME_FOR_YOU}`,
+  },
+  4: {
+    eyebrow: EYEBROW,
+    title: 'En mars, elle a vu le trou de trésorerie de juillet.',
+    sub: `On a connecté sa banque et sa caisse : 48\u00a0heures plus tard, elle voyait le manque de cash 13\u00a0semaines à l’avance. ${SAME_FOR_YOU}`,
+  },
   // Pubs statiques (affiche et carrousels du 3 déc. 2026) : l'accroche du visuel, au « tu » de la page.
   5: { eyebrow: EYEBROW, title: 'Salle pleine, compte vide ? Ton diagnostic financier en 48 heures.' }, // Ordonnance
   6: { eyebrow: EYEBROW, title: 'Pourquoi tu as du chiffre, mais pas de cash ?' }, // CA mais pas de cash
   7: { eyebrow: EYEBROW, title: 'À partir de combien de couverts ton restaurant est-il rentable ?' }, // Point mort
   8: { eyebrow: EYEBROW, title: 'Pourquoi un DAF pour ton restaurant ? Ta caisse, ta banque et ton comptable ne disent pas la même chose.' }, // Conversation avec client
 };
-/** À partir de ce numéro, la variante vient d'une pub statique : son visuel n'est pas l'écran de caisse. */
-export const FIRST_STATIC_VARIANT = 5;
 
 /** La personne avec qui on prend rendez-vous (ligne sous le sous-titre du hero). */
 export const ADVISOR = { name: 'Fabio Vieira', role: 'Partner', photo: '/consultation/fabio.webp' } as const;
@@ -59,9 +82,10 @@ export const CTA = {
   documentsShort: 'Mes documents',
 } as const;
 
-/** Ligne de réassurance sous les boutons du hero. */
+/** Ligne de réassurance sous les boutons du hero. Courte : sur un écran de téléphone, les deux boutons, cette
+ *  ligne et le lien e-book doivent tenir sans défiler. Les boutons disent déjà quelles sont les deux façons. */
 export const HERO_REASSURANCE =
-  'Deux façons de démarrer : 30 minutes en visio, ou tes documents déposés ici. Sans engagement.';
+  '30 minutes en visio, gratuit. Premier diagnostic sous 48 heures, sans engagement.';
 
 /** Micro-réassurance sous les CTA de milieu et de fin de page. */
 export const CTA_REASSURANCE =
