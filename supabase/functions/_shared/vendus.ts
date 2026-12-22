@@ -1,4 +1,4 @@
-// Connecteur VENDUS (Cegid Vendus, caisse et facturation certifiées au Portugal, avec un mode restaurant) — module PUR.
+// Connecteur VENDUS (« Vendus by Shine », caisse et facturation certifiées au Portugal, avec un mode restaurant) — module PUR.
 // Le restaurant copie sa clé API (menu Apps → API de son back-office) et la colle dans la plateforme ; elle est rangée
 // dans Supabase Vault. L'API (v1.1, doc lue le 22 déc. 2026) rend le SAF-T de chaque mois, encodé en base64
 // (GET /taxauthority/saft/?year&month) : c'est le fichier déclaré aux impôts, lu par _shared/saftPt.ts.
