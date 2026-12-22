@@ -1,0 +1,196 @@
+import { describe, expect, it } from 'vitest';
+import {
+  columnLetter, initialStatus, mergeNotes, parseSheet, reconcile, seedBase, sheetUpdateBody, stageOfStatus, statusForStage,
+  type Base, type Download, type LeadState, type SheetRow,
+} from '../ebookSheetSync.ts';
+
+const NOW = '2026-12-22T08:00:00+00:00';
+const D1 = '11111111-1111-4111-8111-111111111111';
+const D2 = '22222222-2222-4222-8222-222222222222';
+const L1 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+
+const download = (over: Partial<Download> = {}): Download => ({ id: D1, lead_id: L1, created_at: '2026-12-14T11:44:44+00:00', grade: 'B', recontact: 'plus_tard', phone: '+85290000000', ...over });
+const lead = (over: Partial<LeadState> = {}): LeadState => ({ id: L1, stage: 'nouveau', notes: null, next_action: null, lost_reason: null, ...over });
+const row = (over: Partial<SheetRow> = {}): SheetRow => ({ row: 2, id: D1, status: 'À appeler', lastCall: '', next: '', notes: '', ...over });
+const base = (over: Partial<Base> = {}): Base => ({ ...seedBase(download()), notes_cursor: '2026-12-21T00:00:00+00:00', ...over });
+const run = (o: { rows?: SheetRow[]; downloads?: Download[]; leads?: LeadState[]; bases?: Base[]; notes?: Parameters<typeof reconcile>[0]['notes'] }) =>
+  reconcile({ rows: o.rows ?? [row()], downloads: o.downloads ?? [download()], leads: o.leads ?? [lead()], bases: o.bases ?? [], notes: o.notes ?? [], now: NOW });
+
+describe('statuts du Sheet et étapes de la plateforme', () => {
+  it('range chaque statut de la liste dans une étape', () => {
+    expect(stageOfStatus('Appelé · pas de réponse')).toBe('nouveau');
+    expect(stageOfStatus('  rdv pris ')).toBe('rdv_pris');
+    expect(stageOfStatus('Client signé')).toBe('gagne');
+    expect(stageOfStatus('Faux numéro')).toBe('perdu');
+    expect(stageOfStatus('à voir avec Fabio')).toBeNull();
+  });
+  it('donne le statut à afficher pour une étape', () => {
+    const d = download({ grade: 'C', recontact: 'non' });
+    expect(statusForStage('nouveau', d, null)).toBe('À relancer par WhatsApp');
+    expect(statusForStage('nouveau', { ...d, phone: null }, null)).toBe('À relancer par e-mail');
+    expect(statusForStage('proposition', d, null)).toBe('Proposition');
+    expect(statusForStage('perdu', d, 'Faux numéro')).toBe('Faux numéro');
+    expect(statusForStage('perdu', d, 'trop cher')).toBe('Pas intéressé');
+    expect(initialStatus(download())).toBe('À appeler');
+  });
+});
+
+describe('lecture de l’onglet Leads', () => {
+  const head = ['Date', 'Note', 'Score /100', 'Statut', 'Prénom', 'Dernier appel', 'Prochaine étape', 'Notes de Clément', 'ID'];
+  it('repère les colonnes par leur en-tête et ignore les lignes sans identifiant', () => {
+    const p = parseSheet([head, ['x', 'B', '61', 'RDV pris', 'Hakim', '22/12/2026', 'Confirmer', 'OK\r\ndemain', D1.toUpperCase()], [], ['', '', '', '', 'note:', 'libre'], ['x', 'C', '40', 'À appeler', 'Bis', '', '', '', D1]]);
+    expect(p.ok).toBe(true);
+    if (!p.ok) return;
+    expect(p.cols).toEqual({ status: 3, lastCall: 5, next: 6, notes: 7, id: 8 });
+    expect(p.rows).toEqual([{ row: 2, id: D1, status: 'RDV pris', lastCall: '22/12/2026', next: 'Confirmer', notes: 'OK\ndemain' }]);
+    expect(p.duplicates).toBe(1);
+  });
+  it('refuse un onglet sans les colonnes attendues', () => {
+    const p = parseSheet([['Date', 'Statut', 'ID']]);
+    expect(p).toEqual({ ok: false, error: 'colonne introuvable dans l’onglet Leads : Prochaine étape, Notes' });
+    expect(parseSheet(null).ok).toBe(false);
+  });
+  it('nomme les colonnes au-delà de Z', () => {
+    expect([0, 3, 25, 26, 27].map(columnLetter)).toEqual(['A', 'D', 'Z', 'AA', 'AB']);
+  });
+});
+
+describe('premier rapprochement d’une ligne', () => {
+  it('reprend sur la fiche ce que Clément a déjà fait dans le Sheet', () => {
+    const p = run({ rows: [row({ status: 'RDV pris', notes: 'OK Hakim RDV demain 15h' })], leads: [lead({ next_action: 'Appeler sous 72 h · lead B (61/100), e-book 10 chiffres' })] });
+    expect(p.patches).toEqual([{ id: L1, stage: 'rdv_pris', notes: 'OK Hakim RDV demain 15h', touch: true }]);
+    expect(p.events.map((e) => e.kind)).toEqual(['etape', 'sheet']);
+    expect(p.events[0].detail).toBe('Étape : À contacter → RDV pris (statut « RDV pris » dans le Sheet)');
+    expect(p.writes).toEqual([]);   // l'action automatique reste sur la fiche, elle n'est pas recopiée dans « Prochaine étape »
+    expect(p.bases[0]).toMatchObject({ status: 'RDV pris', stage: 'rdv_pris', notes: 'OK Hakim RDV demain 15h', next: '' });
+  });
+  it('note la raison quand le Sheet dit « Pas intéressé »', () => {
+    const p = run({ rows: [row({ status: 'Pas intéressé' })] });
+    expect(p.patches[0]).toMatchObject({ stage: 'perdu', lost_reason: 'Pas intéressé' });
+  });
+  it('ne fait pas reculer une fiche déjà avancée quand elle télécharge un e-book', () => {
+    const p = run({ leads: [lead({ stage: 'proposition', notes: 'Devis envoyé' })] });
+    expect(p.patches).toEqual([]);
+    expect(p.writes).toEqual([
+      { download_id: D1, row: 2, field: 'status', value: 'Proposition' },
+      { download_id: D1, row: 2, field: 'notes', value: 'Devis envoyé' },
+    ]);
+  });
+  it('ne touche à rien quand les deux côtés sont déjà d’accord', () => {
+    const p = run({});
+    expect(p.patches).toEqual([]); expect(p.writes).toEqual([]); expect(p.events).toEqual([]);
+  });
+});
+
+describe('changements après le premier rapprochement', () => {
+  it('plateforme → Sheet : étape, prochaine action et notes', () => {
+    const p = run({ leads: [lead({ stage: 'rdv_fait', next_action: 'Envoyer la proposition', notes: 'Très intéressé' })], bases: [base()] });
+    expect(p.patches).toEqual([]);
+    expect(p.writes.map((w) => [w.field, w.value])).toEqual([['status', 'RDV fait'], ['next', 'Envoyer la proposition'], ['notes', 'Très intéressé']]);
+    expect(p.bases[0]).toMatchObject({ status: 'RDV fait', stage: 'rdv_fait', next: 'Envoyer la proposition', notes: 'Très intéressé' });
+    // Écriture en échec : la base ne bouge pas, les trois cellules repartent au passage suivant.
+    expect(p.basesIfWriteFails[0]).toMatchObject({ status: 'À appeler', stage: 'nouveau', next: '', notes: '' });
+  });
+  it('Sheet → plateforme : statut, prochaine étape, notes et dernier appel', () => {
+    const p = run({ rows: [row({ status: 'Client signé', next: 'Envoyer le contrat', notes: 'Signé au téléphone', lastCall: '22/12/2026' })], bases: [base()] });
+    expect(p.patches).toEqual([{ id: L1, stage: 'gagne', next_action: 'Envoyer le contrat', notes: 'Signé au téléphone', touch: true }]);
+    expect(p.events.map((e) => e.detail)).toEqual([
+      'Étape : À contacter → Gagné (statut « Client signé » dans le Sheet)',
+      'Prochaine étape saisie dans le Sheet : Envoyer le contrat',
+      'Notes saisies dans le Sheet : Signé au téléphone',
+      'Dernier appel noté dans le Sheet : 22/12/2026',
+    ]);
+    expect(p.writes).toEqual([]);
+  });
+  it('une nuance de « À contacter » laisse une trace sans changer l’étape', () => {
+    const p = run({ rows: [row({ status: 'Appelé · pas de réponse' })], bases: [base()] });
+    expect(p.patches).toEqual([]);
+    expect(p.events).toEqual([{ lead_id: L1, kind: 'sheet', detail: 'Statut dans le Sheet : « Appelé · pas de réponse »' }]);
+    expect(p.bases[0]).toMatchObject({ status: 'Appelé · pas de réponse', stage: 'nouveau' });
+  });
+  it('une cellule vidée dans le Sheet vide aussi la fiche', () => {
+    const p = run({ leads: [lead({ next_action: 'Rappeler lundi', notes: 'x' })], bases: [base({ next: 'Rappeler lundi', notes: 'x' })] });
+    expect(p.patches).toEqual([{ id: L1, next_action: null, next_action_at: null, notes: null, touch: true }]);
+  });
+  it('un statut libre est laissé tel quel, puis remplacé quand l’étape bouge sur la plateforme', () => {
+    const libre = run({ rows: [row({ status: 'à voir avec Fabio' })], bases: [base()] });
+    expect(libre.writes).toEqual([]); expect(libre.report.statuts_inconnus).toBe(1);
+    expect(libre.bases[0]).toMatchObject({ status: 'à voir avec Fabio', stage: 'nouveau' });
+    const apres = run({ rows: [row({ status: 'à voir avec Fabio' })], leads: [lead({ stage: 'rdv_pris' })], bases: [base({ status: 'à voir avec Fabio' })] });
+    expect(apres.writes).toEqual([{ download_id: D1, row: 2, field: 'status', value: 'RDV pris' }]);
+  });
+});
+
+describe('les deux côtés ont bougé entre deux passages', () => {
+  it('étape : la plus avancée gagne', () => {
+    const p = run({ rows: [row({ status: 'Appelé · pas de réponse' })], leads: [lead({ stage: 'rdv_pris' })], bases: [base()] });
+    expect(p.patches).toEqual([]);
+    expect(p.writes).toEqual([{ download_id: D1, row: 2, field: 'status', value: 'RDV pris' }]);
+    expect(p.report.conflits).toBe(1);
+    const q = run({ rows: [row({ status: 'Pas intéressé' })], leads: [lead({ stage: 'proposition' })], bases: [base()] });
+    expect(q.patches[0]).toMatchObject({ stage: 'perdu' });
+    expect(q.writes).toEqual([]);
+  });
+  it('une écriture en échec ne renverse pas la décision au passage suivant', () => {
+    const p = run({ rows: [row({ status: 'Appelé · pas de réponse' })], leads: [lead({ stage: 'rdv_pris' })], bases: [base()] });
+    const again = run({ rows: [row({ status: 'Appelé · pas de réponse' })], leads: [lead({ stage: 'rdv_pris' })], bases: [p.basesIfWriteFails[0]] });
+    expect(again.patches).toEqual([]);
+    expect(again.writes).toEqual(p.writes);
+  });
+  it('notes : on garde les deux textes, sans doublon', () => {
+    const p = run({ rows: [row({ notes: 'Mail envoyé\nRappelé le 22' })], leads: [lead({ notes: 'Mail envoyé\nVeut un devis' })], bases: [base({ notes: 'Mail envoyé' })] });
+    const merged = 'Mail envoyé\nRappelé le 22\nVeut un devis';
+    expect(p.patches).toEqual([{ id: L1, notes: merged, touch: true }]);
+    expect(p.writes).toEqual([{ download_id: D1, row: 2, field: 'notes', value: merged }]);
+    expect(mergeNotes('a\nb', 'B\nc')).toBe('a\nb\nc');
+  });
+  it('prochaine étape : le Sheet fait foi', () => {
+    const p = run({ rows: [row({ next: 'Rappeler jeudi' })], leads: [lead({ next_action: 'Relancer par mail' })], bases: [base({ next: 'Voir lundi' })] });
+    expect(p.patches).toEqual([{ id: L1, next_action: 'Rappeler jeudi', touch: true }]);
+    expect(p.writes).toEqual([]);
+  });
+});
+
+describe('notes d’historique de la plateforme', () => {
+  const notes = [
+    { lead_id: L1, created_at: '2026-12-20T10:00:00+00:00', detail: 'ancienne, déjà recopiée', author: 'Fabio' },
+    { lead_id: L1, created_at: '2026-12-21T21:30:00+00:00', detail: 'A rappelé,\npas dispo avant janvier', author: 'Fabio' },
+    { lead_id: L1, created_at: '2026-12-22T09:00:00+00:00', detail: 'après le passage', author: null },
+  ];
+  it('s’ajoutent aux notes de la fiche et à la cellule du Sheet, une seule fois', () => {
+    const p = run({ rows: [row({ notes: 'Mail envoyé' })], leads: [lead({ notes: 'Mail envoyé' })], bases: [base({ notes: 'Mail envoyé' })], notes });
+    const text = 'Mail envoyé\n22/12 Fabio : A rappelé, pas dispo avant janvier';   // 21:30 UTC = le 22 à Dubaï
+    expect(p.patches).toEqual([{ id: L1, notes: text }]);
+    expect(p.writes).toEqual([{ download_id: D1, row: 2, field: 'notes', value: text }]);
+    expect(p.events).toEqual([]);
+    expect(p.bases[0].notes_cursor).toBe(NOW);
+    expect(p.basesIfWriteFails[0]).toMatchObject({ notes: 'Mail envoyé', notes_cursor: NOW });
+  });
+});
+
+describe('un prospect avec deux téléchargements', () => {
+  const two = { downloads: [download(), download({ id: D2, created_at: '2026-12-20T09:00:00+00:00' })], rows: [row(), row({ row: 9, id: D2 })] };
+  it('un changement sur une ligne se retrouve sur la fiche et sur l’autre ligne', () => {
+    const p = run({ ...two, rows: [row({ status: 'RDV pris', notes: 'RDV jeudi' }), row({ row: 9, id: D2 })], bases: [base(), base({ download_id: D2 })] });
+    expect(p.patches).toEqual([{ id: L1, stage: 'rdv_pris', notes: 'RDV jeudi', touch: true }]);
+    expect(p.writes).toEqual([
+      { download_id: D2, row: 9, field: 'status', value: 'RDV pris' },
+      { download_id: D2, row: 9, field: 'notes', value: 'RDV jeudi' },
+    ]);
+    expect(p.report).toMatchObject({ lignes: 2, fiches: 1, vers_plateforme: 1, vers_sheet: 1 });
+  });
+});
+
+describe('lignes sans fiche et corps d’écriture', () => {
+  it('compte les lignes inconnues et les téléchargements absents du Sheet', () => {
+    const p = reconcile({ rows: [row(), row({ row: 3, id: D2 })], downloads: [download()], leads: [lead()], bases: [], notes: [], now: NOW, knownDownloadIds: [D1, 'x'], duplicates: 2 });
+    expect(p.report).toMatchObject({ lignes: 2, fiches: 1, lignes_sans_fiche: 1, absents_du_sheet: 1, doublons: 2 });
+  });
+  it('écrit en valeurs brutes, à la bonne cellule', () => {
+    const body = sheetUpdateBody('Leads', { status: 3, lastCall: 16, next: 17, notes: 18, id: 20 }, [
+      { download_id: D1, row: 5, field: 'status', value: 'RDV pris' },
+      { download_id: D1, row: 5, field: 'notes', value: '=SOMME(A1)' },
+    ]);
+    expect(body).toEqual({ valueInputOption: 'RAW', data: [{ range: "'Leads'!D5", values: [['RDV pris']] }, { range: "'Leads'!S5", values: [['=SOMME(A1)']] }] });
+  });
+});
