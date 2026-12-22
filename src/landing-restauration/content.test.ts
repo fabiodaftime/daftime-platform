@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import * as fr from './content.fr';
 import * as en from './content.en';
-import { KINDS } from './config';
+import { EBOOK_COVER, KINDS, ebookForVariant, ebookUrl } from './config';
 
 /** Tous les textes d'un module, fonctions comprises (appelées avec des valeurs d'essai). */
 function strings(value: unknown): string[] {
@@ -39,5 +39,25 @@ describe('landing restauration : français et anglais alignés', () => {
       expect(text).not.toMatch(/€|\bEUR\b|\bAED\b|\bHKD\b/);
       expect(text).not.toMatch(/[àâçèêëîïôùûœ]/i); // « café » (é) est de l'anglais courant
     }
+  });
+});
+
+describe('landing restauration : option e-book', () => {
+  it('n’existe qu’en français, avec un texte par e-book', () => {
+    expect(en.EBOOK).toBeNull();
+    expect(Object.keys(fr.EBOOK.books).sort()).toEqual(Object.keys(EBOOK_COVER).sort());
+  });
+
+  it('propose l’e-book trésorerie aux deux pubs qui parlent de trésorerie, les 10 chiffres aux autres', () => {
+    expect(ebookForVariant(4)).toBe('tresorerie'); // vidéo « le trou de juillet »
+    expect(ebookForVariant(6)).toBe('tresorerie'); // statique « du chiffre, mais pas de cash »
+    for (const n of [0, 1, 2, 3, 5, 7, 8, 99]) expect(ebookForVariant(n)).toBe('10-chiffres');
+  });
+
+  it('garde la pub d’origine dans le lien, et rien d’autre', () => {
+    expect(ebookUrl('10-chiffres', '')).toBe('/ebook/10-chiffres');
+    expect(ebookUrl('tresorerie', '?a=4&utm_source=meta&utm_campaign=1202&utm_content=1203&fbclid=abc')).toBe(
+      '/ebook/tresorerie?utm_source=meta&utm_campaign=1202&utm_content=1203',
+    );
   });
 });

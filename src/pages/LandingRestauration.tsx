@@ -13,6 +13,9 @@
 //  DEUX actions, comme annoncé dans les vidéos (« vous avez deux options ») :
 //    1. prendre rendez-vous  → section #reserver  (cal.com, RDV découverte 30 min)
 //    2. envoyer ses documents → section #documents (formulaire + dépôt de fichiers)
+//  Et une porte de sortie pour qui n'est prêt à aucune des deux (22 déc. 2026) : l'e-book gratuit,
+//  en lien sous les boutons du hero, en ligne sous les deux options et après la FAQ. Il mène à la
+//  landing e-book (/ebook/…), qui garde la pub d'origine. Page française seulement.
 //  Textes dans src/landing-restauration/content.ts, valeurs dans config.ts.
 //
 //  PAGE COURTE (retours de Fabio, 3 déc. 2026) : hero, preuve, les deux options,
@@ -37,15 +40,17 @@ import { ArrowRight, Check, Stamp } from 'lucide-react';
 import { DaftimeLogo } from '@/components/brand/Logo';
 import { Etiquette, LienCharte } from '@/components/brand/charte';
 
-import { CAL, FLAGS, HOST, LEGAL, LINKS, PAGE_KEY, heroVariantOf } from '@/landing-restauration/config';
 import {
-  ADVISOR, BOOKING, CTA_REASSURANCE, DOCS, DOC_TITLE, FAQ, FIRST_STATIC_VARIANT, HEADER_LABEL,
+  CAL, EBOOK_COVER, FLAGS, HOST, LEGAL, LINKS, PAGE_KEY, ebookForVariant, ebookUrl, heroVariantOf, type EbookKey,
+} from '@/landing-restauration/config';
+import {
+  ADVISOR, BOOKING, CTA_REASSURANCE, DOCS, DOC_TITLE, EBOOK, FAQ, FIRST_STATIC_VARIANT, HEADER_LABEL,
   HERO_REASSURANCE, HERO_SUBTITLE, HERO_VARIANTS, KPI_PREVIEW, OFFER, OPTIONS, PROOF, UI,
 } from '@/landing-restauration/content';
 import { BOOKING_ANCHOR, CtaButtons, DOCS_ANCHOR } from '@/landing-restauration/CtaButtons';
 import { CalEmbed } from '@/landing-restauration/CalEmbed';
 import { DocsForm } from '@/landing-restauration/DocsForm';
-import { trackFaqOpen, trackViewContent } from '@/lib/tracking';
+import { track, trackFaqOpen, trackViewContent } from '@/lib/tracking';
 
 /** `?a=1..8`, ou la pub statique reconnue par son identifiant → variante de hero.
  *  Paramètre absent ou invalide → titre générique. `fromStatic` : l'arrivée vient d'une pub
@@ -57,6 +62,18 @@ function useHeroVariant() {
     return { ...(known ? HERO_VARIANTS[n] : HERO_VARIANTS[0]), fromStatic: known && n >= FIRST_STATIC_VARIANT };
   }, []);
 }
+
+/** L'e-book proposé à ce visiteur (celui qui suit l'accroche de sa pub) et son lien, ou `null` si la langue
+ *  servie n'a pas d'e-book. */
+function useEbook() {
+  return useMemo(() => {
+    if (!EBOOK) return null;
+    const key = ebookForVariant(heroVariantOf());
+    return { key, href: ebookUrl(key), cover: EBOOK_COVER[key], ...EBOOK.books[key] };
+  }, []);
+}
+/** Clic vers la landing e-book : événement personnalisé. Le « Lead » part de la landing e-book, formulaire validé. */
+const onEbookClick = (placement: string, ebook: EbookKey) => track('ebook_option_click', { page: PAGE_KEY, placement, ebook });
 
 /** Titre de section — une seule échelle typographique sur toute la page. */
 function SectionTitle({ children }: { children: React.ReactNode }) {
@@ -101,6 +118,7 @@ function KpiPreview() {
 
 export default function LandingRestauration() {
   const hero = useHeroVariant();
+  const ebook = useEbook();
   const [booked, setBooked] = useState(false);
   const [showSticky, setShowSticky] = useState(false);
   const heroCta = useRef<HTMLDivElement>(null);
@@ -176,6 +194,20 @@ export default function LandingRestauration() {
               <Check className="mt-1 h-4 w-4 flex-shrink-0 text-good" aria-hidden />
               <span>{HERO_REASSURANCE}</span>
             </p>
+            {/* La porte de sortie, dès le premier écran : un lien, pas un troisième bouton. */}
+            {EBOOK && ebook && (
+              <p className="mt-1 text-[15px] leading-relaxed text-muted-foreground">
+                {EBOOK.heroBefore}
+                <a
+                  href={ebook.href}
+                  onClick={() => onEbookClick('hero', ebook.key)}
+                  className="inline-flex min-h-[44px] items-center gap-1.5 font-medium text-foreground underline decoration-ciel underline-offset-4 hover:text-ciel"
+                >
+                  {EBOOK.heroLink}
+                  <ArrowRight className="h-4 w-4 flex-shrink-0 text-ciel" aria-hidden />
+                </a>
+              </p>
+            )}
           </div>
         </div>
         {/* Arrivée d'une pub statique : l'écran de caisse n'est pas son visuel. Sur téléphone il
@@ -218,6 +250,28 @@ export default function LandingRestauration() {
             </div>
           ))}
         </div>
+        {/* Ni l'une ni l'autre pour l'instant : l'e-book. Une ligne sous les deux options, pas une
+            troisième colonne (il ne donne pas de diagnostic sous 48 heures). */}
+        {EBOOK && ebook && (
+          <div className="mt-10 flex flex-col gap-6 border-t border-marine pt-6 sm:flex-row sm:items-center sm:gap-8">
+            <div className="flex min-w-0 flex-1 items-start gap-5">
+              <img src={ebook.cover} alt="" width={72} height={128} loading="lazy" decoding="async"
+                className="w-[72px] flex-shrink-0 border border-marine/40" />
+              <div className="min-w-0">
+                <p className="legende text-muted-foreground">{EBOOK.eyebrow}</p>
+                <h3 className="titre mt-2.5 text-[24px]">{EBOOK.title}</h3>
+                <p className="mt-3 text-[15px] leading-relaxed text-muted-foreground">
+                  <span className="font-medium text-foreground">{ebook.name}.</span> {ebook.pitch}
+                </p>
+                <p className="legende mt-3 text-[11px] text-muted-foreground">{ebook.meta}</p>
+              </div>
+            </div>
+            <LienCharte variante="contour" href={ebook.href} onClick={() => onEbookClick('options', ebook.key)}
+              className="min-h-14 w-full flex-shrink-0 sm:min-h-12 sm:w-auto">
+              {EBOOK.cta}
+            </LienCharte>
+          </div>
+        )}
       </section>
 
       {/* ─────────────────────────────────────────────────────── Réservation ──
@@ -319,6 +373,19 @@ export default function LandingRestauration() {
         </div>
         <div className="mt-10">
           <CtaButtons placement="apres_faq" />
+          {EBOOK && ebook && (
+            <p className="mt-2 text-[15px] leading-relaxed text-muted-foreground">
+              {EBOOK.footerBefore}
+              <a
+                href={ebook.href}
+                onClick={() => onEbookClick('apres_faq', ebook.key)}
+                className="inline-flex min-h-[44px] items-center gap-1.5 font-medium text-foreground underline decoration-marine underline-offset-4"
+              >
+                {EBOOK.cta}
+                <ArrowRight className="h-4 w-4 flex-shrink-0" aria-hidden />
+              </a>
+            </p>
+          )}
         </div>
       </section>
 
