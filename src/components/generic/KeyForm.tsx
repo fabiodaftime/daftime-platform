@@ -54,7 +54,7 @@ export const KEY_FORMS: Record<string, FormSpec> = {
   invoicexpress: {
     word: 'clé', placeholder: 'Clé API InvoiceXpress', min: 16,
     steps: (mine) => [
-      <>{mine} compte InvoiceXpress, ouvre les réglages du compte et cherche <b>API</b>.</>,
+      <>{mine} compte InvoiceXpress, avec un utilisateur administrateur : menu <b>Configurações → API</b>.</>,
       <>Copie la clé API et colle-la ici :</>,
     ],
     body: (_id, value) => ({ token: value }),
