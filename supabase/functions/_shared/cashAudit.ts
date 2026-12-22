@@ -12,6 +12,7 @@ import type { BankMove, StatementFacts } from "./parsers.ts";
 import type { PieceFacts } from "./pieceFacts.ts";
 import { debitNature } from "./chargesAudit.ts";
 import { labelWords, supplierKey } from "./purchasesAudit.ts";
+import { isOwnTransfer } from "./paymentAccounts.ts";
 import { FLOOR, roundingTol } from "./materiality.ts"; // arrondi : une unité de la devise du dossier (C35)
 import { agrees, carryFor, dayText, detailText, gapFields, pctText, plain, sum2, type AuditCarry, type NotCovered, type Thresholds } from "./auditPlan.ts";
 
@@ -130,8 +131,9 @@ export function cashAudit(inp: CashAuditInput): { controls: Control[]; notCovere
   if (internal.length) {
     const outs = internal.filter((m) => m.amount < 0), ins = internal.filter((m) => m.amount > 0).map((m) => ({ ...m, used: false }));
     const lone: typeof internal = [];
-    for (const o of outs) { const hit = ins.find((i) => !i.used && i.acc !== o.acc && Math.abs(i.amount + o.amount) < FLOOR && Math.abs(Date.parse(i.date) - Date.parse(o.date)) <= 3 * 86400000); if (hit) hit.used = true; else lone.push(o); }
-    lone.push(...ins.filter((i) => !i.used));
+    for (const o of outs) { const hit = ins.find((i) => !i.used && i.acc !== o.acc && Math.abs(i.amount + o.amount) < FLOOR && Math.abs(Date.parse(i.date) - Date.parse(o.date)) <= 3 * 86400000); if (hit) hit.used = true; else if (!isOwnTransfer(o.raw)) lone.push(o); }
+    // Virement d'un compte de paiement : déjà retrouvé des deux côtés, même quand l'arrivée tombe le mois suivant.
+    lone.push(...ins.filter((i) => !i.used && !isOwnTransfer(i.raw)));
     const paired = outs.length - lone.filter((m) => m.amount < 0).length;
     const parts = [`${internal.length} mouvement${internal.length > 1 ? "s" : ""} entre comptes, ${money(sum2(outs.map((m) => -m.amount)))} sortis d'un compte`], issues: string[] = [], actions: string[] = [], notes: string[] = [];
     let gap = 0;

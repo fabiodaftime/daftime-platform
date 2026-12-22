@@ -14,6 +14,7 @@ import { ratesToReporting, trackConversions } from "../_shared/fx.ts";
 import { classifyDebit, parseFile, type ParsedExtract } from "../_shared/parsers.ts";
 import { combineSaft, SAFT_PARSER, type SaftMonth } from "../_shared/saftPt.ts";
 import { API_BANK_LABELS, API_BANK_SOURCES, bankTxsToPennylaneCsv, isApiBankSource, preferDirectBank, type Fact } from "../_shared/registry.ts";
+import { markPaymentTransfers } from "../_shared/paymentAccounts.ts";
 import { connectorFactsToExtract } from "../_shared/shopifyql.ts";
 import { forecastCash, type CashForecast } from "../_shared/cashForecast.ts";
 import { leverScenario, paymentLevers, type PaymentLevers } from "../_shared/paymentLevers.ts";
@@ -193,7 +194,8 @@ export async function readMonth(r: StdRequest, d: Dossier, m: MonthFiles & { tpl
       apiTx.push(...((pg ?? []) as typeof apiTx).map((t) => ({ ...t, amount: Number(t.amount) })));
       if (!pg || pg.length < 1000) break;
     }
-    apiTx = preferDirectBank(apiTx);
+    // Compte Viva.com ou SumUp relié en plus de la banque : l'argent viré de l'un à l'autre n'est compté qu'une fois.
+    apiTx = markPaymentTransfers(preferDirectBank(apiTx));
     if (apiTx.length) {
       // Le lecteur est celui des exports Pennylane ; la provenance affichée est celle de la source réellement lue.
       const via = [...new Set(apiTx.map((t) => API_BANK_LABELS[t.source] ?? t.source))].join(", ");

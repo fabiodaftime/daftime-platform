@@ -156,8 +156,8 @@ export const CONNECTORS: ConnectorDoc[] = [
   },
   {
     key: 'enablebanking', kind: 'bank', label: 'Banque en direct · Portugal', via: 'Enable Banking', clientLabel: 'Ma banque · Portugal', short: 'la banque',
-    hint: 'banques du Portugal en open banking (Millennium BCP, Caixa Geral, Santander, novobanco, BPI, Crédito Agrícola, Revolut…) : relevé ligne par ligne et soldes, plusieurs banques par dossier',
-    clientHint: 'ta banque au Portugal (Millennium BCP, Caixa Geral, Santander, novobanco, BPI…), en direct : mouvements et soldes de tes comptes',
+    hint: 'banques du Portugal en open banking (Millennium BCP, Caixa Geral, Santander, novobanco, BPI, Crédito Agrícola, Revolut…) et comptes avec terminal Viva.com et SumUp : relevé ligne par ligne et soldes, plusieurs banques par dossier',
+    clientHint: 'ta banque au Portugal (Millennium BCP, Caixa Geral, Santander, novobanco, BPI…) ou ton compte Viva.com ou SumUp, en direct : mouvements et soldes de tes comptes',
     guide: {
       team: {
         who: 'C\'est le titulaire du compte qui donne son accord à sa banque. Le client le fait depuis son espace (onglet « Mes connexions »), ou tu lances la connexion ici pendant qu\'il est avec toi.',
@@ -173,6 +173,9 @@ export const CONNECTORS: ConnectorDoc[] = [
         watch: [
           'L\'accord dure 180 jours au plus (règle européenne). La carte prévient 14 jours avant la fin : le client clique sur « Renouveler l\'accord ».',
           'Certaines banques ne donnent l\'historique complet que dans l\'heure qui suit l\'accord, puis 90 jours : la première lecture se fait au retour de la banque. Ce qui a été lu est gardé.',
+          'Le client encaisse avec Viva.com ou SumUp ? Relie ce compte ET sa banque principale : l\'argent viré de l\'un à l\'autre est reconnu et compté une seule fois. Ces deux connexions sont encore en bêta chez Enable Banking.',
+          'Ne demande jamais au client ses clés d\'accès Viva.com ou SumUp : elles peuvent aussi servir à déplacer de l\'argent.',
+          'myPOS n\'est pas dans la liste : son relevé se dépose dans Données.',
           'Montepio et EuroBic ne sont pas couverts (liste du 22 décembre 2026) : leurs relevés se déposent dans Données, comme avant.',
           'Une banque refuse après plusieurs synchros le même jour : elle limite les lectures sans le client, réessaie le lendemain.',
           NOT_CONFIGURED('Enable Banking'),
@@ -189,7 +192,7 @@ export const CONNECTORS: ConnectorDoc[] = [
         ],
         after: 'Tes mouvements et tes soldes sont lus tout de suite, puis chaque nuit. Tu n\'as plus à envoyer tes relevés.',
         stop: '« Délier » sur la banque.',
-        watch: ['Ton accord dure 180 jours au plus, c\'est la règle en Europe. La carte te prévient avant la fin : clique sur « Renouveler l\'accord ».', 'Ta banque n\'est pas dans la liste ? Dépose ton relevé comme avant.'],
+        watch: ['Ton accord dure 180 jours au plus, c\'est la règle en Europe. La carte te prévient avant la fin : clique sur « Renouveler l\'accord ».', 'Tu encaisses avec Viva.com ou SumUp ? Relie ce compte en plus de ta banque.', 'Ta banque n\'est pas dans la liste ? Dépose ton relevé comme avant.'],
       },
     },
   },

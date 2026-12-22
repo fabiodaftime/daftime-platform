@@ -8,13 +8,15 @@ Audit du 22 décembre 2026, complété le même jour avec ce que Fabio voit chez
 |---|---|
 | **Vendus** (caisse et factures) | Connexion directe en ligne, à essayer avec un vrai compte |
 | **InvoiceXpress** (factures) | Connexion directe en ligne. Daftime Portugal a déjà un compte : c'est le premier essai à faire |
-| **Une caisse espagnole**, sans doute **HIOPOS** (nom à confirmer) | Par dépôt du SAF-T |
+| **Viva.com**, **SumUp** et **myPOS** (compte pro avec terminal de paiement) | Viva.com et SumUp passent par Enable Banking, en bêta. myPOS n'y est pas : relevé à déposer pour l'instant |
 | **Zone Soft** (connu de Fabio) | Par dépôt du SAF-T, accès direct à demander |
 | **Revolut, Millennium BCP, ActivoBank** | Les trois passent par Enable Banking, comptes professionnels compris. Revolut est en service normal ; Millennium et ActivoBank sont encore marqués « bêta » |
 
 XD et WinRest (Grupo PIE) ne sont pas vus chez nos prospects : on ne les contacte pas pour l'instant.
 
-**Pourquoi HIOPOS ?** C'est la caisse de l'éditeur espagnol ICG. Elle est certifiée au Portugal (n° 2824), et ICG y a une dizaine de logiciels certifiés depuis 2010, dont ICG Front Rest pour les restaurants. Sur la [liste officielle](https://www.portaldasfinancas.gov.pt/pt/consultaProgCertificadosM24.action), l'autre caisse de restaurant espagnole que j'ai trouvée est **Revo Xef** (n° 2951). Holded, Ágora, Glop, Last.app et Qamarero n'y figurent pas sous ces noms.
+**Viva.com** est le nom que Fabio avait entendu (22 décembre 2026). **myPOS** est le seul des trois cité dans un dossier du Hub Portugal.
+
+**À surveiller :** chez un restaurant client, les ventes encaissées par myPOS ressortent en espèces dans les rapports de Zone Soft. La caisse seule ne suffit donc pas pour séparer la carte des espèces : il faut le relevé myPOS à côté.
 
 ## L'essentiel
 
@@ -51,6 +53,24 @@ Sage, PHC et Wintouch passent aussi par le SAF-T.
 | **Qonto** | Les comptes Qonto | [Une clé copiée par le client](https://docs.qonto.com/guides/authentication/api-key.md) | **Connexion directe** |
 | **Relevé déposé** | Toutes les banques | Rien | Déjà en place |
 
+### Les comptes avec terminal de paiement
+
+L'argent des cartes arrive sur ces comptes avant la banque. Sans eux, on ne voit que les virements, pas les ventes ni les commissions.
+
+| Solution | Par Enable Banking | Connexion directe |
+|---|---|---|
+| **Viva.com** | Oui, comptes professionnels, en bêta | Écartée : les [accès qui lisent les mouvements](https://developer.viva.com/apis-for-payments/bank-transfer-api/) servent aussi à faire des virements |
+| **SumUp** | Oui, comptes professionnels, en bêta | [Clé du client](https://developer.sumup.com/tools/authorization/api-keys/) écartée : elle donne tous les droits. Une [autorisation en lecture seule](https://developer.sumup.com/tools/authorization/oauth/) existe, il faut que Daftime ait un compte SumUp |
+| **myPOS** | Non, absent de la liste | [Oui](https://developers.mypos.com/apis/banking), si Daftime s'inscrit comme partenaire. Le client valide ensuite par un lien. Ventes, commissions et virements y sont séparés |
+
+**Ce que la plateforme fait de ces comptes**, quand le client relie son compte de paiement et sa banque :
+
+- L'argent viré de l'un à l'autre est reconnu à son montant et à sa date, et compté une seule fois.
+- Les commissions prélevées sur le compte vont dans les frais de paiement, pas dans les frais bancaires.
+- Un relevé myPOS, Viva.com ou SumUp déposé est classé « terminal de paiement », sauf s'il est nommé « relevé de compte ».
+
+### À savoir sur les banques
+
 - **Absents de la liste Enable Banking** : Montepio et EuroBic. Leurs relevés se déposent, comme aujourd'hui.
 - **L'accord du client dure 180 jours au plus.** La carte le prévient 14 jours avant.
 - **Beaucoup de banques ne donnent [que 90 jours d'historique](https://enablebanking.com/docs/faq/) passé la première heure.** La plateforme lit donc tout dès le retour de la banque et garde ce qu'elle a lu.
@@ -59,7 +79,7 @@ Sage, PHC et Wintouch passent aussi par le SAF-T.
 
 ## Le reste de l'écosystème (repéré, pas étudié)
 
-- **Terminaux de paiement** : SIBS, REDUNIQ (Unicre), Viva, SumUp. Utile pour recouper caisse, carte et banque.
+- **Autres terminaux de paiement** : SIBS, REDUNIQ (Unicre). Utile pour recouper caisse, carte et banque.
 - **Livraison** : Uber Eats, Glovo, Bolt Food. Leurs relevés se déposent.
 - **e-Fatura** (portail des impôts) : piste possible pour les factures d'achat.
 
@@ -70,7 +90,7 @@ Sage, PHC et Wintouch passent aussi par le SAF-T.
 | 1 | Coller la clé **InvoiceXpress de Daftime Portugal** dans un dossier de test | Premier essai réel, sans attendre un client |
 | 2 | Créer le compte **Enable Banking** : [une adresse e-mail suffit](https://enablebanking.com/sign-in/) | Les essais sur nos propres comptes sont gratuits et immédiats |
 | 3 | Envoyer le mail à **Enable Banking** pour le tarif et le contrat | Obligatoire pour lire les comptes des clients |
-| 4 | Confirmer le nom de la **caisse espagnole** | Pour savoir s'il faut écrire à ICG |
+| 4 | Créer le [compte partenaire myPOS](https://partners.mypos.com) | Seule façon de le relier, et un restaurant suivi l'utilise déjà |
 | 5 | Écrire à **Zone Soft** | Pour passer du dépôt mensuel à la connexion directe |
 
 **Tarif d'Enable Banking** : ils facturent [par compte bancaire relié et par mois](https://enablebanking.com/knowledge-base), sans supplément pour le nombre de lectures. Le montant n'est pas publié.
@@ -103,6 +123,7 @@ Prêt en brouillon dans le Gmail de Fabio, à l'adresse info@enablebanking.com.
 ## Ce qui n'est pas encore prouvé
 
 - **Aucune des quatre connexions n'a été essayée avec un vrai compte.** Elles suivent la documentation des éditeurs et passent nos tests sur des données fictives.
+- **Viva.com et SumUp n'ont pas été essayés.** On ne sait pas encore si Enable Banking y sépare les ventes des commissions : la question est dans le mail.
 - **Le lecteur SAF-T n'a pas encore lu un vrai fichier de restaurant.** Le premier reçu servira de test.
 - Le SAF-T couvre toute la société : deux restaurants sous le même numéro fiscal sont additionnés.
 - L'emplacement exact de la clé dans InvoiceXpress n'est pas décrit dans leur documentation : à préciser avec le premier client.
