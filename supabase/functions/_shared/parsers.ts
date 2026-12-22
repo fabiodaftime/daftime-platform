@@ -10,6 +10,7 @@ import { isSaftPt, parseSaft } from "./saftPt.ts";
 import { convert } from "./fx.ts";
 import type { SourceType } from "./reconcile.ts";
 import { isOutOfTreasury, type TreasuryPerimeter } from "./flowRules.ts";
+import { isOwnTransfer, isPaymentFee, MYPOS, SUMUP, VIVA } from "./paymentAccounts.ts";
 
 export interface ParseCtx {
   reporting: string; factor: Record<string, number>; period: string;
@@ -748,6 +749,8 @@ const counterparty = (w: string): string => {
     ?? s.match(/\b(?:to|from)\s+([^(]{3,40}?)(?:\s*\(|$)/i);
   return (m ? m[1] : s.slice(0, 32)).trim().replace(/\s{2,}/g, " ");
 };
+/** Une règle du conseiller nomme-t-elle cette contrepartie ? */
+const matchesRule = (w: string, rules?: { match: string }[]) => { const d = w.toLowerCase().replace(/\s+/g, " "); return (rules ?? []).some((r) => !!r.match?.trim() && d.includes(r.match.toLowerCase().replace(/\s+/g, " ").trim())); };
 function classifyDebit(w: string, rules?: { match: string; category: string; amount?: number }[], amount?: number): { cat: DebitCat; platform?: string } {
   const d = w.toLowerCase().replace(/\s+/g, " ");
   // Règle « au montant » (ex. PayPal 6 628 € = remboursement de prêt) avant les règles au libellé seul (PayPal = pub).
@@ -810,7 +813,7 @@ export function pennylaneTransactions(text: string): BankTx[] | null {
 const PSP_PATTERNS: [RegExp, string][] = [
   [/klarna/i, "Klarna"], [/scalapay/i, "Scalapay"], [/\balma\b/i, "Alma"], [/\boney\b/i, "Oney"], [/\bfloa\b/i, "Floa"],
   [/paypal/i, "PayPal"], [/stripe/i, "Stripe"], [/adyen/i, "Adyen"], [/mollie/i, "Mollie"], [/checkout\.?com/i, "Checkout.com"],
-  [/sumup/i, "SumUp"], [/payplug/i, "PayPlug"], [/amazon pay/i, "Amazon Pay"], [/shopify/i, "Shopify Payments"],
+  [SUMUP, "SumUp"], [VIVA, "Viva.com"], [MYPOS, "myPOS"], [/payplug/i, "PayPlug"], [/amazon pay/i, "Amazon Pay"], [/shopify/i, "Shopify Payments"],
 ];
 // Journal d'un prestataire synchronisé comme un « compte » (ex. compte Stripe branché sur la boutique, dans Pennylane) :
 // une ligne par paiement de commande, montant BRUT (les frais ne sont pas déduits ligne à ligne).
@@ -836,6 +839,8 @@ function pennylaneBank(_name: string, rows: string[][], ctx: ParseCtx): ParsedEx
     if (d.slice(0, 7) !== ym) continue;
     used++;
     if (keepMoves(ctx) && a !== 0 && moves.length < MOVES_CAP) moves.push([d, r2(a), [r[iW], iT >= 0 ? r[iT] : "", iCm >= 0 ? r[iCm] : ""].filter(Boolean).join(" ").replace(/\s+/g, " ").trim().slice(0, 140), acc]);
+    // Virement du compte de paiement vers la banque du client : ni encaissement, ni dépense (les flux des comptes restent).
+    if (isOwnTransfer(r[iW])) { if (a < 0) excl["virements internes"] = (excl["virements internes"] ?? 0) - a; continue; }
     if (a >= 0) { // encaissements (Shopify, Klarna, Scalapay, PayPal…) = RÉCEPTION, jamais du CA
       inflow += a;
       if (!isOutOfTreasury(acc, ctx.treasuryPerimeter)) {
@@ -848,6 +853,8 @@ function pennylaneBank(_name: string, rows: string[][], ctx: ParseCtx): ParsedEx
     const w = [r[iW], iT >= 0 ? r[iT] : "", iCm >= 0 ? r[iCm] : ""].filter(Boolean).join(" ");
     const { cat, platform } = classifyDebit(w, ctx.categoryRules, amt);
     const x = -a; debits += x; if (cat === "vat") vatPaid += x;
+    // Commission prélevée sur un compte Viva.com, SumUp ou myPOS : frais de paiement, sauf règle du conseiller.
+    if ((cat === "bankfees" || cat === "unknown") && isPaymentFee(acc, w) && !matchesRule(w, ctx.categoryRules)) { add(v, "payment_fees", x); continue; }
     // Restaurant : les achats fournisseurs SONT les matières du mois (pas d'export de coûts par article comme en
     // e-commerce) ; pub → marketing ; outils, frais bancaires, change et transport → autres charges.
     const restoId = /^restau/.test(ctx.activity ?? "") ? RESTO_DEBIT[cat] : undefined;

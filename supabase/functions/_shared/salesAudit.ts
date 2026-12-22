@@ -16,6 +16,7 @@ import type { CatalogLine } from "./templates.ts";
 import type { DocKind } from "./docKinds.ts";
 import type { FileExtract } from "./reconcile.ts";
 import { convert } from "./fx.ts";
+import { isOwnTransfer } from "./paymentAccounts.ts";
 import { FLOOR, roundingTol } from "./materiality.ts"; // arrondi : une unité de la devise du dossier (C35)
 
 // Modes de paiement d'un rapport de caisse qui n'est pas un tableau (PDF, photo du Z) : repères lus par l'IA en plus
@@ -126,7 +127,7 @@ export function salesAudit(inp: SalesAuditInput): { controls: Control[]; notCove
   const psp: PspRow[] = inp.pieces.flatMap((p) => p.facts.psp?.rows ?? []).filter((r) => inMonth(r.date));
   const pspOther = sum(inp.pieces.map((p) => p.facts.psp?.otherFees ?? 0));
   const deliv: DeliveryRow[] = inp.pieces.flatMap((p) => p.facts.delivery ?? []).filter((r) => inMonth(r.date));
-  const credits: Credit[] = inp.moves.filter((m) => m[1] > 0 && inMonth(m[0])).map((m) => ({ date: m[0], amount: m[1], label: nrm(m[2]), raw: m[2] }));
+  const credits: Credit[] = inp.moves.filter((m) => m[1] > 0 && inMonth(m[0]) && !isOwnTransfer(m[2])).map((m) => ({ date: m[0], amount: m[1], label: nrm(m[2]), raw: m[2] }));
   // Crédits déjà rattachés à un versement (carte, plateforme) retrouvé à son montant : ils ne servent qu'une fois.
   const usedCredits = new Set<Credit>();
   const ca = typeof v.ca === "number" ? v.ca : null;

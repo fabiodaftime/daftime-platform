@@ -19,7 +19,7 @@ type CountryCode = { card_acquirers: string[]; social_bodies: string[]; tax_auth
 
 /** Socle commun à tous les pays (jamais remplacé par la table). */
 export const COMMON: Record<ListKey, string[]> = {
-  card_acquirers: ["merchant", "settlement", "acquir", "\\bcards?\\b", "\\bcartes?\\b", "stripe", "adyen", "worldline", "sumup", "zettle", "square", "global payments", "e-?wallet", "checkout", "viva wallet", "mypos"],
+  card_acquirers: ["merchant", "settlement", "acquir", "\\bcards?\\b", "\\bcartes?\\b", "stripe", "adyen", "worldline", "sum ?up", "zettle", "square", "global payments", "e-?wallet", "checkout", "\\bviva(?: ?\\. ?com|[ .]*(?:wallet|payments?|bank))\\b", "\\bmy ?pos\\b"],
   social_bodies: ["pension", "social security"],
   tax_authorities: ["\\btax\\b", "\\btaxes\\b", "\\bvat\\b", "customs"],
 };

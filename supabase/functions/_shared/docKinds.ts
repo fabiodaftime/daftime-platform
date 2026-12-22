@@ -104,13 +104,15 @@ const NAME_RULES: [RegExp, DocKind][] = [
   [/inventor|inventaire|stock ?(count|take)|\bstock\b/, "inventory"],
   [/payroll|\bpaie\b|salaire|salary|wages|bulletin|\bmpf\b|\bdsn\b/, "payroll"],
   [/deliver|livraison|foodpanda|keeta|deliveroo|uber ?eats|just ?eat|glovo|talabat/, "delivery"],
-  [/\bcards?\b|\bcartes? bancaires?\b|terminal|\btpe\b|settlement|acquir|merchant|stripe|adyen|sumup|octopus/, "psp"],
+  // Viva.com, SumUp, myPOS : un compte ET un terminal. Nommé « relevé de compte », c'est la banque ; sinon, le terminal.
+  [/(viva ?(com|wallet)|sum ?up|\bmy ?pos\b).*(account statement|relev[eé] de compte|extrato (de |da )?conta)|(account statement|relev[eé] de compte|extrato (de |da )?conta).*(viva ?(com|wallet)|sum ?up|\bmy ?pos\b)/, "bank"],
+  [/\bcards?\b|\bcartes? bancaires?\b|terminal|\btp[ea]\b|settlement|acquir|merchant|stripe|adyen|sum ?up|viva ?(com|wallet)|\bmy ?pos\b|octopus/, "psp"],
   [/\bitems?\b|articles?\b|product|produit|menu ?mix|daily|journalier|par jour/, "pos_detail"],
   [/z ?report|\bpos\b|caisse|cl[oô]ture|sales ?summary|\bventes\b|\bsales\b/, "pos"],
   [/utilit|electric|[eé]lectri|\bgas\b|\bgaz\b|water|\beau\b|energy|[eé]nergie|towngas|\bedf\b|engie/, "utilities"],
   [/\brent\b|loyer|quittance|debit ?note/, "rent"],
   [/p&l|\bpnl\b|profit|compte de r[eé]sultat|trial balance|balance g[eé]n[eé]rale|balance sheet|\bbilan\b|\bfec\b|grand ?livre g[eé]n[eé]ral/, "accounting"],
-  [/bank|banque|relev[eé]|statement|\bcomptes?\b|\baccounts?\b/, "bank"],
+  [/bank|banque|relev[eé]|\bextratos?\b|statement|\bcomptes?\b|\baccounts?\b/, "bank"],
   [/purchase|achat|supplier|fournisseur|invoice|facture|ledger|grand ?livre|overhead|frais/, "purchases"],
 ];
 const CONTENT_RULES: [RegExp, DocKind][] = [

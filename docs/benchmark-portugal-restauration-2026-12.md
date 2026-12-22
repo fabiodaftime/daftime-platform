@@ -8,13 +8,13 @@ Audit du 22 décembre 2026, complété le même jour avec ce que Fabio voit chez
 |---|---|
 | **Vendus** (caisse et factures) | Connexion directe en ligne, à essayer avec un vrai compte |
 | **InvoiceXpress** (factures) | Connexion directe en ligne. Daftime Portugal a déjà un compte : c'est le premier essai à faire |
-| **Un compte pro avec terminal de paiement**, sans doute **myPOS** (nom à confirmer) | Relevé à déposer pour l'instant, connexion directe possible |
+| **Viva.com**, **SumUp** et **myPOS** (compte pro avec terminal de paiement) | Viva.com et SumUp passent par Enable Banking, en bêta. myPOS n'y est pas : relevé à déposer pour l'instant |
 | **Zone Soft** (connu de Fabio) | Par dépôt du SAF-T, accès direct à demander |
 | **Revolut, Millennium BCP, ActivoBank** | Les trois passent par Enable Banking, comptes professionnels compris. Revolut est en service normal ; Millennium et ActivoBank sont encore marqués « bêta » |
 
 XD et WinRest (Grupo PIE) ne sont pas vus chez nos prospects : on ne les contacte pas pour l'instant.
 
-**Pourquoi myPOS ?** C'est un [compte professionnel gratuit](https://www.mypos.com/pt-pt/abrir-conta-online) relié à un terminal de paiement, et c'est le seul de ce type cité dans un dossier du Hub Portugal. Il n'est pas espagnol : sa licence est irlandaise.
+**Viva.com** est le nom que Fabio avait entendu (22 décembre 2026). **myPOS** est le seul des trois cité dans un dossier du Hub Portugal.
 
 **À surveiller :** chez un restaurant client, les ventes encaissées par myPOS ressortent en espèces dans les rapports de Zone Soft. La caisse seule ne suffit donc pas pour séparer la carte des espèces : il faut le relevé myPOS à côté.
 
@@ -59,9 +59,15 @@ L'argent des cartes arrive sur ces comptes avant la banque. Sans eux, on ne voit
 
 | Solution | Par Enable Banking | Connexion directe |
 |---|---|---|
+| **Viva.com** | Oui, comptes professionnels, en bêta | Écartée : les [accès qui lisent les mouvements](https://developer.viva.com/apis-for-payments/bank-transfer-api/) servent aussi à faire des virements |
+| **SumUp** | Oui, comptes professionnels, en bêta | [Clé du client](https://developer.sumup.com/tools/authorization/api-keys/) écartée : elle donne tous les droits. Une [autorisation en lecture seule](https://developer.sumup.com/tools/authorization/oauth/) existe, il faut que Daftime ait un compte SumUp |
 | **myPOS** | Non, absent de la liste | [Oui](https://developers.mypos.com/apis/banking), si Daftime s'inscrit comme partenaire. Le client valide ensuite par un lien. Ventes, commissions et virements y sont séparés |
-| **Viva.com** | Oui, comptes professionnels, en bêta | Pas étudiée |
-| **SumUp** | Oui, comptes professionnels, en bêta | Pas étudiée |
+
+**Ce que la plateforme fait de ces comptes**, quand le client relie son compte de paiement et sa banque :
+
+- L'argent viré de l'un à l'autre est reconnu à son montant et à sa date, et compté une seule fois.
+- Les commissions prélevées sur le compte vont dans les frais de paiement, pas dans les frais bancaires.
+- Un relevé myPOS, Viva.com ou SumUp déposé est classé « terminal de paiement », sauf s'il est nommé « relevé de compte ».
 
 ### À savoir sur les banques
 
@@ -84,7 +90,7 @@ L'argent des cartes arrive sur ces comptes avant la banque. Sans eux, on ne voit
 | 1 | Coller la clé **InvoiceXpress de Daftime Portugal** dans un dossier de test | Premier essai réel, sans attendre un client |
 | 2 | Créer le compte **Enable Banking** : [une adresse e-mail suffit](https://enablebanking.com/sign-in/) | Les essais sur nos propres comptes sont gratuits et immédiats |
 | 3 | Envoyer le mail à **Enable Banking** pour le tarif et le contrat | Obligatoire pour lire les comptes des clients |
-| 4 | Confirmer **myPOS**, puis créer le [compte partenaire](https://partners.mypos.com) | Pour lire les ventes par carte et les commissions en direct |
+| 4 | Créer le [compte partenaire myPOS](https://partners.mypos.com) | Seule façon de le relier, et un restaurant suivi l'utilise déjà |
 | 5 | Écrire à **Zone Soft** | Pour passer du dépôt mensuel à la connexion directe |
 
 **Tarif d'Enable Banking** : ils facturent [par compte bancaire relié et par mois](https://enablebanking.com/knowledge-base), sans supplément pour le nombre de lectures. Le montant n'est pas publié.
@@ -117,6 +123,7 @@ Prêt en brouillon dans le Gmail de Fabio, à l'adresse info@enablebanking.com.
 ## Ce qui n'est pas encore prouvé
 
 - **Aucune des quatre connexions n'a été essayée avec un vrai compte.** Elles suivent la documentation des éditeurs et passent nos tests sur des données fictives.
+- **Viva.com et SumUp n'ont pas été essayés.** On ne sait pas encore si Enable Banking y sépare les ventes des commissions : la question est dans le mail.
 - **Le lecteur SAF-T n'a pas encore lu un vrai fichier de restaurant.** Le premier reçu servira de test.
 - Le SAF-T couvre toute la société : deux restaurants sous le même numéro fiscal sont additionnés.
 - L'emplacement exact de la clé dans InvoiceXpress n'est pas décrit dans leur documentation : à préciser avec le premier client.

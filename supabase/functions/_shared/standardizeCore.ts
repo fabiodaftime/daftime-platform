@@ -328,7 +328,11 @@ export function estimatePaymentFees(m: Merged, reporting: string, custom?: Recor
     const basis = [x.gross > 0 ? `${fmt(x.gross)} ${reporting} payés (brut, ${x.n} transactions)` : "", x.net > 0 ? `${fmt(x.net)} ${reporting} versés (net)` : ""].filter(Boolean).join(" + ");
     traces.push({ src: `${psp} : ${basis} × ${rate.pct.toLocaleString("fr-FR")} %${f ? ` + ${f.toLocaleString("fr-FR")} ${reporting}/transaction` : ""} — ${own ? "tarif du contrat" : "tarif standard (hypothèse)"}`, value: fee });
   }
-  if (!(total > 0)) return;
+  if (!(total > 0)) {
+    // Viva.com, myPOS : tarifs négociés, aucun tarif standard à supposer. Le dire, plutôt que des frais absents sans un mot.
+    if (unknownPsp.length) m.flags.push({ id: "_psp_fees", severity: "warn", label: `Frais de paiement non comptés : aucun tarif connu pour ${unknownPsp.join(", ")}. Dépose le relevé du terminal, ou donne le tarif du contrat dans le chat du dossier.` });
+    return;
+  }
   m.values.payment_fees = r2(total);
   m.traces.payment_fees = traces;
   m.sources.payment_fees = `encaissements du mois par prestataire × ${std.length ? "tarifs standards (hypothèse)" : "tarifs du contrat"}`;
