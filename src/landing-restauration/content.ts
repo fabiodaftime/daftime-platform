@@ -12,7 +12,6 @@ import type { EbookKey } from './config';
 
 export type Texts = {
   HERO_VARIANTS: Readonly<Record<number, HeroVariant>>;
-  FIRST_STATIC_VARIANT: number;
   ADVISOR: { name: string; role: string; photo: string };
   HERO_SUBTITLE: string;
   DOC_TITLE: string;
@@ -94,6 +93,6 @@ const EN: Texts = en;
 const T = LANG === 'en' ? EN : FR;
 
 export const {
-  HERO_VARIANTS, FIRST_STATIC_VARIANT, ADVISOR, HERO_SUBTITLE, DOC_TITLE, HEADER_LABEL, CTA, HERO_REASSURANCE,
+  HERO_VARIANTS, ADVISOR, HERO_SUBTITLE, DOC_TITLE, HEADER_LABEL, CTA, HERO_REASSURANCE,
   CTA_REASSURANCE, PROOF, KPI_PREVIEW, OPTIONS, EBOOK, OFFER, FAQ, DOCS, BOOKING, KIND_LABELS, UI,
 } = T;

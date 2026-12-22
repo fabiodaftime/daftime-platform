@@ -72,6 +72,14 @@ export function heroVariantOf(search?: string): number {
     return 0;
   }
 }
+/**
+ * Variantes dont l'arrivée sur téléphone montre l'écran de caisse sous le hero : l'arrivée sans paramètre et la
+ * vidéo « Vos chiffres parlent » (?a=2), la seule dont c'est le visuel. Pour les autres pubs il n'a rien à voir
+ * avec ce que le visiteur vient de regarder, et il repousse la preuve et les deux options d'un écran entier.
+ * Sur ordinateur il reste à droite du texte pour toutes.
+ */
+export const KPI_ON_PHONE: ReadonlySet<number> = new Set([0, 2]);
+
 export function withLeadContext(url: string, search?: string): string {
   try {
     const from = new URLSearchParams(search ?? window.location.search);

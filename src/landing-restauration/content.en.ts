@@ -27,7 +27,6 @@ export const HERO_VARIANTS: Record<number, HeroVariant> = {
   7: { eyebrow: EYEBROW, title: 'How many covers does your restaurant need to turn a profit?' },
   8: { eyebrow: EYEBROW, title: 'Why does your restaurant need a CFO? Your POS, your bank and your accountant don’t tell the same story.' },
 };
-export const FIRST_STATIC_VARIANT = 5;
 
 /** The person the visitor books a call with (line under the hero subtitle). */
 export const ADVISOR = { name: 'Fabio Vieira', role: 'Partner', photo: '/consultation/fabio.webp' } as const;
@@ -52,7 +51,7 @@ export const CTA = {
 
 /** Reassurance line under the hero buttons. */
 export const HERO_REASSURANCE =
-  'Two ways to get started: a 30-minute video call, or your documents uploaded right here. No commitment.';
+  'A free 30-minute video call. First diagnosis within 48 hours, no commitment.';
 
 /** Micro-reassurance under the mid-page and end-of-page buttons. */
 export const CTA_REASSURANCE =

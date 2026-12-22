@@ -41,10 +41,10 @@ import { DaftimeLogo } from '@/components/brand/Logo';
 import { Etiquette, LienCharte } from '@/components/brand/charte';
 
 import {
-  CAL, EBOOK_COVER, FLAGS, HOST, LEGAL, LINKS, PAGE_KEY, ebookForVariant, ebookUrl, heroVariantOf, type EbookKey,
+  CAL, EBOOK_COVER, FLAGS, HOST, KPI_ON_PHONE, LEGAL, LINKS, PAGE_KEY, ebookForVariant, ebookUrl, heroVariantOf, type EbookKey,
 } from '@/landing-restauration/config';
 import {
-  ADVISOR, BOOKING, CTA_REASSURANCE, DOCS, DOC_TITLE, EBOOK, FAQ, FIRST_STATIC_VARIANT, HEADER_LABEL,
+  ADVISOR, BOOKING, CTA_REASSURANCE, DOCS, DOC_TITLE, EBOOK, FAQ, HEADER_LABEL,
   HERO_REASSURANCE, HERO_SUBTITLE, HERO_VARIANTS, KPI_PREVIEW, OFFER, OPTIONS, PROOF, UI,
 } from '@/landing-restauration/content';
 import { BOOKING_ANCHOR, CtaButtons, DOCS_ANCHOR } from '@/landing-restauration/CtaButtons';
@@ -53,13 +53,13 @@ import { DocsForm } from '@/landing-restauration/DocsForm';
 import { track, trackFaqOpen, trackViewContent } from '@/lib/tracking';
 
 /** `?a=1..8`, ou la pub statique reconnue par son identifiant → variante de hero.
- *  Paramètre absent ou invalide → titre générique. `fromStatic` : l'arrivée vient d'une pub
- *  statique, dont le visuel n'est pas l'écran de caisse. */
+ *  Paramètre absent ou invalide → titre générique. `kpiOnPhone` : l'écran de caisse est le visuel de
+ *  cette arrivée, on le montre aussi sur téléphone (voir KPI_ON_PHONE). */
 function useHeroVariant() {
   return useMemo(() => {
-    const n = heroVariantOf();
-    const known = n in HERO_VARIANTS;
-    return { ...(known ? HERO_VARIANTS[n] : HERO_VARIANTS[0]), fromStatic: known && n >= FIRST_STATIC_VARIANT };
+    const asked = heroVariantOf();
+    const n = asked in HERO_VARIANTS ? asked : 0;
+    return { ...HERO_VARIANTS[n], kpiOnPhone: KPI_ON_PHONE.has(n) };
   }, []);
 }
 
@@ -173,24 +173,26 @@ export default function LandingRestauration() {
           Texte et les DEUX actions à gauche ; à droite (sous le texte sur
           mobile), l'écran de caisse de la pub : une seule ligne allumée. */}
       <section className="sur-nuit trame border-b">
-      <div className="mx-auto grid max-w-5xl items-center gap-10 px-5 pb-12 pt-10 lg:grid-cols-[1.1fr_0.9fr] lg:gap-14 sm:pb-16 sm:pt-16">
+      {/* Téléphone : marges et corps resserrés, pour que les deux boutons, la réassurance et le lien e-book
+          tiennent sur le premier écran d'un navigateur intégré (environ 660 px de haut). */}
+      <div className="mx-auto grid max-w-5xl items-center gap-10 px-5 pb-10 pt-7 lg:grid-cols-[1.1fr_0.9fr] lg:gap-14 sm:pb-16 sm:pt-16">
         <div>
           <Etiquette>{hero.eyebrow}</Etiquette>
-          <h1 className="titre mt-6 max-w-3xl text-[40px] sm:text-[60px]">
+          <h1 className="titre mt-5 max-w-3xl text-[35px] sm:mt-6 sm:text-[60px]">
             {hero.title}
           </h1>
-          <p className="mt-6 max-w-xl text-[17px] leading-relaxed text-muted-foreground sm:text-lg">{HERO_SUBTITLE}</p>
+          <p className="mt-4 max-w-xl text-[16px] leading-relaxed text-muted-foreground sm:mt-6 sm:text-lg">{hero.sub ?? HERO_SUBTITLE}</p>
           {/* Le visage : on prend rendez-vous avec une personne, pas avec un cabinet. */}
-          <div className="mt-6 flex items-center gap-3">
+          <div className="mt-4 flex items-center gap-3 sm:mt-6">
             <img src={ADVISOR.photo} alt="" width={44} height={44} decoding="async"
               className="h-11 w-11 flex-shrink-0 rounded-full object-cover ring-1 ring-ciel" />
             <p className="text-[14px] leading-snug text-muted-foreground">
               {UI.advisorBefore}<span className="font-medium text-foreground">{ADVISOR.name}</span>{UI.advisorAfter(ADVISOR.role)}
             </p>
           </div>
-          <div className="mt-7" ref={heroCta}>
+          <div className="mt-5 sm:mt-7" ref={heroCta}>
             <CtaButtons placement="hero" />
-            <p className="mt-3.5 flex items-start gap-2 text-[15px] leading-relaxed text-muted-foreground">
+            <p className="mt-3 flex items-start gap-2 text-[15px] leading-snug text-muted-foreground sm:mt-3.5 sm:leading-relaxed">
               <Check className="mt-1 h-4 w-4 flex-shrink-0 text-good" aria-hidden />
               <span>{HERO_REASSURANCE}</span>
             </p>
@@ -210,9 +212,9 @@ export default function LandingRestauration() {
             )}
           </div>
         </div>
-        {/* Arrivée d'une pub statique : l'écran de caisse n'est pas son visuel. Sur téléphone il
+        {/* L'écran de caisse n'est le visuel que d'une pub : pour les autres, sur téléphone, il
             n'occupe pas un écran entier avant la preuve ; sur ordinateur il reste à droite. */}
-        <div className={hero.fromStatic ? 'hidden lg:block' : undefined}>
+        <div className={hero.kpiOnPhone ? undefined : 'hidden lg:block'}>
           <KpiPreview />
         </div>
       </div>

@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import * as fr from './content.fr';
 import * as en from './content.en';
-import { EBOOK_COVER, KINDS, ebookForVariant, ebookUrl } from './config';
+import { EBOOK_COVER, KINDS, KPI_ON_PHONE, ebookForVariant, ebookUrl } from './config';
 
 /** Tous les textes d'un module, fonctions comprises (appelées avec des valeurs d'essai). */
 function strings(value: unknown): string[] {
@@ -17,7 +17,6 @@ function strings(value: unknown): string[] {
 describe('landing restauration : français et anglais alignés', () => {
   it('a les mêmes accroches numérotées (?a=N) dans les deux langues', () => {
     expect(Object.keys(en.HERO_VARIANTS)).toEqual(Object.keys(fr.HERO_VARIANTS));
-    expect(en.FIRST_STATIC_VARIANT).toBe(fr.FIRST_STATIC_VARIANT);
   });
 
   it('a les mêmes listes, dans le même ordre', () => {
@@ -59,5 +58,20 @@ describe('landing restauration : option e-book', () => {
     expect(ebookUrl('tresorerie', '?a=4&utm_source=meta&utm_campaign=1202&utm_content=1203&fbclid=abc')).toBe(
       '/ebook/tresorerie?utm_source=meta&utm_campaign=1202&utm_content=1203',
     );
+  });
+});
+
+describe('landing restauration : premier écran', () => {
+  it('prolonge chaque vidéo par un sous-titre court, sans marché annoncé', () => {
+    for (const n of [1, 2, 3, 4]) {
+      const sub = fr.HERO_VARIANTS[n].sub ?? '';
+      expect(sub.length).toBeGreaterThan(40);
+      expect(sub.length).toBeLessThanOrEqual(165); // quatre lignes au plus sur un téléphone
+      expect(sub).not.toMatch(/—|Dubaï|dirham|AED/i);
+    }
+  });
+
+  it('ne montre l’écran de caisse sur téléphone qu’à l’arrivée générique et à la pub qui le montre', () => {
+    expect([0, 1, 2, 3, 4, 5, 6, 7, 8].filter((n) => KPI_ON_PHONE.has(n))).toEqual([0, 2]);
   });
 });
