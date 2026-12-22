@@ -243,11 +243,12 @@ async function tick(db: SupabaseClient): Promise<Row> {
   let w = await loadWorld(db);
   const byId = new Map(w.leads.map((l) => [l.id, l]));
 
-  // 1. Arrêts : même quand l'envoi est coupé, un lead qui a pris rendez-vous ou s'est désinscrit sort de sa séquence.
+  // 1. Arrêts : même quand l'envoi est coupé, un lead perdu, désinscrit, devenu client ou passé au diagnostic sort de
+  //    sa séquence. Un rendez-vous pris n'arrête que la séquence « après rendez-vous » (règle : stopReasonOf).
   let stopped = 0;
   for (const e of w.enrollments.filter((x) => x.status === "active")) {
     const lead = byId.get(String(e.lead_id)) ?? null;
-    let reason = stopReasonOf(lead, now, !!lead && optedOut(w, lead));
+    let reason = stopReasonOf(lead, now, !!lead && optedOut(w, lead), String(e.sequence_key));
     if (reason === "desinscrit" && lead?.email) {
       const { data } = await db.from("mail_optouts").select("reason").eq("email", lead.email.toLowerCase()).maybeSingle();
       reason = String(data?.reason ?? "desinscrit");

@@ -45,7 +45,7 @@ const DIX_CHIFFRES: SequenceDef = {
   key: "ebook-10-chiffres",
   name: "E-book « Les 10 chiffres »",
   kicker: "Les 10 chiffres",
-  entry: "Tout lead qui a téléchargé l’e-book « Les 10 chiffres » et n’a pas encore échangé avec l’équipe.",
+  entry: "Tout lead qui a téléchargé l’e-book « Les 10 chiffres » et n’a pas encore eu son rendez-vous. Il y reste après un rendez-vous pris, puis fait ; la séquence s’arrête au diagnostic, à la proposition, quand il devient client ou qu’il est perdu.",
   why: "Tu reçois ce mail parce que tu as téléchargé l’e-book « Les 10 chiffres » de Daftime.",
   mails: [
     {
@@ -230,7 +230,7 @@ const TRESORERIE: SequenceDef = {
   key: "ebook-tresorerie",
   name: "E-book « Trésorerie à 3 mois »",
   kicker: "Trésorerie à 3 mois",
-  entry: "Tout lead qui a téléchargé l’e-book « Trésorerie à 3 mois » et n’a pas encore échangé avec l’équipe.",
+  entry: "Tout lead qui a téléchargé l’e-book « Trésorerie à 3 mois » et n’a pas encore eu son rendez-vous. Il y reste après un rendez-vous pris, puis fait ; la séquence s’arrête au diagnostic, à la proposition, quand il devient client ou qu’il est perdu.",
   why: "Tu reçois ce mail parce que tu as téléchargé l’e-book « Trésorerie à 3 mois » de Daftime.",
   mails: [
     {
