@@ -1,10 +1,12 @@
 // Connexions du Portugal : Vendus et InvoiceXpress (SAF-T de chaque mois), Qonto, banques par Enable Banking.
 import { generateKeyPairSync, createVerify } from "node:crypto";
+import { deflateRawSync, gzipSync } from "node:zlib";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { chosenMonths, monthsDown } from "../saftPasses.ts";
 import { syncSaft, type MonthFile } from "../saftSync.ts";
 import { base64Bytes, cleanApiKey, isPortugal, vendusAccount } from "../vendus.ts";
 import { exportStep, keyAccount } from "../invoicexpress.ts";
+import { openSaft } from "../saftFile.ts";
 import { cleanQontoKey, parseQontoKey, qontoAccounts, qontoBalances, qontoTxRows } from "../qonto.ts";
 import { appJwt, bankName, banks, consentUntil, ebAccounts, ebBalance, ebTxRows, needsReconnect, pkcs8Der, replaceFrom } from "../enableBanking.ts";
 import { preferDirectBank } from "../registry.ts";
@@ -67,6 +69,20 @@ const saft = (ym: string, docs: { no: string; net: number; tax: number; status?:
   const sum = (credit: boolean) => docs.filter((d) => d.status !== "A" && nc(d) !== credit).reduce((s, d) => s + d.net, 0);
   const xml = `<?xml version="1.0" encoding="UTF-8"?><AuditFile xmlns="urn:OECD:StandardAuditFile-Tax:PT_1.04_01"><Header><AuditFileVersion>1.04_01</AuditFileVersion><CompanyID>500000000</CompanyID><TaxRegistrationNumber>500000000</TaxRegistrationNumber><TaxAccountingBasis>F</TaxAccountingBasis><CompanyName>Tasca Lda</CompanyName><StartDate>${ym}-01</StartDate><EndDate>${ym}-28</EndDate><CurrencyCode>EUR</CurrencyCode><ProductID>Caixa/X</ProductID></Header><SourceDocuments><SalesInvoices><NumberOfEntries>${docs.length}</NumberOfEntries><TotalDebit>${sum(false)}</TotalDebit><TotalCredit>${sum(true)}</TotalCredit>${docs.map((d) => `<Invoice><InvoiceNo>${d.no}</InvoiceNo><DocumentStatus><InvoiceStatus>${d.status ?? "N"}</InvoiceStatus></DocumentStatus><InvoiceDate>${day}</InvoiceDate><InvoiceType>${d.type ?? "FS"}</InvoiceType><SystemEntryDate>${day}T13:00:00</SystemEntryDate><Line><LineNumber>1</LineNumber><ProductDescription>Menu</ProductDescription>${nc(d) ? `<DebitAmount>${d.net}</DebitAmount>` : `<CreditAmount>${d.net}</CreditAmount>`}</Line><DocumentTotals><TaxPayable>${d.tax}</TaxPayable><NetTotal>${d.net}</NetTotal><GrossTotal>${d.net + d.tax}</GrossTotal></DocumentTotals></Invoice>`).join("")}</SalesInvoices></SourceDocuments></AuditFile>`;
   return cut ? xml.slice(0, xml.indexOf("</SalesInvoices>") - 30) : xml;
+};
+
+/** Petite archive ZIP (méthode 8 : compressée, 0 : stockée ; flags 1 : chiffrée). */
+const zipOf = (files: [string, Buffer][], method = 8, flags = 0): Buffer => {
+  const parts: Buffer[] = [], dir: Buffer[] = []; let at = 0;
+  for (const [name, data] of files) {
+    const body = method === 8 ? deflateRawSync(data) : data, n = Buffer.from(name), local = Buffer.alloc(30), c = Buffer.alloc(46);
+    local.writeUInt32LE(0x04034b50, 0); local.writeUInt16LE(flags, 6); local.writeUInt16LE(method, 8); local.writeUInt32LE(body.length, 18); local.writeUInt32LE(data.length, 22); local.writeUInt16LE(n.length, 26);
+    c.writeUInt32LE(0x02014b50, 0); c.writeUInt16LE(flags, 8); c.writeUInt16LE(method, 10); c.writeUInt32LE(body.length, 20); c.writeUInt32LE(data.length, 24); c.writeUInt16LE(n.length, 28); c.writeUInt32LE(at, 42);
+    parts.push(local, n, body); dir.push(c, n); at += 30 + n.length + body.length;
+  }
+  const d = Buffer.concat(dir), end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(files.length, 8); end.writeUInt16LE(files.length, 10); end.writeUInt32LE(d.length, 12); end.writeUInt32LE(at, 16);
+  return Buffer.concat([...parts, d, end]);
 };
 
 describe("mois à lire (SAF-T mensuel)", () => {
@@ -179,11 +195,37 @@ describe("InvoiceXpress", () => {
     expect(a).not.toBe(await keyAccount("autre"));
   });
   it("télécharge le fichier prêt sans y envoyer la clé, et rend la main s'il se prépare", async () => {
-    const calls = mockFetch((u) => (u.pathname.endsWith("export.json") ? reply(200, { url: "https://fichiers.test/saft.xml" }) : reply(200, "<AuditFile/>")));
-    expect(await ixApi.invoicexpressMonth("cle-secrete", "2026-03-01", Date.now() + 1000)).toEqual({ xml: "<AuditFile/>" });
+    const xml = saft("2026-03", [{ no: "FT 1", net: 100, tax: 23 }]);
+    const calls = mockFetch((u) => (u.pathname.endsWith("export.json") ? reply(200, { url: "https://fichiers.test/saft.xml" }) : reply(200, xml)));
+    expect(await ixApi.invoicexpressMonth("cle-secrete", "2026-03-01", Date.now() + 1000)).toEqual({ xml });
     expect(calls[1].url.href).not.toContain("cle-secrete");
     mockFetch(() => reply(202, {}));
     expect(await ixApi.invoicexpressMonth("cle-secrete", "2026-03-01", Date.now())).toBe("attente");
+  });
+  it("ouvre le fichier compressé (ZIP, GZIP) ou en UTF-16, sans rien perdre", async () => {
+    const xml = saft("2026-03", [{ no: "FT 1", net: 100, tax: 23 }]), raw = Buffer.from(xml, "utf8");
+    const utf16 = Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(xml, "utf16le")]);
+    for (const f of [raw, zipOf([["saft.xml", raw]]), zipOf([["saft.xml", raw]], 0), zipOf([["leia-me.txt", Buffer.from("x")], ["__MACOSX/._saft.xml", Buffer.from("x")], ["2026/SAFT.XML", raw]]), gzipSync(raw), utf16]) {
+      expect(await openSaft(new Uint8Array(f))).toEqual({ xml });
+    }
+  });
+  it("dit ce qui a été reçu quand ce n'est pas un SAF-T, sans en montrer le contenu", async () => {
+    const xml = Buffer.from(saft("2026-03", [{ no: "FT 1", net: 100, tax: 23 }]));
+    const cas: [Buffer, RegExp][] = [
+      [Buffer.from("<html><body>Cliente Silva</body></html>"), /^une page web, 1 Ko$/], [Buffer.from('{"nome":"Silva"}'), /^du JSON/], [Buffer.from(""), /^un fichier vide/],
+      [Buffer.from("%PDF-1.7 Silva"), /^un PDF/], [Buffer.from("Silva;100"), /^un format inconnu/],
+      [Buffer.from('<?xml version="1.0"?><invoices xmlns="urn:x"><name>Silva</name></invoices>'), /^un XML « invoices » \(urn:x\)/],
+      [zipOf([["saft.pdf", xml]]), /ZIP sans fichier XML/], [zipOf([["a.xml", Buffer.from("<html>Silva")]]), /^une page web dans une archive ZIP/],
+      [zipOf([["a.xml", xml], ["b.xml", xml]]), /archive de 2 fichiers SAF-T/], [zipOf([["a.xml", xml]], 8, 1), /mot de passe/],
+      [zipOf([["a.xml", xml]]).subarray(0, 200), /ZIP incomplète/], [gzipSync(xml).subarray(0, 60), /GZIP abîmée/],
+    ];
+    for (const [f, attendu] of cas) {
+      const r = await openSaft(new Uint8Array(f)) as { recu: string };
+      expect(r.recu).toMatch(attendu);
+      expect(r.recu).not.toContain("Silva");
+    }
+    mockFetch((u) => (u.pathname.endsWith("export.json") ? reply(200, { url: "https://fichiers.test/f" }) : reply(200, "<html>Silva</html>")));
+    await expect(ixApi.invoicexpressMonth("cle-secrete", "2026-03-01", Date.now() + 1000)).rejects.toMatchObject({ status: 502, message: "InvoiceXpress : le fichier de 2026-03 n'est pas un SAF-T (PT) lisible (reçu : une page web, 1 Ko)." });
   });
   it("ne laisse jamais la clé dans un message d'erreur", async () => {
     for (const status of [401, 403, 409, 500]) {

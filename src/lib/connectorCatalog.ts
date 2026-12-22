@@ -469,7 +469,7 @@ export const CONNECTORS: ConnectorDoc[] = [
         who: 'Le client copie la clé API de son compte InvoiceXpress et la colle dans son espace. Si tu as un accès à son compte, tu peux le faire ici.',
         need: ['Un accès administrateur au compte InvoiceXpress du client.'],
         steps: [
-          'Dans le compte InvoiceXpress, ouvre les réglages du compte et cherche « API ».',
+          'Dans le compte InvoiceXpress, avec un utilisateur administrateur : menu Configurações → API.',
           'Copie la clé API.',
           'Ici, clique sur « Connecter », colle la clé, puis « Relier ».',
           'La clé est vérifiée auprès de InvoiceXpress, puis les ventes sont lues : 14 mois la première fois.',
@@ -487,7 +487,7 @@ export const CONNECTORS: ConnectorDoc[] = [
         who: 'Tu copies la clé API de ton compte InvoiceXpress et tu la colles ici. Daftime ne s\'en sert que pour lire tes ventes.',
         need: ['Ton accès administrateur au compte InvoiceXpress.'],
         steps: [
-          'Dans ton compte InvoiceXpress, ouvre les réglages du compte et cherche « API ».',
+          'Dans ton compte InvoiceXpress, avec un utilisateur administrateur : menu Configurações → API.',
           'Copie la clé API.',
           'Reviens ici, clique sur « Connecter », colle la clé, puis « Relier ».',
         ],

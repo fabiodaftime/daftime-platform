@@ -1,7 +1,7 @@
 // Appels à l'API InvoiceXpress v3 avec la clé du client (rangée dans Supabase Vault). InvoiceXpress n'accepte la clé
 // que dans l'adresse de l'appel : elle ne doit donc jamais apparaître dans un message d'erreur ni dans un journal.
 import { exportStep, INVOICEXPRESS_API } from "./invoicexpress.ts";
-import { decodeXml } from "./saftPt.ts";
+import { openSaft } from "./saftFile.ts";
 import type { MonthFile } from "./saftSync.ts";
 import { fetchRetry } from "./httpRetry.ts";
 
@@ -40,6 +40,8 @@ export async function invoicexpressMonth(key: string, period: string, until: num
     if ("erreur" in step) return { refus: `InvoiceXpress : ${step.erreur}` };
     const f = await fetch(step.url); // adresse signée du fichier : la clé n'y est pas envoyée
     if (!f.ok) throw new InvoiceXpressError(502, `InvoiceXpress : fichier SAF-T non téléchargé (${f.status}).`);
-    return { xml: decodeXml(new Uint8Array(await f.arrayBuffer())) };
+    const file = await openSaft(new Uint8Array(await f.arrayBuffer()));
+    if ("recu" in file) throw new InvoiceXpressError(502, `InvoiceXpress : le fichier de ${period.slice(0, 7)} n'est pas un SAF-T (PT) lisible (reçu : ${file.recu}).`);
+    return file;
   }
 }
