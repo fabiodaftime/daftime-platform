@@ -7,7 +7,7 @@
 //    (une ligne par lead, filtrable par étape), le choix est retenu d'une visite à l'autre ;
 //  - la fiche d'un lead s'ouvre dans un volet à droite : la vue d'ensemble reste visible derrière.
 // Sur téléphone, les colonnes défilent à l'horizontale et la liste devient une pile de cartes.
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { CalendarClock, FileText, KanbanSquare, LayoutDashboard, List, Mail, Phone, Plus, RefreshCw, Search, Trash2, TriangleAlert, Video, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -21,6 +21,8 @@ import { rowAction } from '@/lib/a11y';
 type Filter = 'ouverts' | 'tous' | LeadStage;
 type View = 'tableau' | 'liste';
 const VIEW_KEY = 'daftime.leads.view';
+/** Hauteur plancher du tableau : sur un écran très bas, la page défile un peu plutôt que d'écraser les colonnes. */
+const BOARD_MIN_HEIGHT = 380;
 
 const STAGE_TONE: Record<LeadStage, string> = {
   nouveau: 'bg-warn/15 text-warn',
@@ -130,6 +132,31 @@ export function LeadPipeline({
   const columns = STAGES.filter((s) => showClosed || !CLOSED.includes(s.key));
   const shownCount = view === 'liste' ? listed.length : matching.filter((l) => showClosed || !CLOSED.includes(l.stage)).length;
 
+  // Vue Tableau : le tableau occupe exactement la place qui reste à l'écran sous l'en-tête de la page, et ce sont
+  // les colonnes qui défilent, pas la page. La hauteur se mesure (haut du tableau, marges du cadre en dessous) :
+  // elle suit la taille de la fenêtre et ce qui s'ouvre au-dessus (formulaire d'ajout, message d'erreur).
+  const rootRef = useRef<HTMLDivElement>(null);
+  const boardRef = useRef<HTMLDivElement>(null);
+  const [boardHeight, setBoardHeight] = useState<number | null>(null);
+  const boardShown = view === 'tableau' && leads.length > 0;
+  const measureBoard = useCallback(() => {
+    const board = boardRef.current;
+    if (!board) { setBoardHeight(null); return; }
+    const top = board.getBoundingClientRect().top + window.scrollY;
+    let below = 0;   // marges basses du cadre de la page (dont la place de la barre de navigation sur téléphone)
+    for (let n = board.parentElement; n && n !== document.body; n = n.parentElement) below += parseFloat(getComputedStyle(n).paddingBottom) || 0;
+    setBoardHeight(Math.max(BOARD_MIN_HEIGHT, Math.floor(window.innerHeight - top - below)));
+  }, []);
+  // Après chaque rendu (un formulaire ouvert au-dessus déplace le tableau), puis à chaque changement de taille.
+  useLayoutEffect(() => { measureBoard(); });
+  useEffect(() => {
+    if (!boardShown) return;
+    window.addEventListener('resize', measureBoard);
+    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measureBoard);
+    if (rootRef.current) ro?.observe(rootRef.current);
+    return () => { window.removeEventListener('resize', measureBoard); ro?.disconnect(); };
+  }, [boardShown, measureBoard]);
+
   const opened = openId ? leads.find((l) => l.id === openId) ?? null : null;
   const open = (id: string) => { setNote(''); setConfirmDelete(false); setOpenId(id); onOpen(id); };
   const close = () => setOpenId(null);
@@ -178,17 +205,25 @@ export function LeadPipeline({
     );
   };
 
+  // Vue Tableau : chiffres sur une ligne (le détail en infobulle), pour laisser la hauteur de l'écran aux colonnes.
+  const compact = view === 'tableau';
   const stat = (label: string, value: number, sub: string, tone = '', onClick?: () => void, pressed?: boolean) => {
-    const body = (
+    const body = compact ? (
+      <span className="flex items-baseline gap-2">
+        <span className={`num text-xl font-semibold ${tone}`}>{value}</span>
+        <span className="truncate text-xs text-muted-foreground">{label}</span>
+      </span>
+    ) : (
       <>
         <div className="text-xs text-muted-foreground">{label}</div>
         <div className={`num mt-1 text-3xl font-semibold ${tone}`}>{value}</div>
         <div className="mt-0.5 text-xs text-muted-foreground">{sub}</div>
       </>
     );
+    const box = compact ? 'px-4 py-2.5' : 'p-4';
     return onClick
-      ? <button onClick={onClick} aria-pressed={pressed} className={`surface surface-hover p-4 text-left ${pressed ? 'ring-2 ring-primary/40' : ''}`}>{body}</button>
-      : <div className="surface p-4">{body}</div>;
+      ? <button onClick={onClick} aria-pressed={pressed} title={compact ? sub : undefined} className={`surface surface-hover ${box} text-left ${pressed ? 'ring-2 ring-primary/40' : ''}`}>{body}</button>
+      : <div title={compact ? sub : undefined} className={`surface ${box}`}>{body}</div>;
   };
   const chip = (key: Filter, label: string, title?: string) => (
     <button key={key} title={title} onClick={() => setFilter(key)} aria-pressed={filter === key}
@@ -204,12 +239,12 @@ export function LeadPipeline({
   );
 
   return (
-    <div className="space-y-5">
+    <div ref={rootRef} className={compact ? 'space-y-4' : 'space-y-5'}>
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <span className="eyebrow">Commercial</span>
           <h1 className="mt-1 text-2xl font-semibold tracking-tight">Suivi des leads</h1>
-          <p className="text-sm text-muted-foreground">Rendez-vous pris, documents envoyés depuis une landing, et leads ajoutés à la main.</p>
+          {!compact && <p className="text-sm text-muted-foreground">Rendez-vous pris, documents envoyés depuis une landing, et leads ajoutés à la main.</p>}
           {sheetSync && (
             <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
               <a href={EBOOK_SHEET_URL} target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-foreground">Sheet des leads e-books</a>
@@ -294,8 +329,9 @@ export function LeadPipeline({
       )}
 
       {/* ───────── Vue Tableau : une colonne par étape ───────── */}
-      {view === 'tableau' && leads.length > 0 && (
-        <div className="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-3 sm:mx-0 sm:px-0 md:snap-none">
+      {boardShown && (
+        <div ref={boardRef} style={boardHeight ? { height: boardHeight } : undefined}
+          className="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0 md:snap-none">
           {columns.map((s) => {
             const col = matching.filter((l) => l.stage === s.key);
             const over = overStage === s.key && dragId !== null;
@@ -303,12 +339,12 @@ export function LeadPipeline({
               <section key={s.key} aria-label={s.label}
                 onDragOver={(e) => { if (dragId) { e.preventDefault(); if (overStage !== s.key) setOverStage(s.key); } }}
                 onDrop={(e) => { e.preventDefault(); drop(s.key, e.dataTransfer.getData('text/plain') || dragId); }}
-                className={`flex w-[272px] shrink-0 snap-start flex-col rounded-xl border bg-muted/40 transition-colors md:w-auto md:min-w-[190px] md:flex-1 md:basis-0 md:shrink ${over ? 'bg-primary/5 ring-2 ring-primary/40' : ''} ${CLOSED.includes(s.key) ? 'opacity-80' : ''}`}>
+                className={`flex min-h-0 w-[272px] shrink-0 snap-start flex-col rounded-xl border bg-muted/40 transition-colors md:w-auto md:min-w-[168px] md:flex-1 md:basis-0 md:shrink ${over ? 'bg-primary/5 ring-2 ring-primary/40' : ''} ${CLOSED.includes(s.key) ? 'opacity-80' : ''}`}>
                 <header className="flex items-center justify-between gap-2 px-3 pb-2 pt-3" title={s.hint}>
                   <span className="flex min-w-0 items-center gap-2 text-sm font-medium"><span className={`h-2 w-2 shrink-0 rounded-full ${STAGE_DOT[s.key]}`} /><span className="leading-tight">{s.label}</span></span>
                   <span className="num rounded-full border bg-card px-2 py-0.5 text-xs text-muted-foreground">{col.length}</span>
                 </header>
-                <div className="no-scrollbar max-h-[calc(100vh-330px)] min-h-[96px] flex-1 space-y-2 overflow-y-auto px-2 pb-2">
+                <div className={`min-h-[96px] flex-1 space-y-2 overflow-y-auto overscroll-contain px-2 pb-2 [scrollbar-width:thin] ${boardHeight ? '' : 'max-h-[calc(100vh-330px)]'}`}>
                   {col.map((l) => {
                     const ad = adLabel(l);
                     const stale = needsAttention(l);
