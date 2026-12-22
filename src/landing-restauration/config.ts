@@ -8,6 +8,7 @@
 //  Deux actions, comme dans les vidéos :
 //    1. prendre rendez-vous (cal.com, RDV découverte 30 min, pixel inchangé) ;
 //    2. envoyer ses documents directement (formulaire + dépôt de fichiers).
+//  Et une porte de sortie pour qui n'est prêt à aucune des deux : l'e-book gratuit (page /ebook/…).
 //
 //  ⚙️  TOUT CE QU'IL Y A À RENSEIGNER AVANT LA MISE EN LIGNE EST DANS CE FICHIER.
 //      Les textes sont dans content.ts ; les composants ne contiennent aucune valeur.
@@ -91,12 +92,53 @@ export function withLeadContext(url: string, search?: string): string {
   }
 }
 
+// ─────────────────────────────────────────────────────────────── E-book ──
+/**
+ * Troisième voie, sans engagement (22 déc. 2026) : sur décembre, 82 visites venues des vidéos n'ont donné que
+ * 2 clics sur un bouton. Qui n'est prêt ni au rendez-vous ni à l'envoi de documents peut repartir avec l'e-book,
+ * et entre ainsi dans la séquence de mails. Le lien mène à la landing e-book existante (formulaire, note du lead,
+ * Sheet, mails) : rien n'est collecté ici.
+ *
+ * L'e-book suit l'accroche de la pub : les deux qui parlent de trésorerie (vidéo « le trou de juillet », statique
+ * « du chiffre, mais pas de cash ») mènent à l'e-book trésorerie, toutes les autres aux « 10 chiffres ».
+ * Les e-books n'existent qu'en français : la version anglaise de la page n'affiche pas cette option (content.en.ts).
+ */
+export type EbookKey = '10-chiffres' | 'tresorerie';
+const TREASURY_VARIANTS = new Set([4, 6]);
+export const ebookForVariant = (variant: number): EbookKey => (TREASURY_VARIANTS.has(variant) ? 'tresorerie' : '10-chiffres');
+export const EBOOK_COVER: Record<EbookKey, string> = {
+  '10-chiffres': '/ebooks/apercus/10-chiffres-p01.webp',
+  tresorerie: '/ebooks/apercus/tresorerie-p01.webp',
+};
+/**
+ * Adresse de la landing e-book, avec les utm_* de l'arrivée : le téléchargement reste rattaché à la pub d'où vient
+ * le visiteur (utm_content = identifiant Meta de la pub), comme le rendez-vous et l'envoi de documents.
+ * `?a=` n'est pas transmis : sur la landing e-book il désigne les accroches des pubs e-book, pas celles d'ici.
+ */
+export function ebookUrl(ebook: EbookKey, search?: string): string {
+  const path = `/ebook/${ebook}`;
+  try {
+    const from = new URLSearchParams(search ?? window.location.search);
+    const to = new URLSearchParams();
+    for (const k of FORWARDED_UTM) {
+      const v = from.get(k)?.trim().slice(0, 120);
+      if (v) to.set(k, v);
+    }
+    const q = to.toString();
+    return q ? `${path}?${q}` : path;
+  } catch {
+    return path;
+  }
+}
+
 // ────────────────────────────────────────────────────────────── Meta Pixel ──
 // L'ID du pixel n'est PAS ici : le snippet se pose dans restauration/index.html,
 // avant React. Les événements passent par src/lib/tracking.ts :
 //   Lead      → clic sur un CTA (intention), ET envoi réussi du formulaire documents
 //   Schedule  → rendez-vous réellement confirmé dans cal.com
 //   ViewContent → 50 % de la page scrollée
+//   ebook_option_click (événement personnalisé) → clic vers la landing e-book. Pas un « Lead » : la landing
+//   e-book envoie le sien quand le formulaire est validé, on ne compte pas deux fois.
 
 // ──────────────────────────────────────────────────── Envoi de documents ──
 /**

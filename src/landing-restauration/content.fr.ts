@@ -116,6 +116,35 @@ export const OPTIONS = {
   ],
 } as const;
 
+/**
+ * La porte de sortie : l'e-book gratuit, pour qui n'est prêt ni au rendez-vous ni à l'envoi de documents.
+ * Un lien sous les boutons du hero, une ligne sous les deux options, un rappel après la FAQ. Quel e-book :
+ * celui qui suit l'accroche de la pub (config.ts, ebookForVariant). Titres et formats repris des landings e-book.
+ */
+export const EBOOK = {
+  /** Sous les boutons du hero : « Pas encore prêt ? Commence par l'e-book gratuit ». */
+  heroBefore: 'Pas encore prêt ? ',
+  heroLink: 'Commence par l’e-book gratuit',
+  /** Ligne sous les deux options. */
+  eyebrow: 'Pas encore prêt ?',
+  title: 'Commence par l’e-book gratuit',
+  cta: 'Recevoir l’e-book gratuit',
+  /** Après la FAQ, sous les deux boutons. */
+  footerBefore: 'Tu préfères lire d’abord ? ',
+  books: {
+    '10-chiffres': {
+      name: 'Les 10 chiffres qu’un restaurateur doit regarder chaque semaine',
+      pitch: 'Les bons niveaux de food cost, de personnel et de prime cost, ton seuil de rentabilité en couverts par jour, et quoi faire lundi s’ils dérapent.',
+      meta: 'PDF · 16 pages · 20 min de lecture',
+    },
+    tresorerie: {
+      name: 'Trésorerie : ne plus jamais être surpris à 3 mois',
+      pitch: 'La méthode de prévision à 13 semaines et les 12 pièges de trésorerie les plus fréquents en restauration, avec pour chacun comment le résoudre.',
+      meta: 'PDF · 21 pages · 25 min de lecture',
+    },
+  },
+} as const;
+
 /** Le bloc offre (seul objet encadré de la page). */
 export const OFFER = {
   title: 'Ce que tu reçois',

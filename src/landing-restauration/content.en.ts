@@ -106,6 +106,9 @@ export const OPTIONS = {
   ],
 } as const;
 
+/** No e-book option on the English page: both e-books exist in French only (see content.fr.ts, EBOOK). */
+export const EBOOK = null;
+
 /** The offer block (the only framed object on the page). */
 export const OFFER = {
   title: 'What you get',

@@ -8,6 +8,7 @@ import { LANG } from './locale';
 
 export type { HeroVariant } from './content.fr';
 import type { HeroVariant } from './content.fr';
+import type { EbookKey } from './config';
 
 export type Texts = {
   HERO_VARIANTS: Readonly<Record<number, HeroVariant>>;
@@ -32,6 +33,16 @@ export type Texts = {
     intro: string;
     items: readonly { step: string; label: string; body: string; cta: 'booking' | 'documents' }[];
   };
+  /** Option e-book ; `null` dans une langue où les e-books n'existent pas (anglais). */
+  EBOOK: {
+    heroBefore: string;
+    heroLink: string;
+    eyebrow: string;
+    title: string;
+    cta: string;
+    footerBefore: string;
+    books: Readonly<Record<EbookKey, { name: string; pitch: string; meta: string }>>;
+  } | null;
   OFFER: { title: string; intro: string; headline: string; included: readonly string[]; footnote: string };
   FAQ: readonly { q: string; a: string }[];
   DOCS: {
@@ -84,5 +95,5 @@ const T = LANG === 'en' ? EN : FR;
 
 export const {
   HERO_VARIANTS, FIRST_STATIC_VARIANT, ADVISOR, HERO_SUBTITLE, DOC_TITLE, HEADER_LABEL, CTA, HERO_REASSURANCE,
-  CTA_REASSURANCE, PROOF, KPI_PREVIEW, OPTIONS, OFFER, FAQ, DOCS, BOOKING, KIND_LABELS, UI,
+  CTA_REASSURANCE, PROOF, KPI_PREVIEW, OPTIONS, EBOOK, OFFER, FAQ, DOCS, BOOKING, KIND_LABELS, UI,
 } = T;
