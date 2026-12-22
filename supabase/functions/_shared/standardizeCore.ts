@@ -7,6 +7,7 @@ import { reconcile, type FileExtract, type ReadBy } from "./reconcile.ts";
 import { buildStandardized, EXPECTED_BREAKDOWNS, inputLines, type Catalog } from "./templates.ts";
 import { classifyGap } from "./conceptSources.ts";
 import { KIND_LABELS, lineSources, type DocKind } from "./docKinds.ts";
+import { SAFT_PARSER } from "./saftPt.ts";
 import { conversionsOf, fxSummary } from "./fx.ts";
 
 export interface SkuCost { sku: string; name?: string; product_cost?: number; packaging?: number; inbound_transport?: number; duties?: number }
@@ -488,7 +489,7 @@ export interface FinalizeInput {
   establishment?: EstablishmentParams | null;
 }
 // Caisses et logiciel hôtelier connectés en direct : leurs chiffres sont ceux d'un rapport de ventes (nature « pos »).
-const POS_CONNECTORS = /^(foodics|eats365|loyverse|cloudbeds)_api$/;
+const POS_CONNECTORS = /^(foodics|eats365|loyverse|vendus|invoicexpress|cloudbeds)_api$/;
 export function finalize(inp: FinalizeInput): { data: Record<string, unknown>; missing: string[]; blocking: string[] } {
   const { tpl, currency, merged: m } = inp;
   const lines = inputLines(tpl);
@@ -502,8 +503,11 @@ export function finalize(inp: FinalizeInput): { data: Record<string, unknown>; m
   const det: FileExtract[] = [];
   if (table) {
     // Une caisse connectée en direct est un RAPPORT DE CAISSE, pas un relevé bancaire : ses chiffres gardent leur
-    // nature dans l'arbitrage (ils font foi pour les ventes, devant la comptabilité et la banque).
-    const posConn = m.kept.filter((e) => e.aux?.connector && !e.aux?.accounting && POS_CONNECTORS.test(e.parser));
+    // nature dans l'arbitrage (ils font foi pour les ventes, devant la comptabilité et la banque). Un SAF-T déposé
+    // (fichier de ventes portugais, lu ligne à ligne) est de la même nature, après une caisse connectée.
+    const isSaft = (e: ParsedExtract) => e.parser === SAFT_PARSER;
+    const posConn = m.kept.filter((e) => isSaft(e) || (e.aux?.connector && !e.aux?.accounting && POS_CONNECTORS.test(e.parser)))
+      .sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0));
     const posOf = (k: string, v: number) => posConn.find((e) => { const x = k === "ca" ? e.revenueCandidate : e.values[k]; return typeof x === "number" && Math.abs(x - v) <= 0.005; });
     const vals: Record<string, number> = {}, srcs: Record<string, string> = {};
     const pos = new Map<ParsedExtract, { values: Record<string, number>; sources: Record<string, string> }>();
@@ -516,7 +520,14 @@ export function finalize(inp: FinalizeInput): { data: Record<string, unknown>; m
       }
       else if (m.replaced?.[k]) { vals[k] = m.replaced[k].value; if (m.replaced[k].source) srcs[k] = m.replaced[k].source; }
     }
-    for (const [e, x] of pos) det.push({ file: String(e.file ?? e.parser).split(" · ")[0], type: "sales_export", kind: "pos", currency, values: x.values, sources: x.sources, by: "connecteur" });
+    for (const [e, x] of pos) det.push({ file: String(e.file ?? e.parser).split(" · ")[0], type: "sales_export", kind: "pos", currency, values: x.values, sources: x.sources, by: isSaft(e) ? "code" : "connecteur" });
+    // SAF-T à côté d'une caisse connectée : ses montants restent visibles en contrôle dans l'Audit (même nature : une
+    // lecture confirmée, pas un recoupement par une source indépendante).
+    for (const e of posConn.filter((x) => isSaft(x) && typeof x.revenueCandidate === "number")) {
+      const seen = pos.get(e)?.values ?? {}, all: Record<string, number> = { ...e.values, ca: e.revenueCandidate! };
+      const rest = Object.entries(all).filter(([k]) => table[k] && seen[k] == null && [...pos.values()].some((x) => x.values[k] != null));
+      if (rest.length) det.push({ file: String(e.file ?? e.parser), type: "sales_export", kind: "pos", currency, values: Object.fromEntries(rest), sources: Object.fromEntries(rest.map(([k]) => [k, e.sources[k] ?? ""])), by: "code" });
+    }
     const bankDocs = m.kept.filter((e) => !posConn.includes(e));
     const bankFiles = [...new Set(bankDocs.map((e) => e.file).filter(Boolean))].join(" + ") || "relevé bancaire";
     if (Object.keys(vals).length) det.push({ file: bankFiles, type: "bank_statement", kind: "bank", currency, values: vals, sources: srcs,
@@ -593,7 +604,7 @@ export function finalize(inp: FinalizeInput): { data: Record<string, unknown>; m
     // Restauration : le classement se lit par NATURE de document (rapport de caisse, inventaire, paie…).
     const byKind = new Map<string, string[]>();
     for (const ex of inp.llmExtracts) { const k = ex.kind && ex.kind !== "other" ? KIND_LABELS[ex.kind as DocKind] : "Nature non déterminée"; byKind.set(k, [...(byKind.get(k) ?? []), ex.file]); }
-    for (const e of m.kept) byKind.set(KIND_LABELS.bank, [...(byKind.get(KIND_LABELS.bank) ?? []), e.file ?? e.parser]);
+    for (const e of m.kept) { const k = KIND_LABELS[e.parser === SAFT_PARSER ? "pos" : "bank"]; byKind.set(k, [...(byKind.get(k) ?? []), e.file ?? e.parser]); }
     flags.push({ id: "_classif", severity: "info", label: `Documents classés — ${[...byKind.entries()].map(([k, fs]) => `${k} : ${fs.join(", ")}`).join(" · ") || "aucun document lu"}.` });
   } else flags.push({ id: "_classif", severity: "info", label: `Documents classés — CA : ${uniq(m.revenueDocs.map((e) => `${e.file}`))} · Banque : ${byRole("bank")} · Charges : ${byRole("expense")}.` });
   if (!m.revenueDocs.length && !(table && values.ca != null)) flags.push({ id: "_no_revenue", severity: "warn", label: /^restau/.test(inp.activity)

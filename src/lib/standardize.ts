@@ -7,6 +7,7 @@ import { invokeFn } from '@/lib/genericApi';
 import { derivedCsvPath, isExcelName, workbookToText } from '../../supabase/functions/_shared/xlsxText';
 import { detectSource, keepKind, withKind, type DetectedSource } from '../../supabase/functions/_shared/detectSource';
 import { guessKind, isDocKind, type DocKind } from '../../supabase/functions/_shared/docKinds';
+import { decodeXml } from '../../supabase/functions/_shared/saftPt';
 
 const BUCKET = 'client-files';
 type FileRow = { id: string; original_name: string | null; storage_path: string | null; updated_at: string | null; detected?: DetectedSource | null };
@@ -33,11 +34,13 @@ export async function prepareExcelFiles(files: FileRow[]): Promise<number> {
 // Un Excel est converti au passage (CSV préparé) : la standardisation n'aura plus à le faire.
 // Ordre imposé : écrire `detected` AVANT de lire updated_at (le trigger le modifie) puis déposer le CSV.
 const TEXTUAL = /\.(csv|tsv|txt|json)$/i;
+const XML = /\.xml$/i; // SAF-T portugais : encodage déclaré dans le fichier (souvent Windows-1252)
 export async function analyzeFile(blob: Blob, row: { id: string; original_name: string | null; storage_path: string | null; detected?: DetectedSource | null }, activity?: string): Promise<DetectedSource> {
   const name = row.original_name ?? '';
   let text = '';
   if (isExcelName(name)) text = workbookToText(await import('xlsx'), new Uint8Array(await blob.arrayBuffer()));
   else if (TEXTUAL.test(name) && blob.size < 30_000_000) text = await blob.text();
+  else if (XML.test(name) && blob.size < 60_000_000) text = decodeXml(new Uint8Array(await blob.arrayBuffer()));
   // Une nature déjà décidée à la main ou par l'IA n'est jamais écrasée par une nouvelle détection.
   const det = keepKind(detectSource(name, text, activity || undefined), row.detected);
   if (!text && !det.kind) det.label = /\.pdf$/i.test(name) ? 'PDF → lu par l\'IA' : /\.(png|jpe?g|webp|gif)$/i.test(name) ? 'Image → lue par l\'IA' : det.label;
@@ -78,14 +81,15 @@ export async function classifyFiles(
   for (const f of todo) {
     onProgress?.(`Classement des fichiers (${++i}/${todo.length})…`);
     const name = f.original_name ?? '';
-    const byName = guessKind(name);
+    // Un SAF-T portugais reconnu à son contenu le reste, quel que soit son nom (« Facturas_marco.xml »…).
+    const byName = f.detected?.parser === 'saft_pt' ? null : guessKind(name);
     if (byName && f.detected) {
       if (f.detected.kind !== byName.kind || f.detected.kind_by !== byName.by)
         await supabase.from('files' as any).update({ detected: withKind(f.detected, byName.kind, byName.by) } as any).eq('id', f.id);
       continue;
     }
     // Pas encore reconnu, ou nom neutre : le contenu est lu dans le navigateur quand c'est du texte ou de l'Excel.
-    if (!f.detected || isExcelName(name) || TEXTUAL.test(name)) {
+    if (!f.detected || isExcelName(name) || TEXTUAL.test(name) || XML.test(name)) {
       const { data: blob } = await supabase.storage.from(BUCKET).download(f.storage_path!);
       const det = blob ? await analyzeFile(blob, f, activity) : null;
       if (det?.kind) continue;

@@ -74,15 +74,15 @@ export function readFacts(facts: Fact[]): Record<string, number> {
 
 // Sources bancaires LUES PAR API (connecteurs comptables) : préférées au relevé déposé, jamais les deux.
 // Chaque connecteur écrit ses transactions brutes sous sa propre source, puis le moteur les relit toutes pareil.
-export const API_BANK_SOURCES = ["pennylane_api", "xero_api", "quickbooks_api", "zoho_books_api", "lean_api", "airwallex_api", "finverse_api"] as const;
-export const API_BANK_LABELS: Record<string, string> = { pennylane_api: "Pennylane", xero_api: "Xero", quickbooks_api: "QuickBooks", zoho_books_api: "Zoho Books", lean_api: "Banque en direct Émirats (Lean)", airwallex_api: "Banque en direct Airwallex", finverse_api: "Banque en direct Hong Kong (Finverse)" };
+export const API_BANK_SOURCES = ["pennylane_api", "xero_api", "quickbooks_api", "zoho_books_api", "lean_api", "airwallex_api", "finverse_api", "qonto_api", "enablebanking_api"] as const;
+export const API_BANK_LABELS: Record<string, string> = { pennylane_api: "Pennylane", xero_api: "Xero", quickbooks_api: "QuickBooks", zoho_books_api: "Zoho Books", lean_api: "Banque en direct Émirats (Lean)", airwallex_api: "Banque en direct Airwallex", finverse_api: "Banque en direct Hong Kong (Finverse)", qonto_api: "Banque en direct Qonto", enablebanking_api: "Banque en direct Portugal (Enable Banking)" };
 export const isApiBankSource = (s: string | null | undefined): boolean => (API_BANK_SOURCES as readonly string[]).includes(String(s ?? ""));
 // Banques reliées EN DIRECT (relevé de la banque, pas des écritures comptables).
-export const DIRECT_BANK_SOURCES = ["lean_api", "airwallex_api", "finverse_api"] as const;
+export const DIRECT_BANK_SOURCES = ["lean_api", "airwallex_api", "finverse_api", "qonto_api", "enablebanking_api"] as const;
 const isDirectBank = (s: string) => (DIRECT_BANK_SOURCES as readonly string[]).includes(s);
 // Relevé en direct préféré aux MÊMES comptes lus ailleurs, jamais les deux (pas de double comptage) ; les autres
 // banques du logiciel comptable restent :
-//  - Lean (banques des Émirats) et Finverse (banques de Hong Kong) : pour chaque banque reliée (Emirates NBD, HSBC…),
+//  - Lean (Émirats), Finverse (Hong Kong), Enable Banking (Portugal) et Qonto : pour chaque banque reliée (HSBC, BPI…),
 //    les comptes de CETTE banque lus dans un logiciel comptable ou un relevé Pennylane déposé, dans les devises lues en
 //    direct, sont écartés ;
 //  - Airwallex : seuls les comptes Airwallex lus dans le logiciel comptable (« Airwallex HKD » dans Xero…) sont écartés.
@@ -104,9 +104,8 @@ function dropSameBank<T extends BankLine>(txs: T[], direct: string): T[] {
 }
 export function preferDirectBank<T extends BankLine>(txs: T[]): T[] {
   let out = txs;
-  if (out.some((t) => t.source === "lean_api")) out = dropSameBank(out, "lean_api");
+  for (const direct of ["lean_api", "finverse_api", "qonto_api", "enablebanking_api"]) if (out.some((t) => t.source === direct)) out = dropSameBank(out, direct);
   if (out.some((t) => t.source === "airwallex_api")) out = out.filter((t) => t.source === "airwallex_api" || !(isApiBankSource(t.source) && AIRWALLEX_ACCOUNT.test(String(t.account ?? ""))));
-  if (out.some((t) => t.source === "finverse_api")) out = dropSameBank(out, "finverse_api");
   return out;
 }
 

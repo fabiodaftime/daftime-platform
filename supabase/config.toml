@@ -160,6 +160,30 @@ verify_jwt = true
 [functions.foodics-sync]
 verify_jwt = true
 
+[functions.vendus-connect]
+verify_jwt = true
+
+[functions.vendus-sync]
+verify_jwt = true
+
+[functions.invoicexpress-connect]
+verify_jwt = true
+
+[functions.invoicexpress-sync]
+verify_jwt = true
+
+[functions.qonto-connect]
+verify_jwt = true
+
+[functions.qonto-sync]
+verify_jwt = true
+
+[functions.enablebanking-connect]
+verify_jwt = true
+
+[functions.enablebanking-sync]
+verify_jwt = true
+
 [functions.cloudbeds-connect]
 verify_jwt = true
 

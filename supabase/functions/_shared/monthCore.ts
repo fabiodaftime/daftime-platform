@@ -10,6 +10,7 @@ import type { CountryLex } from "./countryParams.ts";
 import { attachRefs } from "./provenance.ts";
 import type { Candidate, FileExtract } from "./reconcile.ts";
 import type { BankMove, ParsedExtract, StatementFacts } from "./parsers.ts";
+import { saftDays, SAFT_PARSER, type SaftMonth } from "./saftPt.ts";
 import { applyAdsSpend, applyCostParams, channelMargin, cohortMetrics, completeLogistics, estimatePaymentFees, finalize, guardComponents,
   netShippingBilled, returnsByProduct, stockByProduct, type AdsSpend, type CostParams, type EstablishmentParams, type Merged } from "./standardizeCore.ts";
 import { costKeysOf, reliabilityIndex, runControls, type Control, type Reliability } from "./controls.ts";
@@ -246,6 +247,11 @@ export function auditMonth(inp: AuditMonthInput): AuditedMonth {
       const moves: BankMove[] = fileMoves.length ? fileMoves
         : inp.registryTxs.filter((t) => t.tx_date.slice(0, 7) === ymA).map((t): BankMove => [t.tx_date, t.amount, `${t.label ?? ""} ${t.counterparty ?? ""}`.trim(), t.account ?? ""]);
       const pieces = llmExtracts.filter((e) => e.facts).map((e) => ({ file: e.file, facts: convertFacts(e.facts!, (x) => convert(x, e.currency, factor)) }));
+      // SAF-T (Portugal) : ses ventes par jour servent aux tests des ventes comme celles d'un rapport de caisse en tableau.
+      for (const e of merged.kept) if (e.parser === SAFT_PARSER && typeof e.revenueCandidate === "number") {
+        const s = e.aux?.saft as SaftMonth;
+        pieces.push({ file: e.file ?? "SAF-T", facts: convertFacts({ days: saftDays(s) }, (x) => convert(x, s.header.currency, factor)) });
+      }
       const prevV = inp.prev ? flatValues(inp.prev as never) : null, carry = (inp.prev as { audit_carry?: AuditCarry } | null)?.audit_carry ?? null;
       return { v: cur, prev: prevV, period, pieces, moves, hasBank: moves.length > 0, carry, money, t: thresholdsOf(cur.ca, inp.pct), country: inp.country };
     });

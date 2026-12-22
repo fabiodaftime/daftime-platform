@@ -24,7 +24,7 @@ import { ensureTrialForSubmission } from "../_shared/trial.ts";
 const BUCKET = "prospect-uploads";
 const MAX_FILES = 10;
 const MAX_FILE_BYTES = 25 * 1024 * 1024;
-const EXTENSIONS = new Set(["pdf", "xls", "xlsx", "xlsm", "csv", "txt", "doc", "docx", "jpg", "jpeg", "png", "heic", "webp"]);
+const EXTENSIONS = new Set(["pdf", "xls", "xlsx", "xlsm", "csv", "txt", "xml", "doc", "docx", "jpg", "jpeg", "png", "heic", "webp"]);
 const MAX_PER_IP_PER_HOUR = 5;
 const MAX_PER_DAY = 200;
 

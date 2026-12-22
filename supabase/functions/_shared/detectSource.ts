@@ -5,6 +5,7 @@
 // ce qui manque avant même de standardiser.
 
 import { filenameRange, isoOf, parseCsv, parseFile } from "./parsers.ts";
+import { saftHeader, SAFT_PARSER } from "./saftPt.ts";
 import { guessKind, isDocKind, KIND_FAMILY, KIND_LABELS, lineSources, type DocKind } from "./docKinds.ts";
 
 export type SourceFamily = "sales" | "cogs" | "orders" | "logistics" | "bank" | "payments" | "ads" | "inventory" | "traffic" | "other";
@@ -92,11 +93,23 @@ function shopifyFamily(report: string): SourceFamily {
 }
 
 export function detectSource(name: string, text: string, activity = "ecommerce"): DetectedSource {
+  const saft = detectSaft(text, activity);
+  if (saft) return saft;
   const d = detectBase(name, text, activity);
   // Secteurs dotés d'une table « poste → sources » (restauration) : la nature du document est devinée dès le dépôt.
   if (!lineSources(activity)) return d;
   const g = d.parser && /bank|ebury/.test(d.parser) ? { kind: "bank" as DocKind, by: "contenu" as const } : guessKind(name, text);
   return g ? withKind(d, g.kind, g.by) : d;
+}
+
+// SAF-T (PT) : l'en-tête dit tout (logiciel, période couverte, ventes ou comptabilité), sans lire les ventes.
+function detectSaft(text: string, activity: string): DetectedSource | null {
+  const h = saftHeader(text);
+  if (!h) return null;
+  const sales = !["C", "R", "T", "S"].includes(h.basis) || /<(?:[\w-]+:)?SalesInvoices>/.test(text);
+  const d: DetectedSource = { recognized: true, parser: SAFT_PARSER, role: "revenue", family: sales ? "sales" : "other",
+    label: `SAF-T (PT) · ${sales ? "ventes" : "sans ventes"}${h.software ? ` · ${h.software}` : ""}`, ...(h.from && h.to ? { from: h.from, to: h.to } : {}) };
+  return lineSources(activity) ? withKind(d, sales ? "pos" : "accounting", "contenu") : d;
 }
 
 function detectBase(name: string, text: string, activity: string): DetectedSource {

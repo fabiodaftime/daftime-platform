@@ -8,6 +8,7 @@ import * as XLSX from "https://esm.sh/xlsx@0.18.5";
 import { encodeBase64 } from "https://deno.land/std@0.224.0/encoding/base64.ts";
 import { derivedCsvPath, isExcelName, workbookToText } from "./xlsxText.ts";
 import { OUTSIDE_CLIENT_REASON, pathBelongsToClient } from "./storagePath.ts";
+import { decodeXml } from "./saftPt.ts";
 
 export type FileItem =
   | { kind: "text"; name: string; content: string }
@@ -71,6 +72,13 @@ export async function readOneFile(admin: SupabaseClient, f: FileRow, opts: { all
       const content = (await blob.text()).slice(0, PARSE_CAP);
       return { item: { kind: "text", name, content }, cpuMs: performance.now() - t0 };
     }
+    // XML (SAF-T portugais surtout) : lu en entier, jamais coupé à PARSE_CAP — un fichier de ventes tronqué donnerait un
+    // CA faux. Son encodage est celui qu'il déclare (souvent Windows-1252).
+    if (lower.endsWith(".xml")) {
+      if (size > TEXT_MAX) return { item: { kind: "skipped", name, reason: `fichier trop volumineux (${mb(size)} Mo) : exporte un mois par fichier` }, cpuMs: 0 };
+      const content = decodeXml(new Uint8Array(await blob.arrayBuffer()));
+      return { item: { kind: "text", name, content }, cpuMs: performance.now() - t0 };
+    }
     if (lower.endsWith(".pdf")) {
       if (size > PDF_MAX) return { item: { kind: "skipped", name, reason: `PDF trop volumineux (${mb(size)} Mo > 15 Mo)` }, cpuMs: 0 };
       const b64 = encodeBase64(new Uint8Array(await blob.arrayBuffer()));
@@ -81,7 +89,7 @@ export async function readOneFile(admin: SupabaseClient, f: FileRow, opts: { all
       const b64 = encodeBase64(new Uint8Array(await blob.arrayBuffer()));
       return { item: { kind: "image", name, base64: b64, mediaType: IMG_TYPES[ext] }, cpuMs: performance.now() - t0 };
     }
-    return { item: { kind: "skipped", name, reason: "format non pris en charge (PDF, Excel, CSV, image ou texte)" }, cpuMs: 0 };
+    return { item: { kind: "skipped", name, reason: "format non pris en charge (PDF, Excel, CSV, XML, image ou texte)" }, cpuMs: 0 };
   } catch (e) {
     return { item: { kind: "skipped", name, reason: `erreur de lecture: ${e instanceof Error ? e.message : String(e)}` }, cpuMs: 0 };
   }

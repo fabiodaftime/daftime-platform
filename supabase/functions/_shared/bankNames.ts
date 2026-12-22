@@ -1,5 +1,5 @@
-// Noms des banques de Hong Kong et des Émirats tels qu'ils apparaissent dans un libellé de compte (Xero, QuickBooks,
-// Zoho Books, Pennylane, ou une banque reliée en direct par Finverse / Lean) — module PUR.
+// Noms des banques de Hong Kong, des Émirats et du Portugal tels qu'ils apparaissent dans un libellé de compte (Xero, QuickBooks,
+// Zoho Books, Pennylane, ou une banque reliée en direct par Finverse / Lean / Enable Banking / Qonto) — module PUR.
 // Sert à écarter, quand une banque est reliée EN DIRECT, les MÊMES comptes lus dans un logiciel comptable : jamais les
 // autres banques (voir preferDirectBank dans registry.ts).
 
@@ -19,7 +19,13 @@ const UAE_BANKS: RegExp[] = [
   /united\s*arab\s*bank|\buab\b/i, /(?<!united\s)\barab\s*bank\b/i, /al\s*hilal/i, /\bliv\b/i, /\bzand\b/i, /\bruya\b/i, /invest\s*bank/i,
   /umm\s*al\s*qaiwain|\bnbq\b/i, /\bmbank\b/i,
 ];
-const KNOWN_BANKS = [...HK_BANKS, ...UAE_BANKS];
+// Portugal (Enable Banking, Qonto). « Caixa » seul n'est pas une banque : c'est la caisse (espèces) dans une comptabilité portugaise.
+const PT_BANKS: RegExp[] = [
+  /caixa\s*geral|\bcgd\b/i, /millennium|\bbcp\b/i, /santander/i, /novo\s*banco/i, /\bbpi\b/i, /cr[eé]dito\s*agr[ií]cola|\bccam\b/i, /montepio/i,
+  /bankinter/i, /activo\s*bank/i, /\babanca\b/i, /\bbbva\b/i, /banco\s*(de\s*investimento\s*global|big\b)/i, /banco\s*portugu[eê]s\s*de\s*gest[aã]o|\bbpg\b/i,
+  /banco\s*atl[aâ]ntico|atl[aâ]ntico\s*europa/i, /\bbni\b/i, /euro\s*bic/i, /unicre/i, /openbank/i, /revolut/i, /\bn26\b/i, /\bwise\b/i, /\bbunq\b/i, /\bviva(\.com|\s*wallet)?\b/i, /sum\s*up/i, /qonto/i,
+];
+const KNOWN_BANKS = [...HK_BANKS, ...UAE_BANKS, ...PT_BANKS];
 
 // Motif du nom de banque d'un libellé (« HSBC HKD ···1234 » → /hsbc/, « Emirates NBD AED ···3456 » → /emirates nbd/),
 // à défaut le premier mot distinctif ; null si le libellé n'en a pas (« Banque HKD ···1234 »).

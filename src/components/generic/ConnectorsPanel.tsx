@@ -3,8 +3,9 @@
 // « Guide » de chaque carte ouvre la marche à suivre (ConnectorGuide), côté cabinet et côté client.
 // Par Nango (le jeton OAuth ne transite jamais par nous ; le webhook nango-webhook enregistre la connexion à la fin du
 // parcours) ou en DIRECT pour les sources absentes de Nango (Foodics : jeton dans Supabase Vault, parcours sur les pages
-// /connect/foodics ; Airwallex : clé API en lecture seule ou compte relié en OAuth ; Loyverse : jeton collé par le
-// restaurant). Banques des Émirats (Lean) et de Hong Kong (Finverse) : cartes à part, plusieurs banques par dossier.
+// /connect/foodics ; Airwallex : clé API en lecture seule ou compte relié en OAuth ; Loyverse, Vendus,
+// InvoiceXpress et Qonto : clé collée par le client, voir KeyForm). Banques des Émirats (Lean), de Hong Kong (Finverse) et
+// du Portugal (Enable Banking) : cartes à part, plusieurs banques par dossier.
 import { useCallback, useEffect, useState } from 'react';
 import Nango from '@nangohq/frontend';
 import { supabase } from '@/integrations/supabase/client';
@@ -14,9 +15,10 @@ import { Loader2 } from 'lucide-react';
 import { startFoodicsConnect } from '@/lib/foodicsConnect';
 import { startAirwallexConnect } from '@/lib/airwallexConnect';
 import { startCloudbedsConnect } from '@/lib/cloudbedsConnect';
-import { LOYVERSE_TOKEN_PAGE } from '@/lib/loyverse';
 import { LeanBankCard, type LeanConn } from '@/components/generic/LeanBankCard';
 import { FinverseBankCard } from '@/components/generic/FinverseBankCard';
+import { EnableBankingCard, type EnableBankingConn } from '@/components/generic/EnableBankingCard';
+import { KEY_FORMS, KeyForm } from '@/components/generic/KeyForm';
 import { ConnectorGuide } from '@/components/generic/ConnectorGuide';
 import { CONNECTORS, KIND_LABELS, KIND_ORDER, connectorTitle, type ConnectorDoc } from '@/lib/connectorCatalog';
 import { askConfirm } from '@/components/common/ConfirmDialog';
@@ -26,8 +28,8 @@ type Conn = LeanConn & { updated_at?: string | null };
 // son comportement. sync : fonction appelée par « Synchroniser » (défaut `${key}-sync`) ; body : champs ajoutés à l'appel ;
 // direct : branchement hors Nango (page de l'éditeur, puis retour sur /connect/<key>/callback).
 // grant : la source donne accès depuis SON portail (Eats365) ; l'équipe rattache ensuite le restaurant au dossier.
-// token : le restaurant crée un jeton dans son logiciel et le colle ici (Loyverse) ; il est gardé chiffré côté serveur.
-// bank : banque en direct (Airwallex) ; removable : bouton « Délier » (mouvements, ventes et soldes lus retirés du dossier).
+// token : le client crée une clé dans son logiciel et la colle ici (KeyForm) ; elle est gardée chiffrée côté serveur.
+// bank : banque en direct (Airwallex, Qonto) ; removable : bouton « Délier » (mouvements, ventes et soldes lus retirés du dossier).
 type Behaviour = { sync?: string; body?: Record<string, unknown>; direct?: boolean; grant?: boolean; token?: boolean; bank?: boolean; removable?: boolean };
 type Provider = Behaviour & { key: string; short: string; doc: ConnectorDoc };
 const BANK_VIA_ACCOUNTING = { sync: 'accounting-bank-sync' };
@@ -42,6 +44,10 @@ const BEHAVIOUR: Record<string, Behaviour> = {
   eats365: { direct: true, grant: true },
   loyverse: { direct: true, token: true },
   cloudbeds: { direct: true, removable: true },
+  vendus: { direct: true, token: true },
+  invoicexpress: { direct: true, token: true },
+  qonto: { direct: true, bank: true, removable: true, token: true },
+  enablebanking: { direct: true },
 };
 const PROVIDERS: Provider[] = CONNECTORS.map((c) => ({ key: c.key, short: c.short, doc: c, ...(BEHAVIOUR[c.key] ?? {}) }));
 type Pending = { id: string; provider: string; shop: string | null; nango_connection_id: string; created_at: string };
@@ -53,7 +59,7 @@ const STATUS: Record<string, { label: string; cls: string }> = {
 };
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }) : '—');
 
-// Contrôle de lecture des tickets d'une caisse lue ticket par ticket (Eats365, Loyverse), gardé mois par mois sur la
+// Contrôle de lecture des tickets d'une caisse lue ticket par ticket (Eats365, Loyverse, Vendus, InvoiceXpress), gardé mois par mois sur la
 // connexion (meta.read_checks) à chaque synchro. Cohérence d'une pièce : le total de chaque ticket doit se recouper avec
 // CA net + taxes (+ arrondi, + pourboires). Équipe seulement.
 type MonthCheck = { lus: number; ecarts: number; sans_lignes: number; exemples: string[] };
@@ -100,14 +106,16 @@ function PosSites({ provider, meta, clientMode, busy, onSave }: { provider: stri
   );
 }
 
-function TicketChecks({ provider, checks }: { provider: string; checks: Record<string, MonthCheck> | undefined }) {
+const CHECKED = new Set(['eats365', 'loyverse', 'vendus', 'invoicexpress']);
+// Ce que le contrôle recoupe, selon la caisse.
+const CHECK_NATURE: Record<string, string> = { loyverse: ', et le CA net tiré des lignes = celui tiré des totaux', eats365: ' (+ arrondi, + pourboires)' };
+function TicketChecks({ provider, tool, checks }: { provider: string; tool: string; checks: Record<string, MonthCheck> | undefined }) {
   const months = Object.entries(checks ?? {}).filter(([, c]) => c && c.lus > 0).sort(([a], [b]) => a.localeCompare(b));
   if (!months.length) return null;
-  const tool = provider === 'loyverse' ? 'Loyverse' : 'Eats365';
   const total = months.reduce((n, [, c]) => n + c.lus, 0);
   const gaps = months.filter(([, c]) => c.ecarts > 0);
   const bare = months.reduce((n, [, c]) => n + (c.sans_lignes ?? 0), 0);
-  const nature = `Contrôle de cohérence de chaque ticket (pièce ${tool}) : son total = CA net + taxes${provider === 'loyverse' ? ', et le CA net tiré des lignes = celui tiré des totaux' : ' (+ arrondi, + pourboires)'}.`;
+  const nature = `Contrôle de cohérence de chaque ticket (pièce ${tool}) : son total = CA net + taxes${CHECK_NATURE[provider] ?? ', et la somme des lignes = le CA net'}.`;
   if (!gaps.length) return (
     <details className="text-xs text-muted-foreground">
       <summary className="cursor-pointer">Tickets contrôlés : {total.toLocaleString('fr-FR')} sur {months.length} mois, tous cohérents{bare ? ` (${bare} sans détail de lignes, non vérifiables)` : ''}</summary>
@@ -141,15 +149,12 @@ export function ConnectorsPanel({ clientId, clientMode = false }: { clientId: st
   // Eats365 : code à saisir par le restaurant dans son portail (« Production Token » de l'appli Daftime).
   const [grantInfo, setGrantInfo] = useState<{ configured: boolean; production_token: string | null } | null>(null);
 
-  // Loyverse : formulaire où le restaurant colle son jeton d'accès.
+  // Connexion dont le formulaire de clé est ouvert (KeyForm).
   const [tokenFor, setTokenFor] = useState<string | null>(null);
-  const [tokenValue, setTokenValue] = useState('');
-  // Airwallex : identifiant de la clé API (Client ID), la clé elle-même est dans tokenValue.
-  const [keyId, setKeyId] = useState('');
   const [pending, setPending] = useState<Pending[]>([]);
   const load = useCallback(async () => {
     const [{ data }, { data: pend }] = await Promise.all([
-      supabase.from('src_connections' as never).select('provider, status, external_account_id, meta, last_synced_at, created_at, updated_at, last_error').eq('client_id', clientId),
+      supabase.from('src_connections' as never).select('id, provider, status, external_account_id, meta, last_synced_at, created_at, updated_at, last_error').eq('client_id', clientId),
       clientMode ? Promise.resolve({ data: [] }) // boutiques à rattacher : écran de l'équipe seulement
         : supabase.from('src_pending_connections' as never).select('id, provider, shop, nango_connection_id, created_at').order('created_at', { ascending: false }),
     ]);
@@ -200,8 +205,8 @@ export function ConnectorsPanel({ clientId, clientMode = false }: { clientId: st
       finally { setBusy(null); }
       return;
     }
-    // Jeton collé par le restaurant (Loyverse) : on affiche le formulaire.
-    if (PROVIDERS.find((x) => x.key === provider)?.token) { setTokenFor(provider); setTokenValue(''); setKeyId(''); setBusy(null); return; }
+    // Clé collée par le client (Loyverse, Vendus, Qonto…) : on affiche le formulaire.
+    if (PROVIDERS.find((x) => x.key === provider)?.token) { setTokenFor(provider); setBusy(null); return; }
     // Hors Nango : on part chez l'éditeur ; le retour se fait sur /connect/<provider>/callback puis ici.
     if (PROVIDERS.find((x) => x.key === provider)?.direct) { await startDirect(provider); return; }
     try {
@@ -240,16 +245,14 @@ export function ConnectorsPanel({ clientId, clientMode = false }: { clientId: st
     await load();
   };
 
-  // Loyverse : jeton vérifié chez Loyverse et rangé côté serveur, puis première lecture des reçus.
-  // Airwallex : identifiant + clé API vérifiés chez Airwallex (lecture des soldes), puis première lecture du compte.
-  const saveToken = async (p: Provider) => {
+  // Clé vérifiée chez l'éditeur et rangée côté serveur, puis première lecture (ventes ou mouvements).
+  const saveToken = async (p: Provider, body: Record<string, string>) => {
     setBusy(`token:${p.key}`); setMsg(null);
     try {
-      const body = p.key === 'airwallex' ? { aw_client_id: keyId.trim(), api_key: tokenValue.trim() } : { token: tokenValue };
       const r = await invokeFn<{ ok?: boolean; merchant?: string; account?: string; stores?: string[]; error?: string }>(`${p.key}-connect`, { action: 'save', client_id: clientId, ...body });
-      if (!r?.ok) throw new Error(r?.error ?? (p.key === 'airwallex' ? 'Clé refusée.' : 'Jeton refusé.'));
-      setTokenFor(null); setTokenValue(''); setKeyId('');
-      setMsg({ kind: 'ok', text: `${r.merchant ?? r.account ?? p.short} relié${r.stores?.length ? ` (${r.stores.join(', ')})` : ''}. ${p.bank ? 'Lecture des mouvements…' : 'Lecture des reçus…'}` });
+      if (!r?.ok) throw new Error(r?.error ?? (KEY_FORMS[p.key]?.word === 'jeton' ? 'Jeton refusé.' : 'Clé refusée.'));
+      setTokenFor(null);
+      setMsg({ kind: 'ok', text: `${r.merchant ?? r.account ?? p.short} relié${r.stores?.length ? ` (${r.stores.join(', ')})` : ''}. ${p.bank ? 'Lecture des mouvements…' : 'Lecture des ventes…'}` });
       await load();
       await sync(p);
     } catch (e) { setMsg({ kind: 'err', text: e instanceof Error ? e.message : String(e) }); setBusy(null); }
@@ -332,6 +335,7 @@ export function ConnectorsPanel({ clientId, clientMode = false }: { clientId: st
           const guide = <ConnectorGuide provider={p.key} clientMode={clientMode} />;
           if (p.key === 'lean') return <LeanBankCard key={p.key} clientId={clientId} clientMode={clientMode} conns={conns.filter((x) => x.provider === 'lean')} title={title} hint={hint} guide={guide} onChanged={load} />;
           if (p.key === 'finverse') return <FinverseBankCard key={p.key} clientId={clientId} clientMode={clientMode} conns={conns.filter((x) => x.provider === 'finverse')} title={title} hint={hint} guide={guide} onChanged={load} />;
+          if (p.key === 'enablebanking') return <EnableBankingCard key={p.key} clientId={clientId} clientMode={clientMode} conns={conns.filter((x) => x.provider === 'enablebanking') as EnableBankingConn[]} title={title} hint={hint} guide={guide} onChanged={load} />;
           const c = conns.find((x) => x.provider === p.key);
           const st = c ? (STATUS[c.status] ?? STATUS.pending) : null;
           return (
@@ -347,7 +351,7 @@ export function ConnectorsPanel({ clientId, clientMode = false }: { clientId: st
               {c && <span className="text-xs text-muted-foreground">{clientMode ? 'reliée' : 'depuis'} le {when(c.created_at)} · {clientMode ? 'dernière lecture' : 'dernière synchro'} {when(c.last_synced_at)}</span>}
               {c?.last_error && <span className="text-xs text-destructive break-words">{clientMode ? 'Un souci de lecture : ton conseiller est prévenu.' : c.last_error}</span>}
               {c && (p.key === 'loyverse' || p.key === 'foodics') && <PosSites provider={p.key} meta={c.meta as Record<string, unknown> | null} clientMode={clientMode} busy={!!busy} onSave={(sites) => void saveSites(p, sites)} />}
-              {c && !clientMode && (p.key === 'eats365' || p.key === 'loyverse') && <TicketChecks provider={p.key} checks={(c.meta as { read_checks?: Record<string, MonthCheck> } | null)?.read_checks} />}
+              {c && !clientMode && CHECKED.has(p.key) && <TicketChecks provider={p.key} tool={p.short} checks={(c.meta as { read_checks?: Record<string, MonthCheck> } | null)?.read_checks} />}
               {clientMode && p.grant && grantInfo && !c && (
                 <div className="rounded-md border bg-muted/40 p-2 text-xs space-y-1">
                   {grantInfo.production_token ? <>
@@ -357,40 +361,8 @@ export function ConnectorsPanel({ clientId, clientMode = false }: { clientId: st
                   </> : <p>Ton conseiller t'envoie le code à saisir dans ton portail Eats365.</p>}
                 </div>
               )}
-              {tokenFor === p.key && p.key === 'airwallex' && (
-                <form className="rounded-md border bg-muted/40 p-2 text-xs space-y-1.5" onSubmit={(e) => { e.preventDefault(); void saveToken(p); }}>
-                  <p>1. {clientMode ? 'Dans ton' : 'Dans le'} compte Airwallex : <b>Settings → Developer → API keys</b>, crée une clé <b>restreinte (scoped)</b> nommée « Daftime ».</p>
-                  <p>2. Coche seulement <b>Read</b> sur <b>Balances</b>, rien en Write. Jamais une clé « admin » : elle permettrait de payer et de virer.</p>
-                  <p>3. Colle ici l'identifiant (Client ID) et la clé :</p>
-                  <input value={keyId} onChange={(e) => setKeyId(e.target.value)} autoComplete="off" spellCheck={false} placeholder="Client ID"
-                    className="w-full h-7 rounded border bg-background px-2 font-mono text-xs" />
-                  <input value={tokenValue} onChange={(e) => setTokenValue(e.target.value)} type="password" autoComplete="new-password" spellCheck={false} placeholder="Clé API"
-                    className="w-full h-7 rounded border bg-background px-2 font-mono text-xs" />
-                  <div className="flex items-center gap-2">
-                    <Button type="submit" size="sm" className="h-7" disabled={!!busy || !keyId.trim() || tokenValue.trim().length < 20}>
-                      {busy === `token:${p.key}` ? <><Loader2 className="w-3.5 h-3.5 mr-1 animate-spin" />Vérification…</> : 'Relier'}
-                    </Button>
-                    <button type="button" className="text-xs text-muted-foreground underline" onClick={() => setTokenFor(null)}>Annuler</button>
-                    <button type="button" className="ml-auto text-xs text-muted-foreground underline disabled:opacity-50" disabled={!!busy} onClick={() => { setTokenFor(null); void startDirect(p.key); }}>Autoriser chez Airwallex (partenaire)</button>
-                  </div>
-                  <p className="text-xs text-muted-foreground">La clé est vérifiée auprès d'Airwallex puis gardée chiffrée : elle ne sert qu'à lire les mouvements et les soldes. {clientMode ? 'Tu peux' : 'Le client peut'} la supprimer à tout moment dans Airwallex pour couper l'accès.</p>
-                </form>
-              )}
-              {tokenFor === p.key && p.key !== 'airwallex' && (
-                <form className="rounded-md border bg-muted/40 p-2 text-xs space-y-1.5" onSubmit={(e) => { e.preventDefault(); void saveToken(p); }}>
-                  <p>1. {clientMode ? 'Dans ton' : 'Dans le'} back-office Loyverse : <a href={LOYVERSE_TOKEN_PAGE} target="_blank" rel="noreferrer" className="underline">Paramètres → Intégrations → Jetons d'accès</a>, bouton <b>+ Ajouter un jeton</b>, nom « Daftime », sans date d'expiration.</p>
-                  <p>2. Copie le jeton et colle-le ici :</p>
-                  <input value={tokenValue} onChange={(e) => setTokenValue(e.target.value)} autoComplete="off" spellCheck={false} placeholder="Jeton d'accès Loyverse"
-                    className="w-full h-7 rounded border bg-background px-2 font-mono text-xs" />
-                  <div className="flex items-center gap-2">
-                    <Button type="submit" size="sm" className="h-7" disabled={!!busy || tokenValue.trim().length < 20}>
-                      {busy === `token:${p.key}` ? <><Loader2 className="w-3.5 h-3.5 mr-1 animate-spin" />Vérification…</> : 'Relier'}
-                    </Button>
-                    <button type="button" className="text-xs text-muted-foreground underline" onClick={() => setTokenFor(null)}>Annuler</button>
-                  </div>
-                  <p className="text-xs text-muted-foreground">Le jeton est vérifié auprès de Loyverse puis gardé chiffré : il ne sert qu'à lire les reçus. {clientMode ? 'Tu peux' : 'Le restaurant peut'} le supprimer à tout moment dans Loyverse pour couper l'accès.</p>
-                </form>
-              )}
+              {tokenFor === p.key && <KeyForm provider={p.key} clientMode={clientMode} busy={!!busy} saving={busy === `token:${p.key}`} onSave={(b) => void saveToken(p, b)}
+                onCancel={() => setTokenFor(null)} onOther={() => { setTokenFor(null); void startDirect(p.key); }} />}
               {choose?.provider === p.key && (
                 <div className="rounded-md border border-warn/30 bg-warn/[0.04] p-2 flex flex-col gap-1.5">
                   <span className="text-xs">{p.grant ? 'Restaurants qui ont donné accès à Daftime. Lequel est celui de ce dossier ?' : clientMode ? 'Ton compte donne accès à plusieurs entreprises. Laquelle est la tienne ?' : 'Ce compte donne accès à plusieurs organisations. Laquelle est celle de ce dossier ?'}</span>
@@ -410,7 +382,7 @@ export function ConnectorsPanel({ clientId, clientMode = false }: { clientId: st
                   <Button size="sm" variant="outline" className="h-7" disabled={!!busy} onClick={showGrant}>Comment donner l'accès</Button>
                 )) : tokenFor === p.key ? null : (
                   <Button size="sm" variant="outline" className="h-7" disabled={!!busy} onClick={() => connect(p.key)}>
-                    {busy === p.key ? <><Loader2 className="w-3.5 h-3.5 mr-1 animate-spin" />Connexion…</> : c ? (p.grant ? 'Changer de restaurant' : p.key === 'airwallex' ? 'Changer de clé' : p.token ? 'Changer de jeton' : 'Reconnecter') : 'Connecter'}
+                    {busy === p.key ? <><Loader2 className="w-3.5 h-3.5 mr-1 animate-spin" />Connexion…</> : c ? (p.grant ? 'Changer de restaurant' : p.token ? `Changer de ${KEY_FORMS[p.key]?.word ?? 'clé'}` : 'Reconnecter') : 'Connecter'}
                   </Button>
                 )}
                 {(p.token || p.removable) && c && (

@@ -41,6 +41,7 @@ const Desinscription = lazy(() => import("./pages/Desinscription")); // désinsc
 const ShopifyInstall = lazy(() => import("./pages/ShopifyInstall"));
 const ConnectFoodics = lazy(() => import("./pages/ConnectFoodics")); // caisse Foodics en direct (phase 62)
 const ConnectAirwallex = lazy(() => import("./pages/ConnectAirwallex")); // retour d'Airwallex, compte relié en OAuth partenaire
+const ConnectEnableBanking = lazy(() => import("./pages/ConnectEnableBanking")); // retour d'Enable Banking, banque portugaise reliée
 const ConnectFinverse = lazy(() => import("./pages/ConnectFinverse")); // retour de Finverse, banque de Hong Kong reliée
 const ConnectCloudbeds = lazy(() => import("./pages/ConnectCloudbeds")); // retour de Cloudbeds, hôtel relié (logiciel hôtelier)
 const ConnectLean = lazy(() => import("./pages/ConnectLean")); // retour de la banque, connexion Lean en open finance (phase 64)
@@ -116,6 +117,7 @@ const App = () => {
             <Route path="/connect/foodics" element={<ProtectedRoute><ConnectFoodics /></ProtectedRoute>} />
             <Route path="/connect/foodics/callback" element={<ProtectedRoute><ConnectFoodics callback /></ProtectedRoute>} />
             <Route path="/connect/airwallex/callback" element={<ProtectedRoute><ConnectAirwallex /></ProtectedRoute>} />
+            <Route path="/connect/enablebanking/callback" element={<ProtectedRoute><ConnectEnableBanking /></ProtectedRoute>} />
             <Route path="/connect/finverse/callback" element={<ProtectedRoute><ConnectFinverse /></ProtectedRoute>} />
             <Route path="/connect/cloudbeds/callback" element={<ProtectedRoute><ConnectCloudbeds /></ProtectedRoute>} />
             <Route path="/connect/lean/callback" element={<ProtectedRoute><ConnectLean /></ProtectedRoute>} />

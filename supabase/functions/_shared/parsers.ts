@@ -6,6 +6,7 @@
 // Convention de retour : valeurs ADDITIVES par poste (l'orchestrateur somme entre fichiers),
 // les doubles comptages connus sont exclus ICI (Whop≈Stripe, payouts/Network International internes).
 
+import { isSaftPt, parseSaft } from "./saftPt.ts";
 import { convert } from "./fx.ts";
 import type { SourceType } from "./reconcile.ts";
 import { isOutOfTreasury, type TreasuryPerimeter } from "./flowRules.ts";
@@ -989,6 +990,8 @@ export function debitCreditStatement(text: string, ctx: ParseCtx): ParsedExtract
 // Renvoie un ParsedExtract si un parser déterministe reconnaît le fichier, sinon null (→ IA).
 export function parseFile(name: string, text: string, ctx: ParseCtx): ParsedExtract | null {
   if (!text || !text.trim()) return null;
+  // SAF-T (PT) : fichier de ventes XML des caisses et logiciels de facturation portugais (toutes activités).
+  if (isSaftPt(text)) return parseSaft(name, text, ctx);
   // Excel multi-feuilles (« # Feuille: X » en tête de chaque bloc) → on essaie chaque feuille.
   if (/^# Feuille: /m.test(text.slice(0, 300))) {
     for (const block of text.split(/^# Feuille: .*$/m)) { const p = parseFile(name, block.trim(), ctx); if (p) return p; }

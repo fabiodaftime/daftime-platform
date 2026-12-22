@@ -16,10 +16,11 @@ describe('catalogue des connexions', () => {
       expect(c.label.startsWith(FAMILY[c.kind]), c.key).toBe(true);
       expect(c.label).not.toMatch(/[()]/);
       expect(c.clientLabel).toMatch(/^(Ma|Mon) /);
-      expect(c.clientLabel).not.toMatch(/Lean|Finverse/);          // le client ne connaît pas le prestataire technique
+      expect(c.clientLabel).not.toMatch(/Lean|Finverse|Enable Banking/);          // le client ne connaît pas le prestataire technique
     }
     expect(connectorTitle(connectorDoc('lean')!, 'team')).toBe('Banque en direct · Émirats (Lean)');
     expect(connectorTitle(connectorDoc('finverse')!, 'team')).toBe('Banque en direct · Hong Kong (Finverse)');
+    expect(connectorTitle(connectorDoc('enablebanking')!, 'team')).toBe('Banque en direct · Portugal (Enable Banking)');
     expect(connectorTitle(connectorDoc('lean')!, 'client')).toBe('Ma banque · Émirats');
     expect(connectorTitle(connectorDoc('xero')!, 'team')).toBe('Comptabilité · Xero');
   });
