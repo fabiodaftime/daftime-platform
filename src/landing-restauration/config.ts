@@ -24,20 +24,21 @@ export const PAGE_PATH = EN ? '/restauration-en' : '/restauration';
 /**
  * Clé de la page : préfixe des sources Lead / Schedule / faq_open, `page` de l'envoi de documents et
  * `metadata[origin]` du rendez-vous. La version anglaise a SA clé : ses leads se distinguent dans le suivi
- * commercial (« Restauration (EN) »), et les mails automatiques rédigés en français pour l'origine
- * `restauration` ne lui sont pas adressés.
+ * commercial (« Restauration (EN) »), et Make lui envoie ses propres mails automatiques, en anglais
+ * (relances avant rendez-vous et confirmation d'envoi de documents, depuis le 19 déc. 2026).
  */
 export const PAGE_KEY = EN ? 'restauration-en' : 'restauration';
 
 // ───────────────────────────────────────────────────────────────── Cal.com ──
 /**
- * Même event que les landings dashboard : « Rendez-vous découverte Daftime
- * Advisory (30 min) ». Rien à créer côté cal.com.
- * La version anglaise prend le même event (son intitulé et sa description s'affichent donc en français dans
- * le calendrier) : le jour où un event en anglais existe, le brancher ici pour `EN`.
+ * Page française : même event que les landings dashboard, « Rendez-vous découverte Daftime Advisory (30 min) ».
+ * Page anglaise : sa copie en anglais, « Discovery call - Daftime Advisory (30min) ». L'event français force la
+ * langue de tout le calendrier (réglage « Interface language » de cal.com), d'où un event à part. Son intitulé
+ * doit garder « Daftime Advisory » : le scénario Make des réservations s'en sert pour envoyer le premier mail.
  */
 export type Cal = { url: string; fullUrl: string };
-export const CAL: Cal = { url: BOOKINGS.default.url, fullUrl: BOOKINGS.default.fullUrl };
+const BOOKING_EVENT = EN ? BOOKINGS.en : BOOKINGS.default;
+export const CAL: Cal = { url: BOOKING_EVENT.url, fullUrl: BOOKING_EVENT.fullUrl };
 
 /**
  * Ce que la page transmet à cal.com avec la réservation, pour le suivi commercial (onglet Commercial
