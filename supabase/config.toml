@@ -112,6 +112,9 @@ verify_jwt = true
 [functions.mail-sequences]
 verify_jwt = true
 
+[functions.ebook-sheet-sync]
+verify_jwt = true
+
 [functions.accounting-bank-sync]
 verify_jwt = true
 

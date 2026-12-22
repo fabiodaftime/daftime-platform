@@ -9,12 +9,12 @@
 // Sur téléphone, les colonnes défilent à l'horizontale et la liste devient une pile de cartes.
 import { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { CalendarClock, FileText, KanbanSquare, LayoutDashboard, List, Mail, Phone, Plus, Search, Trash2, TriangleAlert, Video, X } from 'lucide-react';
+import { CalendarClock, FileText, KanbanSquare, LayoutDashboard, List, Mail, Phone, Plus, RefreshCw, Search, Trash2, TriangleAlert, Video, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useGmailCompose } from '@/lib/gmail';
 import {
-  CLOSED, STAGES, SOURCE_LABEL, adLabel, hasUpcomingBooking, isOverdue, needsAttention, originLabel, relativeDay, sortLeads, stageLabel,
-  type Lead, type LeadEvent, type LeadPatch, type LeadStage, type NewLead,
+  CLOSED, EBOOK_SHEET_URL, STAGES, SOURCE_LABEL, adLabel, hasUpcomingBooking, isOverdue, needsAttention, originLabel, relativeDay, sheetSyncLabel, sortLeads, stageLabel,
+  type Lead, type LeadEvent, type LeadPatch, type LeadStage, type NewLead, type SheetSync,
 } from '@/lib/leads';
 import { rowAction } from '@/lib/a11y';
 
@@ -46,7 +46,7 @@ const leadTitle = (l: Lead) => l.company || l.name || l.email;
 
 export function LeadPipeline({
   leads, eventsByLead, advisors, loading, error, canDelete,
-  onOpen, onUpdate, onNote, onCreate, onDelete, onOpenDocuments, onPrepareTrial, onOpenClient,
+  onOpen, onUpdate, onNote, onCreate, onDelete, onOpenDocuments, onPrepareTrial, onOpenClient, sheetSync, onSyncSheet,
 }: {
   leads: Lead[];
   /** Historique chargé à l'ouverture d'un lead (absent = pas encore chargé). */
@@ -65,6 +65,9 @@ export function LeadPipeline({
   /** Dossier essai du prospect (dashboard test) : crée ou complète le dossier ; renvoie un message d'erreur, ou null. */
   onPrepareTrial?: (id: string) => Promise<string | null>;
   onOpenClient?: (clientId: string) => void;
+  /** Accord avec le Google Sheet des leads e-books (statut, prochaine étape, notes) : état du dernier passage. */
+  sheetSync?: SheetSync;
+  onSyncSheet?: () => void;
 }) {
   // Sans choix mémorisé : liste sur téléphone (le tableau en colonnes y défile mal), tableau ailleurs.
   const [view, setView] = useState<View>(() => {
@@ -206,6 +209,18 @@ export function LeadPipeline({
           <span className="eyebrow">Commercial</span>
           <h1 className="mt-1 text-2xl font-semibold tracking-tight">Suivi des leads</h1>
           <p className="text-sm text-muted-foreground">Rendez-vous pris, documents envoyés depuis une landing, et leads ajoutés à la main.</p>
+          {sheetSync && (
+            <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+              <a href={EBOOK_SHEET_URL} target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-foreground">Sheet des leads e-books</a>
+              <span className={sheetSync.state === 'error' ? 'text-warn' : ''} title={sheetSync.detail ?? undefined}>{sheetSyncLabel(sheetSync)}</span>
+              {onSyncSheet && (
+                <button type="button" onClick={onSyncSheet} disabled={sheetSync.state === 'running'}
+                  className="inline-flex items-center gap-1 rounded hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/25 disabled:opacity-60">
+                  <RefreshCw className={`h-3.5 w-3.5 ${sheetSync.state === 'running' ? 'animate-spin' : ''}`} /> Synchroniser
+                </button>
+              )}
+            </p>
+          )}
         </div>
         <div className="flex flex-wrap gap-2">
           {onOpenDocuments && <Button variant="outline" size="sm" className="h-9" onClick={onOpenDocuments}><FileText className="mr-1.5 h-4 w-4" /> Envois de documents</Button>}

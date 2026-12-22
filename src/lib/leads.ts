@@ -57,6 +57,23 @@ export const STAGES: { key: LeadStage; label: string; hint: string }[] = [
 export const CLOSED: LeadStage[] = ['gagne', 'perdu'];
 export const stageLabel = (s: string) => STAGES.find((x) => x.key === s)?.label ?? s;
 
+/** Google Sheet de l'équipe commerciale pour les leads e-books. Statut, prochaine étape et notes y sont tenus
+ *  d'accord avec les fiches, dans les deux sens (edge function ebook-sheet-sync, phase 76). */
+export const EBOOK_SHEET_URL = 'https://docs.google.com/spreadsheets/d/1vCYLBOf5yqLJtWiAUzUXSw2sxXjE6kvJPdw5p2yLDqA/edit';
+export type SheetSync = { state: 'idle' | 'running' | 'ok' | 'error'; at: string | null; detail?: string | null };
+
+/** « à jour à 14:32 », avec le jour si ce n'est pas aujourd'hui. */
+export function sheetSyncLabel(s: SheetSync, now = new Date()): string {
+  if (s.state === 'running') return 'synchronisation en cours…';
+  const when = (iso: string) => {
+    const d = new Date(iso);
+    const time = d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+    return d.toDateString() === now.toDateString() ? `à ${time}` : `le ${d.toLocaleDateString('fr-FR', { day: '2-digit', month: 'short' })} à ${time}`;
+  };
+  if (s.state === 'error') return s.at ? `synchronisation en échec, dernière réussie ${when(s.at)}` : 'synchronisation en échec';
+  return s.at ? `à jour ${when(s.at)}` : 'pas encore synchronisé';
+}
+
 export const SOURCE_LABEL: Record<LeadSource, string> = { rdv: 'Rendez-vous', documents: 'Documents', manuel: 'Ajout manuel', ebook: 'E-book' };
 
 /** Landing ou offre d'origine. Clé inconnue → affichée telle quelle. */

@@ -2,12 +2,15 @@
 // Les leads arrivent tout seuls : rendez-vous cal.com (edge function lead-intake, appelée par Make) et
 // envois de documents (trigger sur prospect_submissions). Ici on les lit, on les fait avancer d'étape,
 // on note ce qui est prévu. Chaque changement d'étape laisse une ligne dans l'historique.
-import { useCallback, useEffect, useState } from 'react';
+// Les leads e-books vivent aussi dans le Google Sheet de l'équipe commerciale : à l'ouverture de l'écran, on demande
+// un rapprochement (edge function ebook-sheet-sync, phase 76) pour reprendre ce qui a été saisi dans le Sheet. Ce
+// qui change ici part vers le Sheet tout seul, dans la minute (déclencheurs en base).
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { supabase } from '@/integrations/supabase/client';
 import { invokeFn } from '@/lib/genericApi';
 import { useAuth } from '@/hooks/useAuth';
-import { stageLabel, type Lead, type LeadEvent, type LeadPatch, type NewLead } from '@/lib/leads';
+import { stageLabel, type Lead, type LeadEvent, type LeadPatch, type NewLead, type SheetSync } from '@/lib/leads';
 import { LeadPipeline } from './LeadPipeline';
 
 // Tables hors des types générés : accès non typé, résultats recastés (convention du repo).
@@ -24,23 +27,49 @@ export function LeadPipelineContainer() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    (async () => {
-      const [{ data: ld, error: err }, { data: ad }] = await Promise.all([
-        leadsTable().select('*').order('last_event_at', { ascending: false }).limit(1000),
-        supabase.from('advisors' as any).select('id, name').order('name'),
-      ]);
-      setError(err ? `Lecture des leads impossible : ${err.message}` : null);
-      setLeads(((ld as any[]) ?? []) as Lead[]);
-      setAdvisors(((ad as any[]) ?? []) as { id: string; name: string }[]);
-      setLoading(false);
-    })();
+  const [sheetSync, setSheetSync] = useState<SheetSync>({ state: 'idle', at: null });
+  const loadedEvents = useRef<string[]>([]);
+
+  const loadLeads = useCallback(async () => {
+    const { data: ld, error: err } = await leadsTable().select('*').order('last_event_at', { ascending: false }).limit(1000);
+    setError(err ? `Lecture des leads impossible : ${err.message}` : null);
+    if (!err) setLeads(((ld as any[]) ?? []) as Lead[]);
   }, []);
 
   const loadEvents = useCallback(async (id: string) => {
     const { data } = await eventsTable().select('*').eq('lead_id', id).order('created_at', { ascending: false }).limit(100);
+    if (!loadedEvents.current.includes(id)) loadedEvents.current.push(id);
     setEventsByLead((cur) => ({ ...cur, [id]: ((data as any[]) ?? []) as LeadEvent[] }));
   }, []);
+
+  // Rapprochement avec le Sheet des leads e-books. Un échec ne gêne jamais l'écran : il s'affiche en une ligne.
+  const syncSheet = useCallback(async (reason: 'ecran' | 'bouton') => {
+    setSheetSync((s) => ({ ...s, state: 'running', detail: null }));
+    try {
+      const res = await invokeFn<{ changed?: number; last_ok_at?: string | null }>('ebook-sheet-sync', { reason }, 60_000);
+      if (res.changed) {
+        await loadLeads();
+        await Promise.all(loadedEvents.current.map(loadEvents));
+      }
+      setSheetSync((s) => ({ state: 'ok', at: res.last_ok_at ?? s.at }));
+    } catch (e) {
+      setSheetSync((s) => ({ state: 'error', at: s.at, detail: e instanceof Error ? e.message : String(e) }));
+    }
+  }, [loadLeads, loadEvents]);
+
+  useEffect(() => {
+    (async () => {
+      const [, { data: ad }, { data: st }] = await Promise.all([
+        loadLeads(),
+        supabase.from('advisors' as any).select('id, name').order('name'),
+        supabase.from('ebook_sheet_sync_state' as any).select('last_ok_at').maybeSingle(),
+      ]);
+      setAdvisors(((ad as any[]) ?? []) as { id: string; name: string }[]);
+      setSheetSync((s) => ({ ...s, at: (st as any)?.last_ok_at ?? s.at }));
+      setLoading(false);
+      void syncSheet('ecran');
+    })();
+  }, [loadLeads, syncSheet]);
 
   const addEvent = useCallback(async (id: string, kind: string, detail: string) => {
     const { data, error: err } = await eventsTable().insert({ lead_id: id, kind, detail, author_id: user?.id }).select('*').single();
@@ -119,6 +148,8 @@ export function LeadPipelineContainer() {
       onOpenDocuments={seesAllClients ? () => navigate('/admin/prospects') : undefined}
       onPrepareTrial={prepareTrial}
       onOpenClient={(clientId) => navigate(`/admin/clients/${clientId}`)}
+      sheetSync={sheetSync}
+      onSyncSheet={() => { void syncSheet('bouton'); }}
     />
   );
 }
