@@ -67,7 +67,7 @@ export default function Depot() {
     setError(null); setSent(null);
     const next = [...pending.filter((p) => p.state !== 'ok')];
     for (const f of Array.from(list)) {
-      if (!UPLOAD_EXTENSIONS.includes(extOf(f.name))) { setError(`« ${f.name} » : type de fichier non accepté (PDF, Excel, CSV, Word, images, ZIP).`); continue; }
+      if (!UPLOAD_EXTENSIONS.includes(extOf(f.name))) { setError(`« ${f.name} » : type de fichier non accepté (PDF, Excel, CSV, XML, Word, images, ZIP).`); continue; }
       if (f.size > UPLOAD_MAX_BYTES) { setError(`« ${f.name} » dépasse 50 Mo.`); continue; }
       if (next.length >= UPLOAD_MAX_FILES) { setError(`${UPLOAD_MAX_FILES} fichiers au plus par envoi : envoie le reste ensuite.`); break; }
       next.push({ file: f, item: '', progress: 0, state: 'attente' });
@@ -162,7 +162,7 @@ export default function Depot() {
                 className={`w-full rounded-xl border-2 border-dashed px-5 py-8 text-center transition ${drag ? 'border-primary bg-primary/5' : 'border-border hover:bg-muted/50'}`}>
                 <FileUp className="w-6 h-6 mx-auto text-primary" />
                 <div className="mt-2 font-medium text-sm">Glisse tes fichiers ici ou clique pour les choisir</div>
-                <div className="text-xs text-muted-foreground">PDF, Excel, CSV, Word, images ou ZIP · 50 Mo par fichier · {UPLOAD_MAX_FILES} par envoi</div>
+                <div className="text-xs text-muted-foreground">PDF, Excel, CSV, XML, Word, images ou ZIP · 50 Mo par fichier · {UPLOAD_MAX_FILES} par envoi</div>
               </button>
               <input ref={input} type="file" multiple className="hidden" onChange={(e) => { add(e.target.files); e.target.value = ''; }} />
 

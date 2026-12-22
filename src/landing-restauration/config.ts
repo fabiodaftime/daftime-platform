@@ -182,8 +182,8 @@ export const INTAKE_URL = 'https://emsixhbnlvnhpfleecln.supabase.co/functions/v1
 export const UPLOAD = {
   maxFiles: 10,
   maxFileMb: 25,
-  /** Extensions acceptées (minuscules, sans point). */
-  extensions: ['pdf', 'xls', 'xlsx', 'xlsm', 'csv', 'txt', 'doc', 'docx', 'jpg', 'jpeg', 'png', 'heic', 'webp'],
+  /** Extensions acceptées (minuscules, sans point). xml : le SAF-T, l'export de caisse portugais. */
+  extensions: ['pdf', 'xls', 'xlsx', 'xlsm', 'csv', 'txt', 'xml', 'doc', 'docx', 'jpg', 'jpeg', 'png', 'heic', 'webp'],
 } as const;
 
 /**

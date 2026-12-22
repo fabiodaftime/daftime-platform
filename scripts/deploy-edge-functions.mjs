@@ -54,6 +54,10 @@ const PLATFORM = {
   "airwallex-connect": true, "airwallex-sync": true, // compte Airwallex en direct (OAuth partenaire, lecture seule), jeton de renouvellement dans Vault, banque rangée dans src_bank_transactions (pas de migration)
   "finverse-connect": true, "finverse-sync": true, // banques de Hong Kong en direct par Finverse (open banking), jetons dans Vault, banque rangée dans src_bank_transactions (pas de migration)
   "finverse-callback": false, // retour du navigateur depuis Finverse Link (POST de formulaire, sans jeton) : renvoie seulement vers /connect/finverse/callback de la plateforme
+  "vendus-connect": true, "vendus-sync": true, // caisse Vendus (Portugal), clé API du client dans Vault, SAF-T de chaque mois rangé dans src_pos_sales : phase 79
+  "invoicexpress-connect": true, "invoicexpress-sync": true, // facturation InvoiceXpress (Portugal), même lecture SAF-T : phase 79
+  "qonto-connect": true, "qonto-sync": true, // compte Qonto en direct, clé du client dans Vault, banque rangée dans src_bank_transactions : phase 79
+  "enablebanking-connect": true, "enablebanking-sync": true, // banques du Portugal en direct par Enable Banking (open banking), accès dans Vault : phase 79
   "cloudbeds-connect": true, "cloudbeds-sync": true, // logiciel hôtelier Cloudbeds en direct (clé API livrée automatiquement, gardée dans Vault), journées rangées dans src_pms_days : phase 69
   "cloudbeds-callback": false, // retour du navigateur depuis Cloudbeds (code et state, sans session) : code échangé ici, puis renvoi vers /connect/cloudbeds/callback de la plateforme
   "foodics-connect": true, "foodics-sync": true, // caisse Foodics branchée en direct (hors Nango), jeton dans Supabase Vault : phase 62

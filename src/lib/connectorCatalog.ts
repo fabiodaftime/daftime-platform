@@ -2,7 +2,7 @@
 // famille, ce qu'elle apporte et son GUIDE (comment la brancher). Deux guides par connexion : celui du cabinet
 // (quand l'équipe branche ou accompagne) et celui du client (ce qu'il fait lui-même, dans ses mots).
 // Règle de nom : « Famille · Zone ou logiciel », le prestataire technique entre parenthèses côté cabinet seulement.
-// L'écran Connecteurs (ConnectorsPanel, LeanBankCard, FinverseBankCard) lit tout ici : pas de nom écrit ailleurs.
+// L'écran Connecteurs (ConnectorsPanel, LeanBankCard, FinverseBankCard, EnableBankingCard) lit tout ici : pas de nom écrit ailleurs.
 
 export type ConnectorKind = 'bank' | 'accounting' | 'pos' | 'pms' | 'shop';
 export type Audience = 'team' | 'client';
@@ -151,6 +151,82 @@ export const CONNECTORS: ConnectorDoc[] = [
         after: 'Tes mouvements et tes soldes sont lus tout de suite. Tu n\'as plus à envoyer tes relevés.',
         stop: '« Délier » sur la banque.',
         watch: ['Si ta banque ferme l\'accès, la carte affiche « à reconnecter » : clique sur « Reconnecter ma banque ».'],
+      },
+    },
+  },
+  {
+    key: 'enablebanking', kind: 'bank', label: 'Banque en direct · Portugal', via: 'Enable Banking', clientLabel: 'Ma banque · Portugal', short: 'la banque',
+    hint: 'banques du Portugal en open banking (Millennium BCP, Caixa Geral, Santander, novobanco, BPI, Crédito Agrícola, Revolut…) : relevé ligne par ligne et soldes, plusieurs banques par dossier',
+    clientHint: 'ta banque au Portugal (Millennium BCP, Caixa Geral, Santander, novobanco, BPI…), en direct : mouvements et soldes de tes comptes',
+    guide: {
+      team: {
+        who: 'C\'est le titulaire du compte qui donne son accord à sa banque. Le client le fait depuis son espace (onglet « Mes connexions »), ou tu lances la connexion ici pendant qu\'il est avec toi.',
+        need: ['Le client disponible, avec ses identifiants de banque en ligne et son moyen de validation (appli, SMS).', 'La liste de ses banques au Portugal : une connexion par banque.'],
+        steps: [
+          'Clique sur « Connecter » et choisis la banque du client dans la liste.',
+          'La page de la banque s\'ouvre : le client s\'y connecte et coche les comptes à partager. Ses identifiants ne passent pas par Daftime.',
+          'Au retour sur la plateforme, la banque apparaît dans la carte et ses mouvements sont lus.',
+          'Une autre banque ? « Ajouter une banque », même parcours.',
+        ],
+        after: 'Les banques sont relues chaque nuit. « Synchroniser » les relit tout de suite ; relance ensuite la lecture du mois dans Données.',
+        stop: '« Délier » sur la banque : l\'accord est supprimé, ses mouvements et soldes sont retirés du dossier.',
+        watch: [
+          'L\'accord dure 180 jours au plus (règle européenne). La carte prévient 14 jours avant la fin : le client clique sur « Renouveler l\'accord ».',
+          'Certaines banques ne donnent l\'historique complet que dans l\'heure qui suit l\'accord, puis 90 jours : la première lecture se fait au retour de la banque. Ce qui a été lu est gardé.',
+          'Montepio et EuroBic ne sont pas couverts (liste du 22 décembre 2026) : leurs relevés se déposent dans Données, comme avant.',
+          'Une banque refuse après plusieurs synchros le même jour : elle limite les lectures sans le client, réessaie le lendemain.',
+          NOT_CONFIGURED('Enable Banking'),
+        ],
+      },
+      client: {
+        who: 'Tu le fais toi-même : tu choisis ta banque et tu donnes ton accord sur sa page. Lecture seule : Daftime voit tes mouvements et tes soldes, et ne peut faire aucun paiement.',
+        need: ['Tes identifiants de banque en ligne et ton moyen de validation (appli, SMS).'],
+        steps: [
+          'Clique sur « Connecter ma banque » et choisis ta banque dans la liste.',
+          'Connecte-toi sur la page de ta banque et coche les comptes à partager : tes identifiants ne passent pas par Daftime.',
+          'Tu reviens ici tout seul : ta banque apparaît avec ses comptes.',
+          'Tu as une autre banque ? « Ajouter une banque », et tu recommences.',
+        ],
+        after: 'Tes mouvements et tes soldes sont lus tout de suite, puis chaque nuit. Tu n\'as plus à envoyer tes relevés.',
+        stop: '« Délier » sur la banque.',
+        watch: ['Ton accord dure 180 jours au plus, c\'est la règle en Europe. La carte te prévient avant la fin : clique sur « Renouveler l\'accord ».', 'Ta banque n\'est pas dans la liste ? Dépose ton relevé comme avant.'],
+      },
+    },
+  },
+  {
+    key: 'qonto', kind: 'bank', label: 'Banque en direct · Qonto', clientLabel: 'Mon compte Qonto', short: 'Qonto',
+    hint: 'compte professionnel Qonto en direct (Portugal, France, Espagne…) : mouvements et soldes, sans passer par le logiciel comptable',
+    clientHint: 'ton compte Qonto, en direct : mouvements et soldes',
+    guide: {
+      team: {
+        who: 'Le client copie l\'identifiant et la clé secrète de son compte Qonto et les colle dans son espace. Si tu as un accès à son compte Qonto, tu peux le faire ici.',
+        need: ['Un accès au compte Qonto du client, sur ordinateur, avec le droit de voir la clé API (titulaire ou administrateur).'],
+        steps: [
+          'Dans Qonto : Intégrations et partenariats → Clé API.',
+          'Si aucune clé secrète n\'existe, clique sur « Générer ».',
+          'Ici, clique sur « Connecter », colle l\'identifiant et la clé secrète, puis « Relier ».',
+          'La clé est vérifiée auprès de Qonto, puis les 13 derniers mois sont lus.',
+        ],
+        after: 'Le compte est relu chaque nuit. « Synchroniser » le relit tout de suite ; relance ensuite la lecture du mois dans Données.',
+        stop: '« Délier » : mouvements et soldes retirés du dossier. Le client peut aussi générer une nouvelle clé dans Qonto, l\'ancienne ne marche plus.',
+        watch: [
+          'La clé Qonto sert surtout à lire, mais Qonto ne permet pas de la limiter à la lecture : la plateforme ne l\'utilise que pour lire.',
+          'Une clé ne s\'envoie ni par mail ni par message : elle se colle seulement dans la carte, où elle est gardée chiffrée.',
+          'Une clé générée à nouveau coupe aussi les autres outils du client qui l\'utilisaient : vérifie avant de cliquer sur « Générer ».',
+          'Les comptes d\'autres banques affichés dans Qonto ne sont pas lus : relie-les à part.',
+        ],
+      },
+      client: {
+        who: 'Tu copies l\'identifiant et la clé secrète de ton compte Qonto et tu les colles ici. Daftime ne s\'en sert que pour lire tes mouvements et tes soldes.',
+        need: ['Ton accès Qonto sur ordinateur (titulaire ou administrateur).'],
+        steps: [
+          'Dans Qonto : Intégrations et partenariats → Clé API.',
+          'Si tu n\'as pas encore de clé secrète, clique sur « Générer ».',
+          'Reviens ici, clique sur « Connecter », colle l\'identifiant et la clé secrète, puis « Relier ».',
+        ],
+        after: 'Tes mouvements et tes soldes sont lus tout de suite, puis chaque nuit. Tu n\'as plus à envoyer tes relevés.',
+        stop: '« Délier », ou génère une nouvelle clé dans Qonto.',
+        watch: ['N\'envoie pas la clé par mail : colle-la seulement ici.', 'Si un autre outil utilise déjà ta clé Qonto, réutilise la même : en générer une nouvelle le couperait.'],
       },
     },
   },
@@ -315,7 +391,7 @@ export const CONNECTORS: ConnectorDoc[] = [
   },
   {
     key: 'loyverse', kind: 'pos', label: 'Caisse · Loyverse', clientLabel: 'Ma caisse · Loyverse', short: 'Loyverse',
-    hint: 'caisse (cafés, petits restaurants, Émirats et Hong Kong) : CA net, remises, livraison et jours d\'ouverture, recalculés reçu par reçu',
+    hint: 'caisse (cafés, petits restaurants, partout dans le monde) : CA net, remises, livraison et jours d\'ouverture, recalculés reçu par reçu',
     clientHint: 'ta caisse Loyverse : ventes, remises et livraison, mois par mois',
     guide: {
       team: {
@@ -341,6 +417,80 @@ export const CONNECTORS: ConnectorDoc[] = [
         ],
         after: 'Tes ventes sont lues tout de suite. Tu n\'as plus à envoyer tes rapports de caisse.',
         stop: '« Délier », ou supprime le jeton dans Loyverse.',
+      },
+    },
+  },
+  {
+    key: 'vendus', kind: 'pos', label: 'Caisse · Vendus', clientLabel: 'Ma caisse · Vendus', short: 'Vendus',
+    hint: 'caisse et facturation certifiées (Portugal, mode restaurant) : CA net, remises, avoirs et jours d\'ouverture, recalculés facture par facture depuis le fichier SAF-T de chaque mois',
+    clientHint: 'ta caisse Vendus : ventes, remises et avoirs, mois par mois',
+    guide: {
+      team: {
+        who: 'Le client copie la clé API de son compte Vendus et la colle dans son espace. Si tu as un accès à son compte, tu peux le faire ici.',
+        need: ['Un accès administrateur au back-office Vendus du client.'],
+        steps: [
+          'Dans le back-office Vendus, avec un utilisateur administrateur : menu Apps → API.',
+          'Copie la clé API.',
+          'Ici, clique sur « Connecter », colle la clé, puis « Relier ».',
+          'La clé est vérifiée auprès de Vendus, puis les ventes sont lues : 14 mois la première fois.',
+        ],
+        after: 'Les ventes sont relues chaque nuit (mois en cours et mois précédent). « Synchroniser » les relit tout de suite ; relance ensuite la lecture du mois dans Données.',
+        stop: '« Délier » : ventes lues retirées du dossier. Le client peut aussi changer sa clé dans Vendus.',
+        watch: [
+          '« n\'a pas accès au fichier SAF-T » : la clé vient d\'un utilisateur aux droits limités. Reprends celle d\'un administrateur.',
+          'Le fichier SAF-T couvre toute la société : plusieurs restaurants sous le même numéro fiscal (NIF) sont additionnés.',
+          'Les couverts et la part livraison ne sont pas dans ce fichier : ils se saisissent ou se déposent à part.',
+          'Une clé ne s\'envoie ni par mail ni par message : elle se colle seulement dans la carte, où elle est gardée chiffrée.',
+        ],
+      },
+      client: {
+        who: 'Tu copies la clé API de ton compte Vendus et tu la colles ici. Daftime ne s\'en sert que pour lire tes ventes.',
+        need: ['Ton accès administrateur au back-office Vendus.'],
+        steps: [
+          'Dans ton back-office Vendus, avec un utilisateur administrateur : menu Apps → API.',
+          'Copie la clé API.',
+          'Reviens ici, clique sur « Connecter », colle la clé, puis « Relier ».',
+        ],
+        after: 'Tes ventes sont lues tout de suite, puis chaque nuit. Tu n\'as plus à envoyer ton fichier SAF-T.',
+        stop: '« Délier », ou change ta clé dans Vendus.',
+        watch: ['N\'envoie pas la clé par mail : colle-la seulement ici.'],
+      },
+    },
+  },
+  {
+    key: 'invoicexpress', kind: 'pos', label: 'Caisse · InvoiceXpress', clientLabel: 'Ma facturation · InvoiceXpress', short: 'InvoiceXpress',
+    hint: 'logiciel de facturation certifié (Portugal), plus courant chez les prestataires et les boutiques que comme caisse de restaurant : ventes, remises et avoirs, facture par facture',
+    clientHint: 'tes factures InvoiceXpress : ventes, remises et avoirs, mois par mois',
+    guide: {
+      team: {
+        who: 'Le client copie la clé API de son compte InvoiceXpress et la colle dans son espace. Si tu as un accès à son compte, tu peux le faire ici.',
+        need: ['Un accès administrateur au compte InvoiceXpress du client.'],
+        steps: [
+          'Dans le compte InvoiceXpress, ouvre les réglages du compte et cherche « API ».',
+          'Copie la clé API.',
+          'Ici, clique sur « Connecter », colle la clé, puis « Relier ».',
+          'La clé est vérifiée auprès de InvoiceXpress, puis les ventes sont lues : 14 mois la première fois.',
+        ],
+        after: 'Les ventes sont relues chaque nuit (mois en cours et mois précédent). « Synchroniser » les relit tout de suite ; relance ensuite la lecture du mois dans Données.',
+        stop: '« Délier » : ventes lues retirées du dossier. Le client peut aussi changer sa clé dans InvoiceXpress.',
+        watch: [
+          '« prépare encore le fichier » : InvoiceXpress met parfois quelques minutes. Relance « Synchroniser » un peu plus tard.',
+          '« il manque des informations dans la fiche de l\'entreprise » : le client complète sa fiche dans InvoiceXpress, puis tu relances.',
+          'Si le restaurant a aussi une caisse, relie la caisse : les factures InvoiceXpress ne sont alors qu\'une partie des ventes.',
+          'Une clé ne s\'envoie ni par mail ni par message : elle se colle seulement dans la carte, où elle est gardée chiffrée.',
+        ],
+      },
+      client: {
+        who: 'Tu copies la clé API de ton compte InvoiceXpress et tu la colles ici. Daftime ne s\'en sert que pour lire tes ventes.',
+        need: ['Ton accès administrateur au compte InvoiceXpress.'],
+        steps: [
+          'Dans ton compte InvoiceXpress, ouvre les réglages du compte et cherche « API ».',
+          'Copie la clé API.',
+          'Reviens ici, clique sur « Connecter », colle la clé, puis « Relier ».',
+        ],
+        after: 'Tes ventes sont lues tout de suite, puis chaque nuit. Tu n\'as plus à envoyer ton fichier SAF-T.',
+        stop: '« Délier », ou change ta clé dans InvoiceXpress.',
+        watch: ['N\'envoie pas la clé par mail : colle-la seulement ici.'],
       },
     },
   },

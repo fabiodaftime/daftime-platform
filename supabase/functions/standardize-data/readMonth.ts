@@ -12,6 +12,7 @@ import type { FileExtract } from "../_shared/reconcile.ts";
 import { ACCOUNTING_PNL_LABELS, restaurantLinesFromAccounts, type PnlAccount } from "../_shared/accountingPnl.ts";
 import { ratesToReporting, trackConversions } from "../_shared/fx.ts";
 import { classifyDebit, parseFile, type ParsedExtract } from "../_shared/parsers.ts";
+import { combineSaft, SAFT_PARSER, type SaftMonth } from "../_shared/saftPt.ts";
 import { API_BANK_LABELS, API_BANK_SOURCES, bankTxsToPennylaneCsv, isApiBankSource, preferDirectBank, type Fact } from "../_shared/registry.ts";
 import { connectorFactsToExtract } from "../_shared/shopifyql.ts";
 import { forecastCash, type CashForecast } from "../_shared/cashForecast.ts";
@@ -45,6 +46,8 @@ import type { DryRun } from "./simulate.ts";
 // Postes de charges saisis du catalogue (section « coûts », hors sous-lignes « dont … » déjà comprises dans un autre
 // poste) : leur somme se compare aux charges du compte de résultat de la comptabilité.
 type CacheRow = { file_id: string; fingerprint: string; status: "parsed" | "llm" | "skipped"; extract: ParsedExtract | null; reason: string | null };
+// Caisses dont chaque ticket est contrôlé à la synchro (src_connections.meta.read_checks) → nom affiché.
+const TICKET_POS: Record<string, string> = { eats365: "Eats365", loyverse: "Loyverse", vendus: "Vendus", invoicexpress: "InvoiceXpress" };
 // Lecture par l'IA mise en cache sur la ligne « llm » du fichier : mêmes fichier, nature, postes demandés et
 // contexte → même lecture. Une décision prise dans l'Audit ne fait donc pas relire (ni bouger) les autres chiffres.
 // llm_at : date de la lecture (une relecture demandée en plusieurs passages garde celles déjà refaites).
@@ -204,8 +207,16 @@ export async function readMonth(r: StdRequest, d: Dossier, m: MonthFiles & { tpl
   } catch (e) { console.warn("banque via connecteur comptable ignorée :", e instanceof Error ? e.message : String(e)); }
   const fileParsed = [...parsed];
   parsed.push(...connectorExtracts);
+  // SAF-T (Portugal) : deux caisses ou deux exports partiels du mois ne font qu'une pièce, sans double comptage, et un
+  // fichier coupé, partiel ou de comptabilité le dit.
+  const saft = combineSaft(parsed, pctx, (e) => !manualByName.get(e.file ?? "")?.role);
   let proposals = ctxData.bank_rule_proposals ?? [];
-  let merged = mergeParsed(parsed, manualByName, labelOf, currency, proposals);
+  const fuse = () => {
+    const m = mergeParsed(saft.parsed, manualByName, labelOf, currency, proposals);
+    m.flags.push(...saft.warnings.map((w) => ({ ...w, severity: "warn" as const })));
+    return m;
+  };
+  let merged = fuse();
   // REGISTRE (double écriture) : faits du mois + contrôle « lecture du registre = fusion » au centime.
   const registryCheck = await registerFacts(admin, client_id, period, fileParsed, files, merged.values,
     ((connFacts ?? []) as Fact[]).filter((f) => !(sectorTable && ACCOUNTING_PNL_LABELS[f.source])), !dry);
@@ -259,7 +270,7 @@ export async function readMonth(r: StdRequest, d: Dossier, m: MonthFiles & { tpl
           step: `Débits qualifiés par l'IA : ${split.auto.length}`, auto_rules: split.auto.length });
       }
       proposals = [...proposals, ...qualification.proposals];
-      merged = mergeParsed(parsed, manualByName, labelOf, currency, proposals);
+      merged = fuse();
     } catch (e) { console.warn("standardize-data: qualification IA ignorée", e); }
   }
   // Traçabilité fait / hypothèse : les règles posées par l'IA restent visibles tant qu'un humain ne les a pas validées.
@@ -481,16 +492,18 @@ export async function readMonth(r: StdRequest, d: Dossier, m: MonthFiles & { tpl
     const { data: ev } = await admin.from("client_cash_events").select("label, amount, direction, first_date, every_months, until_date, spread_months").eq("client_id", client_id);
     cashEvents = ((ev ?? []) as CashEvent[]).map((e) => ({ ...e, amount: Number(e.amount) }));
   } catch (e) { console.warn("échéances du dossier (recoupements) :", e instanceof Error ? e.message : String(e)); }
-  // Caisses lues ticket par ticket (Eats365, Loyverse) : le contrôle des tickets du mois, gardé sur la connexion à chaque
+  // Caisses lues ticket par ticket (Eats365, Loyverse, Vendus…) : le contrôle des tickets du mois, gardé sur la connexion à chaque
   // synchro, entre dans les tests des ventes (C10). Une lecture impossible ne fait que le priver.
   const posChecks: PosTicketCheck[] = [];
   if (sectorTable) try {
-    const { data: pc } = await admin.from("src_connections").select("provider, meta").eq("client_id", client_id).in("provider", ["eats365", "loyverse"]).eq("status", "active");
+    const { data: pc } = await admin.from("src_connections").select("provider, meta").eq("client_id", client_id).in("provider", Object.keys(TICKET_POS)).eq("status", "active");
     for (const c of pc ?? []) {
       const ch = ((c.meta as { read_checks?: Record<string, Omit<PosTicketCheck, "source">> } | null)?.read_checks ?? {})[`${period.slice(0, 7)}-01`];
-      if (ch && Number(ch.lus) > 0) posChecks.push({ source: c.provider === "eats365" ? "Eats365" : "Loyverse", lus: Number(ch.lus), ecarts: Number(ch.ecarts) || 0, sans_lignes: Number(ch.sans_lignes) || 0, exemples: Array.isArray(ch.exemples) ? ch.exemples.map(String) : [] });
+      if (ch && Number(ch.lus) > 0) posChecks.push({ source: TICKET_POS[c.provider] ?? c.provider, lus: Number(ch.lus), ecarts: Number(ch.ecarts) || 0, sans_lignes: Number(ch.sans_lignes) || 0, exemples: Array.isArray(ch.exemples) ? ch.exemples.map(String) : [] });
     }
   } catch (e) { console.warn("contrôle des tickets de caisse :", e instanceof Error ? e.message : String(e)); }
+  // Même contrôle, document par document, pour un SAF-T déposé.
+  if (sectorTable) for (const e of merged.kept) if (e.parser === SAFT_PARSER && typeof e.revenueCandidate === "number") posChecks.push({ source: "SAF-T", ...(e.aux!.saft as SaftMonth).checks });
   const { controlsOut, auditCarry, reliability, coverage, failed: auditFailed } = auditMonth({ sectorTable: !!sectorTable, activity, currency, period, factor,
     merged, llmExtracts, finalized, controls, prev: prevSd ? prevSd.data : null, registryTxs: txsUsed,
     establishment: costParams?.restaurant as { service_charge_pct?: number; rent?: number } | undefined,

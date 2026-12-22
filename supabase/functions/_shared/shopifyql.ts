@@ -68,6 +68,8 @@ export function connectorFactsToExtract(facts: Fact[]) {
       : fs[0].source === "foodics_api" ? `Caisse Foodics (${fs[0].source_doc.replace(/^foodics:/, "")}) · rapport ventes par type de commande`
       : fs[0].source === "eats365_api" ? `Caisse Eats365 (${fs[0].source_doc.replace(/^eats365:/, "")}) · ventes du mois recalculées ticket par ticket`
       : fs[0].source === "loyverse_api" ? "Caisse Loyverse · ventes du mois recalculées reçu par reçu"
+      : fs[0].source === "vendus_api" ? "Caisse Vendus · ventes du mois recalculées facture par facture"
+      : fs[0].source === "invoicexpress_api" ? "InvoiceXpress · ventes du mois recalculées facture par facture"
       : fs[0].source === "cloudbeds_api" ? `Logiciel hôtelier Cloudbeds (${fs[0].source_doc.replace(/^cloudbeds:/, "")}) · journées du mois recalculées`
       : ACCOUNTING_PNL_LABELS[fs[0].source] ? `Comptabilité ${ACCOUNTING_PNL_LABELS[fs[0].source]} · compte de résultat du mois`
       : `${fs[0].source} (connecteur)`;

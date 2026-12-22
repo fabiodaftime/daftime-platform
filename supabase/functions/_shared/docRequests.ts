@@ -118,7 +118,7 @@ ${mailButton(i.link, "Déposer mes documents")}
 // ─────────────────────────────────────────────────────────── dépôt par lien ──
 export const UPLOAD_MAX_FILES = 15;
 export const UPLOAD_MAX_BYTES = 50 * 1024 * 1024;
-export const UPLOAD_EXTENSIONS = ["pdf", "xls", "xlsx", "xlsm", "csv", "txt", "doc", "docx", "jpg", "jpeg", "png", "heic", "webp", "zip"];
+export const UPLOAD_EXTENSIONS = ["pdf", "xls", "xlsx", "xlsm", "csv", "txt", "xml", "doc", "docx", "jpg", "jpeg", "png", "heic", "webp", "zip"]; // xml : SAF-T portugais
 export const extOf = (name: string) => (name.split(".").pop() ?? "").toLowerCase();
 
 /** Nom de stockage libre dans le mois : « nom.ext », sinon « nom (2).ext », « nom (3).ext »… */
