@@ -64,6 +64,7 @@ describe('entrée dans une séquence', () => {
   it('un rendez-vous pris ou à venir n’empêche pas d’entrer dans la séquence e-book', () => {
     const d = [dl('10-chiffres')];
     expect(entryOf('ebook-10-chiffres', lead({ stage: 'rdv_pris' }), d, fresh).ok).toBe(true);
+    expect(entryOf('ebook-10-chiffres', lead({ stage: 'contacte' }), d, fresh).ok).toBe(true);   // contacté par l'équipe : il y entre quand même
     expect(entryOf('ebook-10-chiffres', lead({ stage: 'rdv_pris', booking_status: 'active', booking_start: '2026-12-23T09:00:00Z' }), d, fresh).ok).toBe(true);
   });
   it('un lead dont le rendez-vous a déjà eu lieu n’entre pas dans la séquence e-book', () => {
@@ -100,6 +101,7 @@ describe('arrêt d’une séquence', () => {
     const k = 'ebook-10-chiffres';
     expect(stopReasonOf(lead({ booking_status: 'active', booking_start: '2026-12-23T09:00:00Z' }), NOW, false, k)).toBeNull();
     expect(stopReasonOf(lead({ stage: 'rdv_pris', booking_status: 'active', booking_start: '2026-12-23T09:00:00Z' }), NOW, false, k)).toBeNull();
+    expect(stopReasonOf(lead({ stage: 'contacte' }), NOW, false, k)).toBeNull();   // contacté, à relancer : il reste dans sa séquence
     expect(stopReasonOf(lead({ stage: 'rdv_fait' }), NOW, false, 'ebook-tresorerie')).toBeNull();
     expect(stopReasonOf(lead({ stage: 'diagnostic' }), NOW, false, k)).toBe('suite');
     expect(stopReasonOf(lead({ stage: 'proposition' }), NOW, false, k)).toBe('suite');

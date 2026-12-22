@@ -4,8 +4,11 @@
 // Un lead = une personne (un e-mail) entrée par un rendez-vous cal.com, un envoi de documents depuis
 // une landing, ou un ajout manuel. Les étapes sont volontairement peu nombreuses : on doit pouvoir
 // classer un lead en une seconde.
+//
+// Deux étapes avant le rendez-vous (22 déc. 2026) : « nouveau » = personne ne l'a encore contacté ;
+// « contacte » = un premier appel ou message est parti, on attend sa réponse ou on relance.
 
-export type LeadStage = 'nouveau' | 'rdv_pris' | 'rdv_fait' | 'diagnostic' | 'proposition' | 'gagne' | 'perdu';
+export type LeadStage = 'nouveau' | 'contacte' | 'rdv_pris' | 'rdv_fait' | 'diagnostic' | 'proposition' | 'gagne' | 'perdu';
 export type LeadSource = 'rdv' | 'documents' | 'manuel' | 'ebook';
 
 export type Lead = {
@@ -46,7 +49,8 @@ export type NewLead = { email: string; name: string; company: string; phone: str
 
 /** Ordre du parcours commercial. Les deux dernières étapes closent le lead. */
 export const STAGES: { key: LeadStage; label: string; hint: string }[] = [
-  { key: 'nouveau', label: 'À contacter', hint: 'Documents reçus sans rendez-vous, rendez-vous annulé, ou lead ajouté à la main' },
+  { key: 'nouveau', label: 'Premier contact à faire', hint: 'Personne ne l’a encore contacté : e-book téléchargé, documents reçus sans rendez-vous, ou lead ajouté à la main' },
+  { key: 'contacte', label: 'Contacté, à relancer', hint: 'Un premier appel ou message est parti : réponse attendue, relance à faire, ou rendez-vous annulé' },
   { key: 'rdv_pris', label: 'RDV pris', hint: 'Un rendez-vous est planifié' },
   { key: 'rdv_fait', label: 'RDV fait', hint: 'L’échange a eu lieu, documents à récupérer ou à analyser' },
   { key: 'diagnostic', label: 'Diagnostic', hint: 'Diagnostic en cours ou envoyé' },
