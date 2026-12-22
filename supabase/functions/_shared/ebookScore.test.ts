@@ -71,15 +71,15 @@ describe('actionOf', () => {
   it('ne programme jamais un appel sous 24 h quand le lead veut être rappelé plus tard', () => {
     expect(actionOf('A', 'plus_tard').action).toBe('Appeler sous 72 h');
     expect(actionOf('A', 'semaine').action).toBe('Appeler sous 24 h');
-    expect(actionOf('C', 'non').status).toBe('À relancer par e-mail');
+    expect(actionOf('C', 'non').status).toBe('À contacter par e-mail');
   });
 
   it('relance par WhatsApp, sans appel, un lead C qui a laissé son numéro', () => {
     const act = actionOf('C', 'non', true);
-    expect(act.action).toBe('Relance par WhatsApp');
-    expect(act.status).toBe('À relancer par WhatsApp');
+    expect(act.action).toBe('Premier message par WhatsApp');
+    expect(act.status).toBe('À contacter par WhatsApp');
     expect(act.callWithinDays).toBeNull();
-    expect(actionOf('C', 'semaine', true).status).toBe('À relancer par WhatsApp');
+    expect(actionOf('C', 'semaine', true).status).toBe('À contacter par WhatsApp');
   });
 
   it('ne change rien aux autres notes quand le numéro est connu', () => {

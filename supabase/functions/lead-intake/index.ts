@@ -14,8 +14,9 @@
 //
 // Règles : un lead par prospect, reconnu par son e-mail, une adresse déjà rattachée à sa fiche, ou son
 // téléphone (fonction SQL lead_find, phase 52) : un prospect qui réserve avec une adresse et envoie ses
-// documents avec une autre garde une seule fiche. Un rendez-vous pris fait passer « nouveau » (ou « perdu ») à « rdv_pris » ;
-// une étape plus avancée n'est jamais reculée. Une annulation remet « rdv_pris » à « nouveau » (à relancer).
+// documents avec une autre garde une seule fiche. Un rendez-vous pris fait passer « nouveau », « contacte » (ou « perdu »)
+// à « rdv_pris » ; une étape plus avancée n'est jamais reculée. Une annulation remet « rdv_pris » à « contacte » :
+// le prospect est connu, il est à relancer (ce n'est plus un premier contact).
 // Les rendez-vous « clientèle » (clients existants) sont ignorés.
 // Rendez-vous pris depuis le bouton d'un mail de séquence (utm_campaign = seq-<séquence>, utm_content = mail-<n>,
 // phase 74) : l'historique du lead le dit et le mail concerné est daté (mail_sends.booked_at), pour que
@@ -98,7 +99,7 @@ Deno.serve(async (req) => {
       if (lead.booking_status === "cancelled") return json({ ok: true, skipped: "déjà annulée" });
       await admin.from("leads").update({
         booking_status: "cancelled",
-        stage: lead.stage === "rdv_pris" ? "nouveau" : lead.stage,
+        stage: lead.stage === "rdv_pris" ? "contacte" : lead.stage,
         last_event_at: new Date().toISOString(),
       }).eq("id", lead.id);
       const reason = clean(raw.cancel_reason, 300);
@@ -169,7 +170,7 @@ Deno.serve(async (req) => {
       origin: lead.origin ?? origin,
       variant: lead.variant ?? variant,
       utm: Object.keys(lead.utm ?? {}).length ? lead.utm : utm,
-      stage: ["nouveau", "perdu"].includes(lead.stage) ? "rdv_pris" : lead.stage,
+      stage: ["nouveau", "contacte", "perdu"].includes(lead.stage) ? "rdv_pris" : lead.stage,
       last_event_at: new Date().toISOString(),
     }).eq("id", lead.id);
     await admin.from("lead_events").insert({

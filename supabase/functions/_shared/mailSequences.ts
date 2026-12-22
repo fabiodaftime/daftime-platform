@@ -121,7 +121,7 @@ const OPEN_AFTER_RDV = ["rdv_fait", "diagnostic", "proposition"];
 // Séquences e-book (règle de Fabio du 22 déc. 2026) : un lead y entre tant que son rendez-vous n'a pas eu lieu, et
 // il y reste après un rendez-vous pris, puis fait. Elle ne s'arrête que quand l'échange va plus loin (deuxième
 // rendez-vous, proposition : étapes « diagnostic » et « proposition »), quand il devient client ou qu'il est perdu.
-const EBOOK_ENTRY_STAGES = ["nouveau", "rdv_pris"];
+const EBOOK_ENTRY_STAGES = ["nouveau", "contacte", "rdv_pris"];
 const EBOOK_FURTHER_STAGES = ["diagnostic", "proposition"];
 /** Jours sans mouvement après un rendez-vous avant de relancer par mail. */
 export const IDLE_DAYS_AFTER_RDV = 10;

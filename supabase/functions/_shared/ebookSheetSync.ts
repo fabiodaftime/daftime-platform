@@ -4,11 +4,14 @@
 //
 // Le Sheet a une ligne par téléchargement (colonne ID = ebook_downloads.id) ; la plateforme a une fiche par
 // prospect (leads). Trois informations vivent des deux côtés et doivent dire la même chose :
-//   - Statut (Sheet)            ↔ étape de la fiche (leads.stage) ;
+//   - Statut (Sheet)            ↔ étape de la fiche (leads.stage) ; plusieurs statuts valent une même étape
+//                                 (« À appeler », « À contacter par… » = premier contact à faire ;
+//                                  « Appelé · pas de réponse », « À relancer par… » = contacté, à relancer) ;
 //   - Prochaine étape (Sheet)   ↔ prochaine action (leads.next_action) ;
 //   - Notes de Clément (Sheet)  ↔ notes de la fiche (leads.notes), auxquelles s'ajoutent les notes d'historique
 //                                 écrites sur la plateforme (« Ajouter une note »).
-// « Dernier appel » n'existe que dans le Sheet : sa saisie laisse une ligne dans l'historique de la fiche.
+// « Dernier appel » n'existe que dans le Sheet : sa saisie laisse une ligne dans l'historique de la fiche, et fait
+// passer un lead jamais contacté à « Contacté, à relancer ».
 //
 // Pour savoir QUI a changé, on garde par ligne la dernière valeur commune aux deux côtés (la « base »,
 // table ebook_sheet_rows). À chaque passage, pour chaque information :
@@ -20,21 +23,25 @@
 
 import { actionOf, type Grade, type Recontact } from './ebookScore.ts';
 
-export type Stage = 'nouveau' | 'rdv_pris' | 'rdv_fait' | 'diagnostic' | 'proposition' | 'gagne' | 'perdu';
+export type Stage = 'nouveau' | 'contacte' | 'rdv_pris' | 'rdv_fait' | 'diagnostic' | 'proposition' | 'gagne' | 'perdu';
 
 export const STAGE_LABEL: Record<Stage, string> = {
-  nouveau: 'À contacter', rdv_pris: 'RDV pris', rdv_fait: 'RDV fait', diagnostic: 'Diagnostic',
-  proposition: 'Proposition', gagne: 'Gagné', perdu: 'Perdu',
+  nouveau: 'Premier contact à faire', contacte: 'Contacté, à relancer', rdv_pris: 'RDV pris', rdv_fait: 'RDV fait',
+  diagnostic: 'Diagnostic', proposition: 'Proposition', gagne: 'Gagné', perdu: 'Perdu',
 };
 
-/** Statuts de la liste déroulante du Sheet → étape de la plateforme. Les cinq premiers sont des nuances de
- *  « À contacter » : la plateforme ne les distingue pas, elle en garde la trace dans l'historique. */
+/** Statuts de la liste déroulante du Sheet → étape de la plateforme.
+ *  Les quatre premiers = « Premier contact à faire » : personne n'a encore contacté le lead (statut posé à l'arrivée).
+ *  Les trois suivants = « Contacté, à relancer » : un premier appel ou message est parti.
+ *  La plateforme ne distingue pas les nuances d'une même étape, elle en garde la trace dans l'historique. */
 export const SHEET_STATUS_STAGE: Record<string, Stage> = {
   'À appeler': 'nouveau',
-  'À relancer par WhatsApp': 'nouveau',
-  'À relancer par e-mail': 'nouveau',
+  'À contacter par WhatsApp': 'nouveau',
+  'À contacter par e-mail': 'nouveau',
   'E-book seulement': 'nouveau',
-  'Appelé · pas de réponse': 'nouveau',
+  'Appelé · pas de réponse': 'contacte',
+  'À relancer par WhatsApp': 'contacte',
+  'À relancer par e-mail': 'contacte',
   'RDV pris': 'rdv_pris',
   'RDV fait': 'rdv_fait',
   Diagnostic: 'diagnostic',
@@ -45,7 +52,7 @@ export const SHEET_STATUS_STAGE: Record<string, Stage> = {
 };
 
 /** Rang d'une étape quand les deux côtés ont bougé en même temps : la plus avancée gagne, une étape close d'abord. */
-const RANK: Record<Stage, number> = { nouveau: 0, rdv_pris: 1, rdv_fait: 2, diagnostic: 3, proposition: 4, gagne: 5, perdu: 5 };
+const RANK: Record<Stage, number> = { nouveau: 0, contacte: 1, rdv_pris: 2, rdv_fait: 3, diagnostic: 4, proposition: 5, gagne: 6, perdu: 6 };
 
 const key = (s: string) => s.normalize('NFC').toLowerCase().replace(/[’`]/g, "'").replace(/\s+/g, ' ').trim();
 const STATUS_BY_KEY = new Map(Object.entries(SHEET_STATUS_STAGE).map(([label, stage]) => [key(label), stage]));
@@ -66,7 +73,7 @@ export type Base = { download_id: string; status: string; stage: string; next: s
 /** Statut posé par ebook-intake à l'arrivée du téléchargement (celui que Make a écrit dans le Sheet). */
 export const initialStatus = (d: Pick<Download, 'grade' | 'recontact' | 'phone'>): string => actionOf(d.grade, d.recontact, Boolean(d.phone)).status;
 
-/** Base d'une ligne jamais rapprochée : l'état laissé par ebook-intake (statut d'arrivée, fiche « À contacter »,
+/** Base d'une ligne jamais rapprochée : l'état laissé par ebook-intake (statut d'arrivée, fiche « Premier contact à faire »,
  *  rien d'écrit). Tout écart avec cet état est donc lu comme un changement fait depuis, d'un côté ou de l'autre. */
 export const seedBase = (d: Download): Base => ({
   download_id: d.id, status: initialStatus(d), stage: 'nouveau', next: '', notes: '', last_call: '', notes_cursor: d.created_at,
@@ -81,6 +88,9 @@ const AUTO_NEXT = /^Appeler sous \d+ h · lead [A-D] \(\d+\/100\), e-book /;
 export function statusForStage(stage: Stage, d: Pick<Download, 'grade' | 'recontact' | 'phone'>, lostReason: string | null): string {
   switch (stage) {
     case 'nouveau': return initialStatus(d);
+    // Lead contacté sans que le Sheet dise comment : le canal de relance se déduit de ce qui était prévu à l'arrivée
+    // (un lead à appeler a été appelé ; sinon WhatsApp s'il a laissé son numéro, e-mail à défaut).
+    case 'contacte': return initialStatus(d) === 'À appeler' ? 'Appelé · pas de réponse' : d.phone ? 'À relancer par WhatsApp' : 'À relancer par e-mail';
     case 'rdv_pris': return 'RDV pris';
     case 'rdv_fait': return 'RDV fait';
     case 'diagnostic': return 'Diagnostic';
@@ -236,10 +246,18 @@ export function reconcile(input: {
         events.push({ lead_id: leadId, kind: 'sheet', detail: `Statut « ${row.status} » saisi dans le Sheet, non retenu : la fiche était passée entre-temps à « ${STAGE_LABEL[stage]} »` });
       }
     }
+    // « Dernier appel » rempli sur un lead jamais contacté : le premier contact est fait, même si le statut n'a pas
+    // été changé. La fiche passe à « Contacté, à relancer » et le statut du Sheet suit (étape 4).
+    let viaLastCall = false;
+    if (stage === 'nouveau' && lead.stage === 'nouveau') {
+      const called = lines.find(({ row, base }) => row.lastCall && row.lastCall !== norm(base.last_call));
+      if (called) { stage = 'contacte'; source = called.row; viaLastCall = true; }
+    }
     if (stage !== lead.stage && source) {
       patch.stage = stage;
       if (stage === 'perdu' && !norm(lead.lost_reason)) { patch.lost_reason = source.status; lostReason = source.status; }
-      events.push({ lead_id: leadId, kind: 'etape', detail: `Étape : ${STAGE_LABEL[lead.stage]} → ${STAGE_LABEL[stage]} (statut « ${source.status} » dans le Sheet)` });
+      const why = viaLastCall ? `« Dernier appel » rempli dans le Sheet : ${source.lastCall}` : `statut « ${source.status} » dans le Sheet`;
+      events.push({ lead_id: leadId, kind: 'etape', detail: `Étape : ${STAGE_LABEL[lead.stage]} → ${STAGE_LABEL[stage]} (${why})` });
     }
 
     // 2. Prochaine étape ↔ prochaine action : en cas de double saisie, le Sheet fait foi.
@@ -278,7 +296,7 @@ export function reconcile(input: {
       if (wrote.next) plan.writes.push({ download_id: d.id, row: row.row, field: 'next', value: next.final });
       if (wrote.notes) plan.writes.push({ download_id: d.id, row: row.row, field: 'notes', value: notes.final });
 
-      if (row.lastCall && row.lastCall !== norm(base.last_call)) events.push({ lead_id: leadId, kind: 'sheet', detail: `Dernier appel noté dans le Sheet : ${row.lastCall}` });
+      if (row.lastCall && row.lastCall !== norm(base.last_call) && !(viaLastCall && row === source)) events.push({ lead_id: leadId, kind: 'sheet', detail: `Dernier appel noté dans le Sheet : ${row.lastCall}` });
 
       const done: Base = { download_id: d.id, status, stage, next: next.final, notes: notes.final, last_call: row.lastCall, notes_cursor: input.now };
       plan.bases.push(done);

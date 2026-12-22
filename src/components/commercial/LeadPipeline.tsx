@@ -24,6 +24,7 @@ const VIEW_KEY = 'daftime.leads.view';
 
 const STAGE_TONE: Record<LeadStage, string> = {
   nouveau: 'bg-warn/15 text-warn',
+  contacte: 'bg-warn/10 text-foreground',
   rdv_pris: 'bg-info/10 text-info',
   rdv_fait: 'bg-info/25 text-info',
   diagnostic: 'bg-primary/10 text-primary',
@@ -32,7 +33,7 @@ const STAGE_TONE: Record<LeadStage, string> = {
   perdu: 'bg-muted text-muted-foreground',
 };
 const STAGE_DOT: Record<LeadStage, string> = {
-  nouveau: 'bg-warn', rdv_pris: 'bg-info/50', rdv_fait: 'bg-info', diagnostic: 'bg-primary/60',
+  nouveau: 'bg-warn', contacte: 'bg-warn/50', rdv_pris: 'bg-info/50', rdv_fait: 'bg-info', diagnostic: 'bg-primary/60',
   proposition: 'bg-primary', gagne: 'bg-good', perdu: 'bg-muted-foreground/50',
 };
 // Deux gabarits de champ : `field` dans les formulaires, `tool` (plus bas, sur fond de carte) dans la barre d'outils.
@@ -304,7 +305,7 @@ export function LeadPipeline({
                 onDrop={(e) => { e.preventDefault(); drop(s.key, e.dataTransfer.getData('text/plain') || dragId); }}
                 className={`flex w-[272px] shrink-0 snap-start flex-col rounded-xl border bg-muted/40 transition-colors md:w-auto md:min-w-[190px] md:flex-1 md:basis-0 md:shrink ${over ? 'bg-primary/5 ring-2 ring-primary/40' : ''} ${CLOSED.includes(s.key) ? 'opacity-80' : ''}`}>
                 <header className="flex items-center justify-between gap-2 px-3 pb-2 pt-3" title={s.hint}>
-                  <span className="flex min-w-0 items-center gap-2 text-sm font-medium"><span className={`h-2 w-2 shrink-0 rounded-full ${STAGE_DOT[s.key]}`} /><span className="truncate">{s.label}</span></span>
+                  <span className="flex min-w-0 items-center gap-2 text-sm font-medium"><span className={`h-2 w-2 shrink-0 rounded-full ${STAGE_DOT[s.key]}`} /><span className="leading-tight">{s.label}</span></span>
                   <span className="num rounded-full border bg-card px-2 py-0.5 text-xs text-muted-foreground">{col.length}</span>
                 </header>
                 <div className="no-scrollbar max-h-[calc(100vh-330px)] min-h-[96px] flex-1 space-y-2 overflow-y-auto px-2 pb-2">

@@ -18,7 +18,10 @@ const run = (o: { rows?: SheetRow[]; downloads?: Download[]; leads?: LeadState[]
 
 describe('statuts du Sheet et étapes de la plateforme', () => {
   it('range chaque statut de la liste dans une étape', () => {
-    expect(stageOfStatus('Appelé · pas de réponse')).toBe('nouveau');
+    // Premier contact à faire : personne n'a encore contacté le lead.
+    for (const s of ['À appeler', 'À contacter par WhatsApp', 'À contacter par e-mail', 'E-book seulement']) expect(stageOfStatus(s)).toBe('nouveau');
+    // Contacté, à relancer : un premier appel ou message est parti.
+    for (const s of ['Appelé · pas de réponse', 'À relancer par WhatsApp', 'À relancer par e-mail']) expect(stageOfStatus(s)).toBe('contacte');
     expect(stageOfStatus('  rdv pris ')).toBe('rdv_pris');
     expect(stageOfStatus('Client signé')).toBe('gagne');
     expect(stageOfStatus('Faux numéro')).toBe('perdu');
@@ -26,8 +29,12 @@ describe('statuts du Sheet et étapes de la plateforme', () => {
   });
   it('donne le statut à afficher pour une étape', () => {
     const d = download({ grade: 'C', recontact: 'non' });
-    expect(statusForStage('nouveau', d, null)).toBe('À relancer par WhatsApp');
-    expect(statusForStage('nouveau', { ...d, phone: null }, null)).toBe('À relancer par e-mail');
+    expect(statusForStage('nouveau', d, null)).toBe('À contacter par WhatsApp');
+    expect(statusForStage('nouveau', { ...d, phone: null }, null)).toBe('À contacter par e-mail');
+    // Contacté depuis la plateforme : le canal de relance se déduit de ce qui était prévu à l'arrivée.
+    expect(statusForStage('contacte', d, null)).toBe('À relancer par WhatsApp');
+    expect(statusForStage('contacte', { ...d, phone: null }, null)).toBe('À relancer par e-mail');
+    expect(statusForStage('contacte', download(), null)).toBe('Appelé · pas de réponse');
     expect(statusForStage('proposition', d, null)).toBe('Proposition');
     expect(statusForStage('perdu', d, 'Faux numéro')).toBe('Faux numéro');
     expect(statusForStage('perdu', d, 'trop cher')).toBe('Pas intéressé');
@@ -60,7 +67,7 @@ describe('premier rapprochement d’une ligne', () => {
     const p = run({ rows: [row({ status: 'RDV pris', notes: 'OK Hakim RDV demain 15h' })], leads: [lead({ next_action: 'Appeler sous 72 h · lead B (61/100), e-book 10 chiffres' })] });
     expect(p.patches).toEqual([{ id: L1, stage: 'rdv_pris', notes: 'OK Hakim RDV demain 15h', touch: true }]);
     expect(p.events.map((e) => e.kind)).toEqual(['etape', 'sheet']);
-    expect(p.events[0].detail).toBe('Étape : À contacter → RDV pris (statut « RDV pris » dans le Sheet)');
+    expect(p.events[0].detail).toBe('Étape : Premier contact à faire → RDV pris (statut « RDV pris » dans le Sheet)');
     expect(p.writes).toEqual([]);   // l'action automatique reste sur la fiche, elle n'est pas recopiée dans « Prochaine étape »
     expect(p.bases[0]).toMatchObject({ status: 'RDV pris', stage: 'rdv_pris', notes: 'OK Hakim RDV demain 15h', next: '' });
   });
@@ -95,18 +102,18 @@ describe('changements après le premier rapprochement', () => {
     const p = run({ rows: [row({ status: 'Client signé', next: 'Envoyer le contrat', notes: 'Signé au téléphone', lastCall: '22/12/2026' })], bases: [base()] });
     expect(p.patches).toEqual([{ id: L1, stage: 'gagne', next_action: 'Envoyer le contrat', notes: 'Signé au téléphone', touch: true }]);
     expect(p.events.map((e) => e.detail)).toEqual([
-      'Étape : À contacter → Gagné (statut « Client signé » dans le Sheet)',
+      'Étape : Premier contact à faire → Gagné (statut « Client signé » dans le Sheet)',
       'Prochaine étape saisie dans le Sheet : Envoyer le contrat',
       'Notes saisies dans le Sheet : Signé au téléphone',
       'Dernier appel noté dans le Sheet : 22/12/2026',
     ]);
     expect(p.writes).toEqual([]);
   });
-  it('une nuance de « À contacter » laisse une trace sans changer l’étape', () => {
-    const p = run({ rows: [row({ status: 'Appelé · pas de réponse' })], bases: [base()] });
+  it('une nuance d’une même étape laisse une trace sans changer l’étape', () => {
+    const p = run({ rows: [row({ status: 'E-book seulement' })], bases: [base()] });
     expect(p.patches).toEqual([]);
-    expect(p.events).toEqual([{ lead_id: L1, kind: 'sheet', detail: 'Statut dans le Sheet : « Appelé · pas de réponse »' }]);
-    expect(p.bases[0]).toMatchObject({ status: 'Appelé · pas de réponse', stage: 'nouveau' });
+    expect(p.events).toEqual([{ lead_id: L1, kind: 'sheet', detail: 'Statut dans le Sheet : « E-book seulement »' }]);
+    expect(p.bases[0]).toMatchObject({ status: 'E-book seulement', stage: 'nouveau' });
   });
   it('une cellule vidée dans le Sheet vide aussi la fiche', () => {
     const p = run({ leads: [lead({ next_action: 'Rappeler lundi', notes: 'x' })], bases: [base({ next: 'Rappeler lundi', notes: 'x' })] });
@@ -118,6 +125,52 @@ describe('changements après le premier rapprochement', () => {
     expect(libre.bases[0]).toMatchObject({ status: 'à voir avec Fabio', stage: 'nouveau' });
     const apres = run({ rows: [row({ status: 'à voir avec Fabio' })], leads: [lead({ stage: 'rdv_pris' })], bases: [base({ status: 'à voir avec Fabio' })] });
     expect(apres.writes).toEqual([{ download_id: D1, row: 2, field: 'status', value: 'RDV pris' }]);
+  });
+});
+
+describe('premier contact, puis relance', () => {
+  const c = () => download({ grade: 'C', recontact: 'non' });   // lead C avec numéro : premier message par WhatsApp
+  it('un statut de relance choisi dans le Sheet fait passer la fiche à « Contacté, à relancer »', () => {
+    const p = run({ rows: [row({ status: 'Appelé · pas de réponse' })], bases: [base()] });
+    expect(p.patches).toEqual([{ id: L1, stage: 'contacte', touch: true }]);
+    expect(p.events.map((e) => e.detail)).toEqual(['Étape : Premier contact à faire → Contacté, à relancer (statut « Appelé · pas de réponse » dans le Sheet)']);
+    expect(p.writes).toEqual([]);
+    expect(p.bases[0]).toMatchObject({ status: 'Appelé · pas de réponse', stage: 'contacte' });
+  });
+  it('« Dernier appel » rempli suffit : la fiche passe à « Contacté » et le statut du Sheet suit', () => {
+    const p = run({ rows: [row({ lastCall: '22/12/2026' })], bases: [base()] });
+    expect(p.patches).toEqual([{ id: L1, stage: 'contacte', touch: true }]);
+    expect(p.events).toEqual([{ lead_id: L1, kind: 'etape', detail: 'Étape : Premier contact à faire → Contacté, à relancer (« Dernier appel » rempli dans le Sheet : 22/12/2026)' }]);
+    expect(p.writes).toEqual([{ download_id: D1, row: 2, field: 'status', value: 'Appelé · pas de réponse' }]);
+    expect(p.bases[0]).toMatchObject({ status: 'Appelé · pas de réponse', stage: 'contacte', last_call: '22/12/2026' });
+    // Passage suivant : plus rien à faire.
+    const again = run({ rows: [row({ status: 'Appelé · pas de réponse', lastCall: '22/12/2026' })], leads: [lead({ stage: 'contacte' })], bases: [p.bases[0]] });
+    expect(again.patches).toEqual([]); expect(again.writes).toEqual([]); expect(again.events).toEqual([]);
+  });
+  it('« Dernier appel » ne fait jamais reculer une fiche déjà plus loin', () => {
+    const p = run({ rows: [row({ status: 'RDV pris', lastCall: '22/12/2026' })], leads: [lead({ stage: 'rdv_pris' })], bases: [base({ status: 'RDV pris', stage: 'rdv_pris' })] });
+    expect(p.patches).toEqual([]);
+    expect(p.events.map((e) => e.detail)).toEqual(['Dernier appel noté dans le Sheet : 22/12/2026']);
+  });
+  it('la fiche passée à « Contacté » sur la plateforme donne un statut de relance dans le Sheet', () => {
+    const b = { ...seedBase(c()), notes_cursor: '2026-12-21T00:00:00+00:00' };
+    const p = run({ rows: [row({ status: 'À contacter par WhatsApp' })], downloads: [c()], leads: [lead({ stage: 'contacte' })], bases: [b] });
+    expect(p.patches).toEqual([]);
+    expect(p.writes).toEqual([{ download_id: D1, row: 2, field: 'status', value: 'À relancer par WhatsApp' }]);
+  });
+  it('ancien statut d’arrivée « À relancer par… » : il devient « À contacter par… » tant que personne n’a écrit', () => {
+    const ancien = base({ status: 'À relancer par WhatsApp', stage: 'nouveau' });
+    const p = run({ rows: [row({ status: 'À relancer par WhatsApp' })], downloads: [c()], bases: [ancien] });
+    expect(p.patches).toEqual([]); expect(p.events).toEqual([]);
+    expect(p.writes).toEqual([{ download_id: D1, row: 2, field: 'status', value: 'À contacter par WhatsApp' }]);
+    // La même ligne, une fois la fiche rangée en « Contacté » : le statut « À relancer par WhatsApp » est le bon, il reste.
+    const range = run({ rows: [row({ status: 'À relancer par WhatsApp' })], downloads: [c()], leads: [lead({ stage: 'contacte' })], bases: [ancien] });
+    expect(range.patches).toEqual([]); expect(range.writes).toEqual([]);
+    expect(range.bases[0]).toMatchObject({ status: 'À relancer par WhatsApp', stage: 'contacte' });
+  });
+  it('un nouveau téléchargement arrive en « À contacter par… », d’accord avec la fiche', () => {
+    const p = run({ rows: [row({ status: 'À contacter par WhatsApp' })], downloads: [c()] });
+    expect(p.patches).toEqual([]); expect(p.writes).toEqual([]); expect(p.events).toEqual([]);
   });
 });
 

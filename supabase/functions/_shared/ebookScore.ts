@@ -62,12 +62,14 @@ export const RECONTACT: Record<Recontact, { label: string; points: number }> = {
 export const GRADE_ACTION: Record<Grade, { action: string; status: string; callWithinDays: number | null }> = {
   A: { action: 'Appeler sous 24 h', status: 'À appeler', callWithinDays: 1 },
   B: { action: 'Appeler sous 72 h', status: 'À appeler', callWithinDays: 3 },
-  C: { action: 'Relance par e-mail', status: 'À relancer par e-mail', callWithinDays: null },
+  C: { action: 'Premier message par e-mail', status: 'À contacter par e-mail', callWithinDays: null },
   D: { action: 'E-book seulement, pas d’appel', status: 'E-book seulement', callWithinDays: null },
 };
 /** Lead C qui a laissé son numéro : un message WhatsApp plutôt qu'un e-mail (décision de Fabio, 21 déc. 2026).
- *  Toujours pas d'appel : `callWithinDays` reste vide, l'action vit dans la file du Google Sheet. */
-export const WHATSAPP_ACTION: (typeof GRADE_ACTION)[Grade] = { action: 'Relance par WhatsApp', status: 'À relancer par WhatsApp', callWithinDays: null };
+ *  Toujours pas d'appel : `callWithinDays` reste vide, l'action vit dans la file du Google Sheet.
+ *  Ces statuts d'arrivée disent « à contacter » : personne n'a encore écrit au lead. « À relancer par… » est
+ *  réservé à la suite, une fois le premier message parti (étape « Contacté, à relancer », 22 déc. 2026). */
+export const WHATSAPP_ACTION: (typeof GRADE_ACTION)[Grade] = { action: 'Premier message par WhatsApp', status: 'À contacter par WhatsApp', callWithinDays: null };
 
 export type Answers = { country: Country; role: Role; sites: Sites; revenue: Revenue; recontact: Recontact };
 
