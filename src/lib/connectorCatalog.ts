@@ -247,7 +247,7 @@ export const CONNECTORS: ConnectorDoc[] = [
           'Ici, clique sur « Connecter », colle l\'identifiant (Client ID) et la clé, puis « Relier ».',
           'La clé est vérifiée auprès d\'Airwallex, puis le compte est lu : une ligne par devise.',
         ],
-        after: 'Clique sur « Synchroniser » avant chaque mois (il n\'y a pas de lecture automatique), puis relance la lecture du mois dans Données.',
+        after: 'Le compte est relu chaque nuit. « Synchroniser » le relit tout de suite ; relance ensuite la lecture du mois dans Données.',
         stop: '« Délier » : mouvements et soldes retirés du dossier. Le client peut aussi supprimer la clé dans Airwallex.',
         watch: [
           'Jamais une clé « admin » : elle permettrait de payer et de virer. Si le client en envoie une, refuse-la et fais-lui créer une clé restreinte.',
@@ -369,7 +369,7 @@ export const CONNECTORS: ConnectorDoc[] = [
           'Ici, clique sur « Connecter » : la liste des restaurants qui ont donné accès s\'affiche.',
           'Choisis celui du dossier : il est rattaché et ses ventes sont lues, ticket par ticket.',
         ],
-        after: 'Clique sur « Synchroniser » avant chaque mois, puis relance la lecture du mois dans Données.',
+        after: 'Les ventes sont relues chaque nuit. « Synchroniser » les relit tout de suite ; relance ensuite la lecture du mois dans Données.',
         stop: 'Le restaurant retire l\'application Daftime dans son portail Eats365.',
         watch: [
           '« Aucun restaurant n\'a encore donné accès » : le restaurant n\'a pas saisi le code, ou pas confirmé.',
@@ -406,7 +406,7 @@ export const CONNECTORS: ConnectorDoc[] = [
           'Ici, clique sur « Connecter », colle le jeton, puis « Relier ».',
           'Le jeton est vérifié auprès de Loyverse, puis les reçus sont lus.',
         ],
-        after: 'Clique sur « Synchroniser » avant chaque mois, puis relance la lecture du mois dans Données.',
+        after: 'Les ventes sont relues chaque nuit. « Synchroniser » les relit tout de suite ; relance ensuite la lecture du mois dans Données.',
         stop: '« Délier » : ventes lues retirées du dossier. Le restaurant peut aussi supprimer le jeton dans Loyverse.',
         watch: ['« Loyverse refuse le jeton » : jeton supprimé ou mal copié. En créer un nouveau, puis « Changer de jeton ».', 'Un jeton ne s\'envoie ni par mail ni par message : il se colle seulement dans la carte, où il est gardé chiffré.'],
       },
