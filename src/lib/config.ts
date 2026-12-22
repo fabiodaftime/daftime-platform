@@ -15,6 +15,7 @@ const mkBooking = (event: string): Booking => ({
 export const BOOKINGS: Record<string, Booking> = {
   default: mkBooking('rendez-vous-decouverte-daftime-advisory-30min'),
   fred: mkBooking('rendez-vous-decouverte-daftime-advisory-30min-f'), // ads gérées par Fred (commission)
+  en: mkBooking('discovery-call-daftime-advisory-30min'), // le même rendez-vous en anglais (/restauration-en)
 };
 // Résout la config de RDV selon l'advisor (retombe sur « default » si inconnu/absent).
 export const resolveBooking = (advisor?: string | null): Booking => BOOKINGS[(advisor ?? '').toLowerCase()] ?? BOOKINGS.default;
