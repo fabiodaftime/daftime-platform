@@ -84,12 +84,15 @@ export const CTA = {
 
 /** Ligne de réassurance sous les boutons du hero. Courte : sur un écran de téléphone, les deux boutons, cette
  *  ligne et le lien e-book doivent tenir sans défiler. Les boutons disent déjà quelles sont les deux façons. */
-export const HERO_REASSURANCE =
-  '30 minutes en visio, gratuit. Premier diagnostic sous 48 heures, sans engagement.';
+export const HERO_REASSURANCE = {
+  // Gratuité du premier diagnostic confirmée par Fabio le 22 déc. 2026 : c'est le début de la phrase, en clair.
+  strong: 'Premier diagnostic gratuit',
+  rest: ', sous 48\u00a0heures. 30\u00a0minutes en visio, sans engagement.',
+} as const;
 
 /** Micro-réassurance sous les CTA de milieu et de fin de page. */
 export const CTA_REASSURANCE =
-  'Sans engagement. Tu repars avec une lecture claire de tes chiffres, même si tu ne travailles pas avec nous.';
+  'Gratuit et sans engagement. Tu repars avec une lecture claire de tes chiffres, même si tu ne travailles pas avec nous.';
 
 /** Bandeau de preuve, juste sous le hero. */
 export const PROOF: { label: string; detail: string }[] = [
@@ -119,7 +122,7 @@ export const KPI_PREVIEW = {
 /** Les deux façons de démarrer, telles qu'annoncées dans les vidéos. */
 export const OPTIONS = {
   title: 'Deux façons de démarrer',
-  intro: 'Comme annoncé dans la vidéo : tu choisis celle qui te convient. Dans les deux cas, tu reçois ton premier diagnostic sous 48 heures.',
+  intro: 'Comme annoncé dans la vidéo : tu choisis celle qui te convient. Dans les deux cas, ton premier diagnostic est gratuit et tu le reçois sous 48 heures.',
   items: [
     {
       step: 'Option 1',
@@ -182,7 +185,7 @@ export const OFFER = {
   ],
   footnote:
     'Le tarif de l’accompagnement dépend de la taille de ton établissement et du nombre de sites. ' +
-    'Il t’est annoncé après le premier diagnostic.',
+    'Il t’est annoncé après le premier diagnostic, qui est gratuit.',
 } as const;
 
 export const FAQ: { q: string; a: string }[] = [
@@ -220,7 +223,7 @@ export const FAQ: { q: string; a: string }[] = [
   {
     q: 'Combien ça coûte ?',
     a:
-      'Le premier échange ne t’engage à rien. Le tarif de l’accompagnement dépend de la taille de ton établissement ' +
+      'Le premier diagnostic est gratuit et ne t’engage à rien. Le tarif de l’accompagnement dépend de la taille de ton établissement ' +
       'et du nombre de sites : il t’est annoncé après le premier diagnostic, avant toute décision de ta part.',
   },
 ];

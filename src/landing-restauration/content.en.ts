@@ -50,12 +50,14 @@ export const CTA = {
 } as const;
 
 /** Reassurance line under the hero buttons. */
-export const HERO_REASSURANCE =
-  'A free 30-minute video call. First diagnosis within 48 hours, no commitment.';
+export const HERO_REASSURANCE = {
+  strong: 'Free first diagnosis',
+  rest: ' within 48\u00a0hours. A 30-minute video call, no commitment.',
+} as const;
 
 /** Micro-reassurance under the mid-page and end-of-page buttons. */
 export const CTA_REASSURANCE =
-  'No commitment. You leave with a clear read of your numbers, even if you never work with us.';
+  'Free, no commitment. You leave with a clear read of your numbers, even if you never work with us.';
 
 /** Proof strip, right under the hero. */
 export const PROOF: { label: string; detail: string }[] = [
@@ -84,7 +86,7 @@ export const KPI_PREVIEW = {
 /** The two ways to get started. */
 export const OPTIONS = {
   title: 'Two ways to get started',
-  intro: 'Pick the one that suits you. Either way, you receive your first diagnosis within 48 hours.',
+  intro: 'Pick the one that suits you. Either way, your first diagnosis is free and you receive it within 48 hours.',
   items: [
     {
       step: 'Option 1',
@@ -121,7 +123,7 @@ export const OFFER = {
   ],
   footnote:
     'The fee depends on the size of your venue and the number of sites. ' +
-    'You receive the quote after the first diagnosis.',
+    'You receive the quote after the first diagnosis, which is free.',
 } as const;
 
 export const FAQ: { q: string; a: string }[] = [
@@ -159,7 +161,7 @@ export const FAQ: { q: string; a: string }[] = [
   {
     q: 'How much does it cost?',
     a:
-      'The first conversation commits you to nothing. The fee depends on the size of your venue ' +
+      'The first diagnosis is free and commits you to nothing. The fee depends on the size of your venue ' +
       'and the number of sites: you receive the quote after the first diagnosis, before you decide anything.',
   },
 ];
