@@ -201,7 +201,7 @@ export async function readAirwallex(admin: SupabaseClient, conn: Conn): Promise<
     for (const a of meta.accounts ?? []) if (!labels.has(a.id)) labels.set(a.id, a.label);
     const accounts = [...labels].filter(([id]) => id).map(([id, label]) => ({ id, label })).sort((a, b) => a.id.localeCompare(b.id));
     if (balances.length) await mergeBankAnchors(admin, { client_id: clientId, dropSource: AIRWALLEX_SOURCE, dropAccounts: accounts.map((a) => a.label),
-      anchors: balances.map((b) => ({ account: b.account, date: b.date, balance: b.balance, source: AIRWALLEX_SOURCE })) });
+      anchors: balances.map((b) => ({ account: b.account, date: b.date, balance: b.balance, currency: b.currency, source: AIRWALLEX_SOURCE })) });
 
     await admin.from("src_connections").update({ status: "active", last_synced_at: new Date().toISOString(),
       last_error: warnings.length ? warnings.join(" ; ").slice(0, 500) : null, meta: { ...meta, refresh_expires_at: conn.meta?.refresh_expires_at ?? meta.refresh_expires_at, accounts }, sync_cursor: { through: today, tz, lock_until: null } }).eq("id", conn.id);

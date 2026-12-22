@@ -69,7 +69,7 @@ export async function readQonto(admin: SupabaseClient, conn: QontoConn): Promise
   await replaceBankTransactions(admin, { client_id: clientId, source: QONTO_SOURCE, from, rows });
   const labels = accounts.map((a) => ({ id: a.id, label: a.label }));
   await mergeBankAnchors(admin, { client_id: clientId, dropSource: QONTO_SOURCE, dropAccounts: [...(meta.accounts ?? []), ...labels].map((a) => a.label),
-    anchors: qontoBalances(accounts, localDate(now, tz)).map((b) => ({ account: b.account, date: b.date, balance: b.balance, source: QONTO_SOURCE })) });
+    anchors: qontoBalances(accounts, localDate(now, tz)).map((b) => ({ account: b.account, date: b.date, balance: b.balance, currency: b.currency, source: QONTO_SOURCE })) });
   await admin.from("src_connections").update({ status: "active", last_synced_at: now.toISOString(), last_error: null, meta: { ...meta, org_name: org.name, accounts: labels } }).eq("id", conn.id);
   return { ok: true, transactions: rows.length, accounts: labels.map((a) => a.label), warnings: [], org: org.name,
     months: [...new Set(rows.map((r) => r.tx_date.slice(0, 7)))].sort().map((m) => `${m}-01`) };

@@ -6,7 +6,8 @@
 // Doc lue le 22 déc. 2026 : https://api.enablebanking.com, jeton JWT signé par la clé privée de l'appli Daftime ;
 // GET /aspsps (banques), POST /auth (page de la banque), POST /sessions (code → comptes), GET /accounts/{uid}/balances
 // et /transactions. Montants positifs, sens donné par credit_debit_indicator. `identification_hash` : identifiant stable
-// d'un compte d'une autorisation à l'autre (l'`uid`, lui, change à chaque autorisation).
+// d'un compte d'une autorisation à l'autre (l'`uid`, lui, change à chaque autorisation). Il est tiré du NUMÉRO de compte :
+// Revolut rend un compte par devise sous le même IBAN, donc avec la même empreinte. D'où la devise dans notre clé.
 
 import type { AccBalance, AccTx } from "./accountingBank.ts";
 import { localDay } from "./clientZone.ts";
@@ -70,21 +71,33 @@ export function bankName(name: string): string {
   if (/santander/i.test(n)) return "Santander";
   return n || "Banque";
 }
-/** hash : identifiant stable du compte (clé des mouvements) ; uid : identifiant de l'autorisation en cours (appels). */
+/** hash : identifiant stable du compte (clé des mouvements), « empreinte:devise », puis « #2 » pour un deuxième compte de
+ *  même IBAN et même devise ; uid : identifiant de l'autorisation en cours (appels). */
 export type EbAccount = { uid: string; hash: string; label: string; currency: string; card: boolean };
+/** Empreinte seule : le même numéro de compte, quelle que soit la devise. */
+export const ibanHash = (hash: string) => hash.split(":")[0];
+/** Clé sans le rang : comptes de même IBAN et même devise. */
+export const twinKey = (hash: string) => hash.replace(/#\d+$/, "");
 export function ebAccounts(session: Obj, bank: string): EbAccount[] {
+  const seen = new Map<string, number>(), nth = (k: string) => { const n = (seen.get(k) ?? 0) + 1; seen.set(k, n); return n; };
   return arr(session.accounts).filter((a) => str(a.uid)).map((a) => {
     const id = obj(a.account_id), tail = (str(id.iban) || str(obj(id.other).identification)).replace(/[^0-9A-Za-z]/g, "").slice(-4) || str(a.uid).slice(0, 6);
     const type = str(a.cash_account_type).toUpperCase(), cur = str(a.currency).toUpperCase(), currency = /^[A-Z]{3}$/.test(cur) && cur !== "XXX" ? cur : "EUR"; // « XXX » : compte multidevise
     const kind = type === "CARD" ? "carte" : type === "LOAN" ? "prêt" : type === "SVGS" ? "épargne" : "";
-    return { uid: str(a.uid), hash: str(a.identification_hash) || str(a.uid), label: [bank, kind, currency, `···${tail}`].filter(Boolean).join(" "), currency, card: type === "CARD" };
+    const hash = `${str(a.identification_hash) || str(a.uid)}:${currency}`, label = [bank, kind, currency, `···${tail}`].filter(Boolean).join(" ");
+    const h = nth(`h ${hash}`), l = nth(`l ${label}`); // deux comptes ne partagent jamais ni leur clé ni leur libellé
+    return { uid: str(a.uid), hash: h > 1 ? `${hash}#${h}` : hash, label: l > 1 ? `${label} (${l})` : label, currency, card: type === "CARD" };
   });
 }
 
-/** Solde comptabilisé le plus sûr : clôture, puis en cours de journée, puis disponible. */
+const balanceCurrency = (b: Obj) => str(obj(b.balance_amount).currency).toUpperCase();
+/** Devises d'un compte multidevise dont le solde n'est pas celui du compte : elles ne sont pas additionnées, on le dit. */
+export const otherCurrencies = (list: unknown, account: EbAccount) =>
+  [...new Set(arr(list).filter((b) => num(obj(b.balance_amount).amount)).map(balanceCurrency).filter((c) => c && c !== account.currency))].sort();
+/** Solde comptabilisé le plus sûr, dans la devise du compte : clôture, puis en cours de journée, puis disponible. */
 const BALANCES = ["CLBD", "ITBD", "PRCD", "XPCD", "CLAV", "ITAV"];
 export function ebBalance(list: unknown, account: EbAccount, today: string): (AccBalance & { date: string }) | null {
-  const all = arr(list).filter((b) => isFinite(num(obj(b.balance_amount).amount)));
+  const all = arr(list).filter((b) => isFinite(num(obj(b.balance_amount).amount)) && [account.currency, ""].includes(balanceCurrency(b)));
   const rank = (b: Obj) => { const i = BALANCES.indexOf(str(b.balance_type).toUpperCase()); return i < 0 ? 99 : i; };
   const best = [...all].sort((a, b) => rank(a) - rank(b))[0];
   if (!best) return null;

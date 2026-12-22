@@ -14,7 +14,7 @@ export interface SkuCost { sku: string; name?: string; product_cost?: number; pa
 export interface CostParams {
   sku_costs?: SkuCost[];
   fulfillment?: { pick_pack_per_order?: number; shipping_cost_model?: string };
-  bank_anchors?: { account: string; date: string; balance: number }[];
+  bank_anchors?: { account: string; date: string; balance: number; currency?: string | null }[];
   psp_rates?: Record<string, PspRate>; // tarifs réels par prestataire (contrats), saisis par le conseiller
   restaurant?: EstablishmentParams;    // paramètres stables de l'établissement (restauration)
 }

@@ -18,7 +18,7 @@ export interface ParseCtx {
   categoryRules?: { match: string; category: string; amount?: number }[]; // règles par client (ex. "paypal" -> "ads" ; avec amount : débit de ce montant exact)
   // Soldes bancaires de référence (onboarding) : un solde connu à une date permet de reconstituer
   // la trésorerie de fin de mois à partir d'un relevé SANS colonne de solde (ex. Pennylane).
-  bankAnchors?: { account: string; date: string; balance: number }[];
+  bankAnchors?: { account: string; date: string; balance: number; currency?: string | null }[];
   // Carte des flux publiée : comptes HORS trésorerie (ex. compte perso qui paie des dépenses du shop) — leurs dépenses
   // restent dans le résultat, mais ni leur solde ni leurs flux ne comptent dans la trésorerie du shop.
   treasuryPerimeter?: TreasuryPerimeter;
@@ -890,7 +890,7 @@ function pennylaneBank(_name: string, rows: string[][], ctx: ParseCtx): ParsedEx
   const balAt = (acc: string, dateISO: string): number | null => {
     const an = anchorOf(acc);
     if (!an || !isoOf(an.date) || typeof an.balance !== "number" || !isFinite(an.balance)) return null;
-    const ad = isoOf(an.date)!; let b = an.balance;
+    const ad = isoOf(an.date)!; let b = an.currency ? convert(an.balance, an.currency, ctx.factor) : an.balance; // compte en devise : converti comme ses mouvements
     for (const f of flowsByAcc[acc]) { if (dateISO >= ad) { if (f.d > ad && f.d <= dateISO) b += f.a; } else if (f.d > dateISO && f.d <= ad) b -= f.a; }
     return b;
   };

@@ -105,6 +105,13 @@ describe("Pennylane — relevé sans solde", () => {
     expect(p.values.cash_end).toBe(6000);
     expect(p.values.cash_start).toBe(7700); // fin juillet : 5000 + 2150 et 1000 − 450
   });
+  it("solde d'un compte en dollars converti comme ses mouvements ; sans devise : pris tel quel", () => {
+    const csv = ["Date,Bank account,Wording,Amount,Currency", "2026-08-10,Revolut USD,VIREMENT,100,USD", "2026-09-02,Revolut USD,VIREMENT,50,USD", "2026-08-10,Revolut EUR,VIREMENT,10,EUR"].join("\n");
+    const cash = (currency?: string) => parseFile("API Pennylane.csv", csv, F.ctx(AUG, { factor: { EUR: 1, USD: 0.9 }, bankLabel: "Revolut",
+      bankAnchors: [{ account: "Revolut USD", date: "2026-09-30", balance: 1000, currency }, { account: "Revolut EUR", date: "2026-09-30", balance: 500, currency }].map((x, i) => (i && currency ? { ...x, currency: "EUR" } : x)) }))!.values;
+    expect(cash("USD")).toMatchObject({ cash_end: 1355, cash_start: 1255 }); // (1000 − 50) × 0,9 + 500 ; un mois plus tôt : −100 × 0,9 et −10
+    expect(cash().cash_end).toBe(1455); // solde saisi à la main, dans la devise du dossier
+  });
   it("un solde ambigu (deux comptes « error company ») n'est jamais appliqué aux deux", () => {
     const p = parseFile(name, F.PENNYLANE, F.ctx(AUG, { bankAnchors: [{ account: "error company", date: "2026-08-31", balance: 5000 }] }))!;
     expect(p.values.cash_end).toBeUndefined();

@@ -281,7 +281,7 @@ describe("Qonto", () => {
     expect(r).toMatchObject({ transactions: 3, org: "Tasca Lda", months: [`${day.slice(0, 7)}-01`] });
     expect(calls.every((c) => (c.init?.method ?? "GET") === "GET")).toBe(true); // lecture seule
     expect(t.rpcs.find((x) => x.fn === "connector_replace_bank_transactions")!.args._rows).toHaveLength(3);
-    expect(t.rpcs.find((x) => x.fn === "merge_bank_anchors")!.args._anchors).toEqual([{ account: "Qonto EUR ···0189", date: day, balance: 1250.4, source: "qonto_api" }]);
+    expect(t.rpcs.find((x) => x.fn === "merge_bank_anchors")!.args._anchors).toEqual([{ account: "Qonto EUR ···0189", date: day, balance: 1250.4, currency: "EUR", source: "qonto_api" }]);
   });
   it("clé refusée : erreur claire, rien d'effacé", async () => {
     mockFetch(() => reply(401, {}));
@@ -319,7 +319,7 @@ describe("Enable Banking", () => {
     expect(a.label).toBe("BPI EUR ···0154");
     const rows = ebTxRows([tx({}), tx({ entry_reference: "r2", credit_debit_indicator: "CRDT", debtor: { name: "SIBS" }, remittance_information: ["TPA 01"] }), tx({ entry_reference: "r3", status: "PDNG" }),
       tx({ entry_reference: null, creditor: { name: "Makro" }, remittance_information: ["DD MAKRO PORTUGAL"] })], a, "2026-01-01");
-    expect(rows.map((r) => [r.amount, r.label, r.key])).toEqual([[-10, "COMPRA MAKRO", "enablebanking_api|h1|r1"], [10, "SIBS · TPA 01", "enablebanking_api|h1|r2"], [-10, "DD MAKRO PORTUGAL", "enablebanking_api|h1|2026-03-05|-10|DD MAKRO PORTUGAL"]]);
+    expect(rows.map((r) => [r.amount, r.label, r.key])).toEqual([[-10, "COMPRA MAKRO", "enablebanking_api|h1:EUR|r1"], [10, "SIBS · TPA 01", "enablebanking_api|h1:EUR|r2"], [-10, "DD MAKRO PORTUGAL", "enablebanking_api|h1:EUR|2026-03-05|-10|DD MAKRO PORTUGAL"]]);
     expect([replaceFrom(rows), replaceFrom([])]).toEqual(["2026-03-05", null]);
   });
   it("préfère le solde de clôture, jamais daté dans le futur", () => {
@@ -327,10 +327,11 @@ describe("Enable Banking", () => {
     expect(ebBalance([b("ITAV", "90"), b("CLBD", "100.5", "2026-03-30")], a, "2026-03-31")).toEqual({ account: a.label, balance: 100.5, currency: "EUR", date: "2026-03-30" });
     expect(ebBalance([b("ITAV", "90", "2027-01-01")], a, "2026-03-31")).toMatchObject({ balance: 90, date: "2026-03-31" });
     expect(ebBalance([], a, "2026-03-31")).toBeNull();
+    expect(ebBalance([{ balance_type: "CLBD", balance_amount: { amount: "80", currency: "USD" } }], a, "2026-03-31")).toBeNull(); // jamais des dollars dans un compte en euros
   });
 
   const secret = JSON.stringify({ session_id: "s1", accounts: [a] });
-  const conn = (o: Row = {}) => ({ id: "e", client_id: "c", provider: "enablebanking", external_account_id: "s1", status: "active", meta: { bank_name: "BPI", valid_until: "2099-01-01T00:00:00Z", accounts: [{ id: "h1", label: a.label }] }, ...o });
+  const conn = (o: Row = {}) => ({ id: "e", client_id: "c", provider: "enablebanking", external_account_id: "s1", status: "active", meta: { bank_name: "BPI", valid_until: "2099-01-01T00:00:00Z", accounts: [{ id: "h1:EUR", label: a.label }] }, ...o });
   const today = localDate(new Date(), "Europe/Lisbon");
 
   it("banque limitée à 90 jours : relit moins loin et garde l'historique déjà lu", async () => {
@@ -342,8 +343,29 @@ describe("Enable Banking", () => {
     const t = fakeAdmin({ clients: [{ id: "c", currency: "EUR" }], src_connections: [conn()] }, { e: secret });
     const r = await eb.readBank(t.admin, conn() as any);
     expect(r).toMatchObject({ transactions: 2, accounts: [a.label], warnings: [`${a.label} : la banque n'a rendu que les 90 derniers jours`] });
-    expect(t.rpcs.find((x) => x.fn === "connector_replace_bank_transactions")!.args).toMatchObject({ _from: today, _key_prefixes: ["c|enablebanking_api|h1|"] });
+    expect(t.rpcs.find((x) => x.fn === "connector_replace_bank_transactions")!.args).toMatchObject({ _from: today, _key_prefixes: ["c|enablebanking_api|h1:EUR|"] });
     expect(calls.every((c) => c.init?.method === "GET")).toBe(true);
+  });
+  it("même IBAN pour plusieurs comptes (Revolut, un par devise) : chacun garde ses mouvements et son solde", async () => {
+    const pocket = (uid: string, currency: string) => ({ ...acc, uid, currency });
+    const accounts = ebAccounts({ accounts: [pocket("e", "EUR"), pocket("u", "USD"), pocket("g", "GBP"), pocket("e2", "EUR"), pocket("e3", "EUR")] }, "Revolut");
+    expect(accounts.map((x) => [x.hash, x.label])).toEqual([["h1:EUR", "Revolut EUR ···0154"], ["h1:USD", "Revolut USD ···0154"], ["h1:GBP", "Revolut GBP ···0154"],
+      ["h1:EUR#2", "Revolut EUR ···0154 (2)"], ["h1:EUR#3", "Revolut EUR ···0154 (3)"]]);
+    const cur: Record<string, string> = { e: "EUR", u: "USD", g: "GBP", e2: "EUR", e3: "EUR" }, sum: Record<string, string> = { e: "100", u: "200", g: "300", e2: "100", e3: "50" };
+    mockFetch((u) => {
+      const id = u.pathname.split("/")[2], money = (amount: string, currency = cur[id]) => ({ amount, currency });
+      if (u.pathname.endsWith("/balances")) return reply(200, { balances: [...(id === "g" ? [{ balance_type: "CLBD", balance_amount: money("7", "CHF") }] : []), { balance_type: "ITAV", balance_amount: money(sum[id]) }] });
+      // « e2 » est le même compte que « e », rendu deux fois ; « e3 » est un autre compte de même IBAN. Un change garde la même référence des deux côtés.
+      return reply(200, { transactions: [tx({ transaction_amount: money(id === "e3" ? "33.00" : "10.00"), booking_date: today, entry_reference: "change-1" })] });
+    });
+    const c = conn({ meta: { bank_name: "Revolut", accounts: [] } }), t = fakeAdmin({ clients: [{ id: "c", currency: "EUR" }], src_connections: [c] }, { e: JSON.stringify({ session_id: "s1", accounts }) });
+    const r = await eb.readBank(t.admin, c as any), labels = ["Revolut EUR ···0154", "Revolut USD ···0154", "Revolut GBP ···0154", "Revolut EUR ···0154 (3)"];
+    expect(r).toMatchObject({ transactions: 4, accounts: labels, warnings: ["Revolut GBP ···0154 : solde en CHF non compté"] });
+    const writes = t.rpcs.filter((x) => x.fn === "connector_replace_bank_transactions").map((x) => x.args as any), prefixes = writes.map((w) => w._key_prefixes[0] as string);
+    expect(prefixes).toEqual(["h1:EUR", "h1:USD", "h1:GBP", "h1:EUR#3"].map((h) => `c|enablebanking_api|${h}|`));
+    // Aucune écriture n'efface les lignes d'une autre.
+    for (const w of writes) for (const row of w._rows) expect(prefixes.filter((p) => row.dedup_key.startsWith(p))).toHaveLength(1);
+    expect((t.rpcs.find((x) => x.fn === "merge_bank_anchors")!.args as any)._anchors.map((x: any) => [x.account, x.balance, x.currency])).toEqual([[labels[0], 100, "EUR"], [labels[1], 200, "USD"], [labels[2], 300, "GBP"], [labels[3], 50, "EUR"]]);
   });
   it("aucun mouvement rendu : rien n'est effacé", async () => {
     mockFetch((u) => reply(200, u.pathname.endsWith("/balances") ? { balances: [] } : { transactions: [] }));
@@ -365,7 +387,7 @@ describe("Enable Banking", () => {
     expect(await eb.finishAuth(t.admin, "code", "st", "moi")).toEqual({ client_id: "c", bank: "BPI", connection_id: "e" });
     expect(t.tables.src_connections).toHaveLength(1);
     expect(t.tables.src_connections[0]).toMatchObject({ status: "active", meta: { aspsp: "BPI", valid_until: "2027-06-01T00:00:00Z" } });
-    expect(JSON.parse(t.secrets.e)).toMatchObject({ session_id: "s2", accounts: [{ uid: "u2", hash: "h1" }] });
+    expect(JSON.parse(t.secrets.e)).toMatchObject({ session_id: "s2", accounts: [{ uid: "u2", hash: "h1:EUR" }] });
     await expect(eb.finishAuth(t.admin, "code", "st", "moi")).rejects.toThrow(/déjà utilisé/);
     for (const [s, msg] of [[state({ user_id: "autre" }), /autre compte/], [state({ created_at: "2026-01-01T00:00:00Z" }), /expiré/]] as const) {
       const x = fakeAdmin({ src_oauth_states: [s], src_connections: [] });

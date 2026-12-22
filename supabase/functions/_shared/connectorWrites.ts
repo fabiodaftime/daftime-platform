@@ -11,7 +11,8 @@ import type { Fact } from "./registry.ts";
 type Admin = any; // client Supabase (rôle service)
 
 export type BankRow = { account: string; tx_date: string; amount: number; currency: string | null; label: string | null; counterparty: string | null; dedup_key: string };
-export type Anchor = { account: string; date: string; balance: number; source?: string };
+/** currency : devise du solde (celle du compte). Absente : solde saisi à la main, dans la devise du dossier. */
+export type Anchor = { account: string; date: string; balance: number; currency?: string | null; source?: string };
 
 async function rpc<T>(admin: Admin, fn: string, args: Record<string, unknown>): Promise<T> {
   const { data, error } = await admin.rpc(fn, args);
