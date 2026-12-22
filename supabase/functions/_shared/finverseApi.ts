@@ -197,7 +197,7 @@ export async function readLogin(admin: SupabaseClient, conn: Conn): Promise<Read
   await replaceBankTransactions(admin, { client_id: clientId, source: FINVERSE_SOURCE, from, keyPrefixes: [`${clientId}|${FINVERSE_SOURCE}|${loginId}|`], rows });
   const accounts = [...labels].map(([id, label]) => ({ id, label }));
   if (balances.length) await mergeBankAnchors(admin, { client_id: clientId, dropAccounts: [...(meta.accounts ?? []).map((a) => a.label), ...accounts.map((a) => a.label)],
-    anchors: balances.map((b) => ({ account: b.account, date: b.date, balance: b.balance, source: FINVERSE_SOURCE })) });
+    anchors: balances.map((b) => ({ account: b.account, date: b.date, balance: b.balance, currency: b.currency, source: FINVERSE_SOURCE })) });
   await admin.from("src_connections").update({ status: "active", last_synced_at: new Date().toISOString(), last_error: warnings.length ? warnings.join(" ; ") : null,
     meta: { ...meta, bank_name: bank, accounts } }).eq("id", conn.id);
   return { ok: true, transactions: rows.length, accounts: accounts.map((a) => a.label), warnings,

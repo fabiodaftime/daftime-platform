@@ -9,8 +9,8 @@ import { mergeBankAnchors, replaceBankTransactions } from "./connectorWrites.ts"
 import { clientTimeZone, localDate, monthStartLocal, type ZoneClient } from "./clientZone.ts";
 import { fetchRetry } from "./httpRetry.ts";
 import {
-  appJwt, bankName, banks, consentUntil, ebAccounts, ebBalance, ebTxRows, ENABLEBANKING_API, ENABLEBANKING_COUNTRY, ENABLEBANKING_SOURCE, needsReconnect,
-  periodRefused, replaceFrom, type EbAccount, type EbBank,
+  appJwt, bankName, banks, consentUntil, ebAccounts, ebBalance, ebTxRows, ENABLEBANKING_API, ENABLEBANKING_COUNTRY, ENABLEBANKING_SOURCE, ibanHash, needsReconnect,
+  otherCurrencies, periodRefused, replaceFrom, twinKey, type EbAccount, type EbBank,
 } from "./enableBanking.ts";
 
 const APP_ID = Deno.env.get("ENABLEBANKING_APP_ID") ?? "";
@@ -98,21 +98,31 @@ export async function readBank(admin: SupabaseClient, conn: EbConn): Promise<EbR
   const { data: zc } = await admin.from("clients").select("currency, location, timezone").eq("id", clientId).maybeSingle();
   const tz = clientTimeZone(zc as ZoneClient, "Europe/Lisbon"), now = new Date(), today = localDate(now, tz), from = monthStartLocal(now, tz, 13);
   const months = new Set<string>(), warnings: string[] = [], balances: (AccBalance & { date: string })[] = [];
+  const kept: EbAccount[] = [], read = new Set<string>();
   let count = 0;
   try {
     for (const a of accounts) {
       const { list, short } = await transactions(a.uid, from, today);
-      const txs = uniqueKeys(ebTxRows(list, a, from, tz)), start = replaceFrom(txs);
+      const txs = uniqueKeys(ebTxRows(list, a, from, tz)), start = replaceFrom(txs), notes: string[] = [];
+      let balance: (AccBalance & { date: string }) | null = null;
+      try {
+        const got = (await call(`/accounts/${encodeURIComponent(a.uid)}/balances`)).balances, others = otherCurrencies(got, a);
+        balance = ebBalance(got, a, today);
+        if (others.length) notes.push(`${a.label} : solde en ${others.join(", ")} non compté`);
+      } catch (e) { if (e instanceof EnableBankingError && needsReconnect(e.code)) throw e; notes.push(`${a.label} : solde non lu`); }
+      // Le même compte rendu deux fois (même IBAN, même devise, mêmes mouvements) n'est compté qu'une fois.
+      const print = `${twinKey(a.hash)} ${txs.length ? JSON.stringify(txs.map((t) => [t.date, t.amount, t.key.slice(ENABLEBANKING_SOURCE.length + a.hash.length + 2)])) : `solde ${balance?.balance ?? ""}`}`;
+      if (read.has(print)) continue;
+      read.add(print); kept.push(a); warnings.push(...notes);
       if (start) await replaceBankTransactions(admin, { client_id: clientId, source: ENABLEBANKING_SOURCE, from: start, keyPrefixes: [`${clientId}|${ENABLEBANKING_SOURCE}|${a.hash}|`],
         rows: txs.map((t) => ({ account: t.account, tx_date: t.date, amount: t.amount, currency: t.currency, label: t.label, counterparty: counterparty(t.label), dedup_key: `${clientId}|${t.key}` })) });
       count += txs.length; for (const t of txs) months.add(`${t.date.slice(0, 7)}-01`);
       if (short) warnings.push(`${a.label} : la banque n'a rendu que les 90 derniers jours`);
-      try { const b = ebBalance((await call(`/accounts/${encodeURIComponent(a.uid)}/balances`)).balances, a, today); if (b) balances.push(b); }
-      catch (e) { if (e instanceof EnableBankingError && needsReconnect(e.code)) throw e; warnings.push(`${a.label} : solde non lu`); }
+      if (balance) balances.push(balance);
     }
   } catch (e) { if (e instanceof EnableBankingError && needsReconnect(e.code)) throw await expire(admin, conn); throw e; }
-  const labels = accounts.map((a) => ({ id: a.hash, label: a.label }));
-  if (balances.length) await mergeBankAnchors(admin, { client_id: clientId, dropAccounts: balances.map((b) => b.account), anchors: balances.map((b) => ({ account: b.account, date: b.date, balance: b.balance, source: ENABLEBANKING_SOURCE })) });
+  const labels = kept.map((a) => ({ id: a.hash, label: a.label }));
+  if (balances.length) await mergeBankAnchors(admin, { client_id: clientId, dropAccounts: balances.map((b) => b.account), anchors: balances.map((b) => ({ account: b.account, date: b.date, balance: b.balance, currency: b.currency, source: ENABLEBANKING_SOURCE })) });
   await admin.from("src_connections").update({ status: "active", last_synced_at: now.toISOString(), last_error: warnings.length ? warnings.join(" ; ").slice(0, 400) : null, meta: { ...meta, accounts: labels } }).eq("id", conn.id);
   return { ok: true, transactions: count, accounts: labels.map((a) => a.label), months: [...months].sort(), warnings };
 }
@@ -148,8 +158,8 @@ export async function finishAuth(admin: SupabaseClient, code: string, state: str
   if (!sessionId || !accounts.length) throw new EnableBankingError(502, `${bank} n'a partagé aucun compte. Recommence en cochant au moins un compte.`);
   const { data: olds, error: oe } = await admin.from("src_connections").select("id, client_id, external_account_id, meta").eq("client_id", st.client_id).eq("provider", "enablebanking");
   if (oe) throw oe;
-  const hashes = new Set(accounts.map((a) => a.hash));
-  const same = ((olds ?? []) as EbConn[]).find((o) => (o.meta?.accounts ?? []).some((a) => hashes.has(a.id)));
+  const ibans = new Set(accounts.map((a) => ibanHash(a.hash)));
+  const same = ((olds ?? []) as EbConn[]).find((o) => (o.meta?.accounts ?? []).some((a) => ibans.has(ibanHash(a.id))));
   const row = { client_id: st.client_id, provider: "enablebanking", nango_connection_id: null, external_account_id: same?.external_account_id ?? sessionId, scopes: ["AIS"], status: "active", last_error: null,
     meta: { ...(same?.meta ?? {}), bank_name: bank, aspsp, valid_until: String(((s.access ?? {}) as Obj).valid_until ?? "") || null, accounts: accounts.map((a) => ({ id: a.hash, label: a.label })) } };
   const { data: saved, error } = same

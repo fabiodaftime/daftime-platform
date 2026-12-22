@@ -172,7 +172,7 @@ export async function readEntity(admin: SupabaseClient, conn: { id: string; clie
   if (accounts.length) await replaceBankTransactions(admin, { client_id: clientId, source: LEAN_SOURCE, from, keyPrefixes: accounts.map((a) => `${clientId}|${LEAN_SOURCE}|${a.id}|`), rows });
   // Soldes de référence : ceux de cette banque remplacés (anciens libellés compris), les autres gardés.
   if (balances.length) await mergeBankAnchors(admin, { client_id: clientId, dropAccounts: [...(meta.accounts ?? []).map((a) => a.label), ...accounts.map((a) => a.label)],
-    anchors: balances.map((b) => ({ account: b.account, date: b.date ?? to, balance: b.balance, source: LEAN_SOURCE })) });
+    anchors: balances.map((b) => ({ account: b.account, date: b.date ?? to, balance: b.balance, currency: b.currency, source: LEAN_SOURCE })) });
   await admin.from("src_connections").update({ status: "active", last_synced_at: new Date().toISOString(), last_error: warnings.length ? warnings.join(" ; ").slice(0, 500) : null,
     meta: { ...meta, accounts, reconnect_id: null } }).eq("id", conn.id);
   return { ok: true, transactions: rows.length, accounts: accounts.map((a) => a.label), warnings,
