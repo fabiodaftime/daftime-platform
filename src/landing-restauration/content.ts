@@ -17,7 +17,7 @@ export type Texts = {
   DOC_TITLE: string;
   HEADER_LABEL: string;
   CTA: { booking: string; documents: string; bookingShort: string; documentsShort: string };
-  HERO_REASSURANCE: string;
+  HERO_REASSURANCE: { strong: string; rest: string };
   CTA_REASSURANCE: string;
   PROOF: readonly { label: string; detail: string }[];
   KPI_PREVIEW: {

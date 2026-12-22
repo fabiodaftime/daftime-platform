@@ -194,7 +194,10 @@ export default function LandingRestauration() {
             <CtaButtons placement="hero" />
             <p className="mt-3 flex items-start gap-2 text-[15px] leading-snug text-muted-foreground sm:mt-3.5 sm:leading-relaxed">
               <Check className="mt-1 h-4 w-4 flex-shrink-0 text-good" aria-hidden />
-              <span>{HERO_REASSURANCE}</span>
+              <span>
+                <strong className="font-semibold text-foreground">{HERO_REASSURANCE.strong}</strong>
+                {HERO_REASSURANCE.rest}
+              </span>
             </p>
             {/* La porte de sortie, dès le premier écran : un lien, pas un troisième bouton. */}
             {EBOOK && ebook && (
