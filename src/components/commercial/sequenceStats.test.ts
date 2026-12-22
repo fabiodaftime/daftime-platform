@@ -92,4 +92,22 @@ describe('lead-intake reconnaît le mail d’origine d’un rendez-vous', () => 
       });
     }
   });
+  it('séquence e-book : un lead resté dans sa séquence après son rendez-vous compte parmi les rendez-vous', () => {
+    const s = sequenceStats('ebook-10-chiffres', 3, [
+      enrollment('a', { lead: { stage: 'rdv_pris' } }),  // rendez-vous pris, séquence toujours en cours
+      enrollment('b', { lead: { stage: 'rdv_fait' } }),
+      enrollment('c', { status: 'arretee', stop_reason: 'suite', lead: { stage: 'diagnostic' } }),
+      enrollment('d', { lead: { stage: 'nouveau' } }),
+      enrollment('e', { status: 'arretee', stop_reason: 'perdu', lead: { stage: 'perdu' } }),
+    ], []);
+    expect(s.booked).toBe(3);
+    expect(s.active).toBe(3);
+  });
+  it('séquence « après rendez-vous » : l’étape de la fiche ne compte pas, seul un nouveau rendez-vous compte', () => {
+    const s = sequenceStats('apres-rdv', 4, [
+      { ...enrollment('a', { lead: { stage: 'rdv_fait' } }), sequence_key: 'apres-rdv' as const },
+      { ...enrollment('b', { status: 'arretee', stop_reason: 'rdv_pris', lead: { stage: 'rdv_fait' } }), sequence_key: 'apres-rdv' as const },
+    ], []);
+    expect(s.booked).toBe(1);
+  });
 });

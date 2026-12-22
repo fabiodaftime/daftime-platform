@@ -337,7 +337,7 @@ function EnrollmentRow({ e, lastSend, bookedSend }: { e: Enrollment; lastSend: S
       <td className="px-4 py-2.5">
         {active ? <>Prochain mail le {dateTimeFr(e.next_send_at)}</>
           : e.status === 'terminee' ? <StatusBadge tone="neutral">Terminée</StatusBadge>
-          : <StatusBadge tone={e.stop_reason === 'rdv_pris' || e.stop_reason === 'client' ? 'good' : 'neutral'}>{STOP_LABEL[e.stop_reason ?? ''] ?? 'Arrêtée'}</StatusBadge>}
+          : <StatusBadge tone={e.stop_reason === 'rdv_pris' || e.stop_reason === 'suite' || e.stop_reason === 'client' ? 'good' : 'neutral'}>{STOP_LABEL[e.stop_reason ?? ''] ?? 'Arrêtée'}</StatusBadge>}
         {bookedSend && <div className="text-xs text-muted-foreground mt-1">Rendez-vous pris depuis le mail {bookedSend.step}, le {dateTimeFr(bookedSend.booked_at ?? null)}</div>}
       </td>
       <td className="px-4 py-2.5 text-right">{active && <Button variant="ghost" size="sm" onClick={stop} disabled={action.isPending}>Arrêter</Button>}</td>

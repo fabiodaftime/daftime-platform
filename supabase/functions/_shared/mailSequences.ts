@@ -118,6 +118,11 @@ export const langOf = (lead: Pick<LeadLite, "origin">): "fr" | "en" => (/-en$/.t
 // ── Entrée dans une séquence ─────────────────────────────────────────────────────────────────────────────────
 const DAY = 86_400_000;
 const OPEN_AFTER_RDV = ["rdv_fait", "diagnostic", "proposition"];
+// Séquences e-book (règle de Fabio du 22 déc. 2026) : un lead y entre tant que son rendez-vous n'a pas eu lieu, et
+// il y reste après un rendez-vous pris, puis fait. Elle ne s'arrête que quand l'échange va plus loin (deuxième
+// rendez-vous, proposition : étapes « diagnostic » et « proposition »), quand il devient client ou qu'il est perdu.
+const EBOOK_ENTRY_STAGES = ["nouveau", "rdv_pris"];
+const EBOOK_FURTHER_STAGES = ["diagnostic", "proposition"];
 /** Jours sans mouvement après un rendez-vous avant de relancer par mail. */
 export const IDLE_DAYS_AFTER_RDV = 10;
 
@@ -147,13 +152,13 @@ export function entryOf(key: SequenceKey, lead: LeadLite, downloads: DownloadLit
   if (lead.stage === "perdu") return no("lead perdu");
   if (lead.client_id) return no("dossier ouvert : l’équipe s’en occupe");
   if (langOf(lead) !== "fr") return no("lead anglophone : pas de version anglaise");
-  if (hasUpcomingBooking(lead, s.now)) return no("rendez-vous à venir");
 
   const ebook = ebookOf(key);
   if (ebook) {
     const mine = downloads.filter((d) => d.ebook === ebook).sort((a, b) => a.created_at.localeCompare(b.created_at))[0];
     if (!mine) return no("n’a pas téléchargé cet e-book");
-    if (lead.stage !== "nouveau") return no("déjà en échange avec l’équipe");
+    // Un rendez-vous pris (ou à venir) n'empêche pas d'entrer ; un rendez-vous déjà fait, si.
+    if (!EBOOK_ENTRY_STAGES.includes(lead.stage)) return no("déjà en échange avec l’équipe");
     if (s.enrolledKeys.some((k) => ebookOf(k as SequenceKey))) return no("a déjà reçu la séquence de l’autre e-book");
     // Deux e-books téléchargés : c'est le premier qui décide de la séquence.
     const first = [...downloads].sort((a, b) => a.created_at.localeCompare(b.created_at))[0];
@@ -162,6 +167,7 @@ export function entryOf(key: SequenceKey, lead: LeadLite, downloads: DownloadLit
   }
 
   // Après un rendez-vous : l'échange a eu lieu, plus rien ne bouge et rien n'est prévu.
+  if (hasUpcomingBooking(lead, s.now)) return no("rendez-vous à venir");
   if (!OPEN_AFTER_RDV.includes(lead.stage)) return no("pas de rendez-vous fait");
   const idleSince = new Date(lead.last_event_at);
   if (s.now.getTime() - idleSince.getTime() < IDLE_DAYS_AFTER_RDV * DAY) return no(`échange de moins de ${IDLE_DAYS_AFTER_RDV} jours`);
@@ -169,18 +175,22 @@ export function entryOf(key: SequenceKey, lead: LeadLite, downloads: DownloadLit
   return { ok: true, consent: `Rendez-vous fait (dernier échange le ${frDate(lead.last_event_at)})`, startAfter: new Date(idleSince.getTime() + IDLE_DAYS_AFTER_RDV * DAY) };
 }
 
-/** Une séquence en cours doit-elle s'arrêter ? Rend la raison (clé de STOP_LABEL) ou null. */
-export function stopReasonOf(lead: LeadLite | null, now: Date, optedOut: boolean): string | null {
+/** Une séquence en cours doit-elle s'arrêter ? Rend la raison (clé de STOP_LABEL) ou null.
+ *  Séquence e-book : un rendez-vous pris ou fait ne l'arrête pas, seule la suite de l'échange le fait (« suite »).
+ *  Séquence « après rendez-vous » : elle s'arrête dès qu'un nouveau rendez-vous est pris. */
+export function stopReasonOf(lead: LeadLite | null, now: Date, optedOut: boolean, key?: string | null): string | null {
   if (optedOut) return "desinscrit";
   if (!lead || !lead.email) return "manuel";
   if (lead.stage === "gagne") return "client";
   if (lead.stage === "perdu") return "perdu";
-  if (hasUpcomingBooking(lead, now)) return "rdv_pris";
+  if (key && ebookOf(key as SequenceKey)) {
+    if (EBOOK_FURTHER_STAGES.includes(lead.stage)) return "suite";
+  } else if (hasUpcomingBooking(lead, now)) return "rdv_pris";
   if (lead.client_id) return "dossier";
   return null;
 }
 export const STOP_LABEL: Record<string, string> = {
-  rdv_pris: "Rendez-vous pris", client: "Devenu client", perdu: "Lead perdu", dossier: "Dossier ouvert",
+  rdv_pris: "Rendez-vous pris", suite: "Diagnostic ou proposition en cours", client: "Devenu client", perdu: "Lead perdu", dossier: "Dossier ouvert",
   desinscrit: "Désinscrit", adresse_invalide: "Adresse invalide", signalement: "Signalé comme indésirable",
   manuel: "Arrêtée par l’équipe", echec_envoi: "Envoi en échec",
 };

@@ -7,11 +7,16 @@
 //     seul rattachement prouvé à un mail précis.
 //   - rendez-vous de la séquence : tout lead qui a réservé pendant sa séquence, plus ceux venus du bouton d'un mail
 //     après la fin de la leur. Un rendez-vous pris au téléphone pendant la séquence y est donc compté aussi.
+//     Une séquence e-book ne s'arrête plus au rendez-vous pris : on y compte le lead dont la fiche est à l'étape
+//     « RDV pris » ou plus loin (étape posée par cal.com, par l'équipe, ou par le Sheet des leads e-books).
 //   - désinscrits après ce mail : le lead s'est désinscrit ou a signalé le mail alors que c'était le dernier reçu.
 import type { Enrollment, Send } from './sequencesApi';
 
 type SendLite = Pick<Send, 'enrollment_id' | 'sequence_key' | 'step' | 'status' | 'delivered_at' | 'opened_at' | 'clicked_at' | 'bounced_at' | 'booked_at'>;
-type EnrollmentLite = Pick<Enrollment, 'id' | 'sequence_key' | 'status' | 'stop_reason' | 'step'>;
+type EnrollmentLite = Pick<Enrollment, 'id' | 'sequence_key' | 'status' | 'stop_reason' | 'step'> & { lead?: { stage: string | null } | null };
+
+/** Étapes d'une fiche qui prouvent qu'un rendez-vous a été pris. */
+const BOOKED_STAGES = new Set(['rdv_pris', 'rdv_fait', 'diagnostic', 'proposition', 'gagne']);
 
 export type MailStats = { step: number; sent: number; opened: number; clicked: number; booked: number; optouts: number; bounced: number };
 export type SequenceStats = {
@@ -39,7 +44,10 @@ export function sequenceStats(key: string, mailCount: number, enrollments: Enrol
   const sent = sends.filter((s) => s.sequence_key === key && s.status === 'envoye');
   const count = (rows: SendLite[], col: 'opened_at' | 'clicked_at' | 'bounced_at' | 'booked_at') => rows.filter((s) => s[col]).length;
 
-  const bookedEnrollments = new Set(mine.filter((e) => e.stop_reason === 'rdv_pris').map((e) => e.id));
+  const ebook = key.startsWith('ebook-');
+  const bookedEnrollments = new Set(
+    mine.filter((e) => e.stop_reason === 'rdv_pris' || e.stop_reason === 'suite' || (ebook && BOOKED_STAGES.has(e.lead?.stage ?? ''))).map((e) => e.id),
+  );
   const fromMail = new Set(sent.filter((s) => s.booked_at).map((s) => s.enrollment_id));
   for (const id of fromMail) bookedEnrollments.add(id);
   const optouts = mine.filter((e) => OPTOUT.has(e.stop_reason ?? ''));

@@ -52,18 +52,24 @@ describe('entrée dans une séquence', () => {
     expect(entryOf('ebook-10-chiffres', lead(), both, fresh)).toEqual({ ok: false, why: 'a d’abord téléchargé l’autre e-book' });
     expect(entryOf('ebook-10-chiffres', lead(), both, { ...fresh, enrolledKeys: ['ebook-tresorerie'] }).ok).toBe(false);
   });
-  it('rien ne part vers un désinscrit, un client, un perdu, un dossier ouvert ou un rendez-vous à venir', () => {
+  it('rien ne part vers un désinscrit, un client, un perdu, un dossier ouvert ou un lead anglophone', () => {
     const d = [dl('10-chiffres')];
     expect(entryOf('ebook-10-chiffres', lead(), d, { ...fresh, optedOut: true })).toEqual({ ok: false, why: 'désinscrit' });
     expect(entryOf('ebook-10-chiffres', lead({ stage: 'gagne' }), d, fresh).ok).toBe(false);
     expect(entryOf('ebook-10-chiffres', lead({ stage: 'perdu' }), d, fresh).ok).toBe(false);
     expect(entryOf('ebook-10-chiffres', lead({ client_id: 'c1' }), d, fresh).ok).toBe(false);
-    expect(entryOf('ebook-10-chiffres', lead({ booking_status: 'active', booking_start: '2026-12-23T09:00:00Z' }), d, fresh).ok).toBe(false);
     expect(entryOf('ebook-10-chiffres', lead({ email: null }), d, fresh).ok).toBe(false);
     expect(entryOf('ebook-10-chiffres', lead({ origin: 'restauration-en' }), d, fresh).ok).toBe(false);
   });
-  it('un lead déjà en échange avec l’équipe ne reçoit pas la séquence e-book', () => {
-    expect(entryOf('ebook-10-chiffres', lead({ stage: 'rdv_fait' }), [dl('10-chiffres')], fresh)).toEqual({ ok: false, why: 'déjà en échange avec l’équipe' });
+  it('un rendez-vous pris ou à venir n’empêche pas d’entrer dans la séquence e-book', () => {
+    const d = [dl('10-chiffres')];
+    expect(entryOf('ebook-10-chiffres', lead({ stage: 'rdv_pris' }), d, fresh).ok).toBe(true);
+    expect(entryOf('ebook-10-chiffres', lead({ stage: 'rdv_pris', booking_status: 'active', booking_start: '2026-12-23T09:00:00Z' }), d, fresh).ok).toBe(true);
+  });
+  it('un lead dont le rendez-vous a déjà eu lieu n’entre pas dans la séquence e-book', () => {
+    for (const stage of ['rdv_fait', 'diagnostic', 'proposition']) {
+      expect(entryOf('ebook-10-chiffres', lead({ stage }), [dl('10-chiffres')], fresh)).toEqual({ ok: false, why: 'déjà en échange avec l’équipe' });
+    }
   });
   it('une seule séquence à la fois, et jamais deux fois la même', () => {
     expect(entryOf('ebook-10-chiffres', lead(), [dl('10-chiffres')], { ...fresh, hasActive: true }).ok).toBe(false);
@@ -76,6 +82,7 @@ describe('entrée dans une séquence', () => {
     expect(entryOf('apres-rdv', { ...rdv, next_action_at: '2026-12-22' }, [], fresh)).toEqual({ ok: false, why: 'prochaine action prévue par l’équipe' });
     expect(entryOf('apres-rdv', { ...rdv, next_action_at: '2026-12-10' }, [], fresh).ok).toBe(true);
     expect(entryOf('apres-rdv', { ...rdv, stage: 'rdv_pris' }, [], fresh)).toEqual({ ok: false, why: 'pas de rendez-vous fait' });
+    expect(entryOf('apres-rdv', { ...rdv, booking_status: 'active', booking_start: '2026-12-23T09:00:00Z' }, [], fresh)).toEqual({ ok: false, why: 'rendez-vous à venir' });
   });
 });
 
@@ -88,6 +95,23 @@ describe('arrêt d’une séquence', () => {
     expect(stopReasonOf(lead({ client_id: 'c1' }), NOW, false)).toBe('dossier');
     expect(stopReasonOf(lead(), NOW, true)).toBe('desinscrit');
     expect(stopReasonOf(null, NOW, false)).toBe('manuel');
+  });
+  it('séquence e-book : un rendez-vous pris, puis fait, ne l’arrête pas ; la suite de l’échange, si', () => {
+    const k = 'ebook-10-chiffres';
+    expect(stopReasonOf(lead({ booking_status: 'active', booking_start: '2026-12-23T09:00:00Z' }), NOW, false, k)).toBeNull();
+    expect(stopReasonOf(lead({ stage: 'rdv_pris', booking_status: 'active', booking_start: '2026-12-23T09:00:00Z' }), NOW, false, k)).toBeNull();
+    expect(stopReasonOf(lead({ stage: 'rdv_fait' }), NOW, false, 'ebook-tresorerie')).toBeNull();
+    expect(stopReasonOf(lead({ stage: 'diagnostic' }), NOW, false, k)).toBe('suite');
+    expect(stopReasonOf(lead({ stage: 'proposition' }), NOW, false, k)).toBe('suite');
+    expect(stopReasonOf(lead({ stage: 'gagne' }), NOW, false, k)).toBe('client');
+    expect(stopReasonOf(lead({ stage: 'perdu' }), NOW, false, k)).toBe('perdu');
+    expect(stopReasonOf(lead({ stage: 'rdv_fait', client_id: 'c1' }), NOW, false, k)).toBe('dossier');
+    expect(stopReasonOf(lead({ stage: 'rdv_pris' }), NOW, true, k)).toBe('desinscrit');
+  });
+  it('séquence « après rendez-vous » : un nouveau rendez-vous l’arrête, le diagnostic ou la proposition non', () => {
+    expect(stopReasonOf(lead({ stage: 'rdv_fait', booking_status: 'active', booking_start: '2026-12-23T09:00:00Z' }), NOW, false, 'apres-rdv')).toBe('rdv_pris');
+    expect(stopReasonOf(lead({ stage: 'diagnostic' }), NOW, false, 'apres-rdv')).toBeNull();
+    expect(stopReasonOf(lead({ stage: 'proposition' }), NOW, false, 'apres-rdv')).toBeNull();
   });
   it('un rendez-vous passé ou annulé n’arrête rien', () => {
     expect(stopReasonOf(lead({ booking_status: 'active', booking_start: '2026-12-01T09:00:00Z' }), NOW, false)).toBeNull();
