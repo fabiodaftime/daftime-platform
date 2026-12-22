@@ -25,7 +25,12 @@ export const HERO_VARIANTS: Record<number, HeroVariant> = {
   5: { eyebrow: EYEBROW, title: 'Full house, empty account? Your financial diagnosis in 48 hours.' },
   6: { eyebrow: EYEBROW, title: 'Why do you have the sales, but not the cash?' },
   7: { eyebrow: EYEBROW, title: 'How many covers does your restaurant need to turn a profit?' },
-  8: { eyebrow: EYEBROW, title: 'Why does your restaurant need a CFO? Your POS, your bank and your accountant don’t tell the same story.' },
+  8: { eyebrow: EYEBROW, title: 'Why does your restaurant need a CFO? Your POS, your bank and your accountant don’t tell the same story.' },  // Retargeting ad (`?a=9`): the offer, stated plainly.
+  9: {
+    eyebrow: EYEBROW,
+    title: 'Your first diagnosis is free. You get it within 48 hours.',
+    sub: 'A CFO reconciles your POS, your bank and your books, and tells you where your margin goes. A 30-minute video call to get started.',
+  },
 };
 
 /** The person the visitor books a call with (line under the hero subtitle). */
@@ -109,6 +114,18 @@ export const OPTIONS = {
 
 /** No e-book option on the English page: both e-books exist in French only (see content.fr.ts, EBOOK). */
 export const EBOOK = null;
+
+/** The report excerpts are screenshots of the French report: not shown on the English page. */
+export const EXAMPLE = null;
+
+/** Low-effort contact: a WhatsApp message. Shown only when a number is set (config.ts, WHATSAPP_NUMBER). */
+export const WHATSAPP = {
+  heroLink: 'WhatsApp',
+  calBefore: 'No slot that suits you? ',
+  footerBefore: 'A question first? ',
+  link: 'Message us on WhatsApp',
+  message: 'Hello, I am coming from the Daftime Advisory restaurant page. I would like my free first diagnosis.',
+} as const;
 
 /** The offer block (the only framed object on the page). */
 export const OFFER = {

@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import * as fr from './content.fr';
 import * as en from './content.en';
-import { EBOOK_COVER, KINDS, KPI_ON_PHONE, ebookForVariant, ebookUrl } from './config';
+import { EBOOK_COVER, EXAMPLE_IMAGES, KINDS, KPI_ON_PHONE, ebookForVariant, ebookUrl, whatsappUrl } from './config';
 
 /** Tous les textes d'un module, fonctions comprises (appelées avec des valeurs d'essai). */
 function strings(value: unknown): string[] {
@@ -62,6 +62,13 @@ describe('landing restauration : option e-book', () => {
 });
 
 describe('landing restauration : premier écran', () => {
+  it('ne présente aucun cas de vidéo comme un résultat obtenu chez un client', () => {
+    // Les cas des vidéos sont fictifs : le sous-titre décrit la méthode, pas une histoire arrivée.
+    for (const n of [1, 2, 3, 4, 9]) {
+      expect(fr.HERO_VARIANTS[n].sub ?? '').not.toMatch(/\b(sa caisse|sa banque|sa marge|elle voyait|dans ce restaurant)\b/i);
+    }
+  });
+
   it('prolonge chaque vidéo par un sous-titre court, sans marché annoncé', () => {
     for (const n of [1, 2, 3, 4]) {
       const sub = fr.HERO_VARIANTS[n].sub ?? '';
@@ -72,6 +79,19 @@ describe('landing restauration : premier écran', () => {
   });
 
   it('ne montre l’écran de caisse sur téléphone qu’à l’arrivée générique et à la pub qui le montre', () => {
-    expect([0, 1, 2, 3, 4, 5, 6, 7, 8].filter((n) => KPI_ON_PHONE.has(n))).toEqual([0, 2]);
+    expect([0, 1, 2, 3, 4, 5, 6, 7, 8, 9].filter((n) => KPI_ON_PHONE.has(n))).toEqual([0, 2]);
+  });
+});
+
+describe('landing restauration : exemple de rapport et WhatsApp', () => {
+  it('dit que l’exemple est fictif et a une image par extrait', () => {
+    expect(en.EXAMPLE).toBeNull(); // captures du rapport français
+    expect(`${fr.EXAMPLE.intro} ${fr.EXAMPLE.note}`).toMatch(/fictifs|fictives/);
+    expect(fr.EXAMPLE.items.map((i) => i.key).sort()).toEqual(Object.keys(EXAMPLE_IMAGES).sort());
+  });
+
+  it('ne montre aucun lien WhatsApp sans numéro, et un lien wa.me avec', () => {
+    expect(whatsappUrl(fr.WHATSAPP.message, '')).toBeNull();
+    expect(whatsappUrl('Bonjour, un essai', '+971 50 000 0000')).toBe('https://wa.me/971500000000?text=Bonjour%2C%20un%20essai');
   });
 });
