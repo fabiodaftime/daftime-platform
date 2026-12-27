@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { controlOf, inFilter, periodStart } from './leadControl';
-import type { Lead } from './leads';
+import { isDue, isLate, type Lead } from './leads';
 
 const NOW = new Date('2026-12-29T09:00:00Z');   // mardi
 let n = 0;
@@ -44,7 +44,12 @@ describe('contactés, et à temps ?', () => {
     ], '7j', NOW);
     expect(c.rows.map((r) => r.lead.id)).toEqual(['oublie', 'relance', 'nouveau', 'rdv']);
     const ids = (f: Parameters<typeof inFilter>[1]) => c.rows.filter((r) => inFilter(r, f)).map((r) => r.lead.id);
-    expect(ids('a_contacter')).toEqual(['oublie', 'nouveau']); expect(ids('relances')).toEqual(['relance']); expect(ids('rdv')).toEqual(['rdv']);
-    expect(c).toMatchObject({ waiting: 2, chaseLate: 1, meetings: 1 });
+    expect(ids('a_contacter')).toEqual(['oublie', 'nouveau']); expect(ids('rdv')).toEqual(['rdv']);
+    expect(c).toMatchObject({ waiting: 2, meetings: 1 });
+  });
+  it('un retard arrivé avant la période sort du bilan des arrivées, pas du compte « À recontacter »', () => {
+    const vieux = called('2026-12-15T09:00:00Z', { created_at: '2026-12-14T09:00:00Z' });
+    expect(controlOf([vieux], '7j', NOW).arrived).toBe(0);
+    expect(isDue(vieux, NOW)).toBe(true); expect(isLate(vieux, NOW)).toBe(true);   // compté par le repère commun
   });
 });
