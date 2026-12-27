@@ -33,10 +33,10 @@ describe('statuts du Sheet et étapes de la plateforme', () => {
   });
   it('donne le statut à afficher pour une étape', () => {
     const d = download({ grade: 'C', recontact: 'non' });
-    expect(statusForStage('nouveau', d, null)).toBe('À contacter par WhatsApp');
+    expect(statusForStage('nouveau', d, null)).toBe('À appeler');
     expect(statusForStage('nouveau', { ...d, phone: null }, null)).toBe('À contacter par e-mail');
     // Contacté depuis la plateforme : le canal de relance se déduit de ce qui était prévu à l'arrivée.
-    expect(statusForStage('contacte', d, null)).toBe('À relancer par WhatsApp');
+    expect(statusForStage('contacte', d, null)).toBe('Appelé · pas de réponse');
     expect(statusForStage('contacte', { ...d, phone: null }, null)).toBe('À relancer par e-mail');
     expect(statusForStage('contacte', download(), null)).toBe('Appelé · pas de réponse');
     expect(statusForStage('proposition', d, null)).toBe('Proposition');
@@ -133,7 +133,7 @@ describe('changements après le premier rapprochement', () => {
 });
 
 describe('premier contact, puis relance', () => {
-  const c = () => download({ grade: 'C', recontact: 'non' });   // lead C avec numéro : premier message par WhatsApp
+  const c = () => download({ grade: 'C', recontact: 'non' });   // lead C « Non merci » avec numéro : appelé comme les autres
   it('un statut de relance choisi dans le Sheet fait passer la fiche à « Contacté, à relancer »', () => {
     const p = run({ rows: [row({ status: 'Appelé · pas de réponse' })], bases: [base()], has: { ...NO_DATES, lastCall: false } });
     expect(p.patches).toEqual([{ id: L1, stage: 'contacte', last_contact_at: NOW, contact_count: 1, touch: true }]);
@@ -159,22 +159,26 @@ describe('premier contact, puis relance', () => {
   });
   it('la fiche passée à « Contacté » sur la plateforme donne un statut de relance dans le Sheet', () => {
     const b = { ...seedBase(c()), notes_cursor: '2026-12-21T00:00:00+00:00' };
-    const p = run({ rows: [row({ status: 'À contacter par WhatsApp' })], downloads: [c()], leads: [contacted()], bases: [b], has: { ...NO_DATES, lastCall: false } });
+    const p = run({ rows: [row()], downloads: [c()], leads: [contacted()], bases: [b], has: { ...NO_DATES, lastCall: false } });
     expect(p.patches).toEqual([]);
-    expect(p.writes).toEqual([{ download_id: D1, row: 2, field: 'status', value: 'À relancer par WhatsApp' }]);
+    expect(p.writes).toEqual([{ download_id: D1, row: 2, field: 'status', value: 'Appelé · pas de réponse' }]);
   });
-  it('ancien statut d’arrivée « À relancer par… » : il devient « À contacter par… » tant que personne n’a écrit', () => {
+  it('ancien statut d’arrivée « À relancer par… » : il devient « À appeler » tant que personne n’a contacté le lead', () => {
     const ancien = base({ status: 'À relancer par WhatsApp', stage: 'nouveau' });
     const p = run({ rows: [row({ status: 'À relancer par WhatsApp' })], downloads: [c()], bases: [ancien] });
     expect(p.patches).toEqual([]); expect(p.events).toEqual([]);
-    expect(p.writes).toEqual([{ download_id: D1, row: 2, field: 'status', value: 'À contacter par WhatsApp' }]);
+    expect(p.writes).toEqual([{ download_id: D1, row: 2, field: 'status', value: 'À appeler' }]);
     // La même ligne, une fois la fiche rangée en « Contacté » : le statut « À relancer par WhatsApp » est le bon, il reste.
     const range = run({ rows: [row({ status: 'À relancer par WhatsApp' })], downloads: [c()], leads: [contacted()], bases: [ancien], has: { ...NO_DATES, lastCall: false } });
     expect(range.patches).toEqual([]); expect(range.writes).toEqual([]);
     expect(range.bases[0]).toMatchObject({ status: 'À relancer par WhatsApp', stage: 'contacte' });
   });
-  it('un nouveau téléchargement arrive en « À contacter par… », d’accord avec la fiche', () => {
-    const p = run({ rows: [row({ status: 'À contacter par WhatsApp' })], downloads: [c()] });
+  it('un nouveau téléchargement arrive en « À appeler », d’accord avec la fiche', () => {
+    const p = run({ rows: [row()], downloads: [c()] });
+    expect(p.patches).toEqual([]); expect(p.writes).toEqual([]); expect(p.events).toEqual([]);
+  });
+  it('une ligne arrivée avant en « À contacter par WhatsApp » n’est pas réécrite : c’est la même étape', () => {
+    const p = run({ rows: [row({ status: 'À contacter par WhatsApp' })], downloads: [c()], bases: [base({ status: 'À contacter par WhatsApp' })] });
     expect(p.patches).toEqual([]); expect(p.writes).toEqual([]); expect(p.events).toEqual([]);
   });
 });
