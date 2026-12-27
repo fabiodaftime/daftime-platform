@@ -85,6 +85,11 @@ export function gradeOf(score: number, recontact: Recontact): Grade {
 /** Action conseillée à l'arrivée d'un lead, la même pour toutes les notes. */
 export const actionOf = (hasPhone: boolean): Action => (hasPhone ? CALL_ACTION : EMAIL_ACTION);
 
+/** L'équipe reçoit-elle un e-mail à ce téléchargement ? Oui pour chaque nouveau lead (décision de Fabio, 27 déc. 2026 :
+ *  tout le monde est à appeler sous 24 h). Un prospect déjà dans le suivi qui prend un autre e-book ne réveille
+ *  l'équipe que pour une note A ou B. */
+export const alertOf = (grade: Grade, repeat: boolean): boolean => !repeat || grade === 'A' || grade === 'B';
+
 export function scoreLead(a: Answers): { score: number; grade: Grade; detail: Record<string, number> } {
   const detail = {
     rappel: RECONTACT[a.recontact].points,

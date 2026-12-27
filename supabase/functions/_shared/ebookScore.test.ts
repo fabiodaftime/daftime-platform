@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { actionOf, gradeOf, intlDigits, revenueLabel, scoreLead } from './ebookScore';
+import { actionOf, alertOf, gradeOf, intlDigits, revenueLabel, scoreLead } from './ebookScore';
 
 describe('grille de notation des leads e-books', () => {
   it('note le lead idéal 100/100, lettre A', () => {
@@ -73,5 +73,14 @@ describe('actionOf : premier contact sous 24 h pour tout le monde', () => {
   });
   it('un e-mail pour les anciens téléchargements sans numéro', () => {
     expect(actionOf(false)).toEqual({ action: 'Premier message par e-mail sous 24 h', status: 'À contacter par e-mail', callWithinDays: null });
+  });
+});
+
+describe('alertOf : e-mail à l’équipe', () => {
+  it('à chaque nouveau lead, quelle que soit la note', () => {
+    for (const g of ['A', 'B', 'C', 'D'] as const) expect(alertOf(g, false)).toBe(true);
+  });
+  it('déjà dans le suivi : seulement pour une note A ou B', () => {
+    expect((['A', 'B', 'C', 'D'] as const).map((g) => alertOf(g, true))).toEqual([true, true, false, false]);
   });
 });
