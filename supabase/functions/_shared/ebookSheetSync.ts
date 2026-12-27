@@ -79,7 +79,7 @@ export type NoteEvent = { lead_id: string; created_at: string; detail: string | 
 export type Base = { download_id: string; status: string; stage: string; next: string; notes: string; last_call: string; next_contact: string; notes_cursor: string };
 
 /** Statut posé par ebook-intake à l'arrivée du téléchargement (celui que Make a écrit dans le Sheet). */
-export const initialStatus = (d: Pick<Download, 'grade' | 'phone'>): string => actionOf(d.grade, Boolean(d.phone)).status;
+export const initialStatus = (d: Pick<Download, 'phone'>): string => actionOf(Boolean(d.phone)).status;
 
 /** Base d'une ligne jamais rapprochée : l'état laissé par ebook-intake (statut d'arrivée, fiche « Premier contact à faire »,
  *  rien d'écrit). Tout écart avec cet état est donc lu comme un changement fait depuis, d'un côté ou de l'autre. */
@@ -92,12 +92,11 @@ export const seedBase = (d: Download): Base => ({
 // vraie prochaine étape, saisie d'un côté ou de l'autre, la remplace.
 
 /** Statut à afficher dans le Sheet pour une étape de la plateforme. */
-export function statusForStage(stage: Stage, d: Pick<Download, 'grade' | 'phone'>, lostReason: string | null): string {
+export function statusForStage(stage: Stage, d: Pick<Download, 'phone'>, lostReason: string | null): string {
   switch (stage) {
     case 'nouveau': return initialStatus(d);
-    // Lead contacté sans que le Sheet dise comment : le canal de relance se déduit de ce qui était prévu à l'arrivée
-    // (un lead à appeler a été appelé ; sinon WhatsApp s'il a laissé son numéro, e-mail à défaut).
-    case 'contacte': return initialStatus(d) === 'À appeler' ? 'Appelé · pas de réponse' : d.phone ? 'À relancer par WhatsApp' : 'À relancer par e-mail';
+    // Lead contacté sans que le Sheet dise comment : il a été appelé, ou contacté par e-mail s'il n'a pas de numéro.
+    case 'contacte': return d.phone ? 'Appelé · pas de réponse' : 'À relancer par e-mail';
     case 'rdv_pris': return 'RDV pris';
     case 'rdv_fait': return 'RDV fait';
     case 'diagnostic': return 'Diagnostic';
