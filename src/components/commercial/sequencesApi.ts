@@ -27,7 +27,7 @@ export type Send = {
   opened_at: string | null; clicked_at: string | null; bounced_at: string | null;
   /** Rendez-vous pris depuis le bouton de ce mail (phase 74) ; absent tant que la base n'a pas la colonne. */
   booked_at?: string | null;
-  /** Première ouverture par relais (Apple Mail surtout), phase 81 : signal faible, compté à part de opened_at. */
+  /** Première ouverture par relais (Apple Mail surtout), phase 82 : signal faible, compté à part de opened_at. */
   proxy_opened_at?: string | null;
 };
 export type MailState = {

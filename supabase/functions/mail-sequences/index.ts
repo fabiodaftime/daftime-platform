@@ -140,7 +140,7 @@ async function pullEvents(db: SupabaseClient, now: Date): Promise<Row> {
     .eq("status", "envoye").not("provider_id", "is", null)
     .gte("sent_at", new Date(now.getTime() - TRACKED_MAX_AGE_MS).toISOString())
     .order("sent_at", { ascending: false }).limit(10000);
-  // proxy_opened_at date de la phase 81 : sans elle (base pas encore migrée), le suivi garde tout le reste.
+  // proxy_opened_at date de la phase 82 : sans elle (base pas encore migrée), le suivi garde tout le reste.
   const withProxy = await readMine(`${TRACK_COLS}, proxy_opened_at`);
   const hasProxyCol = !withProxy.error;
   const mine = hasProxyCol ? withProxy.data : (await readMine(TRACK_COLS)).data;
@@ -316,7 +316,7 @@ async function state(db: SupabaseClient): Promise<Row> {
     readSends(`${SEND_COLS}, booked_at, proxy_opened_at`),
     db.from("mail_runs").select("ran_at, detail").order("id", { ascending: false }).limit(1),
   ]);
-  // booked_at date de la phase 74, proxy_opened_at de la phase 81 : sans elles (base pas encore migrée), l'écran
+  // booked_at date de la phase 74, proxy_opened_at de la phase 82 : sans elles (base pas encore migrée), l'écran
   // garde tout le reste.
   const second = first.error ? await readSends(`${SEND_COLS}, booked_at`) : first;
   const sends = second.error ? (await readSends(SEND_COLS)).data : second.data;
