@@ -14,12 +14,12 @@
 //   2. le lead du suivi commercial, créé ou rattaché (même prospect = même fiche), avec l'action à faire ;
 //   3. la ligne ebook_downloads (phase 71) ;
 //   4. en tâche de fond, le webhook Make (Vault : ebook_notify_webhook), qui écrit la ligne du Google Sheet,
-//      envoie l'e-book par e-mail et alerte l'équipe pour les leads A et B. Un échec n'empêche jamais le
+//      envoie l'e-book par e-mail et alerte l'équipe à chaque nouveau lead. Un échec n'empêche jamais le
 //      téléchargement : il est noté dans ebook_downloads.notify_error.
 
 import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import {
-  COUNTRIES, EBOOKS, RECONTACT, ROLES, SITES, actionOf,
+  COUNTRIES, EBOOKS, RECONTACT, ROLES, SITES, actionOf, alertOf,
   intlDigits, isCountry, isEbook, isRecontact, isRevenue, isRole, isSites, revenueLabel, scoreLead,
   type Country, type Ebook,
 } from "../_shared/ebookScore.ts";
@@ -237,7 +237,7 @@ Deno.serve(async (req) => {
       score_detail: `Rappel ${detail.rappel} · CA ${detail.ca} · Rôle ${detail.role} · Établissements ${detail.etablissements} · Pays ${detail.pays}`,
       action: act.action,
       status: act.status,
-      alert: grade === "A" || grade === "B",
+      alert: alertOf(grade, lead.repeat),
       repeat: lead.repeat,
       source,
       utm_campaign: utm.utm_campaign ?? "",
