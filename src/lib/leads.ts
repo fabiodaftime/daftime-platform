@@ -48,6 +48,8 @@ export type Lead = {
   lost_reason: string | null;
   /** Dernier appel ou message de l'équipe, et nombre de contacts depuis son arrivée (phase 81). */
   last_contact_at?: string | null;
+  /** Premier contact (phase 83) : sert à juger le délai de 24 h. */
+  first_contact_at?: string | null;
   contact_count?: number;
   /** Relancé depuis son dernier changement d'étape, sans réponse. */
   awaiting_reply?: boolean;

@@ -3,13 +3,14 @@
 //
 // Mise en page (refonte déc. 2026, alignée sur le pipeline du hub Portugal) :
 //  - cinq repères en tête (en cours, à recontacter, rendez-vous à venir, rien de prévu, gagnés) ;
-//  - deux vues : « Tableau » (une colonne par étape, on déplace une carte en la glissant) et « Liste »
+//  - la vue « Contrôle » (LeadControl.tsx, ou ?view=commercial&vue=controle) : contactés ou pas, sur une période ;
+//  - deux vues de travail : « Tableau » (une colonne par étape, on déplace une carte en la glissant) et « Liste »
 //    (une ligne par lead, filtrable par étape), le choix est retenu d'une visite à l'autre ;
 //  - la fiche d'un lead s'ouvre dans un volet à droite : la vue d'ensemble reste visible derrière.
 // Sur téléphone, les colonnes défilent à l'horizontale et la liste devient une pile de cartes.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { CalendarClock, FileText, KanbanSquare, LayoutDashboard, List, Mail, MessageCircle, Phone, PhoneMissed, Plus, RefreshCw, Search, Trash2, TriangleAlert, Video, X } from 'lucide-react';
+import { CalendarClock, ClipboardCheck, FileText, KanbanSquare, LayoutDashboard, List, Mail, MessageCircle, Phone, PhoneMissed, Plus, RefreshCw, Search, Trash2, TriangleAlert, Video, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useGmailCompose } from '@/lib/gmail';
 import {
@@ -17,9 +18,13 @@ import {
   type ContactChannel, type Lead, type LeadEvent, type LeadPatch, type LeadStage, type NewLead, type SheetSync,
 } from '@/lib/leads';
 import { rowAction } from '@/lib/a11y';
+import { LeadControl } from './LeadControl';
 
 type Filter = 'ouverts' | 'tous' | LeadStage;
-type View = 'tableau' | 'liste';
+type View = 'controle' | 'tableau' | 'liste';
+const VIEWS: readonly string[] = ['controle', 'tableau', 'liste'];
+/** Filtre d'origine « Tous les e-books » : les deux e-books ensemble. */
+const ALL_EBOOKS = 'source:ebook';
 const VIEW_KEY = 'daftime.leads.view';
 /** Hauteur plancher du tableau : sur un écran très bas, la page défile un peu plutôt que d'écraser les colonnes. */
 const BOARD_MIN_HEIGHT = 380;
@@ -77,8 +82,11 @@ export function LeadPipeline({
   // Sans choix mémorisé : liste sur téléphone (le tableau en colonnes y défile mal), tableau ailleurs.
   const [view, setView] = useState<View>(() => {
     try {
+      // Un lien direct (favori sur l'écran d'accueil du téléphone) l'emporte sur le dernier choix.
+      const asked = new URLSearchParams(window.location.search).get('vue');
+      if (asked && VIEWS.includes(asked)) return asked as View;
       const saved = localStorage.getItem(VIEW_KEY);
-      if (saved === 'liste' || saved === 'tableau') return saved;
+      if (saved && VIEWS.includes(saved)) return saved as View;
       return window.matchMedia('(max-width: 767px)').matches ? 'liste' : 'tableau';
     } catch { return 'tableau'; }
   });
@@ -130,17 +138,17 @@ export function LeadPipeline({
   const matching = useMemo(() => {
     const needle = q.trim().toLowerCase();
     return sortLeads(leads.filter((l) =>
-      (!origin || l.origin === origin) &&
-      (!only || (only === 'due' ? isDue(l) : nothingPlanned(l))) &&
+      (!origin || (origin === ALL_EBOOKS ? l.source === 'ebook' : l.origin === origin)) &&
+      (!only || view === 'controle' || (only === 'due' ? isDue(l) : nothingPlanned(l))) &&
       (!needle || [l.name, l.company, l.email, l.phone, l.city, ...(l.alt_emails ?? [])].some((v) => v?.toLowerCase().includes(needle))),
     ));
-  }, [leads, origin, only, q]);
+  }, [leads, origin, only, q, view]);
   const listed = useMemo(
     () => matching.filter((l) => (filter === 'tous' ? true : filter === 'ouverts' ? !CLOSED.includes(l.stage) : l.stage === filter)),
     [matching, filter],
   );
   const columns = STAGES.filter((s) => showClosed || !CLOSED.includes(s.key));
-  const shownCount = view === 'liste' ? listed.length : matching.filter((l) => showClosed || !CLOSED.includes(l.stage)).length;
+  const shownCount = view === 'controle' ? matching.length : view === 'liste' ? listed.length : matching.filter((l) => showClosed || !CLOSED.includes(l.stage)).length;
 
   // Vue Tableau : le tableau occupe exactement la place qui reste à l'écran sous l'en-tête de la page, et ce sont
   // les colonnes qui défilent, pas la page. La hauteur se mesure (haut du tableau, marges du cadre en dessous) :
@@ -214,7 +222,8 @@ export function LeadPipeline({
 
   // Vue Tableau : chiffres sur une ligne (le détail en infobulle), pour laisser la hauteur de l'écran aux colonnes.
   const compact = view === 'tableau';
-  const stat = (label: string, value: number, sub: string, tone = '', onClick?: () => void, pressed?: boolean) => {
+  // `minor` : repère masqué sur téléphone, où les trois qui appellent une action tiennent sur une ligne.
+  const stat = (label: string, value: number, sub: string, tone = '', onClick?: () => void, pressed?: boolean, minor = false) => {
     const body = compact ? (
       <span className="flex items-baseline gap-2">
         <span className={`num text-xl font-semibold ${tone}`}>{value}</span>
@@ -222,12 +231,12 @@ export function LeadPipeline({
       </span>
     ) : (
       <>
-        <div className="text-xs text-muted-foreground">{label}</div>
-        <div className={`num mt-1 text-3xl font-semibold ${tone}`}>{value}</div>
-        <div className="mt-0.5 text-xs text-muted-foreground">{sub}</div>
+        <div className="text-xs leading-tight text-muted-foreground">{label}</div>
+        <div className={`num mt-1 text-2xl font-semibold sm:text-3xl ${tone}`}>{value}</div>
+        <div className="mt-0.5 hidden text-xs text-muted-foreground sm:block">{sub}</div>
       </>
     );
-    const box = compact ? 'px-4 py-2.5' : 'p-4';
+    const box = `${compact ? 'px-4 py-2.5' : 'p-3 sm:p-4'} ${minor ? 'hidden sm:block' : ''}`;
     return onClick
       ? <button onClick={onClick} aria-pressed={pressed} title={compact ? sub : undefined} className={`surface surface-hover ${box} text-left ${pressed ? 'ring-2 ring-primary/40' : ''}`}>{body}</button>
       : <div title={compact ? sub : undefined} className={`surface ${box}`}>{body}</div>;
@@ -251,7 +260,7 @@ export function LeadPipeline({
         <div>
           <span className="eyebrow">Commercial</span>
           <h1 className="mt-1 text-2xl font-semibold tracking-tight">Suivi des leads</h1>
-          {!compact && <p className="text-sm text-muted-foreground">Rendez-vous pris, documents envoyés depuis une landing, et leads ajoutés à la main.</p>}
+          {!compact && <p className="hidden text-sm text-muted-foreground sm:block">Rendez-vous pris, documents envoyés depuis une landing, et leads ajoutés à la main.</p>}
           {sheetSync && (
             <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
               <a href={EBOOK_SHEET_URL} target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-foreground">Sheet des leads e-books</a>
@@ -265,19 +274,19 @@ export function LeadPipeline({
             </p>
           )}
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className={`flex-wrap gap-2 ${view === 'controle' ? 'hidden sm:flex' : 'flex'}`}>
           {onOpenDocuments && <Button variant="outline" size="sm" className="h-9" onClick={onOpenDocuments}><FileText className="mr-1.5 h-4 w-4" /> Envois de documents</Button>}
           <Button size="sm" className="h-9" onClick={() => { setAdding((v) => !v); setAddError(null); }}><Plus className="mr-1.5 h-4 w-4" /> Ajouter un lead</Button>
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-        {stat('Leads en cours', counts.ouverts, 'ni gagnés ni perdus')}
+      {view !== 'controle' && <div className="grid grid-cols-3 gap-2 sm:gap-3 lg:grid-cols-5">
+        {stat('Leads en cours', counts.ouverts, 'ni gagnés ni perdus', '', undefined, undefined, true)}
         {stat('À recontacter', due, only === 'due' ? 'filtre actif, cliquer pour l’enlever' : late ? `dont ${late} en retard` : 'aujourd’hui : premiers contacts et relances à 72 h', late ? 'text-destructive' : due ? 'text-warn' : '', () => setOnly((v) => (v === 'due' ? null : 'due')), only === 'due')}
         {stat('Rendez-vous à venir', upcoming, 'planifiés et pas encore passés', upcoming ? 'text-info' : '')}
         {stat('Rien de prévu', idle, only === 'idle' ? 'filtre actif, cliquer pour l’enlever' : 'sans rendez-vous ni date pour le recontacter', idle ? 'text-warn' : '', () => setOnly((v) => (v === 'idle' ? null : 'idle')), only === 'idle')}
-        {stat('Gagnés', counts.gagne, `${counts.perdu} perdu${counts.perdu > 1 ? 's' : ''}`, counts.gagne ? 'text-good' : '')}
-      </div>
+        {stat('Gagnés', counts.gagne, `${counts.perdu} perdu${counts.perdu > 1 ? 's' : ''}`, counts.gagne ? 'text-good' : '', undefined, undefined, true)}
+      </div>}
 
       {adding && (
         <div className="surface p-4 sm:p-5">
@@ -301,6 +310,7 @@ export function LeadPipeline({
       {/* Barre d'outils : vue, recherche, filtres */}
       <div className="flex flex-wrap items-center gap-2">
         <div className="inline-flex rounded-lg border bg-card p-0.5">
+          {viewBtn('controle', 'Contrôle', ClipboardCheck)}
           {viewBtn('tableau', 'Tableau', KanbanSquare)}
           {viewBtn('liste', 'Liste', List)}
         </div>
@@ -311,6 +321,7 @@ export function LeadPipeline({
         {origins.length > 1 && (
           <select className={tool} value={origin} onChange={(e) => setOrigin(e.target.value)} aria-label="Filtrer par origine">
             <option value="">Toutes les origines</option>
+            {leads.some((l) => l.source === 'ebook') && <option value={ALL_EBOOKS}>Tous les e-books</option>}
             {origins.map((o) => <option key={o} value={o}>{originLabel(o)}</option>)}
           </select>
         )}
@@ -319,7 +330,7 @@ export function LeadPipeline({
             <input type="checkbox" className="h-4 w-4 accent-[hsl(var(--primary))]" checked={showClosed} onChange={(e) => setShowClosed(e.target.checked)} /> Gagnés et perdus
           </label>
         )}
-        <span className="num ml-auto text-xs text-muted-foreground">{shownCount} lead{shownCount > 1 ? 's' : ''}</span>
+        <span className={`num ml-auto text-xs text-muted-foreground ${view === 'controle' ? 'hidden sm:inline' : ''}`}>{shownCount} lead{shownCount > 1 ? 's' : ''}</span>
       </div>
       {view === 'liste' && (
         <div className="no-scrollbar -mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1">
@@ -335,6 +346,8 @@ export function LeadPipeline({
           Aucun lead pour le moment. Ils arrivent ici dès qu’un prospect prend rendez-vous ou envoie ses documents depuis une landing.
         </p>
       )}
+
+      {view === 'controle' && leads.length > 0 && <LeadControl leads={matching} onOpen={open} openId={openId} />}
 
       {/* ───────── Vue Tableau : une colonne par étape ───────── */}
       {boardShown && (
@@ -470,7 +483,10 @@ export function LeadPipeline({
                           <a key={alt} href={gmail({ to: alt })} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 text-primary hover:underline"><Mail className="h-4 w-4 shrink-0" /> <span className="truncate">{alt}</span></a>
                         ))}
                         {l.phone && (
-                          <a href={`https://wa.me/${tel}`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 text-primary hover:underline"><Phone className="h-4 w-4 shrink-0" /> {l.phone}</a>
+                          <span className="flex flex-wrap items-center gap-x-5 gap-y-2">
+                            <a href={`tel:+${tel}`} className="inline-flex items-center gap-2 text-primary hover:underline"><Phone className="h-4 w-4 shrink-0" /> {l.phone}</a>
+                            <a href={`https://wa.me/${tel}`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 text-primary hover:underline"><MessageCircle className="h-4 w-4 shrink-0" /> WhatsApp</a>
+                          </span>
                         )}
                       </div>
 
@@ -483,7 +499,7 @@ export function LeadPipeline({
                               {followUp(l)?.why === 'date' ? 'La date choisie remplace la règle des 72 h.' : 'Pas de réponse ? Note ton contact : il revient dans 72 h, ou le lundi si ça tombe un week-end.'}
                             </p>
                           </div>
-                          <div className="flex flex-wrap gap-2">
+                          <div className="grid gap-2 sm:flex sm:flex-wrap">
                             {([['appel', 'Appel sans réponse', PhoneMissed], ['whatsapp', 'WhatsApp envoyé', MessageCircle], ['email', 'E-mail envoyé', Mail]] as const).map(([channel, label, Icon]) => (
                               <Button key={channel} size="sm" variant="outline" className="h-9" disabled={logging !== null} onClick={() => logContact(l.id, channel)}>
                                 <Icon className="mr-1.5 h-4 w-4" /> {label}
@@ -512,8 +528,8 @@ export function LeadPipeline({
                       )}
 
                       {(l.client_id || onPrepareTrial) && (
-                        <div className="surface flex flex-wrap items-center justify-between gap-3 p-3.5 text-sm">
-                          <div className="min-w-0 flex-1">
+                        <div className="surface flex flex-col gap-3 p-3.5 text-sm sm:flex-row sm:items-center sm:justify-between">
+                          <div className="min-w-0 sm:flex-1">
                             <div className="inline-flex items-center gap-2 font-medium"><LayoutDashboard className="h-4 w-4 text-primary" /> Dashboard test</div>
                             <p className="mt-0.5 text-[13px] text-muted-foreground">
                               {l.client_id
