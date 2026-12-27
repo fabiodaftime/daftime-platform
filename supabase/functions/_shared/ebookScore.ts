@@ -5,9 +5,9 @@
 // toute modification ici doit y être reportée.
 //
 // Score sur 100 = rappel souhaité (30) + chiffre d'affaires mensuel (25) + rôle (20) + établissements (15) + pays (10).
-// Lettre : A ≥ 70, B ≥ 50, C ≥ 30, D en dessous. Un prospect qui répond « Non merci » au rappel n'est jamais
-// appelé : sa lettre est plafonnée à C. Tout le monde a un premier contact sous 24 h (décision de Fabio, 27 déc. 2026) :
-// un appel pour A et B, un message écrit pour C et D (WhatsApp s'il a laissé son numéro, sinon e-mail). La suite, sans
+// Lettre : A ≥ 70, B ≥ 50, C ≥ 30, D en dessous. Un prospect qui répond « Non merci » au rappel ne dépasse
+// jamais la lettre C. Tout le monde a un premier contact sous 24 h (décision de Fabio, 27 déc. 2026) :
+// un appel pour A, B et D, un message écrit pour C (WhatsApp s'il a laissé son numéro, sinon e-mail). La suite, sans
 // réponse, est dans leadFollowUp.ts.
 
 export type Ebook = '10-chiffres' | 'tresorerie';
@@ -64,9 +64,9 @@ export const GRADE_ACTION: Record<Grade, { action: string; status: string; callW
   A: { action: 'Appeler sous 24 h', status: 'À appeler', callWithinDays: 1 },
   B: { action: 'Appeler sous 24 h', status: 'À appeler', callWithinDays: 1 },
   C: { action: 'Premier message par e-mail sous 24 h', status: 'À contacter par e-mail', callWithinDays: null },
-  D: { action: 'Premier message par e-mail sous 24 h', status: 'À contacter par e-mail', callWithinDays: null },
+  D: { action: 'Appeler sous 24 h', status: 'À appeler', callWithinDays: 1 },
 };
-/** Lead C ou D qui a laissé son numéro : un message WhatsApp plutôt qu'un e-mail (décision de Fabio, 21 déc. 2026).
+/** Lead C qui a laissé son numéro : un message WhatsApp plutôt qu'un e-mail (décision de Fabio, 21 déc. 2026).
  *  Toujours pas d'appel : `callWithinDays` reste vide, l'action vit dans la file du Google Sheet.
  *  Ces statuts d'arrivée disent « à contacter » : personne n'a encore écrit au lead. « À relancer par… » est
  *  réservé à la suite, une fois le premier message parti (étape « Contacté, à relancer », 22 déc. 2026). */
@@ -84,15 +84,15 @@ export const isRecontact = (v: unknown): v is Recontact => has(RECONTACT, v);
 
 export function gradeOf(score: number, recontact: Recontact): Grade {
   const g: Grade = score >= 70 ? 'A' : score >= 50 ? 'B' : score >= 30 ? 'C' : 'D';
-  // « Non merci » : on respecte le choix, jamais d'appel (au mieux une relance écrite, WhatsApp ou e-mail).
+  // « Non merci » : au mieux C, donc un message écrit (WhatsApp ou e-mail) plutôt qu'un appel.
   if (recontact === 'non' && (g === 'A' || g === 'B')) return 'C';
   return g;
 }
 
-/** Action conseillée : celle de la note, sauf un lead C ou D joignable par WhatsApp (`hasPhone`), à qui on écrit là
- *  plutôt que par e-mail. */
+/** Action conseillée : celle de la note, sauf un lead C joignable par WhatsApp (`hasPhone`), à qui on écrit là plutôt
+ *  que par e-mail. */
 export function actionOf(grade: Grade, hasPhone = false): (typeof GRADE_ACTION)[Grade] {
-  if ((grade === 'C' || grade === 'D') && hasPhone) return WHATSAPP_ACTION;
+  if (grade === 'C' && hasPhone) return WHATSAPP_ACTION;
   return GRADE_ACTION[grade];
 }
 

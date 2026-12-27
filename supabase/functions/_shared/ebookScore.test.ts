@@ -68,15 +68,13 @@ describe('grille de notation des leads e-books', () => {
 });
 
 describe('actionOf : premier contact sous 24 h pour tout le monde', () => {
-  it('A et B : un appel', () => {
-    for (const g of ['A', 'B'] as const) for (const phone of [true, false]) {
+  it('A, B et D : un appel', () => {
+    for (const g of ['A', 'B', 'D'] as const) for (const phone of [true, false]) {
       expect(actionOf(g, phone)).toEqual({ action: 'Appeler sous 24 h', status: 'À appeler', callWithinDays: 1 });
     }
   });
-  it('C et D : un message écrit, jamais un appel', () => {
-    for (const g of ['C', 'D'] as const) {
-      expect(actionOf(g, true)).toEqual({ action: 'Premier message par WhatsApp sous 24 h', status: 'À contacter par WhatsApp', callWithinDays: null });
-      expect(actionOf(g)).toEqual({ action: 'Premier message par e-mail sous 24 h', status: 'À contacter par e-mail', callWithinDays: null });
-    }
+  it('C : un message écrit', () => {
+    expect(actionOf('C', true)).toEqual({ action: 'Premier message par WhatsApp sous 24 h', status: 'À contacter par WhatsApp', callWithinDays: null });
+    expect(actionOf('C')).toEqual({ action: 'Premier message par e-mail sous 24 h', status: 'À contacter par e-mail', callWithinDays: null });
   });
 });
