@@ -2,19 +2,19 @@
 // (voir LeadPipelineContainer), ce qui permet de l'afficher avec des données d'exemple.
 //
 // Mise en page (refonte déc. 2026, alignée sur le pipeline du hub Portugal) :
-//  - quatre repères en tête (en cours, rendez-vous à venir, rien de prévu, gagnés) ;
+//  - cinq repères en tête (en cours, à recontacter, rendez-vous à venir, rien de prévu, gagnés) ;
 //  - deux vues : « Tableau » (une colonne par étape, on déplace une carte en la glissant) et « Liste »
 //    (une ligne par lead, filtrable par étape), le choix est retenu d'une visite à l'autre ;
 //  - la fiche d'un lead s'ouvre dans un volet à droite : la vue d'ensemble reste visible derrière.
 // Sur téléphone, les colonnes défilent à l'horizontale et la liste devient une pile de cartes.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { CalendarClock, FileText, KanbanSquare, LayoutDashboard, List, Mail, Phone, Plus, RefreshCw, Search, Trash2, TriangleAlert, Video, X } from 'lucide-react';
+import { CalendarClock, FileText, KanbanSquare, LayoutDashboard, List, Mail, MessageCircle, Phone, PhoneMissed, Plus, RefreshCw, Search, Trash2, TriangleAlert, Video, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useGmailCompose } from '@/lib/gmail';
 import {
-  CLOSED, EBOOK_SHEET_URL, STAGES, SOURCE_LABEL, adLabel, hasUpcomingBooking, isOverdue, needsAttention, originLabel, relativeDay, sheetSyncLabel, sortLeads, stageLabel,
-  type Lead, type LeadEvent, type LeadPatch, type LeadStage, type NewLead, type SheetSync,
+  CLOSED, EBOOK_SHEET_URL, STAGES, SOURCE_LABEL, adLabel, followUp, followUpLabel, hasUpcomingBooking, isDue, isLate, nothingPlanned, originLabel, relativeDay, sheetSyncLabel, sortLeads, stageLabel,
+  type ContactChannel, type Lead, type LeadEvent, type LeadPatch, type LeadStage, type NewLead, type SheetSync,
 } from '@/lib/leads';
 import { rowAction } from '@/lib/a11y';
 
@@ -49,7 +49,7 @@ const leadTitle = (l: Lead) => l.company || l.name || l.email;
 
 export function LeadPipeline({
   leads, eventsByLead, advisors, loading, error, canDelete,
-  onOpen, onUpdate, onNote, onCreate, onDelete, onOpenDocuments, onPrepareTrial, onOpenClient, sheetSync, onSyncSheet,
+  onOpen, onUpdate, onNote, onContact, onCreate, onDelete, onOpenDocuments, onPrepareTrial, onOpenClient, sheetSync, onSyncSheet,
 }: {
   leads: Lead[];
   /** Historique chargé à l'ouverture d'un lead (absent = pas encore chargé). */
@@ -61,6 +61,8 @@ export function LeadPipeline({
   onOpen: (id: string) => void;
   onUpdate: (id: string, patch: LeadPatch) => Promise<void> | void;
   onNote: (id: string, text: string) => Promise<boolean | void> | boolean | void;
+  /** Note un contact resté sans réponse (appel, WhatsApp, e-mail) : le lead revient dans 72 h. */
+  onContact?: (id: string, channel: ContactChannel) => Promise<void> | void;
   onCreate: (lead: NewLead) => Promise<string | null> | string | null; // renvoie un message d'erreur, ou null
   onDelete: (id: string) => Promise<void> | void;
   /** Absent quand l'utilisateur n'a pas accès aux fichiers des prospects (un collaborateur). */
@@ -83,7 +85,7 @@ export function LeadPipeline({
   const gmail = useGmailCompose();   // e-mails de l'équipe : rédaction Gmail plutôt qu'Apple Mail
   const [filter, setFilter] = useState<Filter>('ouverts');   // vue Liste
   const [showClosed, setShowClosed] = useState(false);       // vue Tableau : colonnes Gagné / Perdu
-  const [onlyIdle, setOnlyIdle] = useState(false);
+  const [only, setOnly] = useState<'due' | 'idle' | null>(null);   // repères cliquables : à recontacter, rien de prévu
   const [origin, setOrigin] = useState('');
   const [q, setQ] = useState('');
   const [openId, setOpenId] = useState<string | null>(null);
@@ -92,6 +94,12 @@ export function LeadPipeline({
   const [addError, setAddError] = useState<string | null>(null);
   const [note, setNote] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [logging, setLogging] = useState<ContactChannel | null>(null);
+  const logContact = async (id: string, channel: ContactChannel) => {
+    if (!onContact || logging) return;
+    setLogging(channel);
+    try { await onContact(id, channel); } finally { setLogging(null); }
+  };
   const [preparing, setPreparing] = useState<string | null>(null);
   const [trialError, setTrialError] = useState<string | null>(null);
   const prepareTrial = async (id: string) => {
@@ -113,18 +121,20 @@ export function LeadPipeline({
   }, [leads]);
   const origins = useMemo(() => [...new Set(leads.map((l) => l.origin).filter(Boolean) as string[])].sort(), [leads]);
   const upcoming = leads.filter((l) => hasUpcomingBooking(l)).length;
-  const idle = leads.filter((l) => needsAttention(l)).length;
+  const idle = leads.filter((l) => nothingPlanned(l)).length;
+  const due = leads.filter((l) => isDue(l)).length;
+  const late = leads.filter((l) => isLate(l)).length;
   const advisorName = (id: string | null) => advisors.find((a) => a.id === id)?.name ?? null;
 
-  // Filtres communs aux deux vues (recherche, origine, « rien de prévu ») ; l'étape se filtre par vue.
+  // Filtres communs aux deux vues (recherche, origine, « à recontacter », « rien de prévu ») ; l'étape se filtre par vue.
   const matching = useMemo(() => {
     const needle = q.trim().toLowerCase();
     return sortLeads(leads.filter((l) =>
       (!origin || l.origin === origin) &&
-      (!onlyIdle || needsAttention(l)) &&
+      (!only || (only === 'due' ? isDue(l) : nothingPlanned(l))) &&
       (!needle || [l.name, l.company, l.email, l.phone, l.city, ...(l.alt_emails ?? [])].some((v) => v?.toLowerCase().includes(needle))),
     ));
-  }, [leads, origin, onlyIdle, q]);
+  }, [leads, origin, only, q]);
   const listed = useMemo(
     () => matching.filter((l) => (filter === 'tous' ? true : filter === 'ouverts' ? !CLOSED.includes(l.stage) : l.stage === filter)),
     [matching, filter],
@@ -182,9 +192,9 @@ export function LeadPipeline({
     setDragId(null); setOverStage(null);
   };
 
-  // Ce qui est prévu pour un lead, en une ligne : rendez-vous, prochaine action, ou l'alerte « rien de prévu ».
+  // Ce qui est prévu pour un lead : rendez-vous, jour où le recontacter, prochaine action, ou « rien de prévu ».
   const signals = (l: Lead, compact = false) => {
-    const overdue = isOverdue(l);
+    const plan = followUpLabel(l);
     return (
       <>
         {hasUpcomingBooking(l) && (
@@ -193,12 +203,9 @@ export function LeadPipeline({
           </span>
         )}
         {l.booking_status === 'cancelled' && !CLOSED.includes(l.stage) && <span className="text-warn">Rendez-vous annulé</span>}
-        {l.next_action && (
-          <span className={overdue ? 'font-medium text-destructive' : 'text-foreground'}>
-            {l.next_action}{l.next_action_at ? ` (${relativeDay(l.next_action_at)})` : ''}
-          </span>
-        )}
-        {needsAttention(l) && !l.next_action && (
+        {plan && <span className={isLate(l) ? 'font-medium text-destructive' : isDue(l) ? 'font-medium text-warn' : 'text-foreground'}>{plan}</span>}
+        {l.next_action && <span className="text-foreground">{l.next_action}</span>}
+        {nothingPlanned(l) && !l.next_action && (
           <span className="inline-flex items-center gap-1 text-warn"><TriangleAlert className="h-3.5 w-3.5 shrink-0" /> Rien de prévu</span>
         )}
       </>
@@ -264,10 +271,11 @@ export function LeadPipeline({
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
         {stat('Leads en cours', counts.ouverts, 'ni gagnés ni perdus')}
+        {stat('À recontacter', due, only === 'due' ? 'filtre actif, cliquer pour l’enlever' : late ? `dont ${late} en retard` : 'aujourd’hui : premiers contacts et relances à 72 h', late ? 'text-destructive' : due ? 'text-warn' : '', () => setOnly((v) => (v === 'due' ? null : 'due')), only === 'due')}
         {stat('Rendez-vous à venir', upcoming, 'planifiés et pas encore passés', upcoming ? 'text-info' : '')}
-        {stat('Rien de prévu', idle, onlyIdle ? 'filtre actif, cliquer pour l’enlever' : 'sans rendez-vous ni prochaine action', idle ? 'text-warn' : '', () => setOnlyIdle((v) => !v), onlyIdle)}
+        {stat('Rien de prévu', idle, only === 'idle' ? 'filtre actif, cliquer pour l’enlever' : 'sans rendez-vous ni date pour le recontacter', idle ? 'text-warn' : '', () => setOnly((v) => (v === 'idle' ? null : 'idle')), only === 'idle')}
         {stat('Gagnés', counts.gagne, `${counts.perdu} perdu${counts.perdu > 1 ? 's' : ''}`, counts.gagne ? 'text-good' : '')}
       </div>
 
@@ -347,7 +355,7 @@ export function LeadPipeline({
                 <div className={`min-h-[96px] flex-1 space-y-2 overflow-y-auto overscroll-contain px-2 pb-2 [scrollbar-width:thin] ${boardHeight ? '' : 'max-h-[calc(100vh-330px)]'}`}>
                   {col.map((l) => {
                     const ad = adLabel(l);
-                    const stale = needsAttention(l);
+                    const stale = isDue(l) || nothingPlanned(l);
                     return (
                       <article key={l.id} draggable
                         onDragStart={(e) => { e.dataTransfer.setData('text/plain', l.id); e.dataTransfer.effectAllowed = 'move'; setDragId(l.id); }}
@@ -355,7 +363,7 @@ export function LeadPipeline({
                         onClick={() => open(l.id)}
                         onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(l.id); } }}
                         tabIndex={0} role="button" aria-label={`Ouvrir ${leadTitle(l)}`}
-                        className={`surface surface-hover cursor-pointer select-none p-3 text-sm ${dragId === l.id ? 'opacity-40' : ''} ${isOverdue(l) ? 'border-l-4 border-l-destructive' : stale ? 'border-l-4 border-l-warn' : ''} ${openId === l.id ? 'ring-2 ring-primary/40' : ''}`}>
+                        className={`surface surface-hover cursor-pointer select-none p-3 text-sm ${dragId === l.id ? 'opacity-40' : ''} ${isLate(l) ? 'border-l-4 border-l-destructive' : stale ? 'border-l-4 border-l-warn' : ''} ${openId === l.id ? 'ring-2 ring-primary/40' : ''}`}>
                         <div className="truncate font-medium">{leadTitle(l)}</div>
                         {l.company && l.name && <div className="truncate text-xs text-muted-foreground">{l.name}</div>}
                         <div className="mt-2 flex flex-col gap-1 text-[12px]">{signals(l, true)}</div>
@@ -466,6 +474,25 @@ export function LeadPipeline({
                         )}
                       </div>
 
+                      {onContact && !CLOSED.includes(l.stage) && (
+                        <div className="surface space-y-3 p-3.5 text-sm">
+                          <div>
+                            <div className={`font-medium ${isLate(l) ? 'text-destructive' : isDue(l) ? 'text-warn' : ''}`}>{followUpLabel(l) ?? 'Pas de relance en cours'}</div>
+                            <p className="mt-0.5 text-[13px] text-muted-foreground">
+                              {l.last_contact_at ? `Dernier contact ${relativeDay(l.last_contact_at)}, ${dateTime(l.last_contact_at)}. ` : l.contact_count ? 'Déjà contacté, date non notée. ' : ''}
+                              {followUp(l)?.why === 'date' ? 'La date choisie remplace la règle des 72 h.' : 'Pas de réponse ? Note ton contact : il revient dans 72 h, ou le lundi si ça tombe un week-end.'}
+                            </p>
+                          </div>
+                          <div className="flex flex-wrap gap-2">
+                            {([['appel', 'Appel sans réponse', PhoneMissed], ['whatsapp', 'WhatsApp envoyé', MessageCircle], ['email', 'E-mail envoyé', Mail]] as const).map(([channel, label, Icon]) => (
+                              <Button key={channel} size="sm" variant="outline" className="h-9" disabled={logging !== null} onClick={() => logContact(l.id, channel)}>
+                                <Icon className="mr-1.5 h-4 w-4" /> {label}
+                              </Button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
                       {(hasUpcomingBooking(l) || l.submission_id || (l.booking_status === 'cancelled' && !CLOSED.includes(l.stage))) && (
                         <div className="surface space-y-2 p-3.5 text-sm">
                           {hasUpcomingBooking(l) && (
@@ -517,7 +544,7 @@ export function LeadPipeline({
                           <input className={`${field} mt-1`} defaultValue={l.next_action ?? ''} placeholder="Relancer, envoyer la proposition…"
                             onBlur={(e) => { const v = e.target.value.trim() || null; if (v !== l.next_action) onUpdate(l.id, { next_action: v }); }} />
                         </label>
-                        <label className="text-[13px] font-medium">Pour le
+                        <label className="text-[13px] font-medium" title="Cas particulier : cette date remplace la relance à 72 h. Vide, la règle s’applique.">À recontacter le (remplace les 72 h)
                           <input type="date" className={`${field} mt-1`} value={l.next_action_at ?? ''} onChange={(e) => onUpdate(l.id, { next_action_at: e.target.value || null })} />
                         </label>
                       </div>
@@ -535,7 +562,7 @@ export function LeadPipeline({
                       <div>
                         <p className="eyebrow">Historique</p>
                         <div className="mt-2 flex gap-2">
-                          <input className={field} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Appel passé, message envoyé…"
+                          <input className={field} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Ce qu’il a dit, une info utile…"
                             onKeyDown={async (e) => { if (e.key === 'Enter' && note.trim()) { if ((await onNote(l.id, note.trim())) !== false) setNote(''); } }} />
                           <Button variant="outline" size="sm" className="h-10" disabled={!note.trim()} onClick={async () => { if ((await onNote(l.id, note.trim())) !== false) setNote(''); }}>Ajouter</Button>
                         </div>

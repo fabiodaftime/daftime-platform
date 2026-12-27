@@ -7,6 +7,11 @@
 //
 // Deux étapes avant le rendez-vous (22 déc. 2026) : « nouveau » = personne ne l'a encore contacté ;
 // « contacte » = un premier appel ou message est parti, on attend sa réponse ou on relance.
+//
+// Relance : sans réponse, un lead est recontacté toutes les 72 h (règle dans _shared/leadFollowUp.ts, partagée avec
+// la synchro du Google Sheet).
+import { daysBetween, dubaiDay, followUp, hasUpcomingBooking, isDue, isLate } from '../../supabase/functions/_shared/leadFollowUp';
+export { followUp, hasUpcomingBooking, isDue, isLate };
 
 export type LeadStage = 'nouveau' | 'contacte' | 'rdv_pris' | 'rdv_fait' | 'diagnostic' | 'proposition' | 'gagne' | 'perdu';
 export type LeadSource = 'rdv' | 'documents' | 'manuel' | 'ebook';
@@ -41,7 +46,14 @@ export type Lead = {
   next_action_at: string | null; // AAAA-MM-JJ
   notes: string | null;
   lost_reason: string | null;
+  /** Dernier appel ou message de l'équipe, et nombre de contacts depuis son arrivée (phase 81). */
+  last_contact_at?: string | null;
+  contact_count?: number;
+  /** Relancé depuis son dernier changement d'étape, sans réponse. */
+  awaiting_reply?: boolean;
 };
+/** Façon de recontacter un lead : bouton de sa fiche, noté dans l'historique (fonction lead_log_contact). */
+export type ContactChannel = 'appel' | 'whatsapp' | 'email';
 
 export type LeadEvent = { id: string; lead_id: string; created_at: string; kind: string; detail: string | null; author_id: string | null };
 export type LeadPatch = Partial<Pick<Lead, 'stage' | 'name' | 'company' | 'phone' | 'advisor_id' | 'next_action' | 'next_action_at' | 'notes' | 'lost_reason'>>;
@@ -49,8 +61,8 @@ export type NewLead = { email: string; name: string; company: string; phone: str
 
 /** Ordre du parcours commercial. Les deux dernières étapes closent le lead. */
 export const STAGES: { key: LeadStage; label: string; hint: string }[] = [
-  { key: 'nouveau', label: 'Premier contact à faire', hint: 'Personne ne l’a encore contacté : e-book téléchargé, documents reçus sans rendez-vous, ou lead ajouté à la main' },
-  { key: 'contacte', label: 'Contacté, à relancer', hint: 'Un premier appel ou message est parti : réponse attendue, relance à faire, ou rendez-vous annulé' },
+  { key: 'nouveau', label: 'Premier contact à faire', hint: 'À contacter sous 24 h, personne ne l’a encore fait : e-book téléchargé, documents reçus sans rendez-vous, ou lead ajouté à la main' },
+  { key: 'contacte', label: 'Contacté, à relancer', hint: 'Un premier appel ou message est parti, sans réponse : à recontacter toutes les 72 h' },
   { key: 'rdv_pris', label: 'RDV pris', hint: 'Un rendez-vous est planifié' },
   { key: 'rdv_fait', label: 'RDV fait', hint: 'L’échange a eu lieu, documents à récupérer ou à analyser' },
   { key: 'diagnostic', label: 'Diagnostic', hint: 'Diagnostic en cours ou envoyé' },
@@ -102,24 +114,33 @@ export const adLabel = (lead: Pick<Lead, 'origin' | 'variant' | 'utm'>) =>
 const DAY = 86_400_000;
 const today = (now: Date) => new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
 
-/** Rendez-vous planifié et pas encore passé. */
-export const hasUpcomingBooking = (l: Lead, now = new Date()) =>
-  l.booking_status === 'active' && !!l.booking_start && new Date(l.booking_start).getTime() >= now.getTime() - 3_600_000;
+/** Lead ouvert sans rendez-vous à venir ni date pour le recontacter : rien n'est prévu, il va s'oublier. */
+export const nothingPlanned = (l: Lead, now = new Date()) =>
+  !CLOSED.includes(l.stage) && !hasUpcomingBooking(l, now) && !followUp(l, now);
 
-/** Prochaine action en retard (date dépassée) sur un lead encore ouvert. */
-export const isOverdue = (l: Lead, now = new Date()) =>
-  !CLOSED.includes(l.stage) && !!l.next_action_at && new Date(`${l.next_action_at}T00:00:00`).getTime() < today(now);
+/** Ce qui est prévu pour recontacter un lead, en une ligne : « À recontacter demain · 2 contacts sans réponse ». */
+export function followUpLabel(l: Lead, now = new Date()): string | null {
+  const f = followUp(l, now);
+  if (!f) return null;
+  const late = daysBetween(f.on, dubaiDay(now));
+  if (l.stage === 'nouveau') return `Premier contact ${late > 0 ? `en retard de ${late} j` : relativeDay(f.on, now)}`;
+  const when = late > 0 ? `À recontacter, en retard de ${late} j` : `À recontacter ${relativeDay(f.on, now)}`;
+  if (f.why === 'date') return `${when} (date choisie)`;
+  const n = l.contact_count ?? 0;
+  return n > 1 ? `${when} · ${n} contacts sans réponse` : when;
+}
 
-/** Lead ouvert sans rendez-vous à venir ni prochaine action : rien n'est prévu, il va s'oublier. */
-export const needsAttention = (l: Lead, now = new Date()) =>
-  !CLOSED.includes(l.stage) && !hasUpcomingBooking(l, now) && (!l.next_action_at || isOverdue(l, now));
-
-/** Tri de la liste : rendez-vous à venir d'abord (le plus proche en tête), puis ce qui a bougé en dernier. */
+/** Tri de la liste : rendez-vous à venir d'abord (le plus proche en tête), puis les leads à recontacter (le plus en
+ *  retard en tête), puis ce qui a bougé en dernier. */
 export function sortLeads(leads: Lead[], now = new Date()): Lead[] {
   return [...leads].sort((a, b) => {
     const ua = hasUpcomingBooking(a, now), ub = hasUpcomingBooking(b, now);
     if (ua !== ub) return ua ? -1 : 1;
     if (ua && ub) return new Date(a.booking_start!).getTime() - new Date(b.booking_start!).getTime();
+    const da = isDue(a, now), db = isDue(b, now);
+    if (da !== db) return da ? -1 : 1;
+    const by = da && db ? followUp(a, now)!.on.localeCompare(followUp(b, now)!.on) : 0;
+    if (by) return by;
     return new Date(b.last_event_at).getTime() - new Date(a.last_event_at).getTime();
   });
 }
