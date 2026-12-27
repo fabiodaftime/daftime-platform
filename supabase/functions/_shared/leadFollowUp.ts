@@ -1,8 +1,9 @@
 // Règle de relance des leads (décision de Fabio, 27 déc. 2026) : quelqu'un qui ne répond pas est recontacté toutes
 // les 72 heures, sauf cas exceptionnel.
 //
-// Pur TypeScript (ni Deno ni navigateur) : c'est le SEUL endroit où la règle est écrite. L'écran « Suivi des leads »
-// et la synchro du Google Sheet (ebookSheetSync.ts) l'utilisent tous les deux : ils affichent donc la même date.
+// Pur TypeScript (ni Deno ni navigateur) : c'est le SEUL endroit où la règle est écrite. L'écran « Suivi des leads »,
+// la synchro du Google Sheet (ebookSheetSync.ts) et le mail du matin (leadDigest.ts) l'utilisent : ils donnent donc la
+// même date.
 //
 //   - Premier contact à faire  : sous 24 h après l'arrivée du lead, quelle que soit sa note.
 //   - Contacté, sans réponse   : à recontacter 72 h (3 jours) après le dernier contact, autant de fois qu'il le faut.
@@ -82,3 +83,12 @@ export function followUp(l: FollowUpLead, now = new Date()): FollowUp | null {
 export const isDue = (l: FollowUpLead, now = new Date()): boolean => { const f = followUp(l, now); return !!f && f.on <= dubaiDay(now); };
 /** Le jour prévu est passé. */
 export const isLate = (l: FollowUpLead, now = new Date()): boolean => { const f = followUp(l, now); return !!f && f.on < dubaiDay(now); };
+
+/** Rendez-vous passé sans qu'on sache s'il a eu lieu : la fiche est restée à « RDV pris ». L'équipe répond « venu » ou
+ *  « absent », rien n'est supposé (l'agenda dit qu'un rendez-vous était prévu, pas qu'il s'est tenu). */
+export const bookingToConfirm = (l: FollowUpLead, now = new Date()): boolean =>
+  l.stage === 'rdv_pris' && l.booking_status === 'active' && !!l.booking_start && !hasUpcomingBooking(l, now);
+
+/** Lead ouvert sans rendez-vous à venir ni date pour le recontacter : rien n'est prévu, il va s'oublier. */
+export const nothingPlanned = (l: FollowUpLead, now = new Date()): boolean =>
+  l.stage !== 'gagne' && l.stage !== 'perdu' && !hasUpcomingBooking(l, now) && !followUp(l, now);
