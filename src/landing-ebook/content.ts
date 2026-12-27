@@ -237,7 +237,6 @@ export const FORM = {
   step2Title: 'Dernière étape, 10 secondes',
   step2Hint: 'Pour qu’on sache à qui on parle (et pour t’envoyer les repères adaptés à ton restaurant).',
   company: 'Nom de ton restaurant',
-  companyOptional: 'facultatif',
   role: 'Tu es…',
   sites: 'Combien d’établissements ?',
   revenue: 'Chiffre d’affaires mensuel HT',

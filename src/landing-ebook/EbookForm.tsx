@@ -224,7 +224,8 @@ function EbookFormSteps({ ebook, market, onDone, top }: { ebook: EbookKey; marke
 
         <div className="mt-5 space-y-4">
           <label className={label}>
-            {FORM.company} <span className="font-normal text-[#030E15]/55">({FORM.companyOptional})</span>
+            {/* Vide, il ne bloque jamais l'envoi et rien ne dit qu'il est facultatif (décision de Fabio, 24 et 27 déc. 2026). */}
+            {FORM.company}
             <input className={field} value={a.company} onChange={(e) => set('company')(e.target.value)} autoComplete="organization" maxLength={160} disabled={sending} />
           </label>
           <div>
