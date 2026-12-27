@@ -17,6 +17,9 @@ export type Enrollment = {
   id: string; sequence_key: SequenceKey; status: 'active' | 'terminee' | 'arretee'; stop_reason: string | null;
   country: Country | null; sector: Sector | null; consent_source: string; step: number; next_send_at: string | null;
   enrolled_at: string; ended_at: string | null; lead: LeadRef;
+  /** Séquence e-book : date à laquelle l'historique du lead prouve son rendez-vous ; null s'il n'en a pas ou si
+   *  l'historique ne le dit pas. Absent tant que la fonction n'est pas à jour. */
+  rdv_at?: string | null;
 };
 export type Send = {
   id: string; enrollment_id: string; lead_id: string; sequence_key: SequenceKey; step: number; subject: string;

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  EVENTS_PAGE, EVENTS_TAG, MAX_PAGES_ALL, MAX_PAGES_TAGGED, collectEvents, eventsPath, oldestFirst,
+  EVENTS_DAYS, EVENTS_PAGE, EVENTS_TAG, EXPECTED_MAX_AGE_MS, EXPECTED_MIN_AGE_MS, MAX_PAGES_ALL, MAX_PAGES_TAGGED, TRACKED_MAX_AGE_MS,
+  collectEvents, eventsPath, oldestFirst, ownTrace,
   type BrevoEvent, type EventPage, type FetchPage,
 } from './mailEvents';
 
@@ -106,5 +107,46 @@ describe('oldestFirst', () => {
   it('à date égale, garde l’ordre d’un journal lu du plus récent au plus ancien', () => {
     const out = oldestFirst([ev('a', 'opened'), ev('a', 'delivered')]);
     expect(out.map((e) => e.event)).toEqual(['delivered', 'opened']);
+  });
+});
+
+describe('fenêtres du suivi', () => {
+  const DAY = 24 * 3_600_000;
+  it('lit un mois de journal : un clic ou un rejet tardif est encore vu', () => {
+    expect(EVENTS_DAYS).toBeGreaterThanOrEqual(30);
+    expect(EVENTS_DAYS).toBeLessThanOrEqual(90); // plafond de Brevo
+    expect(new URLSearchParams(eventsPath(0, false).split('?')[1]).get('days')).toBe(String(EVENTS_DAYS));
+  });
+  it('attend au journal tout mail parti dans la fenêtre lue, avec une marge pour le fuseau de Brevo', () => {
+    // « days » compte le jour en cours : le journal remonte à au moins EVENTS_DAYS - 1 jours pleins.
+    expect(EXPECTED_MAX_AGE_MS).toBeLessThanOrEqual((EVENTS_DAYS - 1) * DAY - 12 * 3_600_000);
+    // Le défaut corrigé : avec 36 h, le filtre (vide) était cru sur parole dès le surlendemain d'un envoi.
+    expect(EXPECTED_MAX_AGE_MS).toBeGreaterThanOrEqual(27 * DAY);
+    expect(EXPECTED_MIN_AGE_MS).toBeLessThan(3_600_000); // vu dès le passage suivant
+    expect(TRACKED_MAX_AGE_MS).toBeGreaterThan(EVENTS_DAYS * DAY);
+  });
+  it('un mail parti il y a quatre jours, filtre sans effet : lecture complète, pas de lecture vide crue sur parole', async () => {
+    const f = fake(() => page([]), () => page([ev('autre-produit'), ev('vieux', 'clicks')]));
+    const r = await collectEvents(f.fetchPage, ['vieux']);
+    expect(r).toMatchObject({ mode: 'complet', introuvables: 0 });
+    expect(r.events.some((e) => e.messageId === 'vieux' && e.event === 'clicks')).toBe(true);
+  });
+});
+
+describe('ownTrace', () => {
+  const ours = (id: string) => id === 'a' || id === 'b';
+  it('compte les événements de nos mails par type, sans ceux des autres produits', () => {
+    const r = ownTrace([ev('a'), ev('a', 'delivered'), ev('b', 'delivered'), ev('b', 'loadedByProxy'), ev('portugal', 'opened')], ours);
+    expect(r.types).toEqual({ requests: 1, delivered: 2, loadedByProxy: 1 });
+  });
+  it('ne compte qu’une fois un événement rendu par les deux lectures', () => {
+    const e = ev('a', 'opened', '2026-12-22T09:10:00Z');
+    expect(ownTrace([e, { ...e }, ev('a', 'opened', '2026-12-23T09:10:00Z')], ours).types).toEqual({ opened: 2 });
+  });
+  it('rend l’étiquette telle que Brevo l’écrit, chaîne ou tableau', () => {
+    expect(ownTrace([{ ...ev('portugal'), tag: 'hub' }, { ...ev('a'), tag: '["sequence","ebook-10-chiffres"]' }], ours).etiquette).toBe('["sequence","ebook-10-chiffres"]');
+    expect(ownTrace([{ ...ev('a'), tag: ['sequence', 'apres-rdv'] }], ours).etiquette).toBe('["sequence","apres-rdv"]');
+    expect(ownTrace([ev('a')], ours).etiquette).toBeUndefined();
+    expect(ownTrace([], ours)).toEqual({ types: {} });
   });
 });
