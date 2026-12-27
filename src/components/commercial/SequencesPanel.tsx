@@ -138,7 +138,10 @@ function MailTable({ seqKey, stats }: { seqKey: SequenceKey; stats: SequenceStat
                     <div className="text-xs text-muted-foreground">jour {day}{m.bounced ? ` · ${plural(m.bounced, 'adresse rejetée', 'adresses rejetées')}` : ''}</div>
                   </td>
                   <td className={num}>{m.sent || <span className="text-muted-foreground">—</span>}</td>
-                  <td className={num}>{rate(m.opened, m.sent)}</td>
+                  <td className={num}>
+                    {rate(m.opened, m.sent)}
+                    {m.proxyOnly > 0 && <div className="text-xs font-normal text-muted-foreground">+ {m.proxyOnly} par relais</div>}
+                  </td>
                   <td className={num}>{rate(m.clicked, m.sent)}</td>
                   <td className={cn(num, m.booked > 0 && 'font-semibold')}>{m.sent > 0 ? m.booked : <span className="text-muted-foreground">—</span>}</td>
                   <td className={cn(num, 'pr-0')}>{m.sent > 0 ? m.optouts : <span className="text-muted-foreground">—</span>}</td>
@@ -151,6 +154,7 @@ function MailTable({ seqKey, stats }: { seqKey: SequenceKey; stats: SequenceStat
       <p className="mt-2 text-xs text-muted-foreground">
         Rendez-vous : réservations faites depuis le bouton de ce mail. Désinscrits : leads partis alors que ce mail était le dernier reçu.
         Les ouvertures sont indicatives (certaines messageries ouvrent les mails toutes seules) ; les clics et les rendez-vous sont fiables.
+        « Par relais » : mails ouverts seulement par un relais comme celui d’Apple Mail, qui les charge souvent sans que la personne les lise. Ils ne sont pas ajoutés aux ouverts.
       </p>
     </div>
   );
@@ -166,7 +170,10 @@ function SequenceCard({ s, state, sends, enrollments }: { s: SequenceState; stat
   const stats = [
     { label: 'En cours', value: totals.active, hint: totals.entered > totals.active ? `${totals.entered} entrés en tout` : '' },
     { label: 'Mails partis', value: totals.sent, hint: totals.bounced ? plural(totals.bounced, 'adresse rejetée', 'adresses rejetées') : '' },
-    { label: 'Ouverts', value: totals.opened, hint: totals.sent ? `${share(totals.opened, totals.sent)} des mails partis` : '' },
+    {
+      label: 'Ouverts', value: totals.opened,
+      hint: totals.sent ? `${share(totals.opened, totals.sent)} des mails partis${totals.proxyOnly ? ` · + ${totals.proxyOnly} par relais (Apple Mail)` : ''}` : '',
+    },
     { label: 'Cliqués', value: totals.clicked, hint: totals.sent ? `${share(totals.clicked, totals.sent)} des mails partis` : '' },
     {
       label: 'Rendez-vous pris', value: totals.booked,
@@ -336,7 +343,7 @@ function EnrollmentRow({ e, lastSend, bookedSend }: { e: Enrollment; lastSend: S
       </td>
       <td className="px-4 py-2.5 tabular-nums">
         {e.step} / {total}
-        {lastSend && <div className="text-xs text-muted-foreground">{lastSend.clicked_at ? 'dernier mail cliqué' : lastSend.opened_at ? 'dernier mail ouvert' : lastSend.status === 'echec' ? 'dernier envoi en échec' : 'dernier mail parti'}</div>}
+        {lastSend && <div className="text-xs text-muted-foreground">{lastSend.clicked_at ? 'dernier mail cliqué' : lastSend.opened_at ? 'dernier mail ouvert' : lastSend.proxy_opened_at ? 'dernier mail ouvert par relais' : lastSend.status === 'echec' ? 'dernier envoi en échec' : 'dernier mail parti'}</div>}
       </td>
       <td className="px-4 py-2.5">
         {active ? <>Prochain mail le {dateTimeFr(e.next_send_at)}</>

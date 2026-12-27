@@ -135,10 +135,15 @@ async function endEnrollment(db: SupabaseClient, e: Row, status: "terminee" | "a
 async function pullEvents(db: SupabaseClient, now: Date): Promise<Row> {
   // Nos mails encore suivis (partis dans la fenêtre que Brevo rend) : eux seuls sont mis à jour, et le journal lu
   // doit tous les montrer, sinon le filtre n'est pas fiable (mailEvents.ts).
-  const { data: mine } = await db.from("mail_sends").select("id, lead_id, to_email, provider_id, sent_at, delivered_at, opened_at, clicked_at, bounced_at")
+  const TRACK_COLS = "id, lead_id, to_email, provider_id, sent_at, delivered_at, opened_at, clicked_at, bounced_at";
+  const readMine = (cols: string) => db.from("mail_sends").select(cols)
     .eq("status", "envoye").not("provider_id", "is", null)
     .gte("sent_at", new Date(now.getTime() - TRACKED_MAX_AGE_MS).toISOString())
     .order("sent_at", { ascending: false }).limit(10000);
+  // proxy_opened_at date de la phase 81 : sans elle (base pas encore migrée), le suivi garde tout le reste.
+  const withProxy = await readMine(`${TRACK_COLS}, proxy_opened_at`);
+  const hasProxyCol = !withProxy.error;
+  const mine = hasProxyCol ? withProxy.data : (await readMine(TRACK_COLS)).data;
   const sends = new Map<string, Row>();
   for (const s of (mine ?? []) as Row[]) sends.set(String(s.provider_id), s);
   // Aucun mail à suivre : rien à demander à Brevo.
@@ -164,7 +169,11 @@ async function pullEvents(db: SupabaseClient, now: Date): Promise<Row> {
   };
   if (!events.length) return { evenements: 0, ...how };
   let applied = 0;
-  const COL: Record<string, string> = { delivered: "delivered_at", opened: "opened_at", clicks: "clicked_at", hardBounces: "bounced_at", invalid: "bounced_at", blocked: "bounced_at" };
+  // loadedByProxy : ouverture par un relais (Apple Mail surtout), datée à part de l'ouverture classique.
+  const COL: Record<string, string> = {
+    delivered: "delivered_at", opened: "opened_at", clicks: "clicked_at", hardBounces: "bounced_at", invalid: "bounced_at", blocked: "bounced_at",
+    ...(hasProxyCol ? { loadedByProxy: "proxy_opened_at" } : {}),
+  };
   const OUT: Record<string, string> = { hardBounces: "adresse_invalide", invalid: "adresse_invalide", blocked: "adresse_invalide", spam: "signalement", unsubscribed: "desinscrit" };
   // Du plus ancien au plus récent : la première date de chaque étape est gardée.
   for (const ev of oldestFirst(events)) {
@@ -304,11 +313,13 @@ async function state(db: SupabaseClient): Promise<Row> {
   const readSends = (cols: string) => db.from("mail_sends").select(cols).order("created_at", { ascending: false }).limit(2000);
   const [settings, states, w, first, { data: runs }] = await Promise.all([
     loadSettings(db), sequenceStates(db), loadWorld(db),
-    readSends(`${SEND_COLS}, booked_at`),
+    readSends(`${SEND_COLS}, booked_at, proxy_opened_at`),
     db.from("mail_runs").select("ran_at, detail").order("id", { ascending: false }).limit(1),
   ]);
-  // booked_at date de la phase 74 : sans elle (base pas encore migrée), l'écran garde tout le reste.
-  const sends = first.error ? (await readSends(SEND_COLS)).data : first.data;
+  // booked_at date de la phase 74, proxy_opened_at de la phase 81 : sans elles (base pas encore migrée), l'écran
+  // garde tout le reste.
+  const second = first.error ? await readSends(`${SEND_COLS}, booked_at`) : first;
+  const sends = second.error ? (await readSends(SEND_COLS)).data : second.data;
   let senderOk: boolean | null = null;
   if (KEY && settings.sender_email) {
     const r = await brevo("/senders");

@@ -70,6 +70,19 @@ describe('sequenceStats', () => {
     expect(s.mails[0].bounced).toBe(1);
   });
 
+  it('compte à part les mails ouverts seulement par un relais, sans les ajouter aux ouverts', () => {
+    const s = sequenceStats('ebook-10-chiffres', 2, [enrollment('a', { step: 2 }), enrollment('b'), enrollment('c'), enrollment('d')], [
+      send('a', 1, { proxy_opened_at: T }),                    // relais seul
+      send('a', 2, { opened_at: T, proxy_opened_at: T }),      // ouvert des deux façons : un ouvert, pas un relais en plus
+      send('b', 1, { opened_at: T }),
+      send('c', 1, { proxy_opened_at: T }),
+      send('d', 1),                                            // base pas encore migrée : pas de colonne, pas d'erreur
+      { ...send('z', 1, { proxy_opened_at: T }), status: 'echec' as const },
+    ]);
+    expect(s).toMatchObject({ sent: 5, opened: 2, proxyOnly: 2 });
+    expect(s.mails.map((m) => [m.opened, m.proxyOnly])).toEqual([[1, 2], [1, 0]]);
+  });
+
   it('share donne un pourcentage arrondi, ou un tiret sans base', () => {
     expect(share(1, 3)).toBe('33 %');
     expect(share(0, 4)).toBe('0 %');
