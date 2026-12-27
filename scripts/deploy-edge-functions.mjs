@@ -44,6 +44,7 @@ const PLATFORM = {
   "prospect-intake": false, // formulaire public de la landing /restauration (prospect sans compte) : validation, limite d'envois et jeton par envoi dans le code
   "ebook-intake": false, // formulaire public des landings e-books (/ebook/…) : validation, champ piège et limite d'envois dans le code (phase 71)
   "ebook-sheet-sync": true, // synchro du Google Sheet des leads e-books avec le suivi commercial : équipe connectée, ou tâche pg_cron (clé publique + jeton x-sync-token vérifié dans le code) : phase 76
+  "lead-calendar-sync": true, // rendez-vous de nos leads d'après l'agenda de Clément : équipe connectée, ou tâche pg_cron (clé publique + jeton x-sync-token vérifié dans le code) : phase 84
   "prospect-trial": true, // « Préparer le dashboard test » depuis la fiche d'un prospect (équipe connectée) : phase 58
   "client-upload": false, // page publique /depot/<jeton> : dépôt de documents sans compte, jeton du lien vérifié dans le code (phase 59)
   "doc-reminders": false, // relances des documents manquants et e-mails de bienvenue, appelée par Make : jeton d'intégration vérifié dans le code (phases 59-60)

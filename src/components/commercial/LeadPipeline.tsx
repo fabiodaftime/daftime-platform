@@ -14,7 +14,7 @@ import { CalendarClock, ClipboardCheck, FileText, KanbanSquare, LayoutDashboard,
 import { Button } from '@/components/ui/button';
 import { useGmailCompose } from '@/lib/gmail';
 import {
-  CLOSED, EBOOK_SHEET_URL, STAGES, SOURCE_LABEL, adLabel, followUp, followUpLabel, hasUpcomingBooking, isDue, isLate, nothingPlanned, originLabel, relativeDay, sheetSyncLabel, sortLeads, stageLabel,
+  CLOSED, EBOOK_SHEET_URL, STAGES, SOURCE_LABEL, adLabel, bookingToConfirm, followUp, followUpLabel, hasUpcomingBooking, isDue, isLate, nothingPlanned, originLabel, relativeDay, sheetSyncLabel, sortLeads, stageLabel,
   type ContactChannel, type Lead, type LeadEvent, type LeadPatch, type LeadStage, type NewLead, type SheetSync,
 } from '@/lib/leads';
 import { rowAction } from '@/lib/a11y';
@@ -54,7 +54,7 @@ const leadTitle = (l: Lead) => l.company || l.name || l.email;
 
 export function LeadPipeline({
   leads, eventsByLead, advisors, loading, error, canDelete,
-  onOpen, onUpdate, onNote, onContact, onCreate, onDelete, onOpenDocuments, onPrepareTrial, onOpenClient, sheetSync, onSyncSheet,
+  onOpen, onUpdate, onNote, onContact, onOutcome, onCreate, onDelete, onOpenDocuments, onPrepareTrial, onOpenClient, sheetSync, onSyncSheet,
 }: {
   leads: Lead[];
   /** Historique chargé à l'ouverture d'un lead (absent = pas encore chargé). */
@@ -68,6 +68,8 @@ export function LeadPipeline({
   onNote: (id: string, text: string) => Promise<boolean | void> | boolean | void;
   /** Note un contact resté sans réponse (appel, WhatsApp, e-mail) : le lead revient dans 72 h. */
   onContact?: (id: string, channel: ContactChannel) => Promise<void> | void;
+  /** Après un rendez-vous : le prospect est venu, ou pas. */
+  onOutcome?: (id: string, came: boolean) => Promise<void> | void;
   onCreate: (lead: NewLead) => Promise<string | null> | string | null; // renvoie un message d'erreur, ou null
   onDelete: (id: string) => Promise<void> | void;
   /** Absent quand l'utilisateur n'a pas accès aux fichiers des prospects (un collaborateur). */
@@ -217,7 +219,8 @@ export function LeadPipeline({
         {l.booking_status === 'cancelled' && !CLOSED.includes(l.stage) && <span className="text-warn">Rendez-vous annulé</span>}
         {plan && <span className={isLate(l) ? 'font-medium text-destructive' : isDue(l) ? 'font-medium text-warn' : 'text-foreground'}>{plan}</span>}
         {l.next_action && <span className="text-foreground">{l.next_action}</span>}
-        {nothingPlanned(l) && !l.next_action && (
+        {bookingToConfirm(l) && <span className="font-medium text-warn">RDV passé {relativeDay(l.booking_start!)} : a-t-il eu lieu ?</span>}
+        {nothingPlanned(l) && !l.next_action && !bookingToConfirm(l) && (
           <span className="inline-flex items-center gap-1 text-warn"><TriangleAlert className="h-3.5 w-3.5 shrink-0" /> Rien de prévu</span>
         )}
       </>
@@ -271,7 +274,7 @@ export function LeadPipeline({
               <a href={EBOOK_SHEET_URL} target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-foreground">Sheet des leads e-books</a>
               <span className={sheetSync.state === 'error' ? 'text-warn' : ''} title={sheetSync.detail ?? undefined}>{sheetSyncLabel(sheetSync)}</span>
               {onSyncSheet && (
-                <button type="button" onClick={onSyncSheet} disabled={sheetSync.state === 'running'}
+                <button type="button" title="Relit le Sheet, et les rendez-vous de nos leads dans l’agenda de Clément" onClick={onSyncSheet} disabled={sheetSync.state === 'running'}
                   className="inline-flex items-center gap-1 rounded hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/25 disabled:opacity-60">
                   <RefreshCw className={`h-3.5 w-3.5 ${sheetSync.state === 'running' ? 'animate-spin' : ''}`} /> Synchroniser
                 </button>
@@ -496,7 +499,20 @@ export function LeadPipeline({
                         )}
                       </div>
 
-                      {onContact && !CLOSED.includes(l.stage) && (
+                      {onOutcome && bookingToConfirm(l) && (
+                        <div className="surface space-y-3 p-3.5 text-sm">
+                          <div>
+                            <div className="font-medium text-warn">Le rendez-vous a-t-il eu lieu ?</div>
+                            <p className="mt-0.5 text-[13px] text-muted-foreground">Prévu {relativeDay(l.booking_start!)}, {dateTime(l.booking_start!)}. Sinon, le lead repart en relance.</p>
+                          </div>
+                          <div className="grid grid-cols-2 gap-2 sm:flex">
+                            <Button size="sm" className="h-9" onClick={() => onOutcome(l.id, true)}>Oui, RDV fait</Button>
+                            <Button size="sm" variant="outline" className="h-9" onClick={() => onOutcome(l.id, false)}>Non, absent</Button>
+                          </div>
+                        </div>
+                      )}
+
+                      {onContact && !CLOSED.includes(l.stage) && !bookingToConfirm(l) && (
                         <div className="surface space-y-3 p-3.5 text-sm">
                           <div>
                             <div className={`font-medium ${isLate(l) ? 'text-destructive' : isDue(l) ? 'text-warn' : ''}`}>{followUpLabel(l) ?? 'Pas de relance en cours'}</div>

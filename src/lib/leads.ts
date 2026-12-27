@@ -116,6 +116,11 @@ export const adLabel = (lead: Pick<Lead, 'origin' | 'variant' | 'utm'>) =>
 const DAY = 86_400_000;
 const today = (now: Date) => new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
 
+/** Rendez-vous passé sans qu'on sache s'il a eu lieu : la fiche est restée à « RDV pris ». L'équipe répond « venu » ou
+ *  « absent », rien n'est supposé (l'agenda dit qu'un rendez-vous était prévu, pas qu'il s'est tenu). */
+export const bookingToConfirm = (l: Lead, now = new Date()) =>
+  l.stage === 'rdv_pris' && l.booking_status === 'active' && !!l.booking_start && !hasUpcomingBooking(l, now);
+
 /** Lead ouvert sans rendez-vous à venir ni date pour le recontacter : rien n'est prévu, il va s'oublier. */
 export const nothingPlanned = (l: Lead, now = new Date()) =>
   !CLOSED.includes(l.stage) && !hasUpcomingBooking(l, now) && !followUp(l, now);
