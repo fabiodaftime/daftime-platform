@@ -2,7 +2,7 @@
 //
 // Un passage : lire l'onglet Leads du Sheet, le rapprocher des fiches (règles et cas testés dans
 // _shared/ebookSheetSync.ts), écrire d'un côté ce qui a changé de l'autre. Statut ↔ étape, prochaine étape ↔
-// prochaine action, notes ↔ notes ; « Dernier appel » laisse une ligne dans l'historique de la fiche.
+// prochaine action, notes ↔ notes, dernier contact ↔ dernier contact, prochain contact ↔ relance à 72 h ou date choisie.
 //
 // Le Sheet est lu et écrit par un scénario Make qui ne fait que cela (connexion Google de Make). Son adresse est
 // dans Vault (secret « ebook_sheet_webhook », ou variable EBOOK_SHEET_WEBHOOK) :
@@ -94,8 +94,8 @@ async function pass(db: SupabaseClient, reason: string, minGapSeconds: number) {
     const concerned = downloads.filter((d) => inSheet.has(d.id));
     const leadIds = [...new Set(concerned.map((d) => d.lead_id).filter((v): v is string => Boolean(v)))];
 
-    const bases = (await all<Row>((from, to) => db.from("ebook_sheet_rows").select("download_id, status, stage, next_step, notes, last_call, notes_cursor").order("download_id").range(from, to)))
-      .map((b): Base => ({ download_id: String(b.download_id), status: String(b.status ?? ""), stage: String(b.stage ?? "nouveau"), next: String(b.next_step ?? ""), notes: String(b.notes ?? ""), last_call: String(b.last_call ?? ""), notes_cursor: String(b.notes_cursor) }));
+    const bases = (await all<Row>((from, to) => db.from("ebook_sheet_rows").select("download_id, status, stage, next_step, notes, last_call, next_contact, notes_cursor").order("download_id").range(from, to)))
+      .map((b): Base => ({ download_id: String(b.download_id), status: String(b.status ?? ""), stage: String(b.stage ?? "nouveau"), next: String(b.next_step ?? ""), notes: String(b.notes ?? ""), last_call: String(b.last_call ?? ""), next_contact: String(b.next_contact ?? ""), notes_cursor: String(b.notes_cursor) }));
     const baseOf = new Map(bases.map((b) => [b.download_id, b]));
     // Notes d'historique : jamais plus anciennes que la plus vieille ligne à rapprocher.
     const oldest = concerned.reduce((min, d) => Math.min(min, new Date((baseOf.get(d.id) ?? seedBase(d)).notes_cursor).getTime()), Date.now());
@@ -103,7 +103,7 @@ async function pass(db: SupabaseClient, reason: string, minGapSeconds: number) {
     const leads: LeadState[] = [];
     const events: Row[] = [];
     for (const ids of chunks(leadIds, 150)) {
-      const { data: ld, error: le } = await db.from("leads").select("id, stage, notes, next_action, lost_reason").in("id", ids);
+      const { data: ld, error: le } = await db.from("leads").select("id, stage, notes, next_action, next_action_at, lost_reason, created_at, last_contact_at, contact_count, awaiting_reply, booking_start, booking_status").in("id", ids);
       if (le) throw new Error(le.message);
       leads.push(...((ld ?? []) as LeadState[]));
       events.push(...(await all<Row>((from, to) =>
@@ -124,6 +124,7 @@ async function pass(db: SupabaseClient, reason: string, minGapSeconds: number) {
     const plan: Plan = reconcile({
       rows: sheet.rows, downloads: concerned, leads, bases, notes, now: start.started_at!,
       knownDownloadIds: downloads.map((d) => d.id), duplicates: sheet.duplicates,
+      has: { lastCall: sheet.cols.lastCall !== null, nextContact: sheet.cols.nextContact !== null, contacts: sheet.cols.contacts !== null },
     });
 
     // Le Sheet d'abord : la mémoire de la dernière valeur commune n'avance que pour les cellules réellement écrites.

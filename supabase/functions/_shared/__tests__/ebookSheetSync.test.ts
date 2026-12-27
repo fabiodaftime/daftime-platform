@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  columnLetter, initialStatus, mergeNotes, parseSheet, reconcile, seedBase, sheetUpdateBody, stageOfStatus, statusForStage,
+  columnLetter, frDay, initialStatus, mergeNotes, parseDay, parseSheet, reconcile, seedBase, sheetSerial, sheetUpdateBody, stageOfStatus, statusForStage,
   type Base, type Download, type LeadState, type SheetRow,
 } from '../ebookSheetSync.ts';
 
@@ -10,11 +10,15 @@ const D2 = '22222222-2222-4222-8222-222222222222';
 const L1 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 
 const download = (over: Partial<Download> = {}): Download => ({ id: D1, lead_id: L1, created_at: '2026-12-14T11:44:44+00:00', grade: 'B', recontact: 'plus_tard', phone: '+85290000000', ...over });
-const lead = (over: Partial<LeadState> = {}): LeadState => ({ id: L1, stage: 'nouveau', notes: null, next_action: null, lost_reason: null, ...over });
-const row = (over: Partial<SheetRow> = {}): SheetRow => ({ row: 2, id: D1, status: 'À appeler', lastCall: '', next: '', notes: '', ...over });
+const lead = (over: Partial<LeadState> = {}): LeadState => ({ id: L1, stage: 'nouveau', notes: null, next_action: null, lost_reason: null, created_at: '2026-12-14T11:44:42+00:00', next_action_at: null, last_contact_at: null, contact_count: 0, awaiting_reply: false, booking_start: null, booking_status: null, ...over });
+/** Colonnes de relance absentes : les cas d'avant la règle des 72 h ne parlent que du statut, de la prochaine étape et des notes. */
+const NO_DATES = { lastCall: true, nextContact: false, contacts: false };
+/** Fiche contactée le 22/12 à 10 h, relancée une fois. */
+const contacted = (over: Partial<LeadState> = {}): LeadState => lead({ stage: 'contacte', last_contact_at: '2026-12-22T06:00:00+00:00', contact_count: 1, awaiting_reply: true, ...over });
+const row = (over: Partial<SheetRow> = {}): SheetRow => ({ row: 2, id: D1, status: 'À appeler', lastCall: '', nextContact: '', contacts: '', next: '', notes: '', ...over });
 const base = (over: Partial<Base> = {}): Base => ({ ...seedBase(download()), notes_cursor: '2026-12-21T00:00:00+00:00', ...over });
-const run = (o: { rows?: SheetRow[]; downloads?: Download[]; leads?: LeadState[]; bases?: Base[]; notes?: Parameters<typeof reconcile>[0]['notes'] }) =>
-  reconcile({ rows: o.rows ?? [row()], downloads: o.downloads ?? [download()], leads: o.leads ?? [lead()], bases: o.bases ?? [], notes: o.notes ?? [], now: NOW });
+const run = (o: { rows?: SheetRow[]; downloads?: Download[]; leads?: LeadState[]; bases?: Base[]; notes?: Parameters<typeof reconcile>[0]['notes']; has?: Parameters<typeof reconcile>[0]['has'] }) =>
+  reconcile({ rows: o.rows ?? [row()], downloads: o.downloads ?? [download()], leads: o.leads ?? [lead()], bases: o.bases ?? [], notes: o.notes ?? [], now: NOW, has: o.has ?? NO_DATES });
 
 describe('statuts du Sheet et étapes de la plateforme', () => {
   it('range chaque statut de la liste dans une étape', () => {
@@ -48,8 +52,8 @@ describe('lecture de l’onglet Leads', () => {
     const p = parseSheet([head, ['x', 'B', '61', 'RDV pris', 'Hakim', '22/12/2026', 'Confirmer', 'OK\r\ndemain', D1.toUpperCase()], [], ['', '', '', '', 'note:', 'libre'], ['x', 'C', '40', 'À appeler', 'Bis', '', '', '', D1]]);
     expect(p.ok).toBe(true);
     if (!p.ok) return;
-    expect(p.cols).toEqual({ status: 3, lastCall: 5, next: 6, notes: 7, id: 8 });
-    expect(p.rows).toEqual([{ row: 2, id: D1, status: 'RDV pris', lastCall: '22/12/2026', next: 'Confirmer', notes: 'OK\ndemain' }]);
+    expect(p.cols).toEqual({ status: 3, lastCall: 5, nextContact: null, contacts: null, next: 6, notes: 7, id: 8 });
+    expect(p.rows).toEqual([{ row: 2, id: D1, status: 'RDV pris', lastCall: '22/12/2026', nextContact: '', contacts: '', next: 'Confirmer', notes: 'OK\ndemain' }]);
     expect(p.duplicates).toBe(1);
   });
   it('refuse un onglet sans les colonnes attendues', () => {
@@ -100,12 +104,12 @@ describe('changements après le premier rapprochement', () => {
   });
   it('Sheet → plateforme : statut, prochaine étape, notes et dernier appel', () => {
     const p = run({ rows: [row({ status: 'Client signé', next: 'Envoyer le contrat', notes: 'Signé au téléphone', lastCall: '22/12/2026' })], bases: [base()] });
-    expect(p.patches).toEqual([{ id: L1, stage: 'gagne', next_action: 'Envoyer le contrat', notes: 'Signé au téléphone', touch: true }]);
+    expect(p.patches).toEqual([{ id: L1, stage: 'gagne', last_contact_at: NOW, contact_count: 1, next_action: 'Envoyer le contrat', notes: 'Signé au téléphone', touch: true }]);
     expect(p.events.map((e) => e.detail)).toEqual([
       'Étape : Premier contact à faire → Gagné (statut « Client signé » dans le Sheet)',
+      'Dernier contact noté dans le Sheet : 22/12/2026',
       'Prochaine étape saisie dans le Sheet : Envoyer le contrat',
       'Notes saisies dans le Sheet : Signé au téléphone',
-      'Dernier appel noté dans le Sheet : 22/12/2026',
     ]);
     expect(p.writes).toEqual([]);
   });
@@ -131,30 +135,31 @@ describe('changements après le premier rapprochement', () => {
 describe('premier contact, puis relance', () => {
   const c = () => download({ grade: 'C', recontact: 'non' });   // lead C avec numéro : premier message par WhatsApp
   it('un statut de relance choisi dans le Sheet fait passer la fiche à « Contacté, à relancer »', () => {
-    const p = run({ rows: [row({ status: 'Appelé · pas de réponse' })], bases: [base()] });
-    expect(p.patches).toEqual([{ id: L1, stage: 'contacte', touch: true }]);
+    const p = run({ rows: [row({ status: 'Appelé · pas de réponse' })], bases: [base()], has: { ...NO_DATES, lastCall: false } });
+    expect(p.patches).toEqual([{ id: L1, stage: 'contacte', last_contact_at: NOW, contact_count: 1, touch: true }]);
     expect(p.events.map((e) => e.detail)).toEqual(['Étape : Premier contact à faire → Contacté, à relancer (statut « Appelé · pas de réponse » dans le Sheet)']);
     expect(p.writes).toEqual([]);
     expect(p.bases[0]).toMatchObject({ status: 'Appelé · pas de réponse', stage: 'contacte' });
   });
-  it('« Dernier appel » rempli suffit : la fiche passe à « Contacté » et le statut du Sheet suit', () => {
+  it('« Dernier contact » rempli suffit : la fiche passe à « Contacté » et le statut du Sheet suit', () => {
     const p = run({ rows: [row({ lastCall: '22/12/2026' })], bases: [base()] });
-    expect(p.patches).toEqual([{ id: L1, stage: 'contacte', touch: true }]);
-    expect(p.events).toEqual([{ lead_id: L1, kind: 'etape', detail: 'Étape : Premier contact à faire → Contacté, à relancer (« Dernier appel » rempli dans le Sheet : 22/12/2026)' }]);
+    expect(p.patches).toEqual([{ id: L1, stage: 'contacte', last_contact_at: NOW, contact_count: 1, touch: true }]);
+    expect(p.events).toEqual([{ lead_id: L1, kind: 'etape', detail: 'Étape : Premier contact à faire → Contacté, à relancer (« Dernier contact » rempli dans le Sheet : 22/12/2026)' }]);
     expect(p.writes).toEqual([{ download_id: D1, row: 2, field: 'status', value: 'Appelé · pas de réponse' }]);
     expect(p.bases[0]).toMatchObject({ status: 'Appelé · pas de réponse', stage: 'contacte', last_call: '22/12/2026' });
     // Passage suivant : plus rien à faire.
-    const again = run({ rows: [row({ status: 'Appelé · pas de réponse', lastCall: '22/12/2026' })], leads: [lead({ stage: 'contacte' })], bases: [p.bases[0]] });
+    const again = run({ rows: [row({ status: 'Appelé · pas de réponse', lastCall: '22/12/2026' })], leads: [contacted()], bases: [p.bases[0]] });
     expect(again.patches).toEqual([]); expect(again.writes).toEqual([]); expect(again.events).toEqual([]);
   });
-  it('« Dernier appel » ne fait jamais reculer une fiche déjà plus loin', () => {
+  it('« Dernier contact » ne fait jamais reculer une fiche déjà plus loin', () => {
     const p = run({ rows: [row({ status: 'RDV pris', lastCall: '22/12/2026' })], leads: [lead({ stage: 'rdv_pris' })], bases: [base({ status: 'RDV pris', stage: 'rdv_pris' })] });
-    expect(p.patches).toEqual([]);
-    expect(p.events.map((e) => e.detail)).toEqual(['Dernier appel noté dans le Sheet : 22/12/2026']);
+    // Relancé à « RDV pris » : l'étape ne bouge pas, mais il n'a pas répondu.
+    expect(p.patches).toEqual([{ id: L1, last_contact_at: NOW, contact_count: 1, awaiting_reply: true, touch: true }]);
+    expect(p.events.map((e) => e.detail)).toEqual(['Dernier contact noté dans le Sheet : 22/12/2026']);
   });
   it('la fiche passée à « Contacté » sur la plateforme donne un statut de relance dans le Sheet', () => {
     const b = { ...seedBase(c()), notes_cursor: '2026-12-21T00:00:00+00:00' };
-    const p = run({ rows: [row({ status: 'À contacter par WhatsApp' })], downloads: [c()], leads: [lead({ stage: 'contacte' })], bases: [b] });
+    const p = run({ rows: [row({ status: 'À contacter par WhatsApp' })], downloads: [c()], leads: [contacted()], bases: [b], has: { ...NO_DATES, lastCall: false } });
     expect(p.patches).toEqual([]);
     expect(p.writes).toEqual([{ download_id: D1, row: 2, field: 'status', value: 'À relancer par WhatsApp' }]);
   });
@@ -164,7 +169,7 @@ describe('premier contact, puis relance', () => {
     expect(p.patches).toEqual([]); expect(p.events).toEqual([]);
     expect(p.writes).toEqual([{ download_id: D1, row: 2, field: 'status', value: 'À contacter par WhatsApp' }]);
     // La même ligne, une fois la fiche rangée en « Contacté » : le statut « À relancer par WhatsApp » est le bon, il reste.
-    const range = run({ rows: [row({ status: 'À relancer par WhatsApp' })], downloads: [c()], leads: [lead({ stage: 'contacte' })], bases: [ancien] });
+    const range = run({ rows: [row({ status: 'À relancer par WhatsApp' })], downloads: [c()], leads: [contacted()], bases: [ancien], has: { ...NO_DATES, lastCall: false } });
     expect(range.patches).toEqual([]); expect(range.writes).toEqual([]);
     expect(range.bases[0]).toMatchObject({ status: 'À relancer par WhatsApp', stage: 'contacte' });
   });
@@ -236,14 +241,96 @@ describe('un prospect avec deux téléchargements', () => {
 
 describe('lignes sans fiche et corps d’écriture', () => {
   it('compte les lignes inconnues et les téléchargements absents du Sheet', () => {
-    const p = reconcile({ rows: [row(), row({ row: 3, id: D2 })], downloads: [download()], leads: [lead()], bases: [], notes: [], now: NOW, knownDownloadIds: [D1, 'x'], duplicates: 2 });
+    const p = reconcile({ rows: [row(), row({ row: 3, id: D2 })], downloads: [download()], leads: [lead()], bases: [], notes: [], now: NOW, knownDownloadIds: [D1, 'x'], duplicates: 2, has: NO_DATES });
     expect(p.report).toMatchObject({ lignes: 2, fiches: 1, lignes_sans_fiche: 1, absents_du_sheet: 1, doublons: 2 });
   });
   it('écrit en valeurs brutes, à la bonne cellule', () => {
-    const body = sheetUpdateBody('Leads', { status: 3, lastCall: 16, next: 17, notes: 18, id: 20 }, [
+    const body = sheetUpdateBody('Leads', { status: 3, lastCall: 16, nextContact: null, contacts: null, next: 17, notes: 18, id: 20 }, [
       { download_id: D1, row: 5, field: 'status', value: 'RDV pris' },
       { download_id: D1, row: 5, field: 'notes', value: '=SOMME(A1)' },
     ]);
     expect(body).toEqual({ valueInputOption: 'RAW', data: [{ range: "'Leads'!D5", values: [['RDV pris']] }, { range: "'Leads'!S5", values: [['=SOMME(A1)']] }] });
+  });
+});
+
+describe('relance à 72 h, des deux côtés', () => {
+  const ALL = { lastCall: true, nextContact: true, contacts: true };
+  const all = (o: Parameters<typeof run>[0]) => run({ ...o, has: ALL });
+  const cells = (p: ReturnType<typeof run>) => Object.fromEntries(p.writes.map((w) => [w.field, w.value]));
+  // 22/12 + 3 jours = 25/12.
+  const synced = (over: Partial<Base> = {}) => base({ status: 'Appelé · pas de réponse', stage: 'contacte', last_call: '22/12/2026', next_contact: '25/12/2026', ...over });
+  const cell = (over: Partial<SheetRow> = {}) => row({ status: 'Appelé · pas de réponse', lastCall: '22/12/2026', nextContact: '25/12/2026', contacts: '1', ...over });
+
+  it('lit les dates telles qu’on les tape, et les écrit comme de vraies dates', () => {
+    expect(['', '22/12/2026', '2/1/27', '23/12', '23/12 ok mail', '2026-12-05', 'ok mail', '31/02/2026'].map((t) => parseDay(t, '2026-12-22')))
+      .toEqual(['', '2026-12-22', '2027-01-02', '2026-12-23', '2026-12-23', '2026-12-05', null, null]);
+    expect(frDay('2026-12-05')).toBe('05/12/2026'); expect(frDay('')).toBe('');
+    expect(sheetSerial('2026-12-22')).toBe(46378); expect(sheetSerial('1900-01-01')).toBe(2);
+  });
+  it('un contact noté sur la plateforme remplit les trois colonnes du Sheet', () => {
+    const p = all({ rows: [row({ status: 'Appelé · pas de réponse' })], leads: [contacted({ contact_count: 2 })], bases: [base({ status: 'Appelé · pas de réponse', stage: 'contacte' })] });
+    expect(p.patches).toEqual([]); expect(p.events).toEqual([]);
+    expect(cells(p)).toEqual({ lastCall: 46378, nextContact: 46381, contacts: 2 });
+    expect(p.bases[0]).toMatchObject({ last_call: '22/12/2026', next_contact: '25/12/2026' });
+    expect(p.basesIfWriteFails[0]).toMatchObject({ last_call: '', next_contact: '' });
+    // Passage suivant, les cellules écrites : plus rien à faire, aucun aller-retour.
+    const again = all({ rows: [cell({ contacts: '2' })], leads: [contacted({ contact_count: 2 })], bases: [p.bases[0]] });
+    expect([again.patches, again.events, again.writes]).toEqual([[], [], []]);
+  });
+  it('un nouveau lead est à contacter dès son arrivée, ou à l’échéance de sa note', () => {
+    expect(cells(all({}))).toEqual({ nextContact: sheetSerial('2026-12-14') });
+    expect(cells(all({ leads: [lead({ next_action: 'Appeler sous 72 h · lead B (61/100), e-book 10 chiffres', next_action_at: '2026-12-17' })] }))).toEqual({ nextContact: sheetSerial('2026-12-17') });
+  });
+  it('« Dernier contact » mis à jour dans le Sheet repousse la relance de 72 h', () => {
+    const p = all({ rows: [cell({ lastCall: '22/12/2026', nextContact: '22/12/2026' })], leads: [contacted({ last_contact_at: '2026-12-19T06:00:00+00:00' })], bases: [synced({ last_call: '19/12/2026', next_contact: '22/12/2026' })] });
+    expect(p.patches).toEqual([{ id: L1, last_contact_at: NOW, contact_count: 2, touch: true }]);
+    expect(cells(p)).toEqual({ nextContact: sheetSerial('2026-12-25'), contacts: 2 });
+  });
+  it('une date choisie dans « Prochain contact » remplace les 72 h ; la vider rend la règle', () => {
+    const p = all({ rows: [cell({ nextContact: '14/01/2027' })], leads: [contacted()], bases: [synced()] });
+    expect(p.patches).toEqual([{ id: L1, next_action_at: '2027-01-14', touch: true }]);
+    expect(p.events.map((e) => e.detail)).toEqual(['À recontacter le 14/01/2027 (date choisie dans le Sheet)']);
+    expect(p.writes).toEqual([]);
+    const q = all({ rows: [cell({ nextContact: '' })], leads: [contacted({ next_action_at: '2027-01-14' })], bases: [synced({ next_contact: '14/01/2027' })] });
+    expect(q.patches).toEqual([{ id: L1, next_action_at: null, touch: true }]);
+    expect(cells(q)).toEqual({ nextContact: sheetSerial('2026-12-25') });
+  });
+  it('la date choisie est tenue par le contact qu’elle prévoyait : les 72 h reprennent', () => {
+    const p = all({ rows: [cell({ lastCall: '22/12/2026', nextContact: '21/12/2026' })], leads: [contacted({ last_contact_at: '2026-12-10T06:00:00+00:00', next_action_at: '2026-12-21' })], bases: [synced({ last_call: '10/12/2026', next_contact: '21/12/2026' })] });
+    expect(p.patches).toEqual([{ id: L1, last_contact_at: NOW, contact_count: 2, next_action_at: null, touch: true }]);
+    expect(cells(p)).toMatchObject({ nextContact: sheetSerial('2026-12-25') });
+  });
+  it('il répond (rendez-vous, refus) : plus de relance', () => {
+    for (const status of ['RDV pris', 'Pas intéressé']) {
+      const p = all({ rows: [cell({ status })], leads: [contacted()], bases: [synced()] });
+      expect(cells(p)).toEqual({ nextContact: '' });
+      expect(p.patches[0].awaiting_reply).toBeUndefined();   // le déclencheur de la base s'en charge au changement d'étape
+    }
+  });
+  it('date à venir dans « Dernier contact » : refusée, la cellule est remise', () => {
+    const p = all({ rows: [cell({ lastCall: '28/12/2026' })], leads: [contacted()], bases: [synced()] });
+    expect(p.patches).toEqual([]);
+    expect(p.events[0].detail).toContain('non retenu');
+    expect(cells(p)).toEqual({ lastCall: 46378 });
+  });
+  it('les deux côtés ont noté un contact : le plus récent gagne', () => {
+    const p = all({ rows: [cell({ lastCall: '20/12/2026' })], leads: [contacted()], bases: [synced({ last_call: '18/12/2026' })] });
+    expect(p.patches).toEqual([]);
+    expect(cells(p)).toMatchObject({ lastCall: 46378 });
+  });
+  it('une colonne retirée du Sheet n’efface rien sur la plateforme', () => {
+    const p = run({ rows: [row({ status: 'Appelé · pas de réponse' })], leads: [contacted({ next_action_at: '2027-01-14' })], bases: [synced({ next_contact: '14/01/2027' })], has: { lastCall: false, nextContact: false, contacts: false } });
+    expect([p.patches, p.writes, p.events]).toEqual([[], [], []]);
+    expect(p.bases[0]).toMatchObject({ last_call: '22/12/2026', next_contact: '14/01/2027' });
+  });
+  it('remis à « À appeler » : le lead redevient jamais contacté', () => {
+    const p = all({ rows: [cell({ status: 'À appeler' })], leads: [contacted()], bases: [synced()] });
+    expect(p.patches).toEqual([{ id: L1, stage: 'nouveau', last_contact_at: null, contact_count: 0, touch: true }]);
+    expect(cells(p)).toEqual({ lastCall: '', nextContact: sheetSerial('2026-12-14'), contacts: '' });
+  });
+  it('deux téléchargements : les deux lignes portent la même relance', () => {
+    const p = all({ downloads: [download(), download({ id: D2 })], rows: [cell({ nextContact: '05/01/2027' }), cell({ row: 9, id: D2 })], leads: [contacted()], bases: [synced(), synced({ download_id: D2 })] });
+    expect(p.patches).toEqual([{ id: L1, next_action_at: '2027-01-05', touch: true }]);
+    expect(p.writes).toEqual([{ download_id: D2, row: 9, field: 'nextContact', value: sheetSerial('2027-01-05') }]);
   });
 });

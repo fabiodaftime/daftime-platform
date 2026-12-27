@@ -10,7 +10,7 @@ import { useNavigate } from 'react-router-dom';
 import { supabase } from '@/integrations/supabase/client';
 import { invokeFn } from '@/lib/genericApi';
 import { useAuth } from '@/hooks/useAuth';
-import { stageLabel, type Lead, type LeadEvent, type LeadPatch, type NewLead, type SheetSync } from '@/lib/leads';
+import { stageLabel, type ContactChannel, type Lead, type LeadEvent, type LeadPatch, type NewLead, type SheetSync } from '@/lib/leads';
 import { LeadPipeline } from './LeadPipeline';
 
 // Tables hors des types générés : accès non typé, résultats recastés (convention du repo).
@@ -84,15 +84,27 @@ export function LeadPipelineContainer() {
     const stageChanged = patch.stage !== undefined && patch.stage !== before.stage;
     const full = { ...patch, ...(stageChanged ? { last_event_at: new Date().toISOString() } : {}) };
     setLeads((cur) => cur.map((l) => (l.id === id ? { ...l, ...full } : l))); // optimiste
-    const { error: err } = await leadsTable().update(full).eq('id', id);
+    // La base complète certains changements d'étape (date de relance, action périmée) : on relit la fiche écrite.
+    const { data: saved, error: err } = await leadsTable().update(full).eq('id', id).select('*').maybeSingle();
     if (err) {
       setError(`Modification non enregistrée : ${err.message}`);
       setLeads((cur) => cur.map((l) => (l.id === id ? before : l)));
       return;
     }
     setError(null);
+    if (saved) setLeads((cur) => cur.map((l) => (l.id === id ? (saved as any as Lead) : l)));
     if (stageChanged) await addEvent(id, 'etape', `Étape : ${stageLabel(before.stage)} → ${stageLabel(patch.stage!)}`);
   }, [leads, addEvent]);
+
+  // Appel sans réponse ou message envoyé : la fiche repart pour 72 h, une ligne s'ajoute à l'historique.
+  const logContact = useCallback(async (id: string, channel: ContactChannel) => {
+    const { data, error: err } = await (supabase.rpc as any)('lead_log_contact', { p_lead: id, p_channel: channel });
+    if (err) { setError(`Contact non enregistré : ${err.message}`); return; }
+    setError(null);
+    const row = (Array.isArray(data) ? data[0] : data) as Lead | null;
+    if (row) setLeads((cur) => cur.map((l) => (l.id === id ? row : l)));
+    await loadEvents(id);
+  }, [loadEvents]);
 
   // Renvoie false si la note n'est pas enregistrée : le champ garde alors le texte (il était vidé quand même).
   const note = useCallback(async (id: string, text: string) => {
@@ -143,6 +155,7 @@ export function LeadPipelineContainer() {
       onOpen={(id) => { if (eventsByLead[id] === undefined) loadEvents(id); }}
       onUpdate={update}
       onNote={note}
+      onContact={logContact}
       onCreate={create}
       onDelete={remove}
       onOpenDocuments={seesAllClients ? () => navigate('/admin/prospects') : undefined}

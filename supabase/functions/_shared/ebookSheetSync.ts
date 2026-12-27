@@ -3,15 +3,18 @@
 // Pur TypeScript (ni Deno ni navigateur) : utilisé par l'edge function ebook-sheet-sync, testé par vitest.
 //
 // Le Sheet a une ligne par téléchargement (colonne ID = ebook_downloads.id) ; la plateforme a une fiche par
-// prospect (leads). Trois informations vivent des deux côtés et doivent dire la même chose :
+// prospect (leads). Ces informations vivent des deux côtés et doivent dire la même chose :
 //   - Statut (Sheet)            ↔ étape de la fiche (leads.stage) ; plusieurs statuts valent une même étape
 //                                 (« À appeler », « À contacter par… » = premier contact à faire ;
 //                                  « Appelé · pas de réponse », « À relancer par… » = contacté, à relancer) ;
 //   - Prochaine étape (Sheet)   ↔ prochaine action (leads.next_action) ;
 //   - Notes de Clément (Sheet)  ↔ notes de la fiche (leads.notes), auxquelles s'ajoutent les notes d'historique
 //                                 écrites sur la plateforme (« Ajouter une note »).
-// « Dernier appel » n'existe que dans le Sheet : sa saisie laisse une ligne dans l'historique de la fiche, et fait
-// passer un lead jamais contacté à « Contacté, à relancer ».
+//   - Dernier contact (Sheet)   ↔ dernier appel ou message (leads.last_contact_at). Rempli sur un lead jamais contacté,
+//                                 il le fait passer à « Contacté, à relancer » ;
+//   - Prochain contact (Sheet)  ↔ date de relance : 72 h après le dernier contact sans réponse (leadFollowUp.ts). Une
+//                                 date saisie à la main (Sheet ou fiche) la remplace, une cellule vidée rend la règle.
+// « Contacts » (nombre de contacts) va seulement de la plateforme vers le Sheet.
 //
 // Pour savoir QUI a changé, on garde par ligne la dernière valeur commune aux deux côtés (la « base »,
 // table ebook_sheet_rows). À chaque passage, pour chaque information :
@@ -22,6 +25,7 @@
 // La base n'avance pour une cellule à écrire que si l'écriture du Sheet a abouti : sinon elle est retentée.
 
 import { actionOf, type Grade, type Recontact } from './ebookScore.ts';
+import { AUTO_NEXT, dubaiDay, followUp } from './leadFollowUp.ts';
 
 export type Stage = 'nouveau' | 'contacte' | 'rdv_pris' | 'rdv_fait' | 'diagnostic' | 'proposition' | 'gagne' | 'perdu';
 
@@ -65,10 +69,14 @@ export const norm = (v: unknown): string => (typeof v === 'string' ? v : v == nu
 const sameStatus = (a: string, b: string) => key(a) === key(b);
 
 export type Download = { id: string; lead_id: string | null; created_at: string; grade: Grade; recontact: Recontact; phone: string | null };
-export type LeadState = { id: string; stage: Stage; notes: string | null; next_action: string | null; lost_reason: string | null };
+export type LeadState = {
+  id: string; stage: Stage; notes: string | null; next_action: string | null; lost_reason: string | null;
+  created_at: string; next_action_at: string | null; last_contact_at: string | null; contact_count: number; awaiting_reply: boolean;
+  booking_start: string | null; booking_status: string | null;
+};
 export type NoteEvent = { lead_id: string; created_at: string; detail: string | null; author: string | null };
 /** Dernière valeur commune connue, par ligne du Sheet (table ebook_sheet_rows). */
-export type Base = { download_id: string; status: string; stage: string; next: string; notes: string; last_call: string; notes_cursor: string };
+export type Base = { download_id: string; status: string; stage: string; next: string; notes: string; last_call: string; next_contact: string; notes_cursor: string };
 
 /** Statut posé par ebook-intake à l'arrivée du téléchargement (celui que Make a écrit dans le Sheet). */
 export const initialStatus = (d: Pick<Download, 'grade' | 'recontact' | 'phone'>): string => actionOf(d.grade, d.recontact, Boolean(d.phone)).status;
@@ -76,13 +84,12 @@ export const initialStatus = (d: Pick<Download, 'grade' | 'recontact' | 'phone'>
 /** Base d'une ligne jamais rapprochée : l'état laissé par ebook-intake (statut d'arrivée, fiche « Premier contact à faire »,
  *  rien d'écrit). Tout écart avec cet état est donc lu comme un changement fait depuis, d'un côté ou de l'autre. */
 export const seedBase = (d: Download): Base => ({
-  download_id: d.id, status: initialStatus(d), stage: 'nouveau', next: '', notes: '', last_call: '', notes_cursor: d.created_at,
+  download_id: d.id, status: initialStatus(d), stage: 'nouveau', next: '', notes: '', last_call: '', next_contact: '', notes_cursor: d.created_at,
 });
 
-/** Prochaine action posée automatiquement par ebook-intake (« Appeler sous 72 h · lead B (61/100), e-book … »).
- *  Le Sheet la montre déjà dans « Action conseillée » : elle n'est pas recopiée dans « Prochaine étape », et une
- *  cellule vide dans le Sheet ne l'efface pas. Une vraie prochaine étape, saisie d'un côté ou de l'autre, la remplace. */
-const AUTO_NEXT = /^Appeler sous \d+ h · lead [A-D] \(\d+\/100\), e-book /;
+// La prochaine action automatique (AUTO_NEXT, « Appeler sous 72 h · lead B… ») n'est pas recopiée dans « Prochaine
+// étape » : le Sheet la montre déjà dans « Action conseillée ». Une cellule vide dans le Sheet ne l'efface pas, et une
+// vraie prochaine étape, saisie d'un côté ou de l'autre, la remplace.
 
 /** Statut à afficher dans le Sheet pour une étape de la plateforme. */
 export function statusForStage(stage: Stage, d: Pick<Download, 'grade' | 'recontact' | 'phone'>, lostReason: string | null): string {
@@ -102,8 +109,9 @@ export function statusForStage(stage: Stage, d: Pick<Download, 'grade' | 'recont
 
 // ── Lecture du Sheet ────────────────────────────────────────────────────────────────────────────────────────
 
-export type SheetRow = { row: number; id: string; status: string; lastCall: string; next: string; notes: string };
-export type Columns = { status: number; lastCall: number | null; next: number; notes: number; id: number };
+export type SheetRow = { row: number; id: string; status: string; lastCall: string; nextContact: string; contacts: string; next: string; notes: string };
+/** Les trois colonnes de relance sont facultatives : sans elles, le reste continue de se synchroniser. */
+export type Columns = { status: number; lastCall: number | null; nextContact: number | null; contacts: number | null; next: number; notes: number; id: number };
 export type ParsedSheet = { ok: true; cols: Columns; rows: SheetRow[]; duplicates: number } | { ok: false; error: string };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -118,7 +126,10 @@ export function parseSheet(values: unknown): ParsedSheet {
   const next = find((h) => h.startsWith('prochaine'));
   const notes = find((h) => h.startsWith('notes'));
   const id = find((h) => h === 'id');
-  const lastCall = find((h) => h.startsWith('dernier appel'));
+  const lastCall = find((h) => h.startsWith('dernier contact') || h.startsWith('dernier appel'));   // « Dernier appel » : nom d'avant le 27 déc. 2026
+  const nextContact = find((h) => h.startsWith('prochain contact'));
+  const contacts = find((h) => h === 'contacts');
+  const cell = (r: unknown[], i: number | null) => (i === null ? '' : norm(r[i]));
   const missing = [status === null && 'Statut', next === null && 'Prochaine étape', notes === null && 'Notes', id === null && 'ID'].filter(Boolean);
   if (status === null || next === null || notes === null || id === null) return { ok: false, error: `colonne introuvable dans l’onglet Leads : ${missing.join(', ')}` };
 
@@ -132,9 +143,9 @@ export function parseSheet(values: unknown): ParsedSheet {
     if (!UUID.test(rid)) continue;
     if (seen.has(rid)) { duplicates++; continue; }   // même téléchargement recopié : seule la première ligne compte
     seen.add(rid);
-    rows.push({ row: i + 1, id: rid, status: norm(r[status]), lastCall: lastCall === null ? '' : norm(r[lastCall]), next: norm(r[next]), notes: norm(r[notes]) });
+    rows.push({ row: i + 1, id: rid, status: norm(r[status]), lastCall: cell(r, lastCall), nextContact: cell(r, nextContact), contacts: cell(r, contacts), next: norm(r[next]), notes: norm(r[notes]) });
   }
-  return { ok: true, cols: { status, lastCall, next, notes, id }, rows, duplicates };
+  return { ok: true, cols: { status, lastCall, nextContact, contacts, next, notes, id }, rows, duplicates };
 }
 
 /** Lettre(s) d'une colonne à partir de son rang (0 → A, 26 → AA). */
@@ -144,11 +155,33 @@ export function columnLetter(index: number): string {
   return s;
 }
 
+// ── Dates du Sheet ──────────────────────────────────────────────────────────────────────────────────────────
+
+/** AAAA-MM-JJ → jj/mm/aaaa, tel que le Sheet l'affiche ('' si vide). */
+export const frDay = (day: string): string => (day ? `${day.slice(8, 10)}/${day.slice(5, 7)}/${day.slice(0, 4)}` : '');
+
+/** Date lue dans une cellule → AAAA-MM-JJ ; '' si la cellule est vide, null si aucune date n'y est lisible. Une date
+ *  sans année est prise dans l'année en cours. Un texte autour (« 23/12 ok mail ») ne gêne pas. */
+export function parseDay(text: string, today: string): string | null {
+  if (!text) return '';
+  const iso = /(\d{4})-(\d{2})-(\d{2})/.exec(text);
+  const fr = iso ? null : /(?<!\d)(\d{1,2})[/.-](\d{1,2})(?:[/.-](\d{4}|\d{2}))?(?!\d)/.exec(text);
+  if (!iso && !fr) return null;
+  const year = iso ? iso[1] : fr![3] ? (fr![3].length === 2 ? `20${fr![3]}` : fr![3]) : today.slice(0, 4);
+  const day = `${year}-${(iso ? iso[2] : fr![2]).padStart(2, '0')}-${(iso ? iso[3] : fr![1]).padStart(2, '0')}`;
+  const t = Date.parse(`${day}T00:00:00Z`);
+  return Number.isNaN(t) || new Date(t).toISOString().slice(0, 10) !== day ? null : day;   // 31/02 : pas une date
+}
+
+/** Numéro de série d'une date (format interne de Google Sheets) : écrit tel quel, la cellule reste une vraie date. */
+export const sheetSerial = (day: string): number => Math.round(Date.parse(`${day}T00:00:00Z`) / 86_400_000) + 25_569;
+
 // ── Rapprochement ───────────────────────────────────────────────────────────────────────────────────────────
 
-export type LeadPatch = { id: string; stage?: Stage; notes?: string | null; next_action?: string | null; next_action_at?: null; lost_reason?: string; touch?: boolean };
+export type LeadPatch = { id: string; stage?: Stage; notes?: string | null; next_action?: string | null; next_action_at?: string | null; lost_reason?: string;
+  last_contact_at?: string | null; contact_count?: number; awaiting_reply?: boolean; touch?: boolean };
 export type SyncEvent = { lead_id: string; kind: 'etape' | 'sheet'; detail: string };
-export type SheetWrite = { download_id: string; row: number; field: 'status' | 'next' | 'notes'; value: string };
+export type SheetWrite = { download_id: string; row: number; field: 'status' | 'next' | 'notes' | 'lastCall' | 'nextContact' | 'contacts'; value: string | number };
 export type Report = {
   lignes: number; fiches: number; vers_plateforme: number; vers_sheet: number; conflits: number;
   statuts_inconnus: number; lignes_sans_fiche: number; absents_du_sheet: number; doublons: number;
@@ -199,10 +232,14 @@ export function reconcile(input: {
   /** Téléchargements de la plateforme, pour compter ceux que le Sheet n'a pas (information seulement). */
   knownDownloadIds?: string[];
   duplicates?: number;
+  /** Colonnes de relance présentes dans le Sheet (toutes par défaut) : on n'écrit pas dans une colonne absente. */
+  has?: { lastCall: boolean; nextContact: boolean; contacts: boolean };
 }): Plan {
   const downloads = new Map(input.downloads.map((d) => [d.id, d]));
   const leads = new Map(input.leads.map((l) => [l.id, l]));
   const stored = new Map(input.bases.map((b) => [b.download_id, b]));
+  const has = input.has ?? { lastCall: true, nextContact: true, contacts: true };
+  const now = new Date(input.now), today = dubaiDay(now);
   const plan: Plan = {
     patches: [], events: [], writes: [], bases: [], basesIfWriteFails: [],
     report: { lignes: input.rows.length, fiches: 0, vers_plateforme: 0, vers_sheet: 0, conflits: 0, statuts_inconnus: 0, lignes_sans_fiche: 0, absents_du_sheet: 0, doublons: input.duplicates ?? 0 },
@@ -246,7 +283,7 @@ export function reconcile(input: {
         events.push({ lead_id: leadId, kind: 'sheet', detail: `Statut « ${row.status} » saisi dans le Sheet, non retenu : la fiche était passée entre-temps à « ${STAGE_LABEL[stage]} »` });
       }
     }
-    // « Dernier appel » rempli sur un lead jamais contacté : le premier contact est fait, même si le statut n'a pas
+    // « Dernier contact » rempli sur un lead jamais contacté : le premier contact est fait, même si le statut n'a pas
     // été changé. La fiche passe à « Contacté, à relancer » et le statut du Sheet suit (étape 4).
     let viaLastCall = false;
     if (stage === 'nouveau' && lead.stage === 'nouveau') {
@@ -256,9 +293,46 @@ export function reconcile(input: {
     if (stage !== lead.stage && source) {
       patch.stage = stage;
       if (stage === 'perdu' && !norm(lead.lost_reason)) { patch.lost_reason = source.status; lostReason = source.status; }
-      const why = viaLastCall ? `« Dernier appel » rempli dans le Sheet : ${source.lastCall}` : `statut « ${source.status} » dans le Sheet`;
+      const why = viaLastCall ? `« Dernier contact » rempli dans le Sheet : ${source.lastCall}` : `statut « ${source.status} » dans le Sheet`;
       events.push({ lead_id: leadId, kind: 'etape', detail: `Étape : ${STAGE_LABEL[lead.stage]} → ${STAGE_LABEL[stage]} (${why})` });
     }
+
+    // 1 bis. Dernier contact. Saisi dans le Sheet, ou déduit du statut : un premier contact, ou « Appelé · pas de
+    // réponse » choisi à l'instant, viennent d'avoir lieu.
+    const platformContact = lead.last_contact_at ? dubaiDay(lead.last_contact_at) : '';
+    let contact = platformContact, contactTyped = false;
+    for (const { row, base } of lines) {
+      if (!has.lastCall || row.lastCall === norm(base.last_call)) continue;   // colonne absente, ou cellule intacte
+      const typed = parseDay(row.lastCall, today);
+      if (typed !== null && typed > today) {
+        events.push({ lead_id: leadId, kind: 'sheet', detail: `Dernier contact « ${row.lastCall} » saisi dans le Sheet, non retenu : la date est à venir` });
+        continue;
+      }
+      const day = typed ?? today;                                    // texte sans date (« ok mail ») : contact du jour
+      if (day === contact) continue;
+      const platformMoved = platformContact !== parseDay(norm(base.last_call), today);
+      if (platformMoved && day < contact) continue;                  // les deux ont bougé : le plus récent gagne
+      contact = day; contactTyped = true;
+      if (!viaLastCall) events.push({ lead_id: leadId, kind: 'sheet', detail: day ? `Dernier contact noté dans le Sheet : ${row.lastCall}` : 'Dernier contact effacé dans le Sheet' });
+    }
+    if (!contactTyped && stage === 'contacte') {
+      const justCalled = lines.some(({ row, base }) => !sameStatus(row.status, base.status) && sameStatus(row.status, 'Appelé · pas de réponse'));
+      if ((lead.stage === 'nouveau' || justCalled) && contact !== today) contact = today;
+    }
+    let contacts = lead.contact_count;
+    if (stage === 'nouveau' && lead.stage !== 'nouveau') {            // remis à « Premier contact à faire » : jamais contacté
+      contact = ''; contacts = 0;
+      patch.last_contact_at = null; patch.contact_count = 0;
+    } else if (contact !== platformContact) {
+      patch.last_contact_at = !contact ? null : contact === today ? input.now : `${contact}T08:00:00.000Z`;   // midi à Dubaï
+      if (contact > platformContact) contacts += 1;
+      if (contacts !== lead.contact_count) patch.contact_count = contacts;
+      // La date choisie à la main est tenue : la règle des 72 h reprend.
+      if (contact && lead.next_action_at && lead.next_action_at <= contact) patch.next_action_at = null;
+    }
+    // Relancé sans réponse : toujours le cas à « Contacté » ; plus loin dans le parcours, si un contact vient d'être noté.
+    const awaiting = stage === 'contacte' || (stage === lead.stage && (lead.awaiting_reply || contact > platformContact));
+    if (awaiting !== lead.awaiting_reply && stage === lead.stage) patch.awaiting_reply = awaiting;
 
     // 2. Prochaine étape ↔ prochaine action : en cas de double saisie, le Sheet fait foi.
     const rawNext = norm(lead.next_action);
@@ -269,6 +343,29 @@ export function reconcile(input: {
       if (!next.final) patch.next_action_at = null;               // plus d'action : sa date n'a plus de sens
       events.push({ lead_id: leadId, kind: 'sheet', detail: next.final ? `Prochaine étape saisie dans le Sheet : ${excerpt(next.final)}` : 'Prochaine étape effacée dans le Sheet' });
     }
+
+    // 2 bis. Prochain contact : la date de la règle, sauf si une date a été choisie à la main dans le Sheet.
+    const planned = (at: string | null) => followUp({
+      ...lead, stage, last_contact_at: contact ? `${contact}T08:00:00.000Z` : null, awaiting_reply: awaiting,
+      next_action: patch.next_action !== undefined ? patch.next_action : lead.next_action, next_action_at: at,
+    }, now)?.on ?? '';
+    // « Appeler sous 72 h… » (posé à l'arrivée) ne vaut que pour le premier contact.
+    const staleAuto = stage !== 'nouveau' && AUTO_NEXT.test(rawNext) && patch.next_action === undefined;
+    let chosen = patch.next_action_at !== undefined ? patch.next_action_at : staleAuto ? null : lead.next_action_at;
+    let dateTyped = false;
+    for (const { row, base } of lines) {
+      if (!has.nextContact || row.nextContact === norm(base.next_contact)) continue;   // colonne absente, ou cellule intacte
+      const day = parseDay(row.nextContact, today);
+      if (day === null || day === planned(chosen)) continue;          // illisible (réécrite), ou déjà d'accord
+      if (!day) { if (chosen) { chosen = null; dateTyped = true; } continue; }
+      if (planned(day) !== day) continue;                             // déjà tenue par un contact plus récent, ou lead clos
+      chosen = day; dateTyped = true;
+    }
+    if (dateTyped) {
+      patch.next_action_at = chosen;
+      events.push({ lead_id: leadId, kind: 'sheet', detail: chosen ? `À recontacter le ${frDay(chosen)} (date choisie dans le Sheet)` : 'Date de relance effacée dans le Sheet : retour à la règle des 72 h' });
+    }
+    const nextContact = planned(chosen);
 
     // 3. Notes : celles de la fiche, plus les notes d'historique ajoutées sur la plateforme depuis le dernier passage.
     const at = (iso: string) => new Date(iso).getTime();
@@ -295,10 +392,20 @@ export function reconcile(input: {
       if (wrote.status) plan.writes.push({ download_id: d.id, row: row.row, field: 'status', value: status });
       if (wrote.next) plan.writes.push({ download_id: d.id, row: row.row, field: 'next', value: next.final });
       if (wrote.notes) plan.writes.push({ download_id: d.id, row: row.row, field: 'notes', value: notes.final });
+      // Dates : numéro de série, pour que la cellule reste une vraie date (tri, couleurs).
+      const day = (cell: string, final: string) => parseDay(cell, today) !== final;
+      const wroteCall = has.lastCall && day(row.lastCall, contact);
+      const wroteNext = has.nextContact && day(row.nextContact, nextContact);
+      if (wroteNext) plan.writes.push({ download_id: d.id, row: row.row, field: 'nextContact', value: nextContact ? sheetSerial(nextContact) : '' });
+      if (wroteCall) plan.writes.push({ download_id: d.id, row: row.row, field: 'lastCall', value: contact ? sheetSerial(contact) : '' });
+      const count = contacts ? String(contacts) : '';
+      if (has.contacts && row.contacts !== count) plan.writes.push({ download_id: d.id, row: row.row, field: 'contacts', value: contacts || '' });
 
-      if (row.lastCall && row.lastCall !== norm(base.last_call) && !(viaLastCall && row === source)) events.push({ lead_id: leadId, kind: 'sheet', detail: `Dernier appel noté dans le Sheet : ${row.lastCall}` });
-
-      const done: Base = { download_id: d.id, status, stage, next: next.final, notes: notes.final, last_call: row.lastCall, notes_cursor: input.now };
+      const done: Base = {
+        download_id: d.id, status, stage, next: next.final, notes: notes.final, notes_cursor: input.now,
+        last_call: wroteCall ? frDay(contact) : has.lastCall ? row.lastCall : norm(base.last_call),
+        next_contact: wroteNext ? frDay(nextContact) : has.nextContact ? row.nextContact : norm(base.next_contact),
+      };
       plan.bases.push(done);
       plan.basesIfWriteFails.push({
         ...done,
@@ -306,11 +413,13 @@ export function reconcile(input: {
         stage: wrote.status ? base.stage : stage,
         next: wrote.next ? norm(base.next) : next.final,
         notes: wrote.notes ? norm(base.notes) : notes.final,
+        last_call: wroteCall ? norm(base.last_call) : done.last_call,
+        next_contact: wroteNext ? norm(base.next_contact) : done.next_contact,
       });
     }
 
-    const changed = patch.stage !== undefined || patch.next_action !== undefined || patch.notes !== undefined;
-    const fromSheet = patch.stage !== undefined || next.fromSheet || notes.fromSheet;
+    const changed = Object.keys(patch).length > 1;                    // autre chose que l'identifiant
+    const fromSheet = patch.stage !== undefined || next.fromSheet || notes.fromSheet || contact !== platformContact || dateTyped;
     if (changed) { if (fromSheet) patch.touch = true; plan.patches.push(patch); }
     plan.events.push(...events);
     if (fromSheet || events.length) plan.report.vers_plateforme++;
@@ -320,10 +429,10 @@ export function reconcile(input: {
 }
 
 /** Corps de l'appel `values:batchUpdate` de l'API Google Sheets. RAW : un texte qui commence par « = » reste un texte. */
-export function sheetUpdateBody(sheetName: string, cols: Columns, writes: SheetWrite[]): { valueInputOption: 'RAW'; data: { range: string; values: string[][] }[] } {
-  const col = { status: cols.status, next: cols.next, notes: cols.notes };
+export function sheetUpdateBody(sheetName: string, cols: Columns, writes: SheetWrite[]): { valueInputOption: 'RAW'; data: { range: string; values: (string | number)[][] }[] } {
+  const col = { status: cols.status, next: cols.next, notes: cols.notes, lastCall: cols.lastCall ?? -1, nextContact: cols.nextContact ?? -1, contacts: cols.contacts ?? -1 };
   return {
     valueInputOption: 'RAW',
-    data: writes.map((w) => ({ range: `'${sheetName.replace(/'/g, "''")}'!${columnLetter(col[w.field])}${w.row}`, values: [[w.value]] })),
+    data: writes.filter((w) => col[w.field] >= 0).map((w) => ({ range: `'${sheetName.replace(/'/g, "''")}'!${columnLetter(col[w.field])}${w.row}`, values: [[w.value]] })),
   };
 }
