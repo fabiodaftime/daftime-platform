@@ -57,6 +57,18 @@ export function LeadPipelineContainer() {
     }
   }, [loadLeads, loadEvents]);
 
+  // Bouton « Synchroniser » : le Sheet, et les rendez-vous de nos leads dans l'agenda de Clément (phase 84). Sinon
+  // l'agenda est relu tout seul toutes les 2 heures.
+  const syncAll = useCallback(async () => {
+    const calendar = invokeFn<{ ok?: boolean; changed?: number; error?: string | null }>('lead-calendar-sync', {}, 60_000)
+      .then(async (res) => {
+        if (res.ok === false) throw new Error(res.error ?? 'lecture impossible');
+        if (res.changed) { await loadLeads(); await Promise.all(loadedEvents.current.map(loadEvents)); }
+      })
+      .catch((e) => setError(`Agenda de Clément non lu : ${e instanceof Error ? e.message : String(e)}`));
+    await Promise.all([syncSheet('bouton'), calendar]);
+  }, [syncSheet, loadLeads, loadEvents]);
+
   useEffect(() => {
     (async () => {
       const [, { data: ad }, { data: st }] = await Promise.all([
@@ -116,6 +128,19 @@ export function LeadPipelineContainer() {
     return true;
   }, [addEvent]);
 
+  // Après un rendez-vous : venu → « RDV fait » ; absent → « Contacté, à relancer », la relance reprend.
+  const outcome = useCallback(async (id: string, came: boolean) => {
+    const lead = leads.find((l) => l.id === id);
+    if (!lead) return;
+    const stage = came ? 'rdv_fait' : 'contacte';
+    const { data: saved, error: err } = await leadsTable().update({ stage, last_event_at: new Date().toISOString() }).eq('id', id).select('*').maybeSingle();
+    if (err || !saved) { setError(`Réponse non enregistrée${err ? ` : ${err.message}` : ''}`); return; }
+    setError(null);
+    setLeads((cur) => cur.map((l) => (l.id === id ? (saved as any as Lead) : l)));
+    const day = lead.booking_start ? ` du ${new Date(lead.booking_start).toLocaleDateString('fr-FR')}` : '';
+    await addEvent(id, 'etape', `Étape : ${stageLabel(lead.stage)} → ${stageLabel(stage)} (${came ? 'venu au' : 'absent au'} rendez-vous${day})`);
+  }, [leads, addEvent]);
+
   const create = useCallback(async (input: NewLead): Promise<string | null> => {
     const row = { email: input.email, name: input.name.trim() || null, company: input.company.trim() || null, phone: input.phone.trim() || null, origin: input.origin, source: 'manuel', stage: 'nouveau' };
     const { data, error: err } = await leadsTable().insert(row).select('*').single();
@@ -156,13 +181,14 @@ export function LeadPipelineContainer() {
       onUpdate={update}
       onNote={note}
       onContact={logContact}
+      onOutcome={outcome}
       onCreate={create}
       onDelete={remove}
       onOpenDocuments={seesAllClients ? () => navigate('/admin/prospects') : undefined}
       onPrepareTrial={prepareTrial}
       onOpenClient={(clientId) => navigate(`/admin/clients/${clientId}`)}
       sheetSync={sheetSync}
-      onSyncSheet={() => { void syncSheet('bouton'); }}
+      onSyncSheet={() => { void syncAll(); }}
     />
   );
 }

@@ -4,7 +4,7 @@
 // dit lequel est touché, la liste montre alors ces leads-là, quelle que soit leur date d'arrivée.
 import { useMemo, useState } from 'react';
 import { Check, Clock, TriangleAlert } from 'lucide-react';
-import { followUpLabel, hasUpcomingBooking, isDue, nothingPlanned, originLabel, relativeDay, stageLabel, type Lead } from '@/lib/leads';
+import { bookingToConfirm, followUpLabel, hasUpcomingBooking, isDue, nothingPlanned, originLabel, relativeDay, stageLabel, type Lead } from '@/lib/leads';
 import { CONTROL_PERIODS, controlOf, controlRow, inFilter, periodStart, type ControlFilter, type ControlPeriod, type ControlRow } from '@/lib/leadControl';
 
 const PERIOD_KEY = 'daftime.leads.controle';
@@ -104,6 +104,7 @@ function Row({ r, open, onOpen }: { r: ControlRow; open: boolean; onOpen: (id: s
       <span className="mt-2 flex flex-col gap-0.5 text-[13px]">
         <span className={`inline-flex items-center gap-1.5 font-medium ${state.tone}`}><state.Icon className="h-3.5 w-3.5 shrink-0" /> {state.text}{r.contacted && n > 1 ? ` · ${n} contacts` : ''}</span>
         {l.stage !== 'nouveau' && l.stage !== 'contacte' && <span>{hasUpcomingBooking(l) ? `RDV ${relativeDay(l.booking_start!)}` : stageLabel(l.stage)}{l.stage === 'perdu' && l.lost_reason ? ` · ${l.lost_reason}` : ''}</span>}
+        {bookingToConfirm(l) && <span className="font-medium text-warn">RDV passé {relativeDay(l.booking_start!)} : a-t-il eu lieu ?</span>}
         {plan && <span className={r.late ? 'text-destructive' : isDue(l) ? 'text-warn' : 'text-muted-foreground'}>{plan}</span>}
       </span>
     </button>

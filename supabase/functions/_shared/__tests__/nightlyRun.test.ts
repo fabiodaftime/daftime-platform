@@ -10,7 +10,7 @@ const migrations = readdirSync(new URL("supabase/migrations/", root)).filter((f)
 const last = (fn: string) => migrations.map((f) => read(`supabase/migrations/${f}`)).filter((s) => s.includes(`FUNCTION public.${fn}(`) && s.includes("CREATE OR REPLACE FUNCTION")).pop() ?? "";
 
 // Hors synchro de nuit des dossiers : pubs et Sheet des leads (leurs propres passages), comptabilités (un nom par logiciel).
-const NOT_NIGHTLY = ["meta-ads-sync", "ebook-sheet-sync", "accounting-bank-sync"];
+const NOT_NIGHTLY = ["meta-ads-sync", "ebook-sheet-sync", "lead-calendar-sync", "accounting-bank-sync"];   // lead-calendar-sync : agenda de Clément, suivi commercial
 
 describe("synchro de nuit", () => {
   const run = last("connectors_nightly_run");
