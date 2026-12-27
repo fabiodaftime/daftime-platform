@@ -10,8 +10,8 @@
 //
 // Relance : sans réponse, un lead est recontacté toutes les 72 h (règle dans _shared/leadFollowUp.ts, partagée avec
 // la synchro du Google Sheet).
-import { daysBetween, dubaiDay, followUp, hasUpcomingBooking, isDue, isLate } from '../../supabase/functions/_shared/leadFollowUp';
-export { followUp, hasUpcomingBooking, isDue, isLate };
+import { bookingToConfirm, daysBetween, dubaiDay, followUp, hasUpcomingBooking, isDue, isLate, nothingPlanned } from '../../supabase/functions/_shared/leadFollowUp';
+export { bookingToConfirm, followUp, hasUpcomingBooking, isDue, isLate, nothingPlanned };
 
 export type LeadStage = 'nouveau' | 'contacte' | 'rdv_pris' | 'rdv_fait' | 'diagnostic' | 'proposition' | 'gagne' | 'perdu';
 export type LeadSource = 'rdv' | 'documents' | 'manuel' | 'ebook';
@@ -115,15 +115,6 @@ export const adLabel = (lead: Pick<Lead, 'origin' | 'variant' | 'utm'>) =>
 
 const DAY = 86_400_000;
 const today = (now: Date) => new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-
-/** Rendez-vous passé sans qu'on sache s'il a eu lieu : la fiche est restée à « RDV pris ». L'équipe répond « venu » ou
- *  « absent », rien n'est supposé (l'agenda dit qu'un rendez-vous était prévu, pas qu'il s'est tenu). */
-export const bookingToConfirm = (l: Lead, now = new Date()) =>
-  l.stage === 'rdv_pris' && l.booking_status === 'active' && !!l.booking_start && !hasUpcomingBooking(l, now);
-
-/** Lead ouvert sans rendez-vous à venir ni date pour le recontacter : rien n'est prévu, il va s'oublier. */
-export const nothingPlanned = (l: Lead, now = new Date()) =>
-  !CLOSED.includes(l.stage) && !hasUpcomingBooking(l, now) && !followUp(l, now);
 
 /** Ce qui est prévu pour recontacter un lead, en une ligne : « À recontacter demain · 2 contacts sans réponse ». */
 export function followUpLabel(l: Lead, now = new Date()): string | null {
