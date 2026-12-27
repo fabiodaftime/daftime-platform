@@ -1,4 +1,6 @@
--- Phase 81 : séquences de mails, les ouvertures par relais sont datées à part.
+-- Phase 82 : séquences de mails, les ouvertures par relais sont datées à part.
+-- (Appliquée en prod le 27 déc. 2026 sous le nom « phase81_sequences_ouvertures_relais » : la phase 81 a été prise
+-- le même jour par la relance à 72 h, ce fichier a été renuméroté ensuite. Le contenu est le même.)
 --
 -- Brevo rapporte deux sortes d'ouverture : « opened » (l'image de suivi a été chargée par la messagerie du lead)
 -- et « loadedByProxy » (elle a été chargée par un relais, Apple Mail surtout, qui charge souvent les mails tout
