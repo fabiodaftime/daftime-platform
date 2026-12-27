@@ -20,13 +20,14 @@ function fake(tagged: (offset: number) => EventPage, all: (offset: number) => Ev
 }
 
 describe('eventsPath', () => {
-  it('filtre sur l’étiquette des séquences, en tableau encodé', () => {
+  it('filtre sur l’étiquette des séquences, en clair (le tableau JSON ne rendait rien chez Brevo)', () => {
     const q = new URLSearchParams(eventsPath(2500, true).split('?')[1]);
-    expect(q.get('tags')).toBe(JSON.stringify([EVENTS_TAG]));
+    expect(q.get('tags')).toBe(EVENTS_TAG);
     expect(q.get('offset')).toBe('2500');
     expect(q.get('limit')).toBe(String(EVENTS_PAGE));
     expect(q.get('sort')).toBe('desc');
-    expect(eventsPath(0, true)).toContain('tags=%5B%22sequence%22%5D');
+    expect(eventsPath(0, true)).toContain('tags=sequence');
+    expect(eventsPath(0, true)).not.toContain('%5B');
   });
   it('ne pose aucun filtre pour la lecture complète', () => {
     expect(eventsPath(0, false)).not.toContain('tags=');

@@ -11,9 +11,12 @@
 //   3. Dans ce cas, lecture complète du journal du compte, page après page. Le rattachement se fait de toute façon
 //      par identifiant de message : un mail d'un autre produit n'est jamais compté sur un lead.
 //
-// Le format du filtre (« serialized and urlencoded array » dans la doc Brevo) n'a pas pu être essayé sans clé :
-// c'est le contrôle n° 2 qui garantit le résultat, pas le format. Constat en prod au 27 déc. 2026 : la lecture
-// filtrée n'a jamais rien rendu, tout le suivi est passé par la lecture complète.
+// Le format du filtre : la doc Brevo dit « serialized and urlencoded array ». Envoyé en tableau JSON
+// (tags=["sequence"]), il n'a jamais rien rendu en prod (constat du 27 déc. 2026). La trace du premier passage
+// corrigé a montré comment Brevo range l'étiquette d'un mail : une chaîne, les étiquettes séparées par des virgules
+// (« sequence,ebook-10-chiffres »). Le filtre est donc envoyé en clair (tags=sequence). Ce format-là n'a pas pu
+// être essayé non plus avant d'être en prod : c'est le contrôle n° 2 qui garantit le résultat, pas le format. S'il
+// ne rend toujours pas nos mails, la lecture complète prend le relais et la trace du passage le dit.
 //
 // Fenêtres (corrigées le 27 déc. 2026). Le contrôle n° 2 ne portait que sur les mails partis depuis moins de 36 h,
 // et le journal n'était lu que sur 3 jours : passé 36 h sans nouvel envoi, la lecture filtrée (vide) était crue sur
@@ -42,7 +45,7 @@ export const TRACKED_MAX_AGE_MS = (EVENTS_DAYS + 1) * 24 * 3_600_000;
 
 export function eventsPath(offset: number, tagged: boolean): string {
   const q = new URLSearchParams({ days: String(EVENTS_DAYS), limit: String(EVENTS_PAGE), offset: String(offset), sort: "desc" });
-  if (tagged) q.set("tags", JSON.stringify([EVENTS_TAG]));
+  if (tagged) q.set("tags", EVENTS_TAG);
   return `/smtp/statistics/events?${q.toString()}`;
 }
 
