@@ -123,6 +123,26 @@ const OPEN_AFTER_RDV = ["rdv_fait", "diagnostic", "proposition"];
 // rendez-vous, proposition : étapes « diagnostic » et « proposition »), quand il devient client ou qu'il est perdu.
 const EBOOK_ENTRY_STAGES = ["nouveau", "contacte", "rdv_pris"];
 const EBOOK_FURTHER_STAGES = ["diagnostic", "proposition"];
+/** Étapes d'une fiche qui prouvent qu'un rendez-vous a été pris. */
+export const BOOKED_STAGES = ["rdv_pris", "rdv_fait", "diagnostic", "proposition", "gagne"];
+// Libellés de ces étapes tels que l'historique d'un lead les écrit (« Étape : A → B »), dans le suivi des leads
+// (src/lib/leads.ts) comme dans la synchro du Sheet des e-books (ebookSheetSync.ts). Tenu d'accord par un test.
+const BOOKED_MOVE = /→\s*(RDV pris|RDV fait|Diagnostic|Proposition|Gagné)/;
+export type LeadEventLite = { kind: string; detail: string | null; created_at: string };
+/**
+ * Date à laquelle l'historique d'un lead prouve un rendez-vous : la première réservation reçue de cal.com, ou le
+ * premier passage à l'étape « RDV pris » ou plus loin (posé par l'équipe, par le Sheet, par un paiement). null si
+ * l'historique ne le dit pas. Sert à ne compter, dans les chiffres d'une séquence, que les rendez-vous pris après
+ * un mail : un rendez-vous obtenu au téléphone avant le premier mail ne doit rien à la séquence.
+ */
+export function bookedSince(events: LeadEventLite[]): string | null {
+  let first: string | null = null;
+  for (const e of events) {
+    const proves = e.kind === "rdv_pris" || e.kind === "rdv_deplace" || (e.kind === "etape" && BOOKED_MOVE.test(e.detail ?? ""));
+    if (proves && (first === null || Date.parse(e.created_at) < Date.parse(first))) first = e.created_at;
+  }
+  return first;
+}
 /** Jours sans mouvement après un rendez-vous avant de relancer par mail. */
 export const IDLE_DAYS_AFTER_RDV = 10;
 
@@ -130,7 +150,7 @@ export const hasUpcomingBooking = (l: Pick<LeadLite, "booking_start" | "booking_
   l.booking_status === "active" && !!l.booking_start && new Date(l.booking_start).getTime() >= now.getTime() - 3_600_000;
 
 const frDate = (iso: string) => new Date(iso).toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "UTC" });
-const ebookOf = (key: SequenceKey) => (key === "ebook-tresorerie" ? "tresorerie" : key === "ebook-10-chiffres" ? "10-chiffres" : null);
+export const ebookOf = (key: SequenceKey) => (key === "ebook-tresorerie" ? "tresorerie" : key === "ebook-10-chiffres" ? "10-chiffres" : null);
 
 export type EntryState = {
   now: Date;
@@ -222,12 +242,25 @@ export function nextWindow(from: Date, country: Country | null): Date {
   return new Date(from.getTime() + DAY);
 }
 
-/** Date du mail n° `step` (1 = premier). `after` : l'événement d'entrée pour le premier, l'envoi précédent sinon. */
+/** Créneau d'envoi du jour (heure du pays) où tombe `from`, décalé de `days` jours de calendrier. */
+function slotAfterDays(from: Date, days: number, country: Country | null): Date {
+  const tz = TZ[country ?? "autre"];
+  const p = localParts(from, tz);
+  return zonedToUtc(p.y, p.m, p.d + days, SEND_HOUR, tz);
+}
+
+/**
+ * Date du mail n° `step` (1 = premier). `after` : l'événement d'entrée pour le premier, l'envoi précédent sinon.
+ * Premier mail : le délai court depuis l'événement d'entrée, à l'heure près. Mails suivants : il se compte en jours
+ * de calendrier depuis le jour du mail précédent. Compté à l'heure près, il partait de l'heure réelle d'envoi (le
+ * passage horaire, à 9 h 05) : le créneau de 9 h du bon jour était déjà passé de cinq minutes, et chaque mail
+ * partait un jour ouvré trop tard.
+ */
 export function sendAtFor(def: SequenceDef, step: number, after: Date, country: Country | null, now = after): Date | null {
   const mail = def.mails[step - 1];
   if (!mail) return null;
-  const earliest = new Date(Math.max(after.getTime() + mail.delayDays * DAY, now.getTime()));
-  return nextWindow(earliest, country);
+  const due = step > 1 ? slotAfterDays(after, mail.delayDays, country) : new Date(after.getTime() + mail.delayDays * DAY);
+  return nextWindow(new Date(Math.max(due.getTime(), now.getTime())), country);
 }
 
 // ── Liens ────────────────────────────────────────────────────────────────────────────────────────────────────

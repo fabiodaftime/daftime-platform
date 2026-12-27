@@ -170,7 +170,11 @@ function SequenceCard({ s, state, sends, enrollments }: { s: SequenceState; stat
     { label: 'Cliqués', value: totals.clicked, hint: totals.sent ? `${share(totals.clicked, totals.sent)} des mails partis` : '' },
     {
       label: 'Rendez-vous pris', value: totals.booked,
-      hint: totals.booked ? `${share(totals.booked, totals.entered)} des leads entrés · ${totals.bookedFromMail} depuis le bouton d’un mail` : '',
+      // Ne sont comptés que les rendez-vous pris après un mail de la séquence ; les autres sont dits, à part.
+      hint: [
+        totals.booked ? `${share(totals.booked, totals.entered)} des leads entrés · ${totals.bookedFromMail} depuis le bouton d’un mail` : '',
+        totals.bookedBefore ? plural(totals.bookedBefore, 'pris avant le premier mail, non compté', 'pris avant le premier mail, non comptés') : '',
+      ].filter(Boolean).join(' · '),
     },
   ];
   const n = s.candidates.length;

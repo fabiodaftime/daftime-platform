@@ -23,11 +23,11 @@ import { corsHeaders, json } from "../_shared/cors.ts";
 import { requireStaff } from "../_shared/guard.ts";
 import { serviceClient } from "../_shared/supabaseClients.ts";
 import { SEQUENCES } from "../_shared/mailSequenceContent.ts";
-import { EVENTS_TAG, EXPECTED_MAX_AGE_MS, EXPECTED_MIN_AGE_MS, collectEvents, eventsPath, oldestFirst, type BrevoEvent } from "../_shared/mailEvents.ts";
+import { EVENTS_TAG, EXPECTED_MAX_AGE_MS, EXPECTED_MIN_AGE_MS, TRACKED_MAX_AGE_MS, collectEvents, eventsPath, oldestFirst, ownTrace, type BrevoEvent } from "../_shared/mailEvents.ts";
 import {
-  SAMPLE_COMPANY, SEQUENCE_KEYS, SITE, bookingUrl, contentHash, countryOf, entryOf, firstNameOf, isCountry, isSector, renderMail,
-  sectorOf, sendAtFor, stopReasonOf, STOP_LABEL,
-  type Country, type DownloadLite, type LeadLite, type Sector, type SequenceKey,
+  BOOKED_STAGES, SAMPLE_COMPANY, SEQUENCE_KEYS, SITE, bookedSince, bookingUrl, contentHash, countryOf, ebookOf, entryOf, firstNameOf, isCountry, isSector,
+  renderMail, sectorOf, sendAtFor, stopReasonOf, STOP_LABEL,
+  type Country, type DownloadLite, type LeadEventLite, type LeadLite, type Sector, type SequenceKey,
 } from "../_shared/mailSequences.ts";
 
 const KEY = Deno.env.get("BREVO_API_KEY") ?? "";
@@ -133,31 +133,36 @@ async function endEnrollment(db: SupabaseClient, e: Row, status: "terminee" | "a
  * produit), avec repli sur une lecture complète si le filtre ne rend pas tous les mails partis.
  */
 async function pullEvents(db: SupabaseClient, now: Date): Promise<Row> {
-  // Mails partis récemment : ils doivent tous figurer au journal lu, sinon le filtre n'est pas fiable (mailEvents.ts).
-  const { data: recent } = await db.from("mail_sends").select("provider_id").eq("status", "envoye").not("provider_id", "is", null)
-    .gte("sent_at", new Date(now.getTime() - EXPECTED_MAX_AGE_MS).toISOString())
-    .lte("sent_at", new Date(now.getTime() - EXPECTED_MIN_AGE_MS).toISOString());
-  const expected = [...new Set(((recent ?? []) as Row[]).map((x) => String(x.provider_id)))];
+  // Nos mails encore suivis (partis dans la fenêtre que Brevo rend) : eux seuls sont mis à jour, et le journal lu
+  // doit tous les montrer, sinon le filtre n'est pas fiable (mailEvents.ts).
+  const { data: mine } = await db.from("mail_sends").select("id, lead_id, to_email, provider_id, sent_at, delivered_at, opened_at, clicked_at, bounced_at")
+    .eq("status", "envoye").not("provider_id", "is", null)
+    .gte("sent_at", new Date(now.getTime() - TRACKED_MAX_AGE_MS).toISOString())
+    .order("sent_at", { ascending: false }).limit(10000);
+  const sends = new Map<string, Row>();
+  for (const s of (mine ?? []) as Row[]) sends.set(String(s.provider_id), s);
+  // Aucun mail à suivre : rien à demander à Brevo.
+  if (!sends.size) return { evenements: 0, lecture: "rien" };
+  const age = (s: Row) => now.getTime() - Date.parse(String(s.sent_at));
+  const expected = [...sends.values()].filter((s) => age(s) >= EXPECTED_MIN_AGE_MS && age(s) <= EXPECTED_MAX_AGE_MS).map((s) => String(s.provider_id));
   const got = await collectEvents(async (offset, tagged) => {
     const r = await brevo(eventsPath(offset, tagged));
     return { ok: r.ok, status: r.status, events: Array.isArray(r.data.events) ? (r.data.events as BrevoEvent[]) : [] };
   }, expected);
-  // Ce que le passage garde en trace : comment le journal a été lu, et ce qui cloche (mail_runs.report.suivi).
+  const events = got.events;
+  const own = ownTrace(events, (id) => sends.has(id));
+  // Ce que le passage garde en trace (mail_runs.detail.suivi) : comment le journal a été lu, ce qui cloche, et ce
+  // qu'il dit de nos mails (types d'événements, étiquette telle que Brevo la rend).
   const how: Row = {
-    lecture: got.mode, pages: got.pages,
+    lecture: got.mode, pages: got.pages, suivis: sends.size,
     ...(got.filtre ? { filtre: got.filtre } : {}),
     ...(got.tronque ? { tronque: true } : {}),
     ...(got.introuvables ? { introuvables: got.introuvables } : {}),
     ...(got.erreur ? { erreur: got.erreur } : {}),
+    ...(Object.keys(own.types).length ? { types: own.types } : {}),
+    ...(own.etiquette !== undefined ? { etiquette: own.etiquette } : {}),
   };
-  const events = got.events;
-  const ids = [...new Set(events.map((e) => String(e.messageId ?? "")).filter(Boolean))];
-  if (!ids.length) return { evenements: 0, ...how };
-  const sends = new Map<string, Row>();
-  for (let i = 0; i < ids.length; i += 200) {
-    const { data } = await db.from("mail_sends").select("id, lead_id, to_email, provider_id, delivered_at, opened_at, clicked_at, bounced_at").in("provider_id", ids.slice(i, i + 200));
-    for (const s of (data ?? []) as Row[]) sends.set(String(s.provider_id), s);
-  }
+  if (!events.length) return { evenements: 0, ...how };
   let applied = 0;
   const COL: Record<string, string> = { delivered: "delivered_at", opened: "opened_at", clicks: "clicked_at", hardBounces: "bounced_at", invalid: "bounced_at", blocked: "bounced_at" };
   const OUT: Record<string, string> = { hardBounces: "adresse_invalide", invalid: "adresse_invalide", blocked: "adresse_invalide", spam: "signalement", unsubscribed: "desinscrit" };
@@ -310,6 +315,20 @@ async function state(db: SupabaseClient): Promise<Row> {
     if (r.ok) senderOk = ((r.data.senders as { email?: string; active?: boolean }[] | undefined) ?? []).some((x) => String(x.email ?? "").toLowerCase() === settings.sender_email!.toLowerCase() && x.active === true);
   }
   const byId = new Map(w.leads.map((l) => [l.id, l]));
+  // Séquences e-book : date à laquelle l'historique du lead prouve son rendez-vous. L'écran ne compte que les
+  // rendez-vous pris après un mail de la séquence (sequenceStats.ts).
+  const bookedIds = [...new Set(w.enrollments
+    .filter((e) => ebookOf(e.sequence_key as SequenceKey) && BOOKED_STAGES.includes(String(byId.get(String(e.lead_id))?.stage ?? "")))
+    .map((e) => String(e.lead_id)))];
+  const history = new Map<string, LeadEventLite[]>();
+  for (let i = 0; i < bookedIds.length; i += 100) {
+    const { data } = await db.from("lead_events").select("lead_id, kind, detail, created_at")
+      .in("lead_id", bookedIds.slice(i, i + 100)).in("kind", ["etape", "rdv_pris", "rdv_deplace"]).order("created_at").limit(5000);
+    for (const ev of (data ?? []) as Row[]) {
+      const k = String(ev.lead_id);
+      history.set(k, [...(history.get(k) ?? []), { kind: String(ev.kind), detail: (ev.detail as string | null) ?? null, created_at: String(ev.created_at) }]);
+    }
+  }
   const who = (l: Lead | undefined) => ({ id: l?.id ?? null, name: l?.name ?? null, company: l?.company ?? null, email: l?.email ?? null, stage: l?.stage ?? null });
   return {
     settings, brevo: { configured: !!KEY, sender_ok: senderOk }, blocked: blockedWhy(settings),
@@ -320,6 +339,7 @@ async function state(db: SupabaseClient): Promise<Row> {
     enrollments: w.enrollments.map((e) => ({
       id: e.id, sequence_key: e.sequence_key, status: e.status, stop_reason: e.stop_reason, country: e.country, sector: e.sector,
       consent_source: e.consent_source, step: e.step, next_send_at: e.next_send_at, enrolled_at: e.enrolled_at, ended_at: e.ended_at, lead: who(byId.get(String(e.lead_id))),
+      rdv_at: history.has(String(e.lead_id)) && ebookOf(e.sequence_key as SequenceKey) ? bookedSince(history.get(String(e.lead_id))!) : null,
     })),
     sends: sends ?? [],
     optouts: w.optouts.size,

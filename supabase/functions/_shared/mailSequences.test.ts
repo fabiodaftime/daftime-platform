@@ -144,6 +144,25 @@ describe('calendrier d’envoi', () => {
     expect(sendAtFor(def, 2, new Date('2026-12-22T08:00:00Z'), 'fr')!.toISOString()).toBe('2026-12-25T08:00:00.000Z');
     expect(sendAtFor(def, def.mails.length + 1, NOW, 'fr')).toBeNull();
   });
+  it('compte le délai en jours depuis le jour du mail précédent, pas depuis son heure réelle d’envoi', () => {
+    const def = SEQUENCES['ebook-10-chiffres'];
+    // Le passage horaire envoie à 9 h 05 : le mail 2 part quand même le vendredi à 9 h, pas le lundi suivant.
+    const sent = new Date('2026-12-22T09:05:03Z');
+    expect(sendAtFor(def, 2, sent, 'pt', sent)!.toISOString()).toBe('2026-12-25T09:00:00.000Z');
+    expect(sendAtFor(def, 2, new Date('2026-12-22T01:05:03Z'), 'hk')!.toISOString()).toBe('2026-12-25T01:00:00.000Z');
+    // Envoi rattrapé plus tard dans la journée : même jour d'arrivée.
+    expect(sendAtFor(def, 2, new Date('2026-12-22T14:05:00Z'), 'pt')!.toISOString()).toBe('2026-12-25T09:00:00.000Z');
+    // Le jour dû tombe un week-end : lundi. Jeudi 24 + 3 jours = dimanche 27.
+    expect(sendAtFor(def, 2, new Date('2026-12-24T09:05:03Z'), 'pt')!.toISOString()).toBe('2026-12-28T09:00:00.000Z');
+    // Changement d'heure entre les deux mails (dimanche 28 mars 2027) : toujours 9 h, heure du lead.
+    expect(sendAtFor(def, 2, new Date('2027-03-26T08:05:03Z'), 'fr')!.toISOString()).toBe('2027-03-29T07:00:00.000Z');
+    // Les cinq premiers mails tiennent en 20 jours (2 + 3 + 4 + 5 + 7, week-ends compris), pas en 28.
+    let at = sent;
+    for (let step = 2; step <= 5; step++) at = new Date(sendAtFor(def, step, at, 'pt', at)!.getTime() + 5 * 60_000);
+    expect(at.toISOString()).toBe('2027-01-11T09:05:00.000Z');
+    // Un moteur arrêté plusieurs jours ne programme jamais dans le passé.
+    expect(sendAtFor(def, 2, sent, 'pt', new Date('2027-01-06T10:00:00Z'))!.toISOString()).toBe('2027-01-07T09:00:00.000Z');
+  });
 });
 
 describe('rendu des mails', () => {
