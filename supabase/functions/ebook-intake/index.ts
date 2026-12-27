@@ -23,6 +23,7 @@ import {
   intlDigits, isCountry, isEbook, isRecontact, isRevenue, isRole, isSites, revenueLabel, scoreLead,
   type Country, type Ebook,
 } from "../_shared/ebookScore.ts";
+import { firstContactDay } from "../_shared/leadFollowUp.ts";
 
 const SITE = "https://www.daftime-advisory-platform.com";
 const MAX_PER_IP_PER_HOUR = 8;
@@ -59,7 +60,6 @@ function dubaiStamp(d: Date): string {
   );
   return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}`;
 }
-const addDays = (d: Date, n: number) => new Date(d.getTime() + n * 86_400_000).toISOString().slice(0, 10);
 
 /** Lien WhatsApp prêt à l'emploi pour l'équipe (message d'ouverture prérempli, modifiable avant envoi). */
 function whatsappUrl(digits: string, firstName: string, ebook: Ebook): string {
@@ -79,7 +79,7 @@ async function attachLead(admin: SupabaseClient, d: {
     const now = new Date();
     const act = d.act;
     const nextAction = act.callWithinDays ? `${act.action} · lead ${d.grade} (${d.score}/100), e-book ${d.ebook === "tresorerie" ? "trésorerie" : "10 chiffres"}` : null;
-    const nextAt = act.callWithinDays ? addDays(now, act.callWithinDays === 1 ? 0 : act.callWithinDays - 1) : null;
+    const nextAt = act.callWithinDays ? firstContactDay(now) : null;
 
     const { data: found } = await admin.rpc("lead_find", { p_email: d.email, p_phone: d.phone || null });
     let id = (found as string | null) ?? null;
@@ -196,7 +196,7 @@ Deno.serve(async (req) => {
     }
 
     const { score, grade, detail } = scoreLead({ country, role, sites, revenue, recontact });
-    const act = actionOf(grade, recontact, Boolean(digits));
+    const act = actionOf(grade, Boolean(digits));
     const lead = await attachLead(admin, {
       email, firstName, company, phone: digits ? `+${digits}` : "", country, ebook, score, grade,
       recontactLabel: RECONTACT[recontact].label, utm, market, act,

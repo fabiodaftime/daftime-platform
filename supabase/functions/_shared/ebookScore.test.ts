@@ -67,25 +67,16 @@ describe('grille de notation des leads e-books', () => {
   });
 });
 
-describe('actionOf', () => {
-  it('ne programme jamais un appel sous 24 h quand le lead veut être rappelé plus tard', () => {
-    expect(actionOf('A', 'plus_tard').action).toBe('Appeler sous 72 h');
-    expect(actionOf('A', 'semaine').action).toBe('Appeler sous 24 h');
-    expect(actionOf('C', 'non').status).toBe('À contacter par e-mail');
+describe('actionOf : premier contact sous 24 h pour tout le monde', () => {
+  it('A et B : un appel', () => {
+    for (const g of ['A', 'B'] as const) for (const phone of [true, false]) {
+      expect(actionOf(g, phone)).toEqual({ action: 'Appeler sous 24 h', status: 'À appeler', callWithinDays: 1 });
+    }
   });
-
-  it('relance par WhatsApp, sans appel, un lead C qui a laissé son numéro', () => {
-    const act = actionOf('C', 'non', true);
-    expect(act.action).toBe('Premier message par WhatsApp');
-    expect(act.status).toBe('À contacter par WhatsApp');
-    expect(act.callWithinDays).toBeNull();
-    expect(actionOf('C', 'semaine', true).status).toBe('À contacter par WhatsApp');
-  });
-
-  it('ne change rien aux autres notes quand le numéro est connu', () => {
-    expect(actionOf('A', 'semaine', true).action).toBe('Appeler sous 24 h');
-    expect(actionOf('A', 'plus_tard', true).action).toBe('Appeler sous 72 h');
-    expect(actionOf('B', 'plus_tard', true).action).toBe('Appeler sous 72 h');
-    expect(actionOf('D', 'non', true).status).toBe('E-book seulement');
+  it('C et D : un message écrit, jamais un appel', () => {
+    for (const g of ['C', 'D'] as const) {
+      expect(actionOf(g, true)).toEqual({ action: 'Premier message par WhatsApp sous 24 h', status: 'À contacter par WhatsApp', callWithinDays: null });
+      expect(actionOf(g)).toEqual({ action: 'Premier message par e-mail sous 24 h', status: 'À contacter par e-mail', callWithinDays: null });
+    }
   });
 });

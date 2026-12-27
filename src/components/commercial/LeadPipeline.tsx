@@ -480,7 +480,7 @@ export function LeadPipeline({
                             <div className={`font-medium ${isLate(l) ? 'text-destructive' : isDue(l) ? 'text-warn' : ''}`}>{followUpLabel(l) ?? 'Pas de relance en cours'}</div>
                             <p className="mt-0.5 text-[13px] text-muted-foreground">
                               {l.last_contact_at ? `Dernier contact ${relativeDay(l.last_contact_at)}, ${dateTime(l.last_contact_at)}. ` : l.contact_count ? 'Déjà contacté, date non notée. ' : ''}
-                              {followUp(l)?.why === 'date' ? 'La date choisie remplace la règle des 72 h.' : 'Pas de réponse ? Note ton contact : il revient ici dans 72 h.'}
+                              {followUp(l)?.why === 'date' ? 'La date choisie remplace la règle des 72 h.' : 'Pas de réponse ? Note ton contact : il revient dans 72 h, ou le lundi si ça tombe un week-end.'}
                             </p>
                           </div>
                           <div className="flex flex-wrap gap-2">

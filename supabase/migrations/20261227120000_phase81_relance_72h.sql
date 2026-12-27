@@ -24,7 +24,7 @@ create or replace function public.leads_follow_up()
 returns trigger language plpgsql set search_path = public as $$
 begin
   if new.stage is not distinct from old.stage then return new; end if;
-  -- « Appeler sous 72 h · lead B… » (posé à l'arrivée) ne vaut que pour le premier contact.
+  -- « Appeler sous 24 h · lead B… » (posé à l'arrivée) ne vaut que pour le premier contact.
   if old.stage = 'nouveau' and new.next_action ~ '^Appeler sous [0-9]+ h · lead [A-D] ' then
     new.next_action := null;
     if new.next_action_at is not distinct from old.next_action_at then new.next_action_at := null; end if;

@@ -61,7 +61,7 @@ export type NewLead = { email: string; name: string; company: string; phone: str
 
 /** Ordre du parcours commercial. Les deux dernières étapes closent le lead. */
 export const STAGES: { key: LeadStage; label: string; hint: string }[] = [
-  { key: 'nouveau', label: 'Premier contact à faire', hint: 'Personne ne l’a encore contacté : e-book téléchargé, documents reçus sans rendez-vous, ou lead ajouté à la main' },
+  { key: 'nouveau', label: 'Premier contact à faire', hint: 'À contacter sous 24 h, personne ne l’a encore fait : e-book téléchargé, documents reçus sans rendez-vous, ou lead ajouté à la main' },
   { key: 'contacte', label: 'Contacté, à relancer', hint: 'Un premier appel ou message est parti, sans réponse : à recontacter toutes les 72 h' },
   { key: 'rdv_pris', label: 'RDV pris', hint: 'Un rendez-vous est planifié' },
   { key: 'rdv_fait', label: 'RDV fait', hint: 'L’échange a eu lieu, documents à récupérer ou à analyser' },
@@ -123,10 +123,7 @@ export function followUpLabel(l: Lead, now = new Date()): string | null {
   const f = followUp(l, now);
   if (!f) return null;
   const late = daysBetween(f.on, dubaiDay(now));
-  if (l.stage === 'nouveau') {
-    if (f.why === 'premier' && !l.next_action_at) return late > 0 ? `Premier contact à faire, arrivé il y a ${late} j` : 'Premier contact à faire, arrivé aujourd’hui';
-    return `Premier contact ${late > 0 ? `en retard de ${late} j` : relativeDay(f.on, now)}`;
-  }
+  if (l.stage === 'nouveau') return `Premier contact ${late > 0 ? `en retard de ${late} j` : relativeDay(f.on, now)}`;
   const when = late > 0 ? `À recontacter, en retard de ${late} j` : `À recontacter ${relativeDay(f.on, now)}`;
   if (f.why === 'date') return `${when} (date choisie)`;
   const n = l.contact_count ?? 0;

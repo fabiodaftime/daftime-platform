@@ -79,7 +79,7 @@ export type NoteEvent = { lead_id: string; created_at: string; detail: string | 
 export type Base = { download_id: string; status: string; stage: string; next: string; notes: string; last_call: string; next_contact: string; notes_cursor: string };
 
 /** Statut posé par ebook-intake à l'arrivée du téléchargement (celui que Make a écrit dans le Sheet). */
-export const initialStatus = (d: Pick<Download, 'grade' | 'recontact' | 'phone'>): string => actionOf(d.grade, d.recontact, Boolean(d.phone)).status;
+export const initialStatus = (d: Pick<Download, 'grade' | 'phone'>): string => actionOf(d.grade, Boolean(d.phone)).status;
 
 /** Base d'une ligne jamais rapprochée : l'état laissé par ebook-intake (statut d'arrivée, fiche « Premier contact à faire »,
  *  rien d'écrit). Tout écart avec cet état est donc lu comme un changement fait depuis, d'un côté ou de l'autre. */
@@ -87,12 +87,12 @@ export const seedBase = (d: Download): Base => ({
   download_id: d.id, status: initialStatus(d), stage: 'nouveau', next: '', notes: '', last_call: '', next_contact: '', notes_cursor: d.created_at,
 });
 
-// La prochaine action automatique (AUTO_NEXT, « Appeler sous 72 h · lead B… ») n'est pas recopiée dans « Prochaine
+// La prochaine action automatique (AUTO_NEXT, « Appeler sous 24 h · lead B… ») n'est pas recopiée dans « Prochaine
 // étape » : le Sheet la montre déjà dans « Action conseillée ». Une cellule vide dans le Sheet ne l'efface pas, et une
 // vraie prochaine étape, saisie d'un côté ou de l'autre, la remplace.
 
 /** Statut à afficher dans le Sheet pour une étape de la plateforme. */
-export function statusForStage(stage: Stage, d: Pick<Download, 'grade' | 'recontact' | 'phone'>, lostReason: string | null): string {
+export function statusForStage(stage: Stage, d: Pick<Download, 'grade' | 'phone'>, lostReason: string | null): string {
   switch (stage) {
     case 'nouveau': return initialStatus(d);
     // Lead contacté sans que le Sheet dise comment : le canal de relance se déduit de ce qui était prévu à l'arrivée
@@ -349,7 +349,7 @@ export function reconcile(input: {
       ...lead, stage, last_contact_at: contact ? `${contact}T08:00:00.000Z` : null, awaiting_reply: awaiting,
       next_action: patch.next_action !== undefined ? patch.next_action : lead.next_action, next_action_at: at,
     }, now)?.on ?? '';
-    // « Appeler sous 72 h… » (posé à l'arrivée) ne vaut que pour le premier contact.
+    // « Appeler sous 24 h… » (posé à l'arrivée) ne vaut que pour le premier contact.
     const staleAuto = stage !== 'nouveau' && AUTO_NEXT.test(rawNext) && patch.next_action === undefined;
     let chosen = patch.next_action_at !== undefined ? patch.next_action_at : staleAuto ? null : lead.next_action_at;
     let dateTyped = false;

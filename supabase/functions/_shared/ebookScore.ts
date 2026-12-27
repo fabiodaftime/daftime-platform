@@ -6,8 +6,9 @@
 //
 // Score sur 100 = rappel souhaité (30) + chiffre d'affaires mensuel (25) + rôle (20) + établissements (15) + pays (10).
 // Lettre : A ≥ 70, B ≥ 50, C ≥ 30, D en dessous. Un prospect qui répond « Non merci » au rappel n'est jamais
-// appelé : sa lettre est plafonnée à C. Un lead C qui a laissé son numéro est relancé par WhatsApp (message écrit,
-// pas d'appel) ; sans numéro, par e-mail.
+// appelé : sa lettre est plafonnée à C. Tout le monde a un premier contact sous 24 h (décision de Fabio, 27 déc. 2026) :
+// un appel pour A et B, un message écrit pour C et D (WhatsApp s'il a laissé son numéro, sinon e-mail). La suite, sans
+// réponse, est dans leadFollowUp.ts.
 
 export type Ebook = '10-chiffres' | 'tresorerie';
 export type Country = 'ae' | 'hk' | 'pt' | 'fr' | 'autre';
@@ -61,15 +62,15 @@ export const RECONTACT: Record<Recontact, { label: string; points: number }> = {
 
 export const GRADE_ACTION: Record<Grade, { action: string; status: string; callWithinDays: number | null }> = {
   A: { action: 'Appeler sous 24 h', status: 'À appeler', callWithinDays: 1 },
-  B: { action: 'Appeler sous 72 h', status: 'À appeler', callWithinDays: 3 },
-  C: { action: 'Premier message par e-mail', status: 'À contacter par e-mail', callWithinDays: null },
-  D: { action: 'E-book seulement, pas d’appel', status: 'E-book seulement', callWithinDays: null },
+  B: { action: 'Appeler sous 24 h', status: 'À appeler', callWithinDays: 1 },
+  C: { action: 'Premier message par e-mail sous 24 h', status: 'À contacter par e-mail', callWithinDays: null },
+  D: { action: 'Premier message par e-mail sous 24 h', status: 'À contacter par e-mail', callWithinDays: null },
 };
-/** Lead C qui a laissé son numéro : un message WhatsApp plutôt qu'un e-mail (décision de Fabio, 21 déc. 2026).
+/** Lead C ou D qui a laissé son numéro : un message WhatsApp plutôt qu'un e-mail (décision de Fabio, 21 déc. 2026).
  *  Toujours pas d'appel : `callWithinDays` reste vide, l'action vit dans la file du Google Sheet.
  *  Ces statuts d'arrivée disent « à contacter » : personne n'a encore écrit au lead. « À relancer par… » est
  *  réservé à la suite, une fois le premier message parti (étape « Contacté, à relancer », 22 déc. 2026). */
-export const WHATSAPP_ACTION: (typeof GRADE_ACTION)[Grade] = { action: 'Premier message par WhatsApp', status: 'À contacter par WhatsApp', callWithinDays: null };
+export const WHATSAPP_ACTION: (typeof GRADE_ACTION)[Grade] = { action: 'Premier message par WhatsApp sous 24 h', status: 'À contacter par WhatsApp', callWithinDays: null };
 
 export type Answers = { country: Country; role: Role; sites: Sites; revenue: Revenue; recontact: Recontact };
 
@@ -88,11 +89,10 @@ export function gradeOf(score: number, recontact: Recontact): Grade {
   return g;
 }
 
-/** Action conseillée : celle de la note, sauf « oui, mais plus tard » qui ne déclenche jamais d'appel sous 24 h,
- *  et un lead C joignable par WhatsApp (`hasPhone`), relancé par message plutôt que par e-mail. */
-export function actionOf(grade: Grade, recontact: Recontact, hasPhone = false): (typeof GRADE_ACTION)[Grade] {
-  if (recontact === 'plus_tard' && grade === 'A') return GRADE_ACTION.B;
-  if (grade === 'C' && hasPhone) return WHATSAPP_ACTION;
+/** Action conseillée : celle de la note, sauf un lead C ou D joignable par WhatsApp (`hasPhone`), à qui on écrit là
+ *  plutôt que par e-mail. */
+export function actionOf(grade: Grade, hasPhone = false): (typeof GRADE_ACTION)[Grade] {
+  if ((grade === 'C' || grade === 'D') && hasPhone) return WHATSAPP_ACTION;
   return GRADE_ACTION[grade];
 }
 

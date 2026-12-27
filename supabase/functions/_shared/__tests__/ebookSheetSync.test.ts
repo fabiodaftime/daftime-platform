@@ -277,9 +277,16 @@ describe('relance à 72 h, des deux côtés', () => {
     const again = all({ rows: [cell({ contacts: '2' })], leads: [contacted({ contact_count: 2 })], bases: [p.bases[0]] });
     expect([again.patches, again.events, again.writes]).toEqual([[], [], []]);
   });
-  it('un nouveau lead est à contacter dès son arrivée, ou à l’échéance de sa note', () => {
-    expect(cells(all({}))).toEqual({ nextContact: sheetSerial('2026-12-14') });
-    expect(cells(all({ leads: [lead({ next_action: 'Appeler sous 72 h · lead B (61/100), e-book 10 chiffres', next_action_at: '2026-12-17' })] }))).toEqual({ nextContact: sheetSerial('2026-12-17') });
+  it('un nouveau lead est à contacter sous 24 h, quelle que soit sa note', () => {
+    expect(cells(all({}))).toEqual({ nextContact: sheetSerial('2026-12-15') });
+    expect(cells(all({ leads: [lead({ next_action: 'Appeler sous 72 h · lead B (61/100), e-book 10 chiffres', next_action_at: '2026-12-17' })] }))).toEqual({ nextContact: sheetSerial('2026-12-15') });
+  });
+  it('une relance qui tombe un week-end est écrite au lundi, sans être prise pour une date choisie', () => {
+    const l = contacted({ last_contact_at: '2026-12-16T06:00:00+00:00' });   // mercredi + 3 jours = samedi 19
+    const p = all({ rows: [cell({ lastCall: '16/12/2026', nextContact: '' })], leads: [l], bases: [synced({ last_call: '16/12/2026', next_contact: '' })] });
+    expect(cells(p)).toEqual({ nextContact: sheetSerial('2026-12-21') });
+    const again = all({ rows: [cell({ lastCall: '16/12/2026', nextContact: '21/12/2026' })], leads: [l], bases: [p.bases[0]] });
+    expect([again.patches, again.events, again.writes]).toEqual([[], [], []]);
   });
   it('« Dernier contact » mis à jour dans le Sheet repousse la relance de 72 h', () => {
     const p = all({ rows: [cell({ lastCall: '22/12/2026', nextContact: '22/12/2026' })], leads: [contacted({ last_contact_at: '2026-12-19T06:00:00+00:00' })], bases: [synced({ last_call: '19/12/2026', next_contact: '22/12/2026' })] });
@@ -326,7 +333,7 @@ describe('relance à 72 h, des deux côtés', () => {
   it('remis à « À appeler » : le lead redevient jamais contacté', () => {
     const p = all({ rows: [cell({ status: 'À appeler' })], leads: [contacted()], bases: [synced()] });
     expect(p.patches).toEqual([{ id: L1, stage: 'nouveau', last_contact_at: null, contact_count: 0, touch: true }]);
-    expect(cells(p)).toEqual({ lastCall: '', nextContact: sheetSerial('2026-12-14'), contacts: '' });
+    expect(cells(p)).toEqual({ lastCall: '', nextContact: sheetSerial('2026-12-15'), contacts: '' });
   });
   it('deux téléchargements : les deux lignes portent la même relance', () => {
     const p = all({ downloads: [download(), download({ id: D2 })], rows: [cell({ nextContact: '05/01/2027' }), cell({ row: 9, id: D2 })], leads: [contacted()], bases: [synced(), synced({ download_id: D2 })] });

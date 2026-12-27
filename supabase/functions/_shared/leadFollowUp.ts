@@ -4,18 +4,21 @@
 // Pur TypeScript (ni Deno ni navigateur) : c'est le SEUL endroit où la règle est écrite. L'écran « Suivi des leads »
 // et la synchro du Google Sheet (ebookSheetSync.ts) l'utilisent tous les deux : ils affichent donc la même date.
 //
-//   - Premier contact à faire  : le lead est à contacter dès son arrivée (ou à l'échéance posée par sa note A ou B).
+//   - Premier contact à faire  : sous 24 h après l'arrivée du lead, quelle que soit sa note.
 //   - Contacté, sans réponse   : à recontacter 72 h (3 jours) après le dernier contact, autant de fois qu'il le faut.
-//   - Cas exceptionnel         : une date choisie à la main (« À recontacter le ») remplace les 72 h. Une fois ce
-//                                contact fait, la règle reprend.
+//   - Week-end                 : samedi et dimanche comptent dans les délais, mais une échéance qui tombe un week-end
+//                                est reportée au lundi. Les jours fériés ne sont pas connus.
+//   - Cas exceptionnel         : une date choisie à la main (« À recontacter le ») remplace les 72 h, même un
+//                                week-end. Une fois ce contact fait, la règle reprend.
 //   - Fin de la règle          : le lead répond, donc il change d'étape (rendez-vous, diagnostic, perdu…).
 // Aucune limite au nombre de relances : le compteur de contacts est affiché, c'est l'équipe qui décide d'arrêter.
 //
 // Tout se compte en jours pleins, à l'heure de Dubaï (fuseau du Sheet et de l'équipe).
 
+export const FIRST_CONTACT_DAYS = 1;
 export const FOLLOW_UP_DAYS = 3;
 
-/** Prochaine action posée automatiquement par ebook-intake (« Appeler sous 72 h · lead B (61/100), e-book … ») : elle
+/** Prochaine action posée automatiquement par ebook-intake (« Appeler sous 24 h · lead B (61/100), e-book … ») : elle
  *  ne vaut que pour le premier contact. */
 export const AUTO_NEXT = /^Appeler sous \d+ h · lead [A-D] \(\d+\/100\), e-book /;
 
@@ -44,6 +47,13 @@ export const addDays = (day: string, n: number): string => {
   d.setUTCDate(d.getUTCDate() + n);
   return d.toISOString().slice(0, 10);
 };
+/** Le jour même s'il est ouvré, sinon le lundi qui suit. */
+export const workingDay = (day: string): string => {
+  const w = new Date(`${day}T00:00:00Z`).getUTCDay();
+  return w === 6 ? addDays(day, 2) : w === 0 ? addDays(day, 1) : day;
+};
+/** Échéance du premier contact d'un lead arrivé à cette date. */
+export const firstContactDay = (arrivedAt: string | Date): string => workingDay(addDays(dubaiDay(arrivedAt), FIRST_CONTACT_DAYS));
 /** Nombre de jours de `from` à `to`. */
 export const daysBetween = (from: string, to: string): number => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
 
@@ -56,8 +66,7 @@ export function followUp(l: FollowUpLead, now = new Date()): FollowUp | null {
   if (l.stage === 'gagne' || l.stage === 'perdu') return null;
   const auto = AUTO_NEXT.test(l.next_action ?? '');
   if (l.stage === 'nouveau') {
-    if (l.next_action_at) return { on: l.next_action_at, why: auto ? 'premier' : 'date' };
-    return { on: dubaiDay(l.created_at), why: 'premier' };
+    return l.next_action_at && !auto ? { on: l.next_action_at, why: 'date' } : { on: firstContactDay(l.created_at), why: 'premier' };
   }
   const waiting = l.stage === 'contacte' || l.awaiting_reply === true;
   const contact = l.last_contact_at ? dubaiDay(l.last_contact_at) : null;
@@ -66,7 +75,7 @@ export function followUp(l: FollowUpLead, now = new Date()): FollowUp | null {
   if (chosen && (!waiting || !contact || chosen > contact)) return { on: chosen, why: 'date' };
   if (!waiting || hasUpcomingBooking(l, now)) return null;
   // Contacté à une date inconnue (fiches d'avant la règle) : on compte à partir de son arrivée.
-  return { on: addDays(contact ?? dubaiDay(l.created_at), FOLLOW_UP_DAYS), why: 'regle' };
+  return { on: workingDay(addDays(contact ?? dubaiDay(l.created_at), FOLLOW_UP_DAYS)), why: 'regle' };
 }
 
 /** À recontacter aujourd'hui, ou en retard. */
