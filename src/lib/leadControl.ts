@@ -3,6 +3,10 @@
 //
 // « Contacté » = l'équipe l'a sorti de « Premier contact à faire ». Le délai se juge avec la règle commune
 // (_shared/leadFollowUp.ts) : premier contact sous 24 h, reporté au lundi si l'échéance tombe un week-end.
+//
+// La période ne porte que sur les ARRIVÉES. Ce qui est à faire aujourd'hui (à recontacter, rien de prévu) se compte sur
+// tous les leads, avec les repères communs à toutes les vues (LeadPipeline) : un retard ne disparaît jamais parce que
+// le lead est arrivé avant la période.
 import { addDays, dubaiDay, firstContactDay, isLate } from '../../supabase/functions/_shared/leadFollowUp';
 import type { Lead } from './leads';
 
@@ -29,12 +33,11 @@ export type ControlRow = {
   /** Quelque chose est en retard : premier contact pas fait, ou relance dépassée. */
   late: boolean;
 };
-export type ControlFilter = 'tous' | 'a_contacter' | 'relances' | 'rdv';
+export type ControlFilter = 'tous' | 'a_contacter' | 'rdv';
 export type Control = {
   rows: ControlRow[];
   arrived: number; contacted: number; waiting: number; waitingLate: number;
-  /** Déjà contactés, relance dépassée. */
-  chaseLate: number;
+  /** À l'étape « RDV pris » ou plus loin. */
   meetings: number;
   /** Sur les leads dont on peut juger le délai : combien à temps. */
   onTime: number; judged: number;
@@ -42,17 +45,20 @@ export type Control = {
 
 const MEETING = ['rdv_pris', 'rdv_fait', 'diagnostic', 'proposition', 'gagne'];
 export const inFilter = (r: ControlRow, f: ControlFilter): boolean =>
-  f === 'tous' || (f === 'a_contacter' ? !r.contacted : f === 'relances' ? r.contacted && r.late : MEETING.includes(r.lead.stage));
+  f === 'tous' || (f === 'a_contacter' ? !r.contacted : MEETING.includes(r.lead.stage));
+
+/** Un lead lu pour le contrôle, sans notion de période. */
+export function controlRow(lead: Lead, now = new Date()): ControlRow {
+  const contacted = lead.stage !== 'nouveau';
+  const firstOn = contacted && lead.first_contact_at ? dubaiDay(lead.first_contact_at) : null;
+  const late = isLate(lead, now);
+  return { lead, arrived: dubaiDay(lead.created_at), contacted, firstOn, late, onTime: firstOn ? firstOn <= firstContactDay(lead.created_at) : !contacted && late ? false : null };
+}
 
 export function controlOf(leads: Lead[], period: ControlPeriod, now = new Date()): Control {
   const from = periodStart(period, now);
   const rows = leads
-    .map((lead): ControlRow => {
-      const contacted = lead.stage !== 'nouveau';
-      const firstOn = contacted && lead.first_contact_at ? dubaiDay(lead.first_contact_at) : null;
-      const late = isLate(lead, now);
-      return { lead, arrived: dubaiDay(lead.created_at), contacted, firstOn, late, onTime: firstOn ? firstOn <= firstContactDay(lead.created_at) : !contacted && late ? false : null };
-    })
+    .map((lead) => controlRow(lead, now))
     .filter((r) => r.arrived >= from)
     // Ce qui cloche d'abord : jamais contactés en retard, puis relances en retard, puis jamais contactés, puis le reste ;
     // à égalité, le plus récent en tête.
@@ -60,7 +66,7 @@ export function controlOf(leads: Lead[], period: ControlPeriod, now = new Date()
   const count = (test: (r: ControlRow) => boolean) => rows.filter(test).length;
   return {
     rows, arrived: rows.length, contacted: count((r) => r.contacted), waiting: count((r) => !r.contacted), waitingLate: count((r) => !r.contacted && r.late),
-    chaseLate: count((r) => inFilter(r, 'relances')), meetings: count((r) => inFilter(r, 'rdv')),
+    meetings: count((r) => inFilter(r, 'rdv')),
     onTime: count((r) => r.onTime === true), judged: count((r) => r.onTime !== null),
   };
 }

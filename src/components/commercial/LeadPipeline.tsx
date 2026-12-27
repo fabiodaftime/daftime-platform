@@ -121,34 +121,38 @@ export function LeadPipeline({
 
   const chooseView = (v: View) => { setView(v); try { localStorage.setItem(VIEW_KEY, v); } catch { /* stockage indisponible */ } };
 
-  const counts = useMemo(() => {
-    const c: Record<string, number> = { ouverts: 0, tous: leads.length };
-    for (const s of STAGES) c[s.key] = 0;
-    for (const l of leads) { c[l.stage]++; if (!CLOSED.includes(l.stage)) c.ouverts++; }
-    return c;
-  }, [leads]);
-  const origins = useMemo(() => [...new Set(leads.map((l) => l.origin).filter(Boolean) as string[])].sort(), [leads]);
-  const upcoming = leads.filter((l) => hasUpcomingBooking(l)).length;
-  const idle = leads.filter((l) => nothingPlanned(l)).length;
-  const due = leads.filter((l) => isDue(l)).length;
-  const late = leads.filter((l) => isLate(l)).length;
-  const advisorName = (id: string | null) => advisors.find((a) => a.id === id)?.name ?? null;
-
-  // Filtres communs aux deux vues (recherche, origine, « à recontacter », « rien de prévu ») ; l'étape se filtre par vue.
-  const matching = useMemo(() => {
+  // Recherche et origine d'abord : tous les chiffres de l'écran (repères, étapes, bilan) portent sur ces leads-là.
+  const scoped = useMemo(() => {
     const needle = q.trim().toLowerCase();
     return sortLeads(leads.filter((l) =>
       (!origin || (origin === ALL_EBOOKS ? l.source === 'ebook' : l.origin === origin)) &&
-      (!only || view === 'controle' || (only === 'due' ? isDue(l) : nothingPlanned(l))) &&
       (!needle || [l.name, l.company, l.email, l.phone, l.city, ...(l.alt_emails ?? [])].some((v) => v?.toLowerCase().includes(needle))),
     ));
-  }, [leads, origin, only, q, view]);
+  }, [leads, origin, q]);
+  const counts = useMemo(() => {
+    const c: Record<string, number> = { ouverts: 0, tous: scoped.length };
+    for (const s of STAGES) c[s.key] = 0;
+    for (const l of scoped) { c[l.stage]++; if (!CLOSED.includes(l.stage)) c.ouverts++; }
+    return c;
+  }, [scoped]);
+  const origins = useMemo(() => [...new Set(leads.map((l) => l.origin).filter(Boolean) as string[])].sort(), [leads]);
+  const upcoming = scoped.filter((l) => hasUpcomingBooking(l)).length;
+  const idle = scoped.filter((l) => nothingPlanned(l)).length;
+  const due = scoped.filter((l) => isDue(l)).length;
+  const late = scoped.filter((l) => isLate(l)).length;
+  const advisorName = (id: string | null) => advisors.find((a) => a.id === id)?.name ?? null;
+
+  // Repère touché (« à recontacter », « rien de prévu ») ; l'étape se filtre par vue.
+  const matching = useMemo(
+    () => (only ? scoped.filter((l) => (only === 'due' ? isDue(l) : nothingPlanned(l))) : scoped),
+    [scoped, only],
+  );
   const listed = useMemo(
     () => matching.filter((l) => (filter === 'tous' ? true : filter === 'ouverts' ? !CLOSED.includes(l.stage) : l.stage === filter)),
     [matching, filter],
   );
   const columns = STAGES.filter((s) => showClosed || !CLOSED.includes(s.key));
-  const shownCount = view === 'controle' ? matching.length : view === 'liste' ? listed.length : matching.filter((l) => showClosed || !CLOSED.includes(l.stage)).length;
+  const shownCount = view === 'controle' ? scoped.length : view === 'liste' ? listed.length : matching.filter((l) => showClosed || !CLOSED.includes(l.stage)).length;
 
   // Vue Tableau : le tableau occupe exactement la place qui reste à l'écran sous l'en-tête de la page, et ce sont
   // les colonnes qui défilent, pas la page. La hauteur se mesure (haut du tableau, marges du cadre en dessous) :
@@ -222,7 +226,8 @@ export function LeadPipeline({
 
   // Vue Tableau : chiffres sur une ligne (le détail en infobulle), pour laisser la hauteur de l'écran aux colonnes.
   const compact = view === 'tableau';
-  // `minor` : repère masqué sur téléphone, où les trois qui appellent une action tiennent sur une ligne.
+  // `minor` : repère masqué sur téléphone, où les trois qui appellent une action tiennent sur une ligne, sans leur
+  // précision (sauf un retard, qui reste écrit).
   const stat = (label: string, value: number, sub: string, tone = '', onClick?: () => void, pressed?: boolean, minor = false) => {
     const body = compact ? (
       <span className="flex items-baseline gap-2">
@@ -231,12 +236,12 @@ export function LeadPipeline({
       </span>
     ) : (
       <>
-        <div className="text-xs leading-tight text-muted-foreground">{label}</div>
-        <div className={`num mt-1 text-2xl font-semibold sm:text-3xl ${tone}`}>{value}</div>
-        <div className="mt-0.5 hidden text-xs text-muted-foreground sm:block">{sub}</div>
+        <span className={`num text-2xl font-semibold leading-none sm:text-3xl ${tone}`}>{value}</span>
+        <span className="mt-1.5 text-xs leading-tight">{label}</span>
+        <span className={`mt-0.5 text-[11px] leading-tight text-muted-foreground sm:text-xs ${sub.startsWith('dont ') ? '' : 'hidden sm:block'}`}>{sub}</span>
       </>
     );
-    const box = `${compact ? 'px-4 py-2.5' : 'p-3 sm:p-4'} ${minor ? 'hidden sm:block' : ''}`;
+    const box = compact ? `px-4 py-2.5 ${minor ? 'hidden sm:block' : ''}` : `${minor ? 'hidden sm:flex' : 'flex'} flex-col items-start p-3 sm:p-4`;
     return onClick
       ? <button onClick={onClick} aria-pressed={pressed} title={compact ? sub : undefined} className={`surface surface-hover ${box} text-left ${pressed ? 'ring-2 ring-primary/40' : ''}`}>{body}</button>
       : <div title={compact ? sub : undefined} className={`surface ${box}`}>{body}</div>;
@@ -280,13 +285,14 @@ export function LeadPipeline({
         </div>
       </div>
 
-      {view !== 'controle' && <div className="grid grid-cols-3 gap-2 sm:gap-3 lg:grid-cols-5">
+      {/* Mêmes repères, mêmes chiffres et même place dans les trois vues : ils portent sur tous les leads. */}
+      <div className="grid grid-cols-3 gap-2 sm:gap-3 lg:grid-cols-5">
         {stat('Leads en cours', counts.ouverts, 'ni gagnés ni perdus', '', undefined, undefined, true)}
-        {stat('À recontacter', due, only === 'due' ? 'filtre actif, cliquer pour l’enlever' : late ? `dont ${late} en retard` : 'aujourd’hui : premiers contacts et relances à 72 h', late ? 'text-destructive' : due ? 'text-warn' : '', () => setOnly((v) => (v === 'due' ? null : 'due')), only === 'due')}
-        {stat('Rendez-vous à venir', upcoming, 'planifiés et pas encore passés', upcoming ? 'text-info' : '')}
+        {stat('À recontacter', due, late ? `dont ${late} en retard` : only === 'due' ? 'filtre actif, cliquer pour l’enlever' : 'aujourd’hui : premiers contacts et relances à 72 h', late ? 'text-destructive' : due ? 'text-warn' : '', () => setOnly((v) => (v === 'due' ? null : 'due')), only === 'due')}
+        {stat('Rendez-vous à venir', upcoming, 'avec une date enregistrée', upcoming ? 'text-info' : '')}
         {stat('Rien de prévu', idle, only === 'idle' ? 'filtre actif, cliquer pour l’enlever' : 'sans rendez-vous ni date pour le recontacter', idle ? 'text-warn' : '', () => setOnly((v) => (v === 'idle' ? null : 'idle')), only === 'idle')}
         {stat('Gagnés', counts.gagne, `${counts.perdu} perdu${counts.perdu > 1 ? 's' : ''}`, counts.gagne ? 'text-good' : '', undefined, undefined, true)}
-      </div>}
+      </div>
 
       {adding && (
         <div className="surface p-4 sm:p-5">
@@ -347,7 +353,7 @@ export function LeadPipeline({
         </p>
       )}
 
-      {view === 'controle' && leads.length > 0 && <LeadControl leads={matching} onOpen={open} openId={openId} />}
+      {view === 'controle' && leads.length > 0 && <LeadControl leads={scoped} only={only} onClearOnly={() => setOnly(null)} onOpen={open} openId={openId} />}
 
       {/* ───────── Vue Tableau : une colonne par étape ───────── */}
       {boardShown && (
