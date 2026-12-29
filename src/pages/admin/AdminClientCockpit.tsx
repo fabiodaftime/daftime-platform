@@ -66,6 +66,7 @@ import { generationView, GENERATION_TTL_MIN, type GenerationRow } from '../../..
 import { askConfirm } from '@/components/common/ConfirmDialog';
 import { MonthsBatchPanel } from '@/components/generic/MonthsBatchPanel';
 import { GroupMembersPanel } from '@/components/generic/GroupPanel';
+import { YearPanel } from '@/components/generic/YearPanel';
 
 const BUCKET = 'client-files';
 // Période couverte par un fichier : « 31/07 → 20/08/26 » ou « janv. → août 2026 » pour les exports mensuels.
@@ -219,8 +220,8 @@ export default function AdminClientCockpit() {
   // Onglet actif stocké dans l'URL (?tab=…) : le bouton « retour » du navigateur restaure
   // l'onglet où l'on était (ex. Audit) au lieu de repartir sur Home.
   const [searchParams, setSearchParams] = useSearchParams();
-  const tab = (searchParams.get('tab') ?? 'home') as 'home' | 'data' | 'audit' | 'context' | 'calls' | 'flows' | 'custom' | 'forecast' | 'dashboard' | 'shop' | 'sources' | 'access' | 'settings';
-  const setTab = (t: 'home' | 'data' | 'audit' | 'context' | 'calls' | 'flows' | 'custom' | 'forecast' | 'dashboard' | 'shop' | 'sources' | 'access' | 'settings') =>
+  const tab = (searchParams.get('tab') ?? 'home') as 'home' | 'data' | 'audit' | 'context' | 'calls' | 'flows' | 'custom' | 'forecast' | 'year' | 'dashboard' | 'shop' | 'sources' | 'access' | 'settings';
+  const setTab = (t: 'home' | 'data' | 'audit' | 'context' | 'calls' | 'flows' | 'custom' | 'forecast' | 'year' | 'dashboard' | 'shop' | 'sources' | 'access' | 'settings') =>
     setSearchParams((prev) => { const p = new URLSearchParams(prev); p.set('tab', t); return p; }, { replace: true });
 
   // Libellés lisibles des opérations (pour le bandeau d'état).
@@ -1093,6 +1094,7 @@ export default function AdminClientCockpit() {
     { key: 'context', label: 'Contexte', icon: BookOpen, group: 'Dossier' },
     { key: 'calls', label: 'Calls', icon: Mic, group: 'Dossier' },
     { key: 'flows', label: 'Flux', icon: Waypoints, group: 'Dossier' },
+    { key: 'year', label: "Vue d'année", short: 'Année', icon: Sigma, group: 'Dossier' },
     { key: 'forecast', label: 'Prévisionnel', short: 'Prévu', icon: CalendarRange, group: 'Dossier' },
     { key: 'custom', label: 'Personnalisation', short: 'Perso', icon: Palette, group: 'Dossier' },
     ...(isResto ? [{ key: 'shop', label: 'Établissement', short: 'Salle', icon: SlidersHorizontal, group: 'Dossier' }]
@@ -1929,6 +1931,16 @@ export default function AdminClientCockpit() {
               hint="Loyer payé à l'année, assurance, impôt, achat de matériel, échéance d'emprunt : notés une fois, repris dans la trésorerie du prévisionnel et du rapport.">
               <CashEventsPanel clientId={id!} currency={client?.currency ?? ''} period={period} onChange={setCashEvents} />
             </Section>
+          </div>
+        )}
+
+        {tab === 'year' && (
+          <div className="space-y-5">
+            <TabHead title="Vue d'année"
+              hint={`Les 12 mois jusqu'à ${periodLabel(period)}, côte à côte, et le total de l'année recalculé. Change le mois en haut de page pour déplacer la fenêtre.`} />
+            {activitySlug
+              ? <YearPanel clientId={id!} currency={client?.currency ?? ''} period={period} onOpenMonth={(p) => { setPeriod(p); setTab('data'); }} />
+              : noActivity}
           </div>
         )}
 
