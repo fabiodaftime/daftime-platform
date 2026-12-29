@@ -129,7 +129,7 @@ export function seedFromHistory(lines: ForecastLine[], actuals: ByMonth, months:
 }
 
 // ---------- import d'un fichier de prévisionnel (grille postes × mois) ----------
-const MONTHS: [RegExp, number][] = [
+export const MONTH_NAMES: [RegExp, number][] = [
   [/^jan/i, 1], [/^(f[ée]v|feb)/i, 2], [/^mar/i, 3], [/^(avr|apr)/i, 4], [/^(mai|may)/i, 5], [/^(juin|jun)/i, 6],
   [/^(juil|jul)/i, 7], [/^(ao[uû]|aug)/i, 8], [/^sep/i, 9], [/^oct/i, 10], [/^nov/i, 11], [/^d[ée]c/i, 12],
 ];
@@ -146,7 +146,7 @@ export function monthOfCell(c: unknown): string | null {
   if (m && +m[1] >= 1 && +m[1] <= 12) return `${m[2]}-${pad(+m[1])}-01`;
   m = s.match(/^([A-Za-zéûÉÛ]{3,9})\.?[\s\-']+(\d{2}|\d{4})$/);
   if (m) {
-    const mo = MONTHS.find(([re]) => re.test(m![1]))?.[1];
+    const mo = MONTH_NAMES.find(([re]) => re.test(m![1]))?.[1];
     if (mo) return `${m[2].length === 2 ? 2000 + +m[2] : +m[2]}-${pad(mo)}-01`;
   }
   return null;

@@ -7,6 +7,7 @@
 import { filenameRange, isoOf, parseCsv, parseFile } from "./parsers.ts";
 import { saftHeader, SAFT_PARSER } from "./saftPt.ts";
 import { guessKind, isDocKind, KIND_FAMILY, KIND_LABELS, lineSources, type DocKind } from "./docKinds.ts";
+import { monthColumnsRange } from "./monthColumns.ts";
 
 export type SourceFamily = "sales" | "cogs" | "orders" | "logistics" | "bank" | "payments" | "ads" | "inventory" | "traffic" | "other";
 export const FAMILY_LABELS: Record<SourceFamily, string> = {
@@ -29,6 +30,7 @@ export interface DetectedSource {
   label: string;             // ex. « Shopify · Total sales over time »
   from?: string;             // plage couverte (ISO), si déterminable
   to?: string;
+  by_month?: boolean;        // ventilé mois par mois (colonne « Mois », ou un mois par colonne) : lisible pour chaque mois couvert
   // NATURE du document (docKinds) : pilote la lecture ciblée et le choix de la source qui fait foi.
   kind?: DocKind;
   kind_by?: "nom" | "contenu" | "ia" | "manuel";
@@ -63,13 +65,14 @@ const PARSER_FAMILY: Record<string, SourceFamily> = {
 const lastDay = (ym: string) => { const [y, m] = ym.split("-").map(Number); return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10); };
 
 // Plage de dates : nom du fichier d'abord (exports Shopify / Bigblue), sinon min/max de la 1re colonne de date.
-function coverage(name: string, text: string): { from?: string; to?: string } {
+function coverage(name: string, text: string): { from?: string; to?: string; by_month?: boolean } {
   const fr = filenameRange(name);
   if (fr) return fr;
   const rows = parseCsv(text.length > 6_000_000 ? text.slice(0, 6_000_000) : text);
   const h = rows[0] ?? [];
   const i = h.findIndex((c) => /^(date|month|day|mois|jour|created|transaction date|order date|date d'opération|date operation|arrival date)/i.test(c.trim()));
-  if (i < 0) return {};
+  // Pas de colonne de dates : un compte de résultat annuel porte ses mois en en-têtes de colonnes.
+  if (i < 0) { const mc = text ? monthColumnsRange(name, text) : null; return mc ? { ...mc, by_month: true } : {}; }
   const isMonth = /^(month|mois)/i.test(h[i].trim());
   // Mois marginaux (< 5 % des lignes datées : avoirs tardifs, régularisations) ignorés pour la plage.
   const dates = rows.slice(1).map((r) => isoOf(r[i])).filter((d): d is string => !!d);
@@ -80,7 +83,7 @@ function coverage(name: string, text: string): { from?: string; to?: string } {
   let from = "", to = "";
   for (const d of dates) { if (!kept.has(d.slice(0, 7))) continue; if (!from || d < from) from = d; if (!to || d > to) to = d; }
   if (!from) return {};
-  return { from, to: isMonth ? lastDay(to.slice(0, 7)) : to };
+  return isMonth ? { from, to: lastDay(to.slice(0, 7)), by_month: true } : { from, to };
 }
 
 function shopifyFamily(report: string): SourceFamily {

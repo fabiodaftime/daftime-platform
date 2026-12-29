@@ -64,6 +64,7 @@ import { CLIENT_CATEGORIES } from '@/lib/staff';
 import { extractTextFromFile } from '@/lib/extractText';
 import { generationView, GENERATION_TTL_MIN, type GenerationRow } from '../../../supabase/functions/_shared/generation';
 import { askConfirm } from '@/components/common/ConfirmDialog';
+import { MonthsBatchPanel } from '@/components/generic/MonthsBatchPanel';
 
 const BUCKET = 'client-files';
 // Période couverte par un fichier : « 31/07 → 20/08/26 » ou « janv. → août 2026 » pour les exports mensuels.
@@ -545,7 +546,7 @@ export default function AdminClientCockpit() {
     (async () => {
       let from = lendingPeriod(period, [], filesOrigin);
       if (!from) {
-        const { data } = await supabase.from('files' as any).select('period, original_name').eq('client_id', id).neq('period', period);
+        const { data } = await supabase.from('files' as any).select('period, original_name, detected').eq('client_id', id).neq('period', period);
         from = lendingPeriod(period, (data as any[]) ?? []);
       }
       if (!from || gone) return;
@@ -587,13 +588,16 @@ export default function AdminClientCockpit() {
     } finally { clearBg(); setStdProgress(null); }
   });
   // Tous les mois couverts par les exports déposés (1 import multi-mois → N mois standardisés).
-  const months = coveredMonths(files.map((f: any) => f.original_name));
-  const standardizeAll = () => run('standardize', async () => {
-    const list = months.length ? months : [period];
+  // Les pièces peuvent être celles d'un autre mois (prêtées) : le panneau « Plusieurs mois » s'affiche aussi là.
+  const months = coveredMonths(pieces);
+  const [batchTick, setBatchTick] = useState(0);
+  const standardizeAll = (only?: string[]) => run('standardize', async () => {
+    const list = only?.length ? only : months.length ? months : [period];
+    const from = stdFilesPeriod();
     try {
       for (const [i, m] of list.entries())
-        await runStandardize(id!, m, { filesPeriod: period, onProgress: onStdProgress(`Mois ${i + 1}/${list.length} (${periodLabel(m)}) — `) });
-    } finally { setStdProgress(null); }
+        await runStandardize(id!, m, { filesPeriod: from, onProgress: onStdProgress(`Mois ${i + 1}/${list.length} (${periodLabel(m)}) — `) });
+    } finally { setStdProgress(null); setBatchTick((t) => t + 1); }
     setAvailablePeriods((prev) => [...new Set([...prev, ...list])].sort((a, b) => (a < b ? 1 : -1)));
     await loadStandardized();
     return `${list.length} mois lus (${periodLabel(list[0])} → ${periodLabel(list[list.length - 1])}).`;
@@ -1486,17 +1490,13 @@ export default function AdminClientCockpit() {
                         Relire tous les fichiers
                       </Button>
                     )}
-                    {months.length > 1 && (
-                      <Button size="sm" variant="outline" onClick={standardizeAll} disabled={!!busy || !activitySlug}
-                        title={`Tes exports couvrent ${months.length} mois (${periodLabel(months[0])} → ${periodLabel(months[months.length - 1])}) : lis-les tous d'un coup.`}>
-                        Tous les mois ({months.length})
-                      </Button>
-                    )}
                     <Button size="sm" variant={sd ? 'outline' : 'default'} onClick={() => standardize()} disabled={!!busy || !canRead}
                       title={lentFrom ? `Lecture de ${periodLabel(period)} depuis les pièces déposées sur ${periodLabel(lentFrom)}` : undefined}>
                       {busy === 'standardize' ? <><Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />Lecture…</> : <><Wand2 className="w-3.5 h-3.5 mr-1.5" />{sd ? 'Relancer la lecture' : 'Lancer la lecture'}</>}
                     </Button>
                   </div>
+                  <MonthsBatchPanel clientId={id!} months={months} current={period} origin={stdFilesPeriod()} busy={!!busy} canRead={canRead}
+                    refreshKey={`${sd?.id ?? ''}-${batchTick}`} onReadAll={(only) => standardizeAll(only)} onOpen={setPeriod} onChanged={loadStandardized} />
                   {carryNotice}
                   {(busy === 'standardize' || stdProgress) && (
                     <div className="mb-3">

@@ -36,3 +36,26 @@ describe('exports multi-mois', () => {
     expect(lendingPeriod('2026-07-01', [{ period: '2026-08-01', original_name: 'releve-aout.pdf' }])).toBeNull();
   });
 });
+
+describe('pièces ventilées par mois (compte de résultat annuel)', () => {
+  const PNL = { period: '2025-12-01', original_name: 'P&L annuel.xlsx', detected: { from: '2025-01-01', to: '2025-12-31', by_month: true } };
+
+  it('ouvre la lecture de tous les mois que la pièce couvre', () => {
+    expect(coveredMonths([PNL])).toHaveLength(12);
+    expect(coveredMonths([PNL])[0]).toBe('2025-01-01');
+  });
+
+  it('une pièce datée mais non ventilée par mois (relevé) n\'ouvre rien', () => {
+    expect(coveredMonths([{ original_name: 'releve.csv', detected: { from: '2025-01-03', to: '2025-06-28' } }])).toEqual([]);
+  });
+
+  it('réunit la plage du nom et celle du contenu', () => {
+    expect(coveredMonths([{ original_name: 'ventes 2025-03-01 - 2025-08-31.csv' }, { original_name: 'pnl.xlsx', detected: { from: '2025-01-01', to: '2025-06-30', by_month: true } }]))
+      .toHaveLength(8);
+  });
+
+  it('prête la pièce aux mois qu\'elle couvre', () => {
+    expect(lendingPeriod('2025-04-01', [PNL])).toBe('2025-12-01');
+    expect(lendingPeriod('2026-01-01', [PNL])).toBeNull();
+  });
+});
