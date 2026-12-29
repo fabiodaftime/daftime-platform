@@ -15,6 +15,14 @@ c'est la doctrine restauration qui prime (profil sectoriel : `supabase/functions
 (cascade CA net → après coûts directs → après personnel → GOP → résultat d'exploitation, occupation, ADR, RevPAR ;
 le logiciel hôtelier fait foi pour le CA, la caisse d'un restaurant sert de contrôle).
 
+**Valorisation** : l'onglet Valorisation suit **`docs/Doctrine_Valorisation_Daftime.md`** : toujours trois méthodes
+croisées, choisies selon le secteur et la situation (multiple du résultat, flux actualisés, actif net, multiple du CA,
+valeur par chambre), sur des repères sectoriels publiés, cités avec leur source et leur date
+(`supabase/functions/_shared/valuationBenchmarks.ts`), jamais de mémoire.
+
+**Groupes** : une société à plusieurs shops ou établissements a un dossier par shop et un dossier « groupe » qui les
+additionne (`supabase/functions/_shared/consolidation.ts`). Le point mort publicitaire reste calculé par shop.
+
 Points structurants à respecter :
 - **Cascade CM1 → CM2 → CM3** au cœur (pas la marge brute ni l'EBITDA). Un coût mal classé dans la cascade rend l'analyse fausse.
 - **Marge-first** : le CA n'est jamais l'axe de jugement ; toute conclusion part de la marge réelle.

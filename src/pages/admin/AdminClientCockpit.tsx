@@ -6,7 +6,7 @@ import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
 import { Button } from '@/components/ui/button';
-import { Sigma, Globe, Search, FileUp, Wand2, LayoutDashboard, BookOpen, Palette, Trash2, Eye, Loader2, Check, CheckCircle2, AlertCircle, ArrowRight, Home, Activity, ChevronLeft, ChevronRight, SlidersHorizontal, Waypoints, KeyRound, CalendarRange, CalendarClock, ListOrdered, MessageSquare, LayoutTemplate, PlugZap, Mic, ShieldCheck, PencilLine, FileQuestion, Settings } from 'lucide-react';
+import { Scale, Sigma, Globe, Search, FileUp, Wand2, LayoutDashboard, BookOpen, Palette, Trash2, Eye, Loader2, Check, CheckCircle2, AlertCircle, ArrowRight, Home, Activity, ChevronLeft, ChevronRight, SlidersHorizontal, Waypoints, KeyRound, CalendarRange, CalendarClock, ListOrdered, MessageSquare, LayoutTemplate, PlugZap, Mic, ShieldCheck, PencilLine, FileQuestion, Settings } from 'lucide-react';
 import { FlowMapPanel } from '@/components/flows/FlowMapPanel';
 import { RestaurantSetupPanel } from '@/components/generic/RestaurantSetupPanel';
 import { ShopOnboardingPanel } from '@/components/generic/ShopOnboardingPanel';
@@ -67,6 +67,7 @@ import { askConfirm } from '@/components/common/ConfirmDialog';
 import { MonthsBatchPanel } from '@/components/generic/MonthsBatchPanel';
 import { GroupMembersPanel } from '@/components/generic/GroupPanel';
 import { YearPanel } from '@/components/generic/YearPanel';
+import { ValuationPanel } from '@/components/generic/ValuationPanel';
 
 const BUCKET = 'client-files';
 // Période couverte par un fichier : « 31/07 → 20/08/26 » ou « janv. → août 2026 » pour les exports mensuels.
@@ -220,8 +221,8 @@ export default function AdminClientCockpit() {
   // Onglet actif stocké dans l'URL (?tab=…) : le bouton « retour » du navigateur restaure
   // l'onglet où l'on était (ex. Audit) au lieu de repartir sur Home.
   const [searchParams, setSearchParams] = useSearchParams();
-  const tab = (searchParams.get('tab') ?? 'home') as 'home' | 'data' | 'audit' | 'context' | 'calls' | 'flows' | 'custom' | 'forecast' | 'year' | 'dashboard' | 'shop' | 'sources' | 'access' | 'settings';
-  const setTab = (t: 'home' | 'data' | 'audit' | 'context' | 'calls' | 'flows' | 'custom' | 'forecast' | 'year' | 'dashboard' | 'shop' | 'sources' | 'access' | 'settings') =>
+  const tab = (searchParams.get('tab') ?? 'home') as 'home' | 'data' | 'audit' | 'context' | 'calls' | 'flows' | 'custom' | 'forecast' | 'year' | 'valuation' | 'dashboard' | 'shop' | 'sources' | 'access' | 'settings';
+  const setTab = (t: 'home' | 'data' | 'audit' | 'context' | 'calls' | 'flows' | 'custom' | 'forecast' | 'year' | 'valuation' | 'dashboard' | 'shop' | 'sources' | 'access' | 'settings') =>
     setSearchParams((prev) => { const p = new URLSearchParams(prev); p.set('tab', t); return p; }, { replace: true });
 
   // Libellés lisibles des opérations (pour le bandeau d'état).
@@ -1096,6 +1097,7 @@ export default function AdminClientCockpit() {
     { key: 'flows', label: 'Flux', icon: Waypoints, group: 'Dossier' },
     { key: 'year', label: "Vue d'année", short: 'Année', icon: Sigma, group: 'Dossier' },
     { key: 'forecast', label: 'Prévisionnel', short: 'Prévu', icon: CalendarRange, group: 'Dossier' },
+    { key: 'valuation', label: 'Valorisation', short: 'Valo', icon: Scale, group: 'Dossier' },
     { key: 'custom', label: 'Personnalisation', short: 'Perso', icon: Palette, group: 'Dossier' },
     ...(isResto ? [{ key: 'shop', label: 'Établissement', short: 'Salle', icon: SlidersHorizontal, group: 'Dossier' }]
       : isEcom ? [{ key: 'shop', label: 'Paramètres shop', short: 'Shop', icon: SlidersHorizontal, group: 'Dossier' }]
@@ -1940,6 +1942,16 @@ export default function AdminClientCockpit() {
               hint={`Les 12 mois jusqu'à ${periodLabel(period)}, côte à côte, et le total de l'année recalculé. Change le mois en haut de page pour déplacer la fenêtre.`} />
             {activitySlug
               ? <YearPanel clientId={id!} currency={client?.currency ?? ''} period={period} onOpenMonth={(p) => { setPeriod(p); setTab('data'); }} />
+              : noActivity}
+          </div>
+        )}
+
+        {tab === 'valuation' && (
+          <div className="space-y-5">
+            <TabHead title="Valorisation"
+              hint={`Trois méthodes croisées, choisies selon le secteur et la situation du dossier, sur les 12 mois jusqu'à ${periodLabel(period)}. Les repères du secteur sont cités avec leur source.`} />
+            {activitySlug
+              ? <ValuationPanel clientId={id!} clientName={client.name} currency={client?.currency ?? ''} activity={activitySlug} location={(client as any)?.location ?? null} period={period} />
               : noActivity}
           </div>
         )}
