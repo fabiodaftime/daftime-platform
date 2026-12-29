@@ -1,0 +1,183 @@
+# DOCTRINE DAFTIME ADVISORY — VALORISATION
+## Méthode de valorisation d'une société cliente — base du module Valorisation de la plateforme (v1, 30 déc. 2026)
+
+Ce document fait autorité pour toute valorisation produite par la plateforme, quel que soit le secteur du dossier. Il
+complète les doctrines de pilotage (`Doctrine_Pilotage_Econamy_Daftime.md`, `Doctrine_Pilotage_Restauration_Daftime.md`,
+`Doctrine_Pilotage_Hotellerie_Daftime.md`) : la valorisation part des chiffres que ces doctrines ont produits et validés.
+
+Où il vit dans le code : `supabase/functions/_shared/valuation.ts` (base, retraitements, choix des méthodes, calcul,
+synthèse), `valuationBenchmarks.ts` (repères sectoriels, avec source et date), `src/components/generic/ValuationPanel.tsx`
+(onglet Valorisation du cockpit), table `client_valuations` (migration phase 90). Toute évolution de la méthode se fait
+ici d'abord.
+
+---
+
+## 0. Mission et posture
+
+Un dirigeant qui demande « combien vaut ma boîte » attend un chiffre. Un chiffre seul est faux : une valeur dépend de la
+méthode, des hypothèses et de l'acheteur. Ce que nous lui devons, c'est une fourchette défendable, la raison de cette
+fourchette, et ce qui la ferait bouger.
+
+- Une valorisation est une **fourchette**, jamais un prix. Le prix, c'est ce qu'un acheteur signe.
+- On distingue toujours le **fait** (lu dans les mois validés du dossier), l'**hypothèse** (saisie ou supposée, dite
+  comme telle) et le **repère de marché** (publié, cité avec sa source et sa date).
+- Une valorisation hérite de la qualité de ses chiffres : des mois non validés, un historique court ou un résultat qui
+  oublie une charge se disent en tête, avant la valeur.
+
+## 1. Règle fondatrice : toujours trois méthodes
+
+Décision de Fabio (29 déc. 2026). Une seule méthode donne une illusion de précision ; trois méthodes qui se recoupent
+donnent une conviction, trois méthodes qui divergent donnent une question à creuser. On croise **toujours trois
+méthodes**, choisies **selon le secteur et la situation** du dossier, parmi :
+
+| Méthode | Ce qu'elle mesure | Quand elle parle |
+|---|---|---|
+| Multiple du résultat | Ce que le marché paie pour un résultat comparable | Dès que le dossier dégage un résultat |
+| Flux de trésorerie actualisés (DCF) | La trésorerie que l'activité dégagera | Toujours, avec un poids réduit si l'historique est court |
+| Actif net (valeur du bilan) | Ce que valent les actifs moins les dettes | Valeur plancher ; pèse plus si le dossier perd de l'argent ou porte beaucoup de stock ou d'immobilisations |
+| Multiple du chiffre d'affaires | Ce que le marché paie pour un volume d'activité | Résultat négatif, forte croissance, ou usage du secteur (fonds de commerce de restauration) |
+| Valeur par chambre | Ce que le marché paie par chambre | Hôtellerie, surtout quand l'hôtel possède ses murs |
+
+Le trio par défaut d'un dossier rentable dont on connaît le bilan : **multiple du résultat, flux actualisés, actif net**.
+
+Le choix n'est pas figé : chaque méthode dit si elle est applicable (et sinon ce qui lui manque) et à quel point elle
+est pertinente pour ce secteur et cette situation ; les trois plus pertinentes sont retenues, les autres sont listées
+avec la raison. Le conseiller peut imposer une méthode ou un poids : c'est alors écrit.
+
+Moins de trois méthodes possibles : la valorisation s'affiche quand même, avec l'alerte et ce qu'il faut saisir pour
+compléter. On ne force jamais une méthode qui n'a pas de sens (un multiple sur un résultat négatif).
+
+## 2. La base : douze mois, validés
+
+- La base est constituée des **12 derniers mois** du dossier (ou du groupe consolidé) jusqu'au mois choisi : chiffre
+  d'affaires net et résultat d'exploitation avant amortissements.
+- Moins de 12 mois : les chiffres sont ramenés à 12 et **c'est dit** (la saisonnalité n'est pas prise en compte).
+- La croissance se mesure contre les **mêmes mois un an plus tôt** (au moins 6 mois comparables), jamais d'un mois sur
+  l'autre.
+- Des mois non validés, ou un résultat qui ne compte jamais de personnel, de loyer ou de matières sur toute la
+  période, déclenchent une alerte en tête : le résultat est peut-être trop beau.
+- Pour une société à plusieurs shops ou établissements, on valorise le **groupe** (dossier consolidé), jamais la somme
+  des valorisations de chaque shop.
+
+## 3. Les retraitements : le résultat qu'un repreneur trouverait
+
+Le résultat comptable n'est pas celui qu'on valorise. On le ramène à ce qu'un repreneur trouverait :
+
+1. **Éléments exceptionnels ou non récurrents** : retirés (un litige, un déménagement, une aide ponctuelle). Chaque
+   retraitement porte un libellé et un montant ; c'est une hypothèse du conseiller, à justifier.
+2. **Rémunération du dirigeant** : on remet dans le résultat ce que le dirigeant se verse, puis on retire ce que
+   coûterait un remplaçant salarié. Un dirigeant qui ne se paie pas gonfle le résultat ; un dirigeant qui se paie trop
+   le réduit.
+
+Deux résultats en sortent : le **résultat retraité** (avec un dirigeant payé au prix du marché), base des multiples
+d'EBITDA et des flux ; le **résultat avant rémunération du dirigeant**, base des multiples quand la source mesure celui-là
+(courtiers de petites sociétés).
+
+## 4. Les repères sectoriels : publiés, sourcés, datés
+
+- Chaque multiple, chaque taux vient d'une **publication lue** : rapport de courtier ou de place de marché pour les
+  transactions de petites sociétés non cotées, tables de marché pour le coût du capital. Jamais de mémoire, jamais un
+  « ordre de grandeur ».
+- Chaque repère s'affiche avec sa **source, sa date et son périmètre exact** (taille des sociétés, zone, nombre de
+  transactions). Un repère de sociétés cotées ne s'applique pas tel quel à une PME.
+- On privilégie les **transactions de sociétés de taille comparable** ; les multiples de sociétés cotées ne servent que
+  de garde-fou.
+- Les repères se relèvent **au moins une fois par an** (date du relevé affichée sur l'écran). Un secteur sans repère
+  publié n'a pas de multiple par défaut : la méthode est écartée, ou le conseiller saisit un multiple et sa source.
+
+### Relevé du 30 décembre 2026 (ce que le code applique)
+
+| Repère | E-commerce | Restauration | Hôtellerie | Toutes activités | Source |
+|---|---|---|---|---|---|
+| Multiple du résultat avant rémunération du dirigeant | 2,63 · 3,28 · 3,99 | 1,34 · 1,85 · 2,53 | 2,66 · 5,17 · 6,54 | 2,0 · 2,8 · 3,1 | BizBuySell, ventes conclues 2021 à 2025 (1 661 e-commerces, 8 692 restaurants) ; IBBA Market Pulse T2 2026 pour le repli |
+| Multiple du chiffre d'affaires | 0,52 · 0,90 · 1,41 | 0,23 · 0,33 · 0,46 | 0,90 · 1,79 · 2,95 | 0,53 · 0,57 · 0,62 | BizBuySell ; DealStats (via Kreischer Miller) pour le repli |
+| Prix par chambre | | | 134 000 € · 268 000 € · 514 000 € | | HVS, transactions hôtelières en Europe, 1er semestre 2026 (murs compris, plus de 7,5 M€) |
+| Coût du capital du secteur | 8,01 · 8,58 · 9,07 % | 6,69 · 7,16 · 7,40 % | 7,26 · 7,36 · 7,49 % | 7,64 · 7,72 · 8,84 % | Damodaran, janvier 2026 |
+| Prime de petite taille | 6,45 points | 6,45 points | 6,45 points | 6,45 points | Duff & Phelps, Europe, 2014 |
+| Croissance à long terme | 1,3 % | 1,2 % | 1,3 % | 1,2 % | KPMG, Cost of Capital Study 2026 |
+| Marge d'exploitation du secteur | 4,31 · 7,58 · 7,94 % | 5,56 · 8,74 · 13,79 % | 13,96 · 15,18 · 16,44 % | 10,73 · 12,08 · 13,06 % | Damodaran, janvier 2026 |
+
+Les trois chiffres sont le bas, le centre et le haut de la fourchette. Adresses et périmètres exacts : dans le code.
+
+**Limites connues de ce relevé, à dire au client quand elles pèsent :**
+- Les multiples de transactions de petites sociétés sont **américains**. Aucune source publique ne donne de multiple par
+  secteur pour la France, le Portugal, les Émirats ou Hong Kong ; la France ne publie que des prix de fonds de commerce
+  (restaurant : 120 000 € en médiane, hôtel : 323 000 €) et un multiple tous métiers (52 % du CA, 6,51 fois l'EBE).
+- Ces sources mesurent le **résultat avant rémunération du dirigeant** : le multiple s'applique donc à ce résultat-là,
+  pas au résultat retraité.
+- Le secteur « vente en ligne » n'est plus publié par Damodaran : le coût du capital de l'e-commerce est celui du
+  commerce spécialisé.
+- La prime de petite taille vient de la seule étude en accès libre, **ancienne (2014)** ; les tables à jour sont
+  payantes. Le taux qui en sort (13 à 15 %) reste cohérent avec la pratique, mais c'est le repère le plus fragile.
+- Le prix par chambre porte sur de grands hôtels vendus avec leurs murs, en euros : il ne s'applique qu'à un hôtel qui
+  possède ses murs et dont le dossier est en euros ; sinon le conseiller saisit un prix et sa source.
+- Les marges et taux sont ceux de sociétés cotées : ils servent à situer le dossier, pas à le juger.
+
+## 5. Placer le dossier dans la fourchette du secteur
+
+Le secteur donne une fourchette, pas un chiffre. Le dossier y est placé d'après ce qu'on sait de lui :
+
+| Critère | Bas de fourchette | Haut de fourchette |
+|---|---|---|
+| Ancienneté | moins de 2 ans d'activité | 5 ans et plus |
+| Croissance sur un an | en recul | + 20 % et plus |
+| Rentabilité | marge sous la fourchette du secteur | marge au-dessus |
+| Historique | moins de 12 mois de chiffres | |
+
+Un critère inconnu compte comme neutre : un seul bon critère ne suffit pas à monter en haut de fourchette. Chaque
+critère et sa lecture sont affichés. Le conseiller peut imposer un multiple ; c'est alors écrit comme son hypothèse.
+
+## 6. Les flux actualisés
+
+- Cinq années projetées à partir du chiffre d'affaires des 12 mois, puis une valeur au-delà à croissance constante.
+- Croissance de la première année : celle saisie, sinon celle observée, **bornée entre −10 % et +30 %**, ramenée en
+  cinq ans vers la croissance à long terme. Une croissance observée sur un an ne se prolonge pas telle quelle.
+- Marge : celle du résultat retraité, sauf marge visée saisie.
+- Flux = résultat − impôt − investissements − besoin de financement de l'activité qui grandit.
+- Taux d'actualisation = **coût du capital du secteur + prime pour une société non cotée de petite taille**, tous deux
+  publiés et cités.
+- La fourchette vient du taux (± 1 point) et de la croissance à long terme (± 0,5 point). Quand plus des trois quarts
+  de la valeur viennent de l'après cinq ans, c'est dit : la valeur repose surtout sur le long terme.
+
+## 7. De la valeur de l'activité à la valeur des titres
+
+Les multiples et les flux donnent la valeur de l'activité (valeur d'entreprise). La valeur des titres, ce que
+vaut la part des associés, s'obtient en retirant les **dettes financières** et en ajoutant la **trésorerie**. L'actif net
+donne directement la valeur des titres. Dettes non renseignées : comptées pour zéro, et dit.
+
+## 8. La synthèse
+
+- Valeur centrale = moyenne des trois méthodes, pondérée par leur pertinence (ou par les poids du conseiller).
+- Fourchette = moyenne pondérée des valeurs basses et hautes.
+- **L'actif net d'une activité rentable et légère en actifs est une valeur plancher** : il est retenu pour borner, avec
+  un poids réduit, et n'entre pas dans la mesure de l'écart (il est sous les autres par nature). Il reprend tout son
+  poids quand le dossier perd de l'argent, porte beaucoup de stock ou d'immobilisations, ou possède ses murs. S'il
+  dépasse la valeur tirée du résultat, c'est dit en premier : l'activité rapporte moins que ce que valent ses actifs.
+- Quand les méthodes divergent de plus de 50 %, l'écart est dit avant le chiffre : il faut l'expliquer (résultat
+  exceptionnel, bilan lourd, croissance non durable) avant de donner une valeur.
+- La synthèse écrite suit toujours le même ordre : la valeur et sa fourchette, les faits, les trois méthodes avec leurs
+  hypothèses, ce qu'il faut garder en tête, les sources.
+
+## 9. Ordre de raisonnement
+
+1. Les chiffres sont-ils fiables (mois validés, charges complètes, 12 mois) ?
+2. Quel est le résultat qu'un repreneur trouverait ?
+3. Que disent les trois méthodes, et se recoupent-elles ?
+4. Qu'est-ce qui ferait monter ou baisser la valeur ?
+
+Jamais (3) avant (1) et (2).
+
+## 10. Ton
+
+Tutoiement. On dit « ce que vaut ta boîte », « la valeur de l'activité », « la valeur de tes parts », « le résultat
+qu'un repreneur trouverait ». Les sigles (EBITDA, DCF, WACC, EV) restent côté cabinet ; face au client, on écrit
+« résultat d'exploitation », « flux de trésorerie à venir », « taux d'actualisation », « valeur avant dette ».
+
+## 11. Ce que la v1 ne fait pas encore
+
+- Pas de page de valorisation dans le rapport client : la synthèse se copie depuis l'onglet.
+- Pas d'historique des valorisations : une valorisation courante par dossier (avec la photo du dernier calcul).
+- Pas de décote ou de prime selon la part cédée (minoritaire, majoritaire), ni de clauses de prix (complément de prix).
+- Pas de critère de taille automatique : les repères sont choisis pour des sociétés de la taille de nos clients.
+- Pas de lecture automatique du bilan : stock, créances et dettes fournisseurs sont repris du dossier quand ils y
+  sont, le reste se saisit.

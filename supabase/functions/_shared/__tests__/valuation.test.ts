@@ -1,0 +1,188 @@
+import { describe, expect, it } from "vitest";
+import { buildBase, dcfValue, rangePosition, valuate, valuationSummary, type MonthValues, type ValuationInputs } from "../valuation.ts";
+import type { Bench, SectorBench } from "../valuationBenchmarks.ts";
+
+const B = (low: number, mid: number, high: number): Bench => ({ low, mid, high, scope: "périmètre de test", source: "Source de test", url: "https://exemple.test", date: "2026" });
+// Repères fictifs, fixés pour les tests : le calcul ne dépend pas des repères publiés du moment.
+const BENCH: SectorBench = {
+  sector: "ecommerce", label: "E-commerce",
+  resultMultiple: { ...B(3, 4, 6), basis: "EBITDA" }, revenueMultiple: B(0.5, 1, 2),
+  discountRate: B(9, 10, 11), sizePremium: B(3, 5, 8), terminalGrowth: B(1.5, 2, 2.5), margin: B(8, 12, 18),
+};
+const p = (i: number) => `${2025 + Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, "0")}-01`;
+/** n mois à partir de janvier 2025 : CA et résultat mensuels constants (ou fonction du rang). */
+const months = (n: number, ca: number | ((i: number) => number), ebitda: number | null, extra: Record<string, number> = {}, validated = true): MonthValues[] =>
+  Array.from({ length: n }, (_, i) => ({ period: p(i), validated,
+    values: { ca: typeof ca === "function" ? ca(i) : ca, ...(ebitda != null ? { ebitda } : {}), payroll: 1000, other_opex: 500, cogs: 2000, ...extra } }));
+const run = (m: MonthValues[], inputs: ValuationInputs = {}, asOf = m[m.length - 1].period, bench = BENCH) =>
+  valuate({ activity: "ecommerce", location: "france", currency: "EUR", months: m, asOf, inputs, bench })!;
+
+describe("base de la valorisation", () => {
+  it("12 derniers mois, et croissance contre les mêmes mois un an plus tôt", () => {
+    const b = buildBase(months(24, (i) => (i < 12 ? 10000 : 12000), 2000), p(23), "ecommerce")!;
+    expect(b.months).toBe(12);
+    expect(b.revenue).toBe(144000);
+    expect(b.result).toBe(24000);
+    expect(b.growth).toBeCloseTo(0.2, 5);
+    expect(b.annualised).toBe(false);
+  });
+  it("moins de 12 mois : ramené à 12, et dit", () => {
+    const v = run(months(6, 10000, 1000));
+    expect(v.base.revenue).toBe(120000);
+    expect(v.base.result).toBe(12000);
+    expect(v.base.annualised).toBe(true);
+    expect(v.warnings.some((w) => w.includes("6 mois de chiffres"))).toBe(true);
+    expect(v.base.growth).toBeNull();
+  });
+  it("signale un résultat qui ne compte jamais de personnel, et les mois non validés", () => {
+    const m = months(12, 10000, 3000, {}, false).map((x) => ({ ...x, values: { ca: 10000, ebitda: 3000, cogs: 2000, other_opex: 500 } }));
+    const v = run(m);
+    expect(v.base.missingCosts).toEqual(["personnel"]);
+    expect(v.warnings.some((w) => w.includes("personnel"))).toBe(true);
+    expect(v.warnings.some((w) => w.includes("12 mois sur 12 ne sont pas validés"))).toBe(true);
+  });
+  it("aucun mois avant la date : pas de valorisation", () => {
+    expect(valuate({ activity: "ecommerce", currency: "EUR", months: months(3, 1000, 100), asOf: "2024-01-01", bench: BENCH })).toBeNull();
+  });
+});
+
+describe("retraitements", () => {
+  it("exceptionnels, puis dirigeant ramené au coût d'un remplaçant", () => {
+    const v = run(months(12, 10000, 2000), { adjustments: [{ label: "Litige", amount: 6000 }], owner_pay: 0, owner_market_pay: 10000 });
+    expect(v.resultAdjusted).toBe(30000);    // 24 000 + 6 000
+    expect(v.sde).toBe(30000);
+    expect(v.resultNormalised).toBe(20000);  // un remplaçant coûterait 10 000
+  });
+});
+
+describe("choix des trois méthodes", () => {
+  const balance = { cash: 10000, inventory: 20000, financial_debt: 30000 };
+  it("dossier rentable avec un bilan : multiple du résultat, flux actualisés, actif net", () => {
+    const v = run(months(24, 10000, 2000), { balance, owner_pay: 1, owner_market_pay: 1 });
+    expect(v.methods.map((m) => m.id)).toEqual(["multiple_resultat", "dcf", "actif_net"]);
+    expect(v.methods.reduce((s, m) => s + m.weight, 0)).toBeCloseTo(1, 6);
+    expect(v.skipped.map((s) => s.id)).toEqual(["multiple_ca"]);
+    expect(v.skipped[0].applicable).toBe(true);
+  });
+  it("dossier en perte : le multiple du CA remplace celui du résultat, l'actif net passe devant", () => {
+    const v = run(months(24, 10000, -500), { balance });
+    expect(v.methods.map((m) => m.id).sort()).toEqual(["actif_net", "multiple_ca"]);
+    expect(v.skipped.find((s) => s.id === "multiple_resultat")?.why).toContain("négatif");
+    expect(v.skipped.find((s) => s.id === "dcf")?.why).toContain("marge négative");
+    expect(v.warnings[0]).toContain("Seulement 2 méthodes");
+    // Une marge visée rend les flux projetables : la troisième méthode revient.
+    const w = run(months(24, 10000, -500), { balance, target_margin: 8 });
+    expect(w.methods.map((m) => m.id).sort()).toEqual(["actif_net", "dcf", "multiple_ca"]);
+  });
+  it("sans bilan : le multiple du CA complète", () => {
+    const v = run(months(24, 10000, 2000));
+    expect(v.methods.map((m) => m.id)).toEqual(["multiple_resultat", "dcf", "multiple_ca"]);
+    expect(v.skipped.find((s) => s.id === "actif_net")?.why).toContain("aucun élément du bilan");
+  });
+  it("le conseiller impose ses méthodes et ses poids", () => {
+    const v = run(months(24, 10000, 2000), { balance, methods: ["multiple_ca", "dcf", "multiple_resultat"], weights: { multiple_ca: 50, dcf: 25, multiple_resultat: 25 } });
+    expect(v.methods.map((m) => m.id).sort()).toEqual(["dcf", "multiple_ca", "multiple_resultat"]);
+    expect(v.methods.find((m) => m.id === "multiple_ca")?.weight).toBeCloseTo(0.5, 6);
+  });
+  it("hôtel avec ses murs et ses chambres : la valeur par chambre entre dans les trois", () => {
+    const v = valuate({ activity: "hotel", currency: "EUR", months: months(24, 100000, 30000), asOf: p(23),
+      inputs: { rooms: 40, owns_walls: true }, bench: { ...BENCH, sector: "hotel", perRoom: { ...B(80000, 120000, 200000), currency: "EUR" } } })!;
+    expect(v.methods.map((m) => m.id)).toContain("par_chambre");
+    // Marge au-dessus du secteur, croissance nulle, ancienneté inconnue : un tiers du chemin vers le haut de la fourchette.
+    expect(v.methods.find((m) => m.id === "par_chambre")!.enterprise.mid).toBeCloseTo(40 * (120000 + 80000 / 3), 3);
+  });
+});
+
+describe("calcul des méthodes", () => {
+  it("multiple du résultat : résultat retraité × multiple, puis dette nette retirée", () => {
+    const v = run(months(12, 10000, 2000), { balance: { cash: 5000, financial_debt: 25000 }, owner_pay: 1, owner_market_pay: 1 });
+    const m = v.methods.find((x) => x.id === "multiple_resultat")!;
+    // Marge de 20 %, au-dessus du secteur (8 à 18) ; ancienneté et croissance inconnues comptent comme neutres :
+    // un tiers du chemin entre le milieu (4x) et le haut (6x) de la fourchette.
+    expect(v.position.score).toBeCloseTo(1 / 3, 6);
+    expect(m.enterprise.mid).toBeCloseTo(24000 * (4 + 2 / 3), 3);
+    expect(v.netDebt).toBe(20000);
+    expect(m.equity.mid).toBeCloseTo(24000 * (4 + 2 / 3) - 20000, 3);
+    expect(m.enterprise.low).toBeLessThan(m.enterprise.mid);
+  });
+  it("place dans la fourchette : jeune et en recul, en bas ; ancien et en croissance, en haut", () => {
+    const young = buildBase(months(24, (i) => (i < 12 ? 10000 : 8000), 1000), p(23), "ecommerce")!;
+    expect(rangePosition(young, { years_in_business: 1 }, BENCH, 0.1).score).toBeCloseTo(-2 / 3, 5);
+    const old = buildBase(months(24, (i) => (i < 12 ? 10000 : 13000), 1000), p(23), "ecommerce")!;
+    expect(rangePosition(old, { years_in_business: 8 }, BENCH, 0.25).score).toBe(1);
+  });
+  it("un multiple imposé remplace celui du secteur, et c'est dit", () => {
+    const v = run(months(12, 10000, 2000), { multiples: { resultat: 3.5 } });
+    const m = v.methods.find((x) => x.id === "multiple_resultat")!;
+    expect(m.enterprise.mid).toBe(24000 * 3.5);
+    expect(m.hypotheses[0]).toContain("fixé par le conseiller");
+  });
+  it("flux actualisés : sans croissance ni investissement, la valeur est le flux divisé par le taux", () => {
+    const d = dcfValue({ revenue: 100000, margin: 0.2, g1: 0, gT: 0, tax: 0, capex: 0, wc: 0, rate: 0.1 })!;
+    expect(d.value).toBeCloseTo(200000, 3);                 // 20 000 / 10 %
+    expect(d.flows).toEqual([20000, 20000, 20000, 20000, 20000]);
+    expect(d.terminalShare).toBeCloseTo(1 / 1.1 ** 5, 5);
+  });
+  it("flux actualisés : l'impôt, l'investissement et le besoin de financement réduisent le flux", () => {
+    const d = dcfValue({ revenue: 100000, margin: 0.2, g1: 0.1, gT: 0.02, tax: 0.25, capex: 0.02, wc: 0.1, rate: 0.12 })!;
+    // An 1 : CA 110 000, résultat 22 000, investissement 2 200, impôt (22 000 − 2 200) × 25 % = 4 950, besoin 10 % × 10 000.
+    expect(d.flows[0]).toBeCloseTo(22000 - 4950 - 2200 - 1000, 6);
+    expect(dcfValue({ revenue: 1, margin: 0.2, g1: 0, gT: 0.1, tax: 0, capex: 0, wc: 0, rate: 0.1 })).toBeNull(); // taux = croissance
+  });
+  it("flux actualisés du dossier : taux = secteur + prime de taille, fourchette à ± 1 point", () => {
+    const v = run(months(24, 10000, 2000), { owner_pay: 1, owner_market_pay: 1 });
+    const d = v.methods.find((x) => x.id === "dcf")!;
+    expect(d.hypotheses.join(" ")).toContain("15,0 %");     // 10 + 5
+    expect(d.enterprise.low).toBeLessThan(d.enterprise.mid);
+    expect(d.enterprise.high).toBeGreaterThan(d.enterprise.mid);
+    expect(d.grid).toHaveLength(9);
+  });
+  it("actif net : actifs moins dettes, stock et créances décotés en valeur basse", () => {
+    const v = run(months(12, 10000, -100), { balance: { cash: 10000, inventory: 20000, receivables: 5000, fixed_assets: 15000, payables: 8000, financial_debt: 12000 } });
+    const a = v.methods.find((x) => x.id === "actif_net")!;
+    expect(a.equity.mid).toBe(50000 - 20000);
+    expect(a.equity.low).toBe(30000 - 6000 - 500);
+    expect(a.hypotheses.join(" ")).toContain("dettes fiscales et sociales");
+  });
+});
+
+describe("synthèse", () => {
+  it("moyenne pondérée des trois méthodes ; l'actif net d'une activité légère n'est qu'un plancher", () => {
+    const v = run(months(24, 10000, 2000), { balance: { cash: 1000, inventory: 2000, financial_debt: 0 }, owner_pay: 1, owner_market_pay: 1 });
+    const expected = v.methods.reduce((s, m) => s + m.equity.mid * m.weight, 0);
+    expect(v.equity!.mid).toBeCloseTo(expected, 6);
+    // Poids : 100 (multiple), 80 (flux), 25 (plancher) ; l'actif net (3 000) ne compte pas dans l'écart.
+    const net = v.methods.find((m) => m.id === "actif_net")!;
+    expect(net.weight).toBeCloseTo(25 / 205, 6);
+    expect(net.why).toContain("valeur plancher");
+    expect(v.spread).toBeLessThan(0.5);
+    expect(v.warnings.some((w) => w.includes("divergent"))).toBe(false);
+  });
+  it("bilan lourd : l'actif net reprend son poids et l'écart est signalé", () => {
+    // Stock de 40 000 pour 120 000 de CA : plus du quart du chiffre d'affaires.
+    const v = run(months(24, 10000, 2000), { balance: { cash: 1000, inventory: 40000, financial_debt: 0 }, owner_pay: 1, owner_market_pay: 1 });
+    const net = v.methods.find((m) => m.id === "actif_net")!;
+    expect(net.weight).toBeCloseTo(70 / 250, 6);
+    expect(v.spread).toBeGreaterThan(0.5);
+    expect(v.warnings.some((w) => w.includes("divergent"))).toBe(true);
+  });
+  it("actif net au-dessus de la valeur tirée du résultat : dit en premier lieu", () => {
+    // Peu de résultat, beaucoup de créances clients : le bilan (53 000) vaut plus que l'activité.
+    const v = run(months(24, 10000, 200), { balance: { cash: 1000, inventory: 2000, receivables: 50000, financial_debt: 0 }, owner_pay: 1, owner_market_pay: 1 });
+    expect(v.warnings.some((w) => w.includes("L'actif net dépasse"))).toBe(true);
+  });
+  it("élision : « d'autres charges », pas « de autres »", () => {
+    const m = months(12, 10000, 3000).map((x) => ({ ...x, values: { ca: 10000, ebitda: 3000, cogs: 2000, payroll: 1000 } }));
+    const w = run(m).warnings.find((x) => x.includes("ne compte jamais"));
+    expect(w).toBeDefined();
+    expect(w).not.toMatch(/ de [aeiouyh]/);
+  });
+  it("le texte distingue les faits, les hypothèses et les sources", () => {
+    const v = run(months(24, 10000, 2000), { owner_pay: 1, owner_market_pay: 1 });
+    const t = valuationSummary(v, "EUR", "Shop test", "30/12/2026");
+    expect(t).toContain("Valeur des titres");
+    expect(t).toContain("Les faits (12 mois)");
+    expect(t).toContain("Hypothèse :");
+    expect(t).toContain("Source de test, 2026");
+  });
+});
