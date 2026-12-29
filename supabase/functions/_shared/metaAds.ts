@@ -37,7 +37,8 @@ export function insightsUrl(version: string, accountId: string, range: { since: 
 }
 
 // Portée et répétition : Meta les calcule sur la période entière et pour un niveau donné (une personne vue deux jours
-// ne compte qu'une fois), elles se demandent donc à part, sans découpage par jour, et ne se rangent pas en base.
+// ne compte qu'une fois), elles se demandent donc à part, sans découpage par jour. Chaque relevé en garde un état sur
+// deux fenêtres fixes (REACH_WINDOWS, phase 86) ; pour toute autre période, l'écran les demande à Meta.
 export const REACH_FIELDS = ['campaign_id', 'campaign_name', 'adset_id', 'ad_id', 'reach', 'frequency', 'impressions'];
 export function reachUrl(version: string, accountId: string, range: { since: string; until: string }, level: Level, after?: string | null): string {
   const p = new URLSearchParams({ level, limit: '500', fields: REACH_FIELDS.join(','), time_range: JSON.stringify({ since: range.since, until: range.until }) });
@@ -86,6 +87,16 @@ export function periodRange(p: Period, today: string): { since: string; until: s
   // « N derniers jours » comme dans le gestionnaire de Meta : N jours complets, aujourd'hui exclu.
   const n = p === '7d' ? 7 : p === '30d' ? 30 : 90;
   return { since: addDays(today, -n), until: addDays(today, -1) };
+}
+
+// États de portée et répétition gardés à chaque relevé (phase 86) : mêmes périodes que les boutons « 7 jours » et
+// « 30 jours » de l'écran, pour que la base et l'écran disent le même chiffre.
+export const REACH_WINDOWS = [7, 30] as const;
+export type ReachWindow = (typeof REACH_WINDOWS)[number];
+export const reachWindowRange = (days: ReachWindow, today: string): { since: string; until: string } => periodRange(days === 7 ? '7d' : '30d', today);
+export interface ReachSnapshot { level: Level; entity_id: string; window_days: ReachWindow; since: string; until: string; reach: number; frequency: number | null }
+export function reachSnapshots(days: ReachWindow, range: { since: string; until: string }, levels: Partial<Record<Level, readonly Pick<ReachRow, 'id' | 'reach' | 'frequency'>[]>>): ReachSnapshot[] {
+  return LEVELS.flatMap((level) => (levels[level] ?? []).map((r) => ({ level, entity_id: r.id, window_days: days, since: range.since, until: range.until, reach: r.reach, frequency: r.frequency })));
 }
 
 // Période choisie à la main (onglet Publicités) : dates civiles, la fin ne dépasse pas aujourd'hui, au plus 400 jours

@@ -98,6 +98,9 @@ export function AdsPanel({ hub = ADVISORY_ADS }: { hub?: AdsHub }) {
   const days = useMemo(() => byDay(rows, range), [rows, range]);
   const peak = Math.max(0, ...days.map((d) => d.spend));
   const freq = (id: string): number | null => reach.data?.[`${level}:${id}`]?.frequency ?? null;
+  // En tête : seulement quand une seule campagne a tourné. La répétition ne s'additionne pas d'une campagne à l'autre.
+  const campaignIds = useMemo(() => [...new Set(rows.map((x) => x.campaign_id))], [rows]);
+  const mainFreq = campaignIds.length === 1 ? reach.data?.[`campaign:${campaignIds[0]}`]?.frequency ?? null : null;
 
   const { matched, unmatched } = useMemo(() => adLeads(leadsQ.data ?? [], entities.data?.campaign ?? [], range), [leadsQ.data, entities.data, range]);
   const funnel = hub.funnel(matched);
@@ -130,7 +133,7 @@ export function AdsPanel({ hub = ADVISORY_ADS }: { hub?: AdsHub }) {
   const failed = acc.status === 'reauth_required' || acc.status === 'error';
   const tiles: { label: string; value: string; sub?: string }[] = [
     { label: 'Montant dépensé', value: fmt.money(totals.spend) },
-    { label: 'Impressions', value: fmt.int(totals.impressions), sub: r.cpm == null ? undefined : `CPM ${fmt.money(r.cpm)}` },
+    { label: 'Impressions', value: fmt.int(totals.impressions), sub: [mainFreq == null ? null : `Répétition ${fmt.dec(mainFreq)}`, r.cpm == null ? null : `CPM ${fmt.money(r.cpm)}`].filter(Boolean).join('\n') || undefined },
     { label: 'Clics sur un lien', value: fmt.int(totals.link_clicks), sub: `CTR ${fmt.pct(r.ctr)}` },
     { label: 'Coût par clic', value: fmt.money(r.cpc) },
     { label: r.result ? RESULT_LABEL[r.result.kind] : 'Résultats (Meta)', value: r.result ? fmt.int(r.result.value) : '—', sub: r.costPerResult == null ? undefined : `${fmt.money(r.costPerResult)} l’unité` },
@@ -191,7 +194,7 @@ export function AdsPanel({ hub = ADVISORY_ADS }: { hub?: AdsHub }) {
           <div key={x.label} className={`surface p-4 min-w-0 ${i === 0 ? 'col-span-2 md:col-span-1' : ''}`}>
             <div className="text-xs text-muted-foreground truncate">{x.label}</div>
             <div className="mt-1 text-xl font-semibold num truncate">{insights.isLoading ? '…' : x.value}</div>
-            {x.sub && <div className="mt-0.5 text-xs text-muted-foreground truncate">{x.sub}</div>}
+            {x.sub && <div className="mt-0.5 text-xs text-muted-foreground whitespace-pre-line">{x.sub}</div>}
           </div>
         ))}
       </div>
@@ -279,6 +282,7 @@ export function AdsPanel({ hub = ADVISORY_ADS }: { hub?: AdsHub }) {
                 </tbody>
               </table>
             </div>
+            {reach.error && <p className="px-4 py-2 border-t text-[11px] text-warn">Répétition non lue : {ERRORS[reasonKey((reach.error as Error).message)]}</p>}
             {unplaced > 0 && <p className="px-4 py-2 border-t text-[11px] text-muted-foreground">{unplaced} lead{unplaced > 1 ? 's' : ''} de la période sans marqueur à ce niveau (le lien ne porte que la campagne, ou une publicité qui n’a pas tourné sur la période).</p>}
           </>
         )}

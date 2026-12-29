@@ -1,9 +1,10 @@
 // meta-ads-sync — suivi des publicités Meta (phase 56, repris du hub Daftime Portugal). POST {action, hub} :
 //   hub : « advisory » (défaut) ou « hong-kong » (phase 72) ; chaque hub a son compte suivi et son filtre de campagnes.
 //   sync            relève les statistiques par publicité et par jour (équipe qui suit les leads ; l'écran le
-//                   déclenche tout seul quand le dernier relevé a plus de 3 heures)
+//                   déclenche tout seul quand le dernier relevé a plus de 3 heures), et garde la portée et la
+//                   répétition des 7 et 30 derniers jours (ad_reach_snapshot, phase 86)
 //   reach {since, until}  portée et répétition de la période, par campagne, ensemble et publicité : lues chez Meta à
-//                   la demande, jamais rangées (elles ne s'additionnent pas)
+//                   la demande, pour n'importe quelle période (rien n'est rangé ici)
 //   save_account    enregistre le compte publicitaire, le filtre de campagnes et le jeton (super admin), les essaie
 //                   auprès de Meta avant de les ranger, puis relève
 //   delete_account  retire le compte et ses statistiques (super admin)
@@ -14,7 +15,7 @@
 import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { corsHeaders, json } from "../_shared/cors.ts";
 import { requireStaff } from "../_shared/guard.ts";
-import { accountUrl, apiVersion, insightsUrl, LEVELS, matchesCampaign, metaError, normalizeAccountId, parseInsight, parseReach, reachUrl, syncWindow, validRange, type InsightRow, type Level } from "../_shared/metaAds.ts";
+import { accountUrl, apiVersion, insightsUrl, LEVELS, matchesCampaign, metaError, normalizeAccountId, parseInsight, parseReach, reachSnapshots, reachUrl, reachWindowRange, REACH_WINDOWS, syncWindow, validRange, type InsightRow, type Level, type ReachSnapshot } from "../_shared/metaAds.ts";
 
 const BUDGET_MS = 40_000;
 const MAX_PAGES = 40;
@@ -101,7 +102,9 @@ async function sync(db: SupabaseClient, acc: Account) {
     ...(complete ? { last_day: today } : {}),
   }).eq("id", acc.id);
   if (error) console.error("meta_ads_sync", error);
-  return { ok: !error, reason: failure?.reason ?? (writeError ? "write_failed" : undefined), message: failure?.message, since: win.since, until: win.until, pages, seen, rows: written, truncated };
+  // La répétition vient en plus : si Meta la refuse, le relevé des dépenses reste bon.
+  const reach = failure ? undefined : await keepReach(db, acc, token, adAccount, today);
+  return { ok: !error, reason: failure?.reason ?? (writeError ? "write_failed" : undefined), message: failure?.message, since: win.since, until: win.until, pages, seen, rows: written, truncated, reach };
 }
 
 // Portée et répétition d'une période, pour un niveau. Les campagnes hors filtre sont écartées comme au relevé.
@@ -119,6 +122,32 @@ async function reachLevel(v: string, adAccount: string, token: string, range: { 
     if (!after) break;
   }
   return { ok: true as const, rows: out };
+}
+
+// Les trois niveaux d'une période, ou le premier refus de Meta.
+async function reachAll(adAccount: string, token: string, range: { since: string; until: string }, filter: string | null) {
+  const got = await Promise.all(LEVELS.map((l) => reachLevel(API_VERSION, adAccount, token, range, l, filter)));
+  const levels: Partial<Record<Level, { id: string; reach: number; frequency: number | null }[]>> = {};
+  for (const [i, g] of got.entries()) { if (!g.ok) return g; levels[LEVELS[i]] = g.rows; }
+  return { ok: true as const, levels };
+}
+
+// Portée et répétition des 7 et 30 derniers jours complets, gardées en base (phase 86).
+async function keepReach(db: SupabaseClient, acc: Account, token: string, adAccount: string, today: string): Promise<{ rows: number; error: string | null }> {
+  const rows: ReachSnapshot[] = []; let error: string | null = null;
+  for (const days of REACH_WINDOWS) {
+    const range = reachWindowRange(days, today);
+    const r = await reachAll(adAccount, token, range, acc.campaign_filter);
+    if (!r.ok) { error = `${r.reason}: ${r.message}`; break; }
+    rows.push(...reachSnapshots(days, range, r.levels));
+  }
+  if (rows.length) {
+    const fetchedAt = new Date().toISOString();
+    const { error: e } = await db.from("ad_reach_snapshot").upsert(rows.map((r) => ({ ...r, account_id: acc.id, fetched_at: fetchedAt })), { onConflict: "account_id,level,entity_id,window_days,until" });
+    if (e) { console.error("meta_ads_reach", e.message); return { rows: 0, error: e.message }; }
+  }
+  if (error) console.error("meta_ads_reach", error);
+  return { rows: rows.length, error };
 }
 
 Deno.serve(async (req: Request) => {
@@ -147,13 +176,9 @@ Deno.serve(async (req: Request) => {
       if (!range) return json({ ok: false, reason: "bad_range" }, 400);
       const token = account ? await loadToken(db, account.id) : null; const adAccount = normalizeAccountId(account?.ad_account_id);
       if (!account || !token || !adAccount) return json({ ok: true, skipped: "no_account", levels: {} });
-      const v = API_VERSION;
-      const got = await Promise.all(LEVELS.map((l) => reachLevel(v, adAccount, token, range, l, account.campaign_filter)));
-      const failed = got.find((g) => !g.ok);
-      if (failed && !failed.ok) return json({ ok: false, reason: failed.reason, message: failed.message });
-      const levels: Record<string, unknown> = {};
-      LEVELS.forEach((l, i) => { const g = got[i]; if (g.ok) levels[l] = g.rows; });
-      return json({ ok: true, ...range, levels });
+      const got = await reachAll(adAccount, token, range, account.campaign_filter);
+      if (!got.ok) return json({ ok: false, reason: got.reason, message: got.message });
+      return json({ ok: true, ...range, levels: got.levels });
     }
 
     if (action === "save_account") {
@@ -179,7 +204,7 @@ Deno.serve(async (req: Request) => {
         const { error } = await db.from("meta_ad_account").update(row).eq("id", id);
         if (error) return json({ ok: false, reason: error.message }, 500);
         // autre compte ou autre filtre : les anciennes lignes ne correspondent plus, on repart d'un relevé complet
-        if (changed) await db.from("ad_insight_daily").delete().eq("account_id", id);
+        if (changed) await Promise.all(["ad_insight_daily", "ad_reach_snapshot"].map((t) => db.from(t).delete().eq("account_id", id!)));
       } else {
         const { data, error } = await db.from("meta_ad_account").insert({ ...row, hub, created_by: userId }).select("id").single();
         if (error) return json({ ok: false, reason: error.message }, 500);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  accountUrl, apiVersion, byDay, groupBy, insightsUrl, matchesCampaign, metaError, normalizeAccountId, parseInsight, parseReach, periodRange, rates, reachUrl, resultKind, resultOf, sumRows, validRange, customRange,
+  accountUrl, apiVersion, byDay, groupBy, insightsUrl, matchesCampaign, metaError, normalizeAccountId, parseInsight, parseReach, periodRange, rates, reachSnapshots, reachUrl, reachWindowRange, resultKind, resultOf, sumRows, validRange, customRange,
   syncWindow, type InsightRow,
 } from './metaAds';
 
@@ -147,6 +147,18 @@ describe('calculs d\'affichage', () => {
     expect(parseReach({ campaign_id: 'c1', reach: '2000', impressions: '3320' }, 'campaign')?.frequency).toBe(1.66);
     expect(parseReach({ campaign_id: 'c1', reach: '0' }, 'campaign')).toBeNull();
     expect(parseReach({ adset_id: 's1', reach: '10' }, 'ad')).toBeNull();
+  });
+
+  it('répétition gardée en base : mêmes jours que les boutons 7 et 30 jours, une ligne par niveau et par entité', () => {
+    expect(reachWindowRange(7, '2026-12-29')).toEqual(periodRange('7d', '2026-12-29'));
+    expect(reachWindowRange(30, '2026-12-29')).toEqual(periodRange('30d', '2026-12-29'));
+    const range = reachWindowRange(7, '2026-12-29');
+    expect(range).toEqual({ since: '2026-12-22', until: '2026-12-28' });
+    expect(reachSnapshots(7, range, { ad: [{ id: 'a1', reach: 900, frequency: 1.4 }], campaign: [{ id: 'c1', reach: 4000, frequency: null }] })).toEqual([
+      { level: 'campaign', entity_id: 'c1', window_days: 7, since: '2026-12-22', until: '2026-12-28', reach: 4000, frequency: null },
+      { level: 'ad', entity_id: 'a1', window_days: 7, since: '2026-12-22', until: '2026-12-28', reach: 900, frequency: 1.4 },
+    ]);
+    expect(reachSnapshots(30, range, {})).toEqual([]);
   });
 
   it('conversions : les rendez-vous pris rejoignent les actions, sans double compte', () => {
