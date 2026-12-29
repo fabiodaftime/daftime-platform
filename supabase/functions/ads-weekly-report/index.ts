@@ -1,11 +1,11 @@
-// ads-weekly-report — le point pubs du vendredi (demande de Fabio, 30 déc. 2026).
+// ads-weekly-report — le point pubs du samedi matin (demande de Fabio, 30 déc. 2026).
 //
 // Relève d'abord Meta (sinon les chiffres dateraient de la dernière ouverture de l'écran Publicités), puis envoie par
 // Brevo le point des 7 derniers jours complets. Contenu et règles testés : _shared/adsReport.ts. Destinataire et
 // interrupteur : table ads_report_settings. Expéditeur : celui de mail_settings, sans dépendre de l'interrupteur des séquences.
 //
 // Une seule porte : la tâche planifiée (en-tête `x-report-token`, comparé à son SHA-256 dans integration_tokens, name =
-// 'ads-weekly-report'). Trois passages le vendredi (8 h, 8 h 20, 8 h 40 à Dubaï) : un seul mail, les deux autres ne
+// 'ads-weekly-report'). Trois passages le samedi (8 h, 8 h 20, 8 h 40 à Dubaï) : un seul mail, les deux autres ne
 // servent qu'à rattraper un échec.
 //   POST { dry: true } → rend le mail sans relever Meta, ni rien envoyer ou noter.
 
@@ -71,7 +71,7 @@ async function run(db: Db, dry: boolean) {
   }
   if (!s.enabled) return { ok: true, skipped: "coupe" };
 
-  // Un mail par vendredi : la ligne du jour se réserve avant l'envoi. Un échec se rejoue au passage suivant.
+  // Un mail par samedi : la ligne du jour se réserve avant l'envoi. Un échec se rejoue au passage suivant.
   const { data: first } = await db.from("ads_report_sends").insert({ day, status: "en_cours" }).select("day").maybeSingle();
   if (!first) {
     const { data: again } = await db.from("ads_report_sends").update({ status: "en_cours" }).eq("day", day).eq("status", "echec").select("day");
@@ -93,7 +93,7 @@ async function run(db: Db, dry: boolean) {
       body: JSON.stringify({
         sender: { name: "Daftime · publicités", email: sender.sender_email }, to: [{ email: s.to_email, name: s.first_name }],
         ...(sender.reply_to ? { replyTo: { email: sender.reply_to } } : {}),
-        subject: mail.subject, htmlContent: mail.html, textContent: mail.text, tags: ["pubs-vendredi"],
+        subject: mail.subject, htmlContent: mail.html, textContent: mail.text, tags: ["pubs-hebdo"],
       }),
     });
     const body = await res.text();

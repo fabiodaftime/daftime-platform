@@ -1,4 +1,4 @@
-// Relevé des publicités Meta, partagé par meta-ads-sync (écran Publicités) et ads-weekly-report (point du vendredi) :
+// Relevé des publicités Meta, partagé par meta-ads-sync (écran Publicités) et ads-weekly-report (point du samedi) :
 // lecture de l'API Marketing, écriture de ad_insight_daily et de ad_reach_snapshot, état du compte suivi.
 // Lecture seule chez Meta. Le jeton part en en-tête, jamais dans une URL.
 import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
