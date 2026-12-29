@@ -80,6 +80,12 @@ describe("mise en page doctrinale", () => {
     expect(plan.pages[0].widgets.map((w) => w.type)).toEqual(["points", "kpi_row", "waterfall", "bridge", "combo"]);
     expect(plan.pages[plan.pages.length - 1].title).toBe("Les chiffres");
   });
+  it("dossier groupe : le tableau par shop vient juste après les tuiles, avant la cascade", () => {
+    const g = { ...d, breakdowns: { ...d.breakdowns, by_entity: { label: "Par dossier", rows: [{ label: "Europe", value: 1 }, { label: "Total du groupe", value: 1 }] } } } as unknown as ReportData;
+    const w = buildReportPlan(g).pages[0].widgets;
+    expect(w.map((x) => x.type).slice(0, 4)).toEqual(["points", "kpi_row", "matrix_table", "waterfall"]);
+    expect(w[2].breakdown).toBe("by_entity");
+  });
   it("graphiques obligatoires : ajoutés s'ils apportent du neuf, jamais en doublon", () => {
     const plan = buildReportPlan(d, [{ type: "kpi_row", metrics: ["ca"] }, { type: "map", breakdown: "sales_by_country" }, { type: "line", metrics: ["ebitda"] }]);
     const all = plan.pages.flatMap((p) => p.widgets);

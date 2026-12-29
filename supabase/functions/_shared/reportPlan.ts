@@ -66,6 +66,8 @@ export function buildReportPlan(d: ReportData, forced: Widget[] = [], tailor: Ta
   pages.push({ key: "mois", title: REPORT_PAGES[0], widgets: [
     { type: "points", title: "Les 3 points du mois" },
     ...W(head.length && { type: "kpi_row", items: head.map((metric) => ({ metric })) }),
+    // Dossier « groupe » : avant tout le reste, quel dossier gagne de l'argent (un total correct peut cacher un shop qui perd).
+    ...W(bk("by_entity") && { type: "matrix_table", title: "Quel shop gagne vraiment de l'argent ?", breakdown: "by_entity", highlight: "both", total_row: true }),
     ...W(ex.has("par_commande") && kpis(...["cm3_per_order", "cm2_per_order", "logistics_per_order", "cpa_order", "aov"].filter((x) => !head.includes(x)))),
     // La marge après pub n'est pas ce que le shop gagne : dès que le résultat d'exploitation est connu, la cascade
     // continue jusqu'à lui (charges fixes).
