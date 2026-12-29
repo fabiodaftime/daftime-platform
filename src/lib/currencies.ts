@@ -12,6 +12,8 @@ export const CURRENCIES: CurrencyOption[] = [
   { code: 'USD', label: 'Dollar américain (USD)' },
   { code: 'GBP', label: 'Livre sterling (GBP)' },
   { code: 'CHF', label: 'Franc suisse (CHF)' },
+  { code: 'CAD', label: 'Dollar canadien (CAD)' },
+  { code: 'MXN', label: 'Peso mexicain (MXN)' },
 ];
 
 /** Options d'un sélecteur : la liste, plus la valeur déjà enregistrée si elle n'y figure pas (dossiers anciens). */

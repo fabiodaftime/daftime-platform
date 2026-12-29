@@ -21,6 +21,7 @@
 //   saveMonth.ts  enregistrer la lecture : nouvelle version du mois
 //   simulate.ts   essai à blanc (dry_run) : rien n'est écrit, aucun appel IA
 //   compare.ts    essai à blanc comparé à une version figée (cas de test réel)
+//   consolidate.ts dossier « groupe » : le mois est la somme des mois de ses dossiers membres (aucune pièce, aucune IA)
 // Communs : request.ts (demande, dossier, pièces du mois, profil), register.ts (registre : faits et banque),
 // engine.ts (ENGINE_VERSION, budgets d'un passage). Le calcul du mois lui-même est dans _shared/monthCore.ts.
 // Ajouter un usage : un module qui exporte `xxxMode(r, dossier, month?)`, puis une ligne d'aiguillage ci-dessous.
@@ -37,6 +38,7 @@ import { readMonth } from "./readMonth.ts";
 import { saveMonth } from "./saveMonth.ts";
 import { dryRunOf, simulated } from "./simulate.ts";
 import { compareToCase } from "./compare.ts";
+import { consolidateMode } from "./consolidate.ts";
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
@@ -66,6 +68,10 @@ Deno.serve(async (req) => {
     // Sans type d'activité (ou sans catalogue d'indicateurs), rien n'est lu (audit C20) : l'ancien chemin « générique »
     // laissait l'IA écrire seule tout le compte de résultat, sans calcul ni contrôle. Le mois en base ne bouge pas.
     if (!month.tpl) return json({ error: NO_ACTIVITY, code: "no_activity_type" }, 409);
+    // Dossier « groupe » : son mois est la somme de ses dossiers membres, pas une lecture de pièces (consolidate.ts).
+    // Lu à part, et sans faire échouer la lecture si la colonne n'existe pas encore (migration appliquée après le code).
+    const { data: grp } = await r.admin.from("clients").select("is_group").eq("id", r.client_id).maybeSingle();
+    if ((grp as { is_group?: boolean } | null)?.is_group) return await consolidateMode(r, dossier, { tpl: month.tpl, currency: month.reporting }, dry.on);
 
     const read = await readMonth(r, dossier, { ...month, tpl: month.tpl }, dry);
     if (read instanceof Response) return read; // passage partiel : le front relance

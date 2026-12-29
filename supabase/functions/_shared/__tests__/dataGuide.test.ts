@@ -222,3 +222,16 @@ describe("fil du mois du dossier", () => {
     expect(t.steps[4].detail).toBe("Après la validation des chiffres.");
   });
 });
+
+describe("dossier groupe", () => {
+  it("pas de pièces à déposer : la première chose à faire est de consolider le mois", () => {
+    const s = monthGuide({ ...base, group: true });
+    expect(s.map((x) => x.state)).toEqual(["done", "done", "todo", "todo"]);
+    expect(currentStep(s)?.cta).toBe("Consolider le mois");
+  });
+  it("mois consolidé : reste à vérifier et valider", () => {
+    const s = monthGuide({ ...base, group: true, sd: { created_at: "2026-12-01T10:00:00Z" }, isTemplate: true });
+    expect(s[2].state).toBe("done");
+    expect(currentStep(s)?.key).toBe("review");
+  });
+});

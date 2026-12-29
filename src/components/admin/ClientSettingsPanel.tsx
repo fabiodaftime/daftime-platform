@@ -13,6 +13,7 @@ import { currencyOptions } from '@/lib/currencies';
 import { timezoneOptions } from '@/lib/clientProfile';
 import { deleteClient } from '@/lib/genericApi';
 import { useConfirm } from '@/components/common/ConfirmDialog';
+import { GroupSettingCard } from '@/components/generic/GroupPanel';
 
 const MONTHS = ['Jan', 'Fév', 'Mar', 'Avr', 'Mai', 'Jun', 'Jul', 'Aoû', 'Sep', 'Oct', 'Nov', 'Déc'];
 const CATEGORIES = [
@@ -224,6 +225,8 @@ export function ClientSettingsPanel({ clientId, canDelete = false, onSaved, onDe
           {!dirty && <span className="text-sm text-muted-foreground">Rien à enregistrer</span>}
         </div>
       </section>
+
+      <GroupSettingCard clientId={clientId} onChanged={onSaved} />
 
       {canDelete && (
         <section className="surface p-5 sm:p-6 border-[hsl(var(--bad)/0.3)]">

@@ -65,6 +65,7 @@ import { extractTextFromFile } from '@/lib/extractText';
 import { generationView, GENERATION_TTL_MIN, type GenerationRow } from '../../../supabase/functions/_shared/generation';
 import { askConfirm } from '@/components/common/ConfirmDialog';
 import { MonthsBatchPanel } from '@/components/generic/MonthsBatchPanel';
+import { GroupMembersPanel } from '@/components/generic/GroupPanel';
 
 const BUCKET = 'client-files';
 // Période couverte par un fichier : « 31/07 → 20/08/26 » ou « janv. → août 2026 » pour les exports mensuels.
@@ -570,7 +571,9 @@ export default function AdminClientCockpit() {
     return () => { gone = true; };
   }, [id, tab]);
   // Sans type d'activité, rien n'est lu (audit C20) : pas de structure de compte de résultat, donc ni calcul ni contrôle.
-  const canRead = !!client?.activity_types?.slug && (pieces.length > 0 || liveSources.length > 0);
+  // Dossier « groupe » : pas de pièces à lui, son mois est la somme de ses dossiers membres (consolidation).
+  const isGroup = !!(client as any)?.is_group;
+  const canRead = !!client?.activity_types?.slug && (isGroup || pieces.length > 0 || liveSources.length > 0);
   const lentFrom = !files.length && lent ? lent.from : null;
   // Mois où sont déposés les fichiers que la lecture reprend.
   const stdFilesPeriod = () => (files.length ? period : lent?.from ?? filesOrigin ?? period);
@@ -589,8 +592,22 @@ export default function AdminClientCockpit() {
   });
   // Tous les mois couverts par les exports déposés (1 import multi-mois → N mois standardisés).
   // Les pièces peuvent être celles d'un autre mois (prêtées) : le panneau « Plusieurs mois » s'affiche aussi là.
-  const months = coveredMonths(pieces);
   const [batchTick, setBatchTick] = useState(0);
+  // Groupe : les mois à consolider sont ceux que ses dossiers membres ont de lus.
+  const [groupMonths, setGroupMonths] = useState<string[]>([]);
+  useEffect(() => {
+    if (!isGroup || !id) { setGroupMonths([]); return; }
+    let off = false;
+    (async () => {
+      const { data: m } = await supabase.from('clients' as any).select('id').eq('parent_id', id);
+      const ids = ((m as any[]) ?? []).map((x) => x.id as string);
+      if (!ids.length) { if (!off) setGroupMonths([]); return; }
+      const { data: sdm } = await supabase.from('standardized_data' as any).select('period').in('client_id', ids).eq('is_current', true);
+      if (!off) setGroupMonths([...new Set(((sdm as any[]) ?? []).map((x) => String(x.period).slice(0, 10)))].sort());
+    })();
+    return () => { off = true; };
+  }, [isGroup, id, batchTick]);
+  const months = isGroup ? groupMonths : coveredMonths(pieces);
   const standardizeAll = (only?: string[]) => run('standardize', async () => {
     const list = only?.length ? only : months.length ? months : [period];
     const from = stdFilesPeriod();
@@ -874,8 +891,8 @@ export default function AdminClientCockpit() {
     sd: sd ? { created_at: (sd as any).created_at } : null, missingCount: (sd?.missing_items ?? []).length,
     isTemplate, validated: !!editData?.meta?.validated, blocking: (sd?.data?.meta?.validation?.blocking ?? []) as string[],
     gaps: ((sd?.data?.controls ?? []) as { label: string; status: string }[]).filter((c) => c.status === 'ecart').map((c) => c.label),
-    pendingEdits: pendingEdits.length, liveSources: activitySlug ? liveSources : [],
-  }), [activitySlug, pieces, docReqs, sd, isTemplate, editData, pendingEdits, liveSources]);
+    pendingEdits: pendingEdits.length, liveSources: activitySlug ? liveSources : [], group: isGroup,
+  }), [activitySlug, pieces, docReqs, sd, isTemplate, editData, pendingEdits, liveSources, isGroup]);
   // Bouton « à faire maintenant » du guide : lance l'action de l'étape quand elle est évidente, sinon y mène.
   const dataViews = useMemo(() => monthViews(guideSteps), [guideSteps]);
   const nowStep = currentStep(guideSteps);
@@ -1342,7 +1359,11 @@ export default function AdminClientCockpit() {
                 jamais relancée toute seule, l'équipe le voit ici (chantier connecteurs, lot 7). */}
             <SourcesChangedNotice clientId={id!} period={period} refreshKey={sd?.id ?? null} onRead={() => setDataView('read')} />
 
-            {dataView === 'pieces' && (
+            {dataView === 'pieces' && isGroup && (
+              <GroupMembersPanel clientId={id!} currency={client?.currency ?? null} period={period} refreshKey={`${sd?.id ?? ''}-${batchTick}`}
+                onChanged={() => setBatchTick((t) => t + 1)} />
+            )}
+            {dataView === 'pieces' && !isGroup && (
               <>
                 <div className="grid gap-5 items-start xl:grid-cols-[minmax(0,1fr)_320px] 2xl:grid-cols-[minmax(0,1fr)_400px]">
                   <section className={`surface p-5 min-w-0 transition-shadow ${dragging ? 'ring-2 ring-primary/40' : ''}`}
@@ -1480,11 +1501,11 @@ export default function AdminClientCockpit() {
             )}
 
             {dataView === 'read' && (
-              <div className="grid gap-5 items-start xl:grid-cols-[minmax(0,1fr)_420px] 2xl:grid-cols-[minmax(0,1fr)_500px]">
+              <div className={`grid gap-5 items-start ${isGroup ? '' : 'xl:grid-cols-[minmax(0,1fr)_420px] 2xl:grid-cols-[minmax(0,1fr)_500px]'}`}>
                 <section className="surface p-5 min-w-0">
                   <div className="flex items-center gap-2 flex-wrap mb-3">
-                    <h2 className="font-semibold mr-auto">Lecture par l'IA</h2>
-                    {hasKinds && sd && (
+                    <h2 className="font-semibold mr-auto">{isGroup ? 'Consolidation du groupe' : "Lecture par l'IA"}</h2>
+                    {hasKinds && sd && !isGroup && (
                       <Button size="sm" variant="ghost" onClick={() => standardize(true)} disabled={!!busy}
                         title="Un fichier déjà lu n'est pas relu : la même pièce donne toujours les mêmes chiffres. Ce bouton force une nouvelle lecture de tous les fichiers.">
                         Relire tous les fichiers
@@ -1492,10 +1513,11 @@ export default function AdminClientCockpit() {
                     )}
                     <Button size="sm" variant={sd ? 'outline' : 'default'} onClick={() => standardize()} disabled={!!busy || !canRead}
                       title={lentFrom ? `Lecture de ${periodLabel(period)} depuis les pièces déposées sur ${periodLabel(lentFrom)}` : undefined}>
-                      {busy === 'standardize' ? <><Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />Lecture…</> : <><Wand2 className="w-3.5 h-3.5 mr-1.5" />{sd ? 'Relancer la lecture' : 'Lancer la lecture'}</>}
+                      {busy === 'standardize' ? <><Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />{isGroup ? 'Consolidation…' : 'Lecture…'}</>
+                        : <><Wand2 className="w-3.5 h-3.5 mr-1.5" />{isGroup ? (sd ? 'Relancer la consolidation' : 'Consolider le mois') : sd ? 'Relancer la lecture' : 'Lancer la lecture'}</>}
                     </Button>
                   </div>
-                  <MonthsBatchPanel clientId={id!} months={months} current={period} origin={stdFilesPeriod()} busy={!!busy} canRead={canRead}
+                  <MonthsBatchPanel clientId={id!} months={months} current={period} origin={stdFilesPeriod()} busy={!!busy} canRead={canRead} group={isGroup}
                     refreshKey={`${sd?.id ?? ''}-${batchTick}`} onReadAll={(only) => standardizeAll(only)} onOpen={setPeriod} onChanged={loadStandardized} />
                   {carryNotice}
                   {(busy === 'standardize' || stdProgress) && (
@@ -1508,17 +1530,24 @@ export default function AdminClientCockpit() {
                       )}
                     </div>
                   )}
-                  {!sd && busy !== 'standardize' && (
+                  {isGroup && (
+                    <p className="text-sm text-muted-foreground mb-4">
+                      Le mois du groupe est la somme de ses dossiers, convertis en {client?.currency ?? 'devise à choisir'} au cours du mois : aucune pièce n'est lue ici.
+                      Une correction se fait dans le dossier concerné, puis tu relances la consolidation. Les ventes d'un dossier à un autre ne sont pas retirées.
+                      {sd && <> <button type="button" className="underline text-primary" onClick={() => setDataView('review')}>Vérifier les chiffres du groupe</button></>}
+                    </p>
+                  )}
+                  {!isGroup && !sd && busy !== 'standardize' && (
                     <p className="text-sm text-muted-foreground mb-4">{canRead
                       ? `${pieces.length ? 'Les pièces sont là' : `Sources connectées (${liveSources.join(', ')})`} : lance la lecture. Les questions de l'IA (pièces manquantes, soldes, contreparties à qualifier) s'afficheront ici.`
                       : !activitySlug ? 'Choisis d\'abord le type d\'activité du dossier : sans lui, la lecture ne se lance pas.'
                       : 'Dépose d\'abord les pièces du mois, puis lance la lecture.'}</p>
                   )}
-                  {sd && missing.length === 0 && (
+                  {sd && !isGroup && missing.length === 0 && (
                     <p className="text-sm text-[hsl(var(--good))] flex items-center gap-1.5 mb-4"><CheckCircle2 className="w-4 h-4" />Lecture faite, aucune question en attente.
                       <button type="button" className="ml-1 underline" onClick={() => setDataView('review')}>Vérifier les chiffres</button></p>
                   )}
-                  {sd && (
+                  {sd && !isGroup && (
                     <StructuredAnswers
                       key={`${period}-${(sd as any)?.id ?? ''}`}
                       period={period}
@@ -1531,17 +1560,17 @@ export default function AdminClientCockpit() {
                       onSave={saveStructured}
                     />
                   )}
-                  <MissingItemsTable
+                  {!isGroup && <MissingItemsTable
                     items={missing}
                     busy={busy === 'answer-missing'}
                     onSubmit={(qa) => run('answer-missing', async () => {
                       const msg = 'Réponses aux pièces manquantes :\n' + qa.map((x) => `- ${x.question}\n  → ${x.answer}`).join('\n');
                       return applyAnswer(msg);
                     })}
-                  />
-                  <CounterpartiesPanel context={(currentContext as any)?.data} busy={busy === 'counterparties'} onApply={applyCpOps} />
+                  />}
+                  {!isGroup && <CounterpartiesPanel context={(currentContext as any)?.data} busy={busy === 'counterparties'} onApply={applyCpOps} />}
                 </section>
-                <aside className="surface p-5 min-w-0 xl:sticky xl:top-20">
+                {!isGroup && <aside className="surface p-5 min-w-0 xl:sticky xl:top-20">
                   <h2 className="font-semibold">Préciser ou corriger en langage naturel</h2>
                   <p className="text-xs text-muted-foreground mb-3">Pour ce que les questions ne couvrent pas. L'IA te propose les modifications ; rien n'est enregistré avant que tu confirmes.</p>
                   <AssistantChat
@@ -1552,10 +1581,16 @@ export default function AdminClientCockpit() {
                     <ChatProposalPanel key={chatProposal.signature ?? 'p'} proposal={chatProposal} busy={busy === 'chat-apply'}
                       onApply={applyChatProposal} onDismiss={() => setChatProposal(null)} />
                   )}
-                </aside>
+                </aside>}
               </div>
             )}
 
+            {dataView === 'review' && isGroup && sd && (
+              <p className="text-sm rounded-md border bg-card px-4 py-2.5">
+                Chiffres du groupe : somme de ses dossiers, convertis en {client?.currency ?? 'devise à choisir'}. Le détail par dossier est sous chaque chiffre (« d'où vient ce chiffre »).
+                Une correction faite ici serait effacée à la prochaine consolidation : corrige dans le dossier concerné, puis relance.
+              </p>
+            )}
             {dataView === 'review' && (
               !sd ? (
                 <div className="surface p-8 text-center text-sm text-muted-foreground">

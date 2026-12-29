@@ -73,6 +73,8 @@ export interface GuideInput {
   isTemplate: boolean; validated: boolean; blocking: string[]; gaps: string[]; pendingEdits: number;
   /** Sources connectées actives (banque en direct, logiciel comptable…) : lues sans pièce déposée. */
   liveSources?: string[];
+  /** Dossier « groupe » : aucune pièce à lui, son mois est la somme de ses dossiers membres (consolidation). */
+  group?: boolean;
 }
 
 /** Les 4 étapes du mois et leur état. La première étape non faite est « à faire maintenant ». */
@@ -92,8 +94,12 @@ export function monthGuide(i: GuideInput): GuideStep[] {
   else gather = { key: "gather", title: "Rassembler les pièces", state: "done",
     detail: `${plural(i.files.length, "pièce")}${partial.length ? ` · à défaut de mieux pour : ${partial.map((c) => c.label.toLowerCase()).join(", ")}` : cov ? " · tout ce que le secteur attend est là" : ""}.`, cta: "Voir les pièces" };
 
+  if (i.group) gather = { key: "gather", title: "Dossiers du groupe", state: "done", detail: "Un groupe n'a pas de pièces à lui : ses chiffres viennent de ses dossiers.", cta: "Voir les dossiers du groupe" };
+
   const unc = unclassified(i.files, i.hasKinds);
-  const classify: GuideStep = !i.files.length
+  const classify: GuideStep = i.group
+    ? { key: "classify", title: "Classer les pièces", state: "done", detail: "Rien à classer : les pièces sont dans chaque dossier du groupe.", cta: "Voir les dossiers du groupe" }
+    : !i.files.length
     ? live.length
       ? { key: "classify", title: "Classer les pièces", state: "done", detail: "Rien à classer : les sources connectées sont lues directement.", cta: "Classer" }
       : { key: "classify", title: "Classer les pièces", state: "todo", detail: "Après le dépôt.", cta: "Classer" }
@@ -102,7 +108,11 @@ export function monthGuide(i: GuideInput): GuideStep[] {
       : { key: "classify", title: "Classer les pièces", state: "done", detail: "Chaque pièce a sa nature : on sait ce qu'elle renseigne.", cta: "Voir le classement" };
 
   const fresh = filesSinceRead(i.files, i.sd?.created_at);
-  const read: GuideStep = !i.sd
+  const read: GuideStep = i.group
+    ? !i.sd
+      ? { key: "read", title: "Consolidation", state: "todo", detail: "Additionne les dossiers du groupe pour ce mois.", cta: "Consolider le mois" }
+      : { key: "read", title: "Consolidation", state: "done", detail: "Mois consolidé : somme des dossiers du groupe.", cta: "Voir la consolidation" }
+    : !i.sd
     ? { key: "read", title: "Lecture par l'IA", state: "todo", detail: i.files.length ? "Les pièces sont là : lance la lecture." : live.length ? `Sources connectées (${live.join(", ")}) : lance la lecture.` : "Après le dépôt et le classement.", cta: "Lancer la lecture" }
     : fresh.length
       ? { key: "read", title: "Lecture par l'IA", state: "warn", detail: `${plural(fresh.length, "pièce")} ${fresh.length > 1 ? "arrivées" : "arrivée"} depuis la lecture : relance-la.`, cta: "Relancer la lecture", hold: true }

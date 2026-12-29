@@ -17,7 +17,7 @@ const STATE: Record<MonthLine['state'], { label: string; cls: string }> = {
   valide: { label: 'Validé', cls: 'bg-good/15 text-good' },
 };
 
-export function MonthsBatchPanel({ clientId, months, current, origin, busy, canRead, refreshKey, onReadAll, onOpen, onChanged }: {
+export function MonthsBatchPanel({ clientId, months, current, origin, busy, canRead, refreshKey, group = false, onReadAll, onOpen, onChanged }: {
   clientId: string;
   months: string[];           // mois couverts par les pièces, du plus ancien au plus récent
   current: string;            // mois ouvert dans le cockpit
@@ -25,6 +25,7 @@ export function MonthsBatchPanel({ clientId, months, current, origin, busy, canR
   busy: boolean;              // une autre action du cockpit tourne
   canRead: boolean;
   refreshKey?: string | null; // change quand le mois ouvert est relu ou validé
+  group?: boolean;            // dossier « groupe » : les mois viennent de ses dossiers membres, on consolide au lieu de lire
   onReadAll: (only: string[]) => Promise<void> | void;
   onOpen: (period: string) => void;
   onChanged: () => Promise<void> | void;   // le mois ouvert a pu changer (validation groupée)
@@ -46,7 +47,8 @@ export function MonthsBatchPanel({ clientId, months, current, origin, busy, canR
 
   const lines = monthLines(months, versions);
   const n = batchCount(lines);
-  const unread = lines.filter((l) => l.state === 'non_lu').map((l) => l.period);
+  // Groupe : un mois bloqué (dossier membre pas encore lu) se reconsolide aussi, une fois le dossier complété.
+  const unread = lines.filter((l) => l.state === 'non_lu' || (group && l.state === 'bloque')).map((l) => l.period);
   const ready = readyToValidate(lines);
 
   const validateAll = async () => {
@@ -82,14 +84,14 @@ export function MonthsBatchPanel({ clientId, months, current, origin, busy, canR
         <div className="mr-auto min-w-0">
           <p className="font-medium text-sm">Plusieurs mois d'un coup : {periodLabel(months[0])} → {periodLabel(months[months.length - 1])}</p>
           <p className="text-xs text-muted-foreground">
-            Tes pièces{origin.slice(0, 7) !== current.slice(0, 7) ? ` (déposées sur ${periodLabel(origin)})` : ''} couvrent {n.total} mois.
+            {group ? <>Les dossiers du groupe ont {n.total} mois de lus.</> : <>Tes pièces{origin.slice(0, 7) !== current.slice(0, 7) ? ` (déposées sur ${periodLabel(origin)})` : ''} couvrent {n.total} mois.</>}
             {loaded && <> {n.read} lu{n.read > 1 ? 's' : ''}, {n.validated} validé{n.validated > 1 ? 's' : ''}{n.blocked ? `, ${n.blocked} bloqué${n.blocked > 1 ? 's' : ''}` : ''}.</>}
           </p>
         </div>
         {unread.length > 0 && (
           <Button size="sm" variant={n.read ? 'outline' : 'default'} disabled={off || !canRead} onClick={() => onReadAll(unread)}
-            title="Lit seulement les mois pas encore lus. Un mois déjà lu se relit en l'ouvrant.">
-            <Wand2 className="w-3.5 h-3.5 mr-1.5" />Lire les {unread.length} mois non lus
+            title={group ? "Consolide les mois pas encore consolidés ou bloqués. Un mois déjà consolidé se relance en l'ouvrant." : "Lit seulement les mois pas encore lus. Un mois déjà lu se relit en l'ouvrant."}>
+            <Wand2 className="w-3.5 h-3.5 mr-1.5" />{group ? `Consolider ${unread.length} mois` : `Lire les ${unread.length} mois non lus`}
           </Button>
         )}
         {ready.length > 0 && (
