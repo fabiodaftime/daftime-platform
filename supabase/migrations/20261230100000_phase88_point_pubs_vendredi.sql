@@ -1,4 +1,4 @@
--- Phase 87 — Le point pubs du vendredi (demande de Fabio, 30 déc. 2026).
+-- Phase 88 — Le point pubs du vendredi (demande de Fabio, 30 déc. 2026).
 --
 -- Chaque vendredi à 8 h à Dubaï, l'edge function ads-weekly-report relève Meta puis envoie à Fabio les chiffres des
 -- 7 derniers jours complets (contenu : supabase/functions/_shared/adsReport.ts). Un seul mail par vendredi ; les
