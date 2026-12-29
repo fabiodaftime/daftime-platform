@@ -165,15 +165,22 @@ export async function runStandardize(
   throw new Error('Standardisation interrompue : trop de passages (réessaie, le travail déjà fait est conservé).');
 }
 
-// Mois couverts par les exports déposés (plages « AAAA-MM-JJ - AAAA-MM-JJ » ou « AAAAMMJJ-AAAAMMJJ » du nom).
-export function coveredMonths(names: (string | null | undefined)[]): string[] {
+// Mois couverts par les pièces déposées. Deux façons de le savoir :
+//  - la plage « AAAA-MM-JJ - AAAA-MM-JJ » ou « AAAAMMJJ-AAAAMMJJ » du nom (exports Shopify, Bigblue) ;
+//  - le contenu, pour une pièce ventilée mois par mois (compte de résultat annuel à un mois par colonne, export à
+//    colonne « Mois ») : plage relevée au dépôt dans `detected` (by_month). Un relevé ou une liste datée n'ouvre pas
+//    la lecture multi-mois : seule une pièce ventilée par mois se lit pour chacun de ses mois.
+// Résultat : tous les mois du plus ancien au plus récent (36 au plus).
+export type CoveringFile = string | null | undefined | { original_name?: string | null; detected?: { from?: string; to?: string; by_month?: boolean } | null };
+export function coveredMonths(files: CoveringFile[]): string[] {
   let from = '', to = '';
-  for (const n of names) {
-    const s = String(n ?? '');
+  const widen = (a: string, b: string) => { if (!from || a < from) from = a; if (!to || b > to) to = b; };
+  for (const f of files) {
+    const s = String((f && typeof f === 'object' ? f.original_name : f) ?? '');
     const m = s.match(/(\d{4}-\d{2}-\d{2})\s*-\s*(\d{4}-\d{2}-\d{2})/) ?? s.match(/(\d{4})(\d{2})(\d{2})\s*-\s*(\d{4})(\d{2})(\d{2})/);
-    if (!m) continue;
-    const a = m.length > 3 ? `${m[1]}-${m[2]}` : m[1].slice(0, 7), b = m.length > 3 ? `${m[4]}-${m[5]}` : m[2].slice(0, 7);
-    if (!from || a < from) from = a; if (!to || b > to) to = b;
+    if (m) widen(m.length > 3 ? `${m[1]}-${m[2]}` : m[1].slice(0, 7), m.length > 3 ? `${m[4]}-${m[5]}` : m[2].slice(0, 7));
+    const d = f && typeof f === 'object' ? f.detected : null;
+    if (d?.by_month && d.from && d.to) widen(d.from.slice(0, 7), d.to.slice(0, 7));
   }
   if (!from || !to || from === to) return from ? [`${from}-01`] : [];
   const out: string[] = []; let [y, mo] = from.split('-').map(Number);
@@ -184,9 +191,9 @@ export function coveredMonths(names: (string | null | undefined)[]): string[] {
 
 // Mois d'origine des pièces d'un mois qui n'en a aucune à lui (export multi-mois déposé une seule fois, sur un autre mois) :
 // celui de la dernière lecture ; pour un mois jamais lu, le mois le plus récent dont un export couvre ce mois. null si aucun.
-export function lendingPeriod(period: string, others: { period?: string | null; original_name?: string | null }[], lastOrigin?: string | null): string | null {
+export function lendingPeriod(period: string, others: { period?: string | null; original_name?: string | null; detected?: { from?: string; to?: string; by_month?: boolean } | null }[], lastOrigin?: string | null): string | null {
   const same = (a: string, b: string) => a.slice(0, 7) === b.slice(0, 7);
   if (lastOrigin && !same(lastOrigin, period)) return lastOrigin;
-  return others.filter((f) => f.period && !same(f.period, period) && coveredMonths([f.original_name]).some((m) => same(m, period)))
+  return others.filter((f) => f.period && !same(f.period, period) && coveredMonths([f]).some((m) => same(m, period)))
     .map((f) => f.period as string).sort().pop() ?? null;
 }

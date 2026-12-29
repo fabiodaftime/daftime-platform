@@ -32,6 +32,7 @@ import { flatValues } from "../_shared/marginBridge.ts";
 import { DOC_KINDS, KIND_LABELS, KIND_READING_HINT, feedsOf, isDocKind, type DocKind } from "../_shared/docKinds.ts";
 import { carriesItemCosts, materialAuxLines } from "../_shared/materialsCross.ts";
 import { PERFILE_SYSTEM, contextText, readingKeyText, readingParams } from "../_shared/pieceReading.ts";
+import { sliceForMonth } from "../_shared/monthColumns.ts";
 import { itemCostsFromTable } from "../_shared/itemCosts.ts";
 import { FACTS_VERSION, pieceFacts } from "../_shared/pieceFacts.ts";
 import { salesAuxLines, type PosTicketCheck } from "../_shared/salesAudit.ts";
@@ -346,6 +347,7 @@ export async function readMonth(r: StdRequest, d: Dossier, m: MonthFiles & { tpl
   });
   type ToolOut = { source_type?: string; doc_kind?: string; currency?: string; period_covered?: string; fields?: { id: string; value: number | null; provenance: string }[] };
   const deferred: string[] = [];                          // reprises au passage suivant (temps du passage écoulé)
+  const notCovering: string[] = [];                       // tableaux à colonnes mensuelles qui ne portent pas le mois lu
   const aiFailed: { name: string; reason: string }[] = []; // lecture impossible : signalées comme fichiers non lus
   const llmExtracts: FileExtract[] = (readable.length && (sectorTable || missingIds.length))
     ? (await mapLimit(readable, 3, async (f) => {
@@ -376,7 +378,13 @@ export async function readMonth(r: StdRequest, d: Dossier, m: MonthFiles & { tpl
         // Pièce introuvable ou illisible au moment de la lecture : dite, jamais tue.
         if ("kind" in r) { aiFailed.push({ name, reason: r.reason }); return null; }
         if (r.item.kind === "skipped") { aiFailed.push({ name, reason: r.item.reason }); return null; }
+        // Tableau à colonnes mensuelles (compte de résultat annuel) : l'IA ne reçoit que la colonne du mois lu. S'il ne
+        // porte pas ce mois, il n'est pas lu du tout pour lui (dit dans les alertes, sans appel à l'IA).
+        const slice = r.item.kind === "text" ? sliceForMonth(name, r.item.content, period) : null;
+        if (slice && !slice.covered) { notCovering.push(name); return null; }
         const doc: FileItem = r.item;
+        // Les faits lus sans IA (lignes de vente, coûts des articles) restent pris sur la pièce entière.
+        const forAi: FileItem = slice && doc.kind === "text" ? { ...doc, content: slice.text } : doc;
         // Pièce en tableau : ses lignes (jours de vente, terminal, plateformes) sont lues ici, sans IA, et gardées
         // pour le programme d'audit. Si l'IA ne répond pas, la pièce reste lue pour l'audit mais rejoint les fichiers
         // non lus (rien n'est alors mis en cache : la lecture par l'IA sera retentée la fois suivante).
@@ -384,7 +392,7 @@ export async function readMonth(r: StdRequest, d: Dossier, m: MonthFiles & { tpl
         const factsOnly = (): FileExtract | null => { const facts = factsOf(known);
           return facts ? { file: doc.name, type: "other", values: {}, sources: {}, ...(known ? { kind: known } : {}), facts } : null; };
         const failed = (reason: string) => { aiFailed.push({ name, reason: `lecture par l'IA impossible (${reason})` }); return factsOnly(); };
-        const content: unknown[] = [...filesToContentBlocks([doc]), { type: "text", text: `Classe ce fichier et renseigne UNIQUEMENT les postes présents pour ${period.slice(0, 7)}, via l'outil.` }];
+        const content: unknown[] = [...filesToContentBlocks([forAi]), { type: "text", text: `Classe ce fichier et renseigne UNIQUEMENT les postes présents pour ${period.slice(0, 7)}, via l'outil.` }];
         try {
           const askKind = !!sectorTable && (!known || known === "other");
           const { input } = await callAnthropicTool<ToolOut>({ model: MODELS.fast, system: PERFILE_SYSTEM(activity, want, ctxText, period, natureFor(f)),
@@ -425,6 +433,8 @@ export async function readMonth(r: StdRequest, d: Dossier, m: MonthFiles & { tpl
       step: `Lecture par l'IA : ${deferred.length} pièce${deferred.length > 1 ? "s" : ""} restante${deferred.length > 1 ? "s" : ""}` });
   }
   skipped.push(...aiFailed);
+  if (notCovering.length) merged.flags.push({ id: "_not_covering", severity: "info",
+    label: `Tableau${notCovering.length > 1 ? "x" : ""} à colonnes mensuelles sans colonne pour ${period.slice(0, 7)}, non lu${notCovering.length > 1 ? "s" : ""} pour ce mois : ${notCovering.join(", ")}.` });
 
   // 5) FINALISATION (calcul, contrôles, tri des absences) et 6) CONTRÔLES CROISÉS : _shared/monthCore.ts, sans IA ni base,
   // rejoué tel quel par les cas de test restauration. Comparés au mois précédent standardisé.
