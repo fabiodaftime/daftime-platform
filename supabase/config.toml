@@ -121,6 +121,9 @@ verify_jwt = true
 [functions.lead-morning-digest]
 verify_jwt = true
 
+[functions.ads-weekly-report]
+verify_jwt = true
+
 [functions.accounting-bank-sync]
 verify_jwt = true
 
