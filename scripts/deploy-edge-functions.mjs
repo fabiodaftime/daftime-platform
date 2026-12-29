@@ -46,7 +46,7 @@ const PLATFORM = {
   "ebook-sheet-sync": true, // synchro du Google Sheet des leads e-books avec le suivi commercial : équipe connectée, ou tâche pg_cron (clé publique + jeton x-sync-token vérifié dans le code) : phase 76
   "lead-calendar-sync": true, // rendez-vous de nos leads d'après l'agenda de Clément : équipe connectée, ou tâche pg_cron (clé publique + jeton x-sync-token vérifié dans le code) : phase 84
   "lead-morning-digest": true, // mail du matin à la personne qui suit les leads : tâche pg_cron seulement (clé publique + jeton x-digest-token vérifié dans le code) : phase 85
-  "ads-weekly-report": true, // point pubs du vendredi : tâche pg_cron seulement (clé publique + jeton x-report-token vérifié dans le code) : phase 88
+  "ads-weekly-report": true, // point pubs du samedi : tâche pg_cron seulement (clé publique + jeton x-report-token vérifié dans le code) : phase 88
   "prospect-trial": true, // « Préparer le dashboard test » depuis la fiche d'un prospect (équipe connectée) : phase 58
   "client-upload": false, // page publique /depot/<jeton> : dépôt de documents sans compte, jeton du lien vérifié dans le code (phase 59)
   "doc-reminders": false, // relances des documents manquants et e-mails de bienvenue, appelée par Make : jeton d'intégration vérifié dans le code (phases 59-60)

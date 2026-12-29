@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { buildAdsReport, renderAdsReport, reportRanges, TIRED, type ReportLead, type ReportReach } from '../adsReport.ts';
 import type { InsightRow } from '../metaAds.ts';
 
-const TODAY = '2027-01-08';   // un vendredi : semaine du 1er au 7 janvier
+const TODAY = '2027-01-08';   // semaine du 1er au 7 janvier
 const row = (o: Partial<InsightRow> = {}): InsightRow => ({
   day: '2027-01-05', campaign_id: 'c1', campaign_name: 'Dashboard', adset_id: 'pt', adset_name: 'Testing 7.3.3 Ebook PT', ad_id: 'menu', ad_name: 'Pub 01 - Le menu', objective: null,
   spend: 50, impressions: 1000, clicks: 30, link_clicks: 20, actions: { landing_page_view: 15 }, currency: 'AED', ...o,

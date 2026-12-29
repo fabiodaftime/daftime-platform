@@ -1,4 +1,4 @@
-// Point pubs du vendredi (demande de Fabio, 30 déc. 2026) : ce que les publicités ont coûté et rapporté sur les 7
+// Point pubs du samedi matin (demande de Fabio, 30 déc. 2026) : ce que les publicités ont coûté et rapporté sur les 7
 // derniers jours complets, comparé aux 7 jours d'avant et aux 30 derniers jours.
 //
 // Pur TypeScript (ni Deno ni navigateur) : utilisé par l'edge function ads-weekly-report, testé par vitest.
