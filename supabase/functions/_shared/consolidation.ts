@@ -129,11 +129,10 @@ export function consolidate(cat: Catalog, currency: string, period: string, grou
       { key: "ebitda", label: "Après charges fixes", unit: "CUR", align: "right" },
     ] as BreakdownColumn[]).filter((c) => c.key === "share" ? flat.ca > 0 : included.some((s) => s.figures[c.key] != null));
     const line = (label: string, f: Record<string, number>, ca: number | undefined) => {
+      // Tous les chiffres clés sont gardés, affichés ou non : la vue d'année les additionne par dossier (yearView.ts).
       const values: Record<string, number> = {};
-      for (const c of cols) {
-        if (c.key === "share") { if (ca != null && flat.ca > 0) values.share = round2((ca / flat.ca) * 100); }
-        else if (f[c.key] != null) values[c.key] = f[c.key];
-      }
+      for (const k of [...MEMBER_AMOUNTS, ...MEMBER_RATIOS]) if (typeof f[k] === "number") values[k] = f[k];
+      if (ca != null && flat.ca > 0 && cols.some((c) => c.key === "share")) values.share = round2((ca / flat.ca) * 100);
       return { label, value: f.ca ?? 0, values };
     };
     if (cols.length >= 2) breakdowns.by_entity = {
