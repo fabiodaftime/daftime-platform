@@ -82,6 +82,8 @@ export function GroupMembersPanel({ clientId, currency, period, refreshKey, onCh
 }) {
   const [members, setMembers] = useState<ClientRow[]>([]);
   const [months, setMonths] = useState<Record<string, MonthState>>({});
+  // Version du mois de chaque dossier au moment de la dernière consolidation (null : mois du groupe pas encore consolidé).
+  const [consolidated, setConsolidated] = useState<Record<string, number | null> | null>(null);
   const [candidates, setCandidates] = useState<ClientRow[]>([]);
   const [pick, setPick] = useState('');
   const [busy, setBusy] = useState(false);
@@ -94,9 +96,14 @@ export function GroupMembersPanel({ clientId, currency, period, refreshKey, onCh
     const list = ((m ?? []) as unknown) as ClientRow[];
     setMembers(list);
     setCandidates(((c ?? []) as unknown) as ClientRow[]);
-    if (!list.length) { setMonths({}); return; }
-    const { data: sd } = await supabase.from('standardized_data' as never).select('client_id, version, validated:data->meta->validated, sections:data->sections')
-      .in('client_id', list.map((x) => x.id)).eq('period', period).eq('is_current', true);
+    if (!list.length) { setMonths({}); setConsolidated(null); return; }
+    const [{ data: sd }, { data: own }] = await Promise.all([
+      supabase.from('standardized_data' as never).select('client_id, version, validated:data->meta->validated, sections:data->sections')
+        .in('client_id', list.map((x) => x.id)).eq('period', period).eq('is_current', true),
+      supabase.from('standardized_data' as never).select('members:data->meta->consolidation->members').eq('client_id', clientId).eq('period', period).eq('is_current', true).maybeSingle(),
+    ]);
+    const prev = ((own as unknown) as { members?: { client_id: string; version: number | null }[] | null } | null)?.members;
+    setConsolidated(Array.isArray(prev) ? Object.fromEntries(prev.map((x) => [x.client_id, x.version])) : null);
     const out: Record<string, MonthState> = {};
     for (const r of ((sd ?? []) as unknown) as { client_id: string; version: number; validated: unknown; sections: { rows?: { id?: string; value?: unknown }[] }[] | null }[]) {
       const ca = (r.sections ?? []).flatMap((s) => s.rows ?? []).find((x) => x.id === 'ca')?.value;
@@ -122,6 +129,9 @@ export function GroupMembersPanel({ clientId, currency, period, refreshKey, onCh
   };
 
   const unread = members.filter((m) => !months[m.id]).length, notValidated = members.filter((m) => months[m.id] && !months[m.id].validated).length;
+  // Dossier relu, ajouté ou lu depuis la dernière consolidation : le mois du groupe ne le reflète plus.
+  const changed = (m: ClientRow) => !!consolidated && !!months[m.id] && consolidated[m.id] !== months[m.id].version;
+  const stale = members.filter(changed);
   return (
     <section className="surface p-5 min-w-0">
       <div className="flex items-center gap-2 flex-wrap mb-1">
@@ -137,13 +147,18 @@ export function GroupMembersPanel({ clientId, currency, period, refreshKey, onCh
         Un groupe n'a pas de pièces à lui. Chaque dossier ci-dessous garde ses pièces, sa lecture et sa validation ; le mois du groupe est leur somme, convertie en {currency ?? 'devise à choisir'} au cours du mois.
         {members.length > 0 && <> Pour {periodLabel(period)} : {unread ? `${unread} dossier${unread > 1 ? 's' : ''} sans mois lu` : 'tous les dossiers sont lus'}{notValidated ? `, ${notValidated} à valider` : ''}.</>}
       </p>
+      {stale.length > 0 && (
+        <p className="text-sm text-warn rounded-md border border-warn/30 bg-warn/[0.06] px-3 py-2 mb-3">
+          {stale.map((m) => m.name).join(', ')} : le mois a changé depuis la dernière consolidation. Relance-la (Données › Lecture) pour que le groupe reprenne ces chiffres.
+        </p>
+      )}
       {!members.length ? (
         <p className="text-sm rounded-md bg-muted/50 px-3 py-2.5">Aucun dossier rattaché. Crée un dossier par shop ou par établissement (menu Clients › Nouveau client), lis leurs mois, puis rattache-les ici.</p>
       ) : (
         <div className="border rounded-lg overflow-hidden">
           <table className="w-full text-sm">
             <thead className="bg-muted/40 text-xs text-muted-foreground">
-              <tr><th className="text-left font-medium px-3 py-1.5">Dossier</th><th className="text-left font-medium px-2 py-1.5 w-20">Devise</th><th className="text-left font-medium px-2 py-1.5 w-40">{periodLabel(period)}</th><th className="text-right font-medium px-2 py-1.5 w-40">CA net du mois</th><th className="w-40" /></tr>
+              <tr><th className="text-left font-medium px-3 py-1.5">Dossier</th><th className="text-left font-medium px-2 py-1.5 w-20">Devise</th><th className="text-left font-medium px-2 py-1.5 w-56">{periodLabel(period)}</th><th className="text-right font-medium px-2 py-1.5 w-40">CA net du mois</th><th className="w-40" /></tr>
             </thead>
             <tbody>
               {members.map((m) => {
@@ -152,7 +167,7 @@ export function GroupMembersPanel({ clientId, currency, period, refreshKey, onCh
                   <tr key={m.id} className="border-t">
                     <td className="px-3 py-1.5 font-medium">{m.name}</td>
                     <td className="px-2 py-1.5 text-muted-foreground">{m.currency ?? <span className="text-destructive">à choisir</span>}</td>
-                    <td className="px-2 py-1.5"><span className={`text-xs px-2 py-0.5 rounded-full whitespace-nowrap ${!s ? 'bg-destructive/10 text-destructive' : s.validated ? 'bg-good/15 text-good' : 'bg-warn/15 text-warn'}`}>{!s ? 'Mois non lu' : s.validated ? 'Validé' : 'Lu, à valider'}</span></td>
+                    <td className="px-2 py-1.5"><span className={`text-xs px-2 py-0.5 rounded-full whitespace-nowrap ${!s ? 'bg-destructive/10 text-destructive' : s.validated ? 'bg-good/15 text-good' : 'bg-warn/15 text-warn'}`}>{!s ? 'Mois non lu' : s.validated ? 'Validé' : 'Lu, à valider'}</span>{changed(m) && <span className="ml-1.5 text-xs text-warn whitespace-nowrap">modifié depuis</span>}</td>
                     <td className="px-2 py-1.5 text-right tabular-nums">{s?.ca != null && m.currency ? money(s.ca, m.currency) : ''}</td>
                     <td className="px-2 py-1.5 text-right whitespace-nowrap">
                       <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" asChild><Link to={`/admin/clients/${m.id}?tab=data`}>Ouvrir</Link></Button>
