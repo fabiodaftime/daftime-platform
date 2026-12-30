@@ -8,6 +8,9 @@
 // Le jeton n'est jamais affiché. Rien n'est écrit (essai à blanc, audit C22) : ni version, ni faits du mois, ni registre
 // bancaire, ni cache des lectures, ni fiche de contexte, et aucun appel IA. Une pièce pas encore lue par le moteur
 // n'est pas relue : elle est listée sous « pas encore lue » (lancer d'abord une vraie lecture du mois).
+// Si des pièces sont « pas encore lues », le rejeu ne prouve rien : les lectures gardées sont périmées (leur empreinte
+// dépend de la version du moteur et des taux de change du mois). Les chiffres « disparus » viennent alors des pièces
+// non relues, pas du moteur. Vu le 30 déc. 2026 : il a fallu une vraie lecture des deux mois, puis leur validation.
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -44,6 +47,7 @@ for (const c of picked) {
   }
   const d = out.compare;
   console.log(`${d.identical ? "✓" : "✗"} ${c.label} (v${c.version}, moteur ${d.engine_ref ?? "?"} → ${d.engine_now}) : ${d.summary}`);
+  if (out.dry_run_not_read?.length) console.log(`    NON CONCLUANT : ${out.dry_run_not_read.length} pièce(s) pas encore lue(s), les écarts ci-dessous ne disent rien du moteur. Lance une vraie lecture du mois.`);
   for (const x of out.dry_run_not_read ?? []) console.log(`    pas encore lue  ${x.name}`);
   if (out.dry_run_unqualified_debits) console.log(`    débits non qualifiés (pas d'IA dans un essai) : ${out.dry_run_unqualified_debits}`);
   if (c.ignore?.length) console.log(`    écart connu, non comparé : ${c.ignore.join(", ")}${c.ignore_reason ? ` (${c.ignore_reason})` : ""}`);
