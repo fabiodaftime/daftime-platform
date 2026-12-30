@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildBase, dcfValue, rangePosition, valuate, valuationSummary, type MonthValues, type ValuationInputs } from "../valuation.ts";
+import { buildBase, dcfValue, rangePosition, valuate, valuationScenarios, valuationSummary, weightLabel, type MonthValues, type ValuationInputs } from "../valuation.ts";
 import { BENCHMARKS, benchFor, type Bench, type SectorBench } from "../valuationBenchmarks.ts";
 
 const B = (low: number, mid: number, high: number): Bench => ({ low, mid, high, scope: "périmètre de test", source: "Source de test", url: "https://exemple.test", date: "2026" });
@@ -251,5 +251,45 @@ describe("repères publiés", () => {
     expect(m.sources.map((s) => s.source.split(",")[0])).toEqual(["Quiet Light", "FE International", "Ecomswap"]);
     expect(m.enterprise.low / (12 * 12000)).toBeGreaterThanOrEqual(1.8);
     expect(m.enterprise.high / (12 * 12000)).toBeLessThanOrEqual(3.2);
+  });
+});
+
+describe("ce qui ferait bouger la valeur", () => {
+  const args = (inputs: ValuationInputs = {}) => ({ activity: "ecommerce", location: "france", currency: "EUR", months: months(12, 10000, 1500), asOf: p(11), inputs, bench: BENCH });
+  it("un point de marge en plus : le même calcul, avec 1 % du chiffre d'affaires de résultat en plus", () => {
+    const a = args({ balance: { financial_debt: 0 } }), v = valuate(a)!;
+    const s = valuationScenarios(a, v).find((x) => x.id === "marge")!;
+    expect(s.detail).toMatch(/^1\s200\sEUR de résultat en plus sur 12 mois/);
+    expect(s.equity.mid).toBeGreaterThan(v.equity!.mid);
+    // Le même résultat qu'un retraitement de 1 200 saisi à la main.
+    const hand = valuate({ ...a, inputs: { ...a.inputs, adjustments: [{ label: "x", amount: 1200 }] } })!;
+    expect(s.equity.mid).toBeCloseTo(hand.equity!.mid, 6);
+  });
+  it("sur moins de 12 mois, le gain est compté sur 12 mois, pas ramené une seconde fois", () => {
+    const a = { ...args(), months: months(6, 10000, 1500), asOf: p(5) }, v = valuate(a)!;
+    const s = valuationScenarios(a, v).find((x) => x.id === "marge")!;
+    expect(v.base.revenue).toBe(120000);
+    const hand = valuate({ ...a, inputs: { adjustments: [{ label: "x", amount: 600 }] } })!; // 600 sur 6 mois = 1 200 sur 12
+    expect(s.equity.mid).toBeCloseTo(hand.equity!.mid, 6);
+  });
+  it("au milieu de la fourchette : seulement quand le multiple retenu en est éloigné", () => {
+    const far = args({ multiples: { resultat: 3 } }), vFar = valuate(far)!;
+    const s = valuationScenarios(far, vFar).find((x) => x.id === "milieu")!;
+    expect(s.detail).toBe("multiple du résultat de 4,00x au lieu de 3,00x");
+    expect(s.equity.mid).toBeGreaterThan(vFar.equity!.mid);
+    const near = args({ multiples: { resultat: 4.1 } });
+    expect(valuationScenarios(near, valuate(near)!).some((x) => x.id === "milieu")).toBe(false);
+  });
+  it("le multiple retenu et les flux des 5 ans sont rendus avec chaque méthode", () => {
+    const v = run(months(12, 10000, 1500), { multiples: { resultat: 3 } });
+    expect(v.methods.find((x) => x.id === "multiple_resultat")!.multiple!.mid).toBe(3);
+    expect(v.methods.find((x) => x.id === "multiple_ca")!.multiple!.mid).toBeGreaterThan(0);
+    expect(v.methods.find((x) => x.id === "dcf")!.flows).toHaveLength(5);
+  });
+  it("un poids s'écrit sans arrondir sa décimale", () => {
+    expect(weightLabel(0.175)).toBe("17,5 %");
+    expect(weightLabel(0.65)).toBe("65 %");
+    expect(weightLabel(0.5)).toBe("50 %");
+    expect(weightLabel(1 / 3)).toBe("33,3 %");
   });
 });

@@ -7,11 +7,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Check, ClipboardCopy, Download, Loader2, Plus, Presentation, Printer, Save, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { supabase } from '@/integrations/supabase/client';
+import { locationLabel } from '@/lib/staff';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { periodLabel } from '@/lib/genericApi';
 import {
-  DEFAULT_TAX, METHOD_LABELS, valuate, valuationSummary,
+  DEFAULT_TAX, METHOD_LABELS, valuate, valuationScenarios, valuationSummary, weightLabel,
   type Adjustment, type MethodId, type MonthValues, type Range, type ValuationInputs,
 } from '../../../supabase/functions/_shared/valuation';
 import { deckFileName, valuationDeck } from '../../../supabase/functions/_shared/valuationDeck';
@@ -51,12 +52,15 @@ function RangeBar({ r, min, max }: { r: Range; min: number; max: number }) {
   );
 }
 
-export function ValuationPanel({ clientId, clientName, currency, activity, location, period, brand, logoUrl, onOpenBrand }: {
+export function ValuationPanel({ clientId, clientName, currency, activity, location, period, brand, logoUrl, onOpenBrand, isGroup }: {
   clientId: string; clientName: string; currency: string; activity?: string | null; location?: string | null; period: string;
+  /** Dossier groupe : la présentation montre ce que pèse chacun de ses dossiers. */
+  isGroup?: boolean;
   /** Charte du dossier (clients.brand) et logo de la fiche : la présentation les reprend. */
   brand?: Record<string, unknown> | null; logoUrl?: string | null; onOpenBrand?: () => void;
 }) {
   const [months, setMonths] = useState<MonthValues[]>([]);
+  const [members, setMembers] = useState<{ name: string; months: MonthValues[] }[]>([]);
   const [inputs, setInputs] = useState<ValuationInputs>({});
   const [loading, setLoading] = useState(true);
   const [missingTable, setMissingTable] = useState(false);
@@ -73,15 +77,29 @@ export function ValuationPanel({ clientId, clientName, currency, activity, locat
       supabase.from('standardized_data' as never).select('period, sections:data->sections, validated:data->meta->validated').eq('client_id', clientId).eq('is_current', true).order('period'),
       supabase.from('client_valuations' as never).select('inputs, updated_at').eq('client_id', clientId).maybeSingle(),
     ]);
-    setMonths((((sd.data ?? []) as unknown) as { period: string; sections: { rows?: { id?: string; value?: unknown }[] }[] | null; validated: unknown }[]).map((m) => ({
+    type Row = { client_id?: string; period: string; sections: { rows?: { id?: string; value?: unknown }[] }[] | null; validated: unknown };
+    const toMonth = (m: Row): MonthValues => ({
       period: String(m.period).slice(0, 10), validated: m.validated === true,
       values: Object.fromEntries((m.sections ?? []).flatMap((s) => s.rows ?? []).filter((r) => r.id && typeof r.value === 'number' && isFinite(r.value as number)).map((r) => [r.id as string, r.value as number])),
-    })));
+    });
+    setMonths((((sd.data ?? []) as unknown) as Row[]).map(toMonth));
+    // Groupe : les mois de chacun de ses dossiers, pour la présentation. Seulement ceux tenus dans la devise du
+    // groupe : un dossier dans une autre devise ne s'additionne pas tel quel, il n'est donc pas montré à part.
+    if (isGroup) {
+      const { data: kids } = await supabase.from('clients' as never).select('id, name, currency').eq('parent_id', clientId);
+      const same = (((kids ?? []) as unknown) as { id: string; name: string; currency: string | null }[]).filter((k) => (k.currency ?? '') === currency);
+      const { data: ksd } = same.length
+        ? await supabase.from('standardized_data' as never).select('client_id, period, sections:data->sections, validated:data->meta->validated').in('client_id', same.map((k) => k.id)).eq('is_current', true).order('period')
+        : { data: [] };
+      const rows = ((ksd ?? []) as unknown) as Row[];
+      const short = (n: string) => (n.startsWith(`${clientName} · `) ? n.slice(clientName.length + 3) : n);
+      setMembers(same.length === (kids ?? []).length ? same.map((k) => ({ name: short(k.name), months: rows.filter((r) => r.client_id === k.id).map(toMonth) })) : []);
+    } else setMembers([]);
     if (val.error) { if (/client_valuations|schema cache|does not exist/i.test(val.error.message)) setMissingTable(true); else setErr(val.error.message); }
     const row = val.data as { inputs?: ValuationInputs; updated_at?: string } | null;
     setInputs(row?.inputs ?? {}); setSavedAt(row?.updated_at ?? null); setDirty(false);
     setLoading(false);
-  }, [clientId]);
+  }, [clientId, isGroup, currency, clientName]);
   useEffect(() => { load(); }, [load]);
 
   const sector = sectorOf(activity);
@@ -103,8 +121,13 @@ export function ValuationPanel({ clientId, clientName, currency, activity, locat
     setDirty(false); setSavedAt(new Date().toISOString()); toast.success('Valorisation enregistrée');
   };
   // La présentation reprend ce qui est à l'écran (même non enregistré) : rendue seulement quand elle est ouverte.
-  const deckHtml = useMemo(() => (deckOpen && v ? valuationDeck({ name: clientName, currency, v, inputs, brand, logoUrl, benchDate: BENCH_DATE,
-    preparedOn: new Date().toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }) }) : ''), [deckOpen, v, clientName, currency, inputs, brand, logoUrl]);
+  const deckHtml = useMemo(() => {
+    if (!deckOpen || !v) return '';
+    const args = { activity, location, currency, months, asOf: period, inputs };
+    return valuationDeck({ name: clientName, currency, v, inputs, brand, logoUrl, benchDate: BENCH_DATE, months, members,
+      place: location ? locationLabel(location) : null, scenarios: valuationScenarios(args, v),
+      preparedOn: new Date().toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }) });
+  }, [deckOpen, v, clientName, currency, inputs, brand, logoUrl, months, members, activity, location, period]);
   const printDeck = () => {
     // La page est dans un cadre sans script : c'est l'écran qui lance l'impression (une diapositive par page).
     try { const w = deckRef.current?.contentWindow; if (!w) throw new Error('cadre absent'); w.focus(); w.print(); }
@@ -188,7 +211,7 @@ export function ValuationPanel({ clientId, clientName, currency, activity, locat
           <section key={x.id} className="surface p-5 min-w-0">
             <div className="flex items-baseline gap-2">
               <h2 className="font-semibold mr-auto">{x.label}</h2>
-              <span className="text-xs text-muted-foreground whitespace-nowrap">{pct(x.weight)} du poids</span>
+              <span className="text-xs text-muted-foreground whitespace-nowrap">{weightLabel(x.weight)} du poids</span>
             </div>
             <p className="text-2xl font-semibold tabular-nums mt-2">{m(x.equity.mid)}</p>
             <p className="text-xs text-muted-foreground">{m(x.equity.low)} à {m(x.equity.high)}</p>
