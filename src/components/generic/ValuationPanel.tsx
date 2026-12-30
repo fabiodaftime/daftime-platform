@@ -19,6 +19,7 @@ const INPUT = 'h-9 w-full rounded-md border bg-background px-2.5 text-sm tabular
 const fmt = (n: number) => Math.round(n).toLocaleString('fr-FR');
 const parse = (s: string): number | null => { const t = s.replace(/\s/g, '').replace(',', '.'); if (!t || t === '-') return null; const n = Number(t); return isFinite(n) ? n : null; };
 const pct = (n: number, d = 0) => `${(n * 100).toFixed(d).replace('.', ',')} %`;
+const fr = (n: number) => String(n).replace('.', ',');
 const ALL: MethodId[] = ['multiple_resultat', 'dcf', 'actif_net', 'multiple_ca', 'par_chambre'];
 
 function Num({ label, value, onChange, hint, suffix, placeholder }: { label: string; value: number | null | undefined; onChange: (v: number | null) => void; hint?: string; suffix?: string; placeholder?: string }) {
@@ -260,9 +261,9 @@ export function ValuationPanel({ clientId, clientName, currency, activity, locat
           )}
           <div className="grid sm:grid-cols-2 gap-3">
             <Num label="Multiple du résultat" suffix="imposé" value={inputs.multiples?.resultat} onChange={(x) => set({ multiples: { ...(inputs.multiples ?? {}), resultat: x } })}
-              hint={bench.resultMultiple ? `Secteur : ${bench.resultMultiple.low} à ${bench.resultMultiple.high}x` : 'Aucun repère publié pour ce secteur'} />
+              hint={bench.resultMultiple ? `Secteur : ${fr(bench.resultMultiple.low)} à ${fr(bench.resultMultiple.high)}x` : 'Aucun repère publié pour ce secteur'} />
             <Num label="Multiple du chiffre d'affaires" suffix="imposé" value={inputs.multiples?.ca} onChange={(x) => set({ multiples: { ...(inputs.multiples ?? {}), ca: x } })}
-              hint={bench.revenueMultiple ? `Secteur : ${bench.revenueMultiple.low} à ${bench.revenueMultiple.high}x` : 'Aucun repère publié pour ce secteur'} />
+              hint={bench.revenueMultiple ? `Secteur : ${fr(bench.revenueMultiple.low)} à ${fr(bench.revenueMultiple.high)}x` : 'Aucun repère publié pour ce secteur'} />
           </div>
           <div>
             <p className="text-xs font-medium mb-1.5">Méthodes retenues (trois){forced.length > 0 && <button type="button" className="ml-2 underline text-muted-foreground font-normal" onClick={() => set({ methods: [], weights: {} })}>revenir au choix automatique</button>}</p>

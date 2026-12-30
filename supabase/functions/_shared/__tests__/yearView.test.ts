@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildYear, yearTsv, type YearMonthInput } from "../yearView.ts";
+import { buildYear, lineKinds, yearTsv, type YearMonthInput } from "../yearView.ts";
 import { buildStandardized, type Catalog } from "../templates.ts";
 
 const CAT: Catalog = {
@@ -50,10 +50,10 @@ describe("vue d'année", () => {
   });
   it("faits de l'année : marge, publicité sous le point mort, saisonnalité, trésorerie", () => {
     expect(v.facts[0]).toContain("42 000 EUR de marge après pub".replace(/ /g, " ").replace("42 000", (42000).toLocaleString("fr-FR")));
-    expect(v.facts[0]).toContain("1 mois dans le rouge (Mars 2025)");
-    expect(v.facts.find((f) => f.startsWith("Publicité"))).toContain("sous le point mort 1 mois (Mars 2025)");
-    expect(v.facts.find((f) => f.startsWith("Saisonnalité"))).toContain("Novembre 2025 est le meilleur mois");
-    expect(v.facts.find((f) => f.startsWith("Trésorerie"))).toContain("point bas à 200 EUR fin Juin 2025");
+    expect(v.facts[0]).toContain("1 mois dans le rouge (mars 2025)");
+    expect(v.facts.find((f) => f.startsWith("Publicité"))).toContain("sous le point mort 1 mois (mars 2025)");
+    expect(v.facts.find((f) => f.startsWith("Saisonnalité"))).toContain("novembre 2025 est le meilleur mois");
+    expect(v.facts.find((f) => f.startsWith("Trésorerie"))).toContain("point bas à 200 EUR fin juin 2025");
   });
   it("mois absents : dits, et le total ne porte que les mois lus", () => {
     const w = buildYear(CAT, "EUR", YEAR.slice(0, 9), "2025-12-01")!;
@@ -76,7 +76,78 @@ describe("vue d'année", () => {
   });
   it("s'exporte en tableau tabulé", () => {
     const t = yearTsv(v).split("\n");
-    expect(t[0].split("\t").slice(0, 3)).toEqual(["Poste", "Unité", "Janvier 2025"]);
+    expect(t[0].split("\t").slice(0, 3)).toEqual(["Poste", "Unité", "janvier 2025"]);
     expect(t.find((l) => l.startsWith("CA net"))!.split("\t")[14]).toBe("140000");
+  });
+});
+
+// Constaté en production le 30 déc. 2026 sur un vrai dossier : part de nouveaux clients de l'année à 240 %, jours de
+// stock à 8 pour 27 sur le dernier mois, « 0,0 % du CA » sur le panier moyen, « cM3 » dans les faits.
+describe("vue d'année : niveaux, clients et postes manquants", () => {
+  const CAT2: Catalog = {
+    slug: "ecommerce",
+    sections: [{ key: "pl", label: "Compte de résultat" }, { key: "kpi", label: "Indicateurs" }],
+    lines: [
+      { id: "ca", label: "CA net", section: "pl", unit: "CUR" },
+      { id: "cogs", label: "Coût des produits", section: "pl", unit: "CUR" },
+      { id: "cm2", label: "CM2 — marge après opérations", section: "pl", unit: "CUR", formula: "ca - cogs" },
+      { id: "ads_total", label: "Dépense publicitaire totale", section: "pl", unit: "CUR" },
+      { id: "cm3", label: "CM3 — marge après acquisition", section: "pl", unit: "CUR", formula: "cm2 - coalesce(ads_total, 0)" },
+      { id: "orders", label: "Commandes", section: "kpi", unit: "" },
+      { id: "aov", label: "Panier moyen", section: "kpi", unit: "CUR", formula: "ca / orders" },
+      { id: "new_customers", label: "Nouveaux clients", section: "kpi", unit: "" },
+      { id: "returning_customers", label: "Clients récurrents", section: "kpi", unit: "" },
+      { id: "total_customers", label: "Clients actifs", section: "kpi", unit: "" },
+      { id: "new_customer_share", label: "Part de nouveaux clients", section: "kpi", unit: "%", formula: "new_customers / total_customers * 100" },
+      { id: "purchase_frequency", label: "Fréquence d'achat", section: "kpi", unit: "", formula: "orders / total_customers" },
+      { id: "inventory_value", label: "Valeur du stock", section: "kpi", unit: "CUR" },
+      { id: "stock_days", label: "Jours de stock", section: "kpi", unit: "j", formula: "inventory_value / cogs * 30" },
+      { id: "cash_start", label: "Trésorerie de début", section: "kpi", unit: "CUR" },
+      { id: "cash_end", label: "Trésorerie de fin", section: "kpi", unit: "CUR" },
+      { id: "cash_variation", label: "Variation de trésorerie", section: "kpi", unit: "CUR", formula: "cash_end - cash_start" },
+    ] as Catalog["lines"],
+    checks: [],
+  };
+  const m2 = (i: number, inputs: Record<string, number>): YearMonthInput =>
+    ({ period: p(i), data: buildStandardized(CAT2, inputs, {}, "EUR").data as YearMonthInput["data"] });
+  // Quatre mois : 600 clients actifs par mois dont 400 nouveaux ; stock connu le dernier mois seulement ; pas de pub en janvier.
+  const four = Array.from({ length: 4 }, (_, i) => m2(i, {
+    ca: 10000, cogs: 4000, orders: 660, new_customers: 400, returning_customers: 200, total_customers: 600,
+    cash_start: 1000 + i * 100, cash_end: 1100 + i * 100,
+    ...(i > 0 ? { ads_total: 2000 } : {}), ...(i === 3 ? { inventory_value: 8000 } : {}) }));
+  const y = buildYear(CAT2, "EUR", four, "2025-04-01", 4)!;
+  const line = (id: string) => y.sections.flatMap((s) => s.lines).find((l) => l.id === id)!;
+
+  it("reconnaît un flux, un niveau, et un niveau rapporté à un flux", () => {
+    const k = lineKinds(CAT2);
+    expect([k.get("cm3"), k.get("inventory_value"), k.get("cash_variation"), k.get("stock_days"), k.get("new_customer_share")]).toEqual(["flow", "level", "level", "mixed", "flow"]);
+  });
+  it("parts et fréquences de clients : moyenne pondérée des mois, jamais au-dessus de 100 %", () => {
+    expect(y.total.new_customer_share).toBeCloseTo(66.67, 1);   // 1 600 / 2 400, pas 1 600 / 600
+    expect(y.total.purchase_frequency).toBe(1.1);
+    expect(line("total_customers").total).toBeNull();           // pas de total d'année : le même client y serait compté 4 fois
+    expect(line("returning_customers").total).toBeNull();
+    expect(line("new_customers").total).toBe(1600);
+    expect(line("total_customers").months).toEqual([600, 600, 600, 600]);
+  });
+  it("jours de stock : stock du dernier mois sur le coût des ventes d'un mois moyen", () => {
+    expect(y.total.stock_days).toBe(60);                         // 8 000 / 4 000 × 30, pas 8 000 / 16 000 × 30
+    expect(line("stock_days").months[3]).toBe(60);
+  });
+  it("part du CA : ni pour un montant par commande, ni pour un niveau à une date", () => {
+    expect(line("cogs").share).toBe(40);
+    expect(line("cm3").share).toBe(45);
+    expect(line("aov").share).toBeNull();
+    expect(line("inventory_value").share).toBeNull();
+    expect(line("cash_end").share).toBeNull();
+    expect(line("cash_variation").share).toBeNull();
+  });
+  it("poste de la marge sans montant un mois : dit, le total ne le compte pas", () => {
+    expect(y.gaps).toEqual(["Dépense publicitaire totale : aucun montant en janvier 2025."]);
+    expect(buildYear(CAT, "EUR", YEAR, "2025-12-01")!.gaps).toEqual([]);
+  });
+  it("un sigle garde ses capitales dans les faits", () => {
+    expect(y.facts[0]).toContain("EUR de CM3 — marge après acquisition");
+    expect(y.facts[0]).not.toContain("cM3");
   });
 });
