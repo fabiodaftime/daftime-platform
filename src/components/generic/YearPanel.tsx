@@ -94,6 +94,14 @@ export function YearPanel({ clientId, currency, period, onOpenMonth }: { clientI
         </section>
       )}
 
+      {v.gaps.length > 0 && (
+        <section className="surface p-5 sm:p-6">
+          <h2 className="font-semibold mb-2">Postes sans montant certains mois</h2>
+          <ul className="space-y-1 text-sm list-disc pl-5 text-warn">{v.gaps.map((g) => <li key={g}>{g}</li>)}</ul>
+          <p className="text-xs text-muted-foreground mt-3">Le total de l'année ne compte rien pour ces mois : si la charge existait, la marge de l'année est surévaluée d'autant. Ouvre le mois pour la lire ou la saisir.</p>
+        </section>
+      )}
+
       {v.entities.length > 0 && (
         <section className="surface p-5 sm:p-6 overflow-x-auto">
           <h2 className="font-semibold mb-3">Quel shop gagne vraiment de l'argent sur l'année ?</h2>
@@ -143,7 +151,8 @@ export function YearPanel({ clientId, currency, period, onOpenMonth }: { clientI
             ))}
           </tbody>
         </table>
-        <p className="text-xs text-muted-foreground mt-3">Colonne « Année » : les montants et les volumes sont additionnés, les marges et les ratios recalculés sur le total ; la trésorerie, le stock et les créances sont ceux du dernier mois.</p>
+        <p className="text-xs text-muted-foreground mt-3">Colonne « Année » : les montants et les volumes sont additionnés, les marges et les ratios recalculés sur le total ; la trésorerie, le stock et les créances sont ceux du dernier mois.
+          Une durée qui rapporte un stock ou une créance à l'activité (jours de stock) est calculée sur un mois moyen de la période. Les clients actifs et récurrents n'ont pas de total d'année : le même client y serait compté plusieurs fois.</p>
       </section>
     </div>
   );

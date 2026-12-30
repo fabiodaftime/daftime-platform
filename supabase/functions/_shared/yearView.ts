@@ -5,19 +5,27 @@
 //  - un flux (montant, volume) s'additionne sur les mois ;
 //  - un niveau à une date (trésorerie de fin, stock, créances, nombre de chambres) prend la valeur du dernier mois,
 //    la trésorerie de début celle du premier ;
-//  - un taux saisi ou une durée ne se reporte pas.
+//  - un taux saisi ou une durée ne se reporte pas ;
+//  - un ratio qui rapporte un niveau à un flux (jours de stock = stock ÷ coût des ventes × 30) se calcule sur le flux
+//    MOYEN d'un mois : rapporté au flux de toute l'année, il serait divisé par le nombre de mois ;
+//  - un compte de clients du mois (actifs, récurrents) sert à recalculer les parts et les fréquences, mais n'a pas de
+//    total d'année : le même client y serait compté une fois par mois où il achète.
 // Les « faits de l'année » suivent l'ordre de la doctrine : gagne-t-on de l'argent, l'acquisition est-elle rentable,
 // la saisonnalité, la trésorerie. Ce sont des faits calculés, sans IA.
 
 import { buildStandardized, type Catalog } from "./templates.ts";
 import type { Row } from "./proof.ts";
 
-const MONTHS_FR = ["Janvier", "Février", "Mars", "Avril", "Mai", "Juin", "Juillet", "Août", "Septembre", "Octobre", "Novembre", "Décembre"];
+const MONTHS_FR = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
 
 // Niveaux à une date : valeur du dernier mois connu de la période.
-const LAST = new Set(["cash_end", "inventory_value", "receivables", "payables", "psp_balance", "total_customers", "rooms", "seats", "headcount"]);
+const LAST = new Set(["cash_end", "inventory_value", "receivables", "payables", "psp_balance", "rooms", "seats", "headcount",
+  "dead_stock_value", "active_skus", "stockout_skus", "mrr", "customers", "active_subs", "active_clients", "active_users", "active_mandates",
+  "staff", "consultants", "agents", "capacity", "subsidiaries", "equity", "debt", "investments_value"]);
 const FIRST = new Set(["cash_start"]);
 const SKIP = new Set(["avg_lifespan_months", "repeat_60d", "orders_60d"]);
+// Comptes de clients du mois : additionnés pour les ratios (moyenne pondérée des mois), jamais affichés en total d'année.
+const NO_TOTAL = new Set(["total_customers", "returning_customers"]);
 
 export interface YearMonthInput { period: string; data: { sections?: { rows?: Row[] }[]; meta?: { validated?: boolean }; breakdowns?: Record<string, { rows?: { label: string; values?: Record<string, number> }[] }> } | null }
 export interface YearLine { id: string; label: string; unit: string; derived: boolean; total: number | null; share: number | null; months: (number | null)[] }
@@ -29,6 +37,7 @@ export interface YearView {
   sections: YearSection[];
   total: Record<string, number>;
   facts: string[];
+  gaps: string[];                  // postes de la marge sans montant certains mois : le total de l'année ne les compte pas
   entities: YearEntity[];          // dossier « groupe » : ce que chaque dossier apporte sur l'année
 }
 
@@ -57,7 +66,7 @@ export function buildYear(cat: Catalog, currency: string, all: YearMonthInput[],
   if (!present) return null;
 
   const unitOf = new Map(cat.lines.map((l) => [l.id, l.unit ?? ""]));
-  const sums: Record<string, number> = {};
+  const sums: Record<string, number> = {}, avgs: Record<string, number> = {};
   for (const l of cat.lines) {
     if (l.formula || SKIP.has(l.id)) continue;
     const unit = unitOf.get(l.id);
@@ -65,19 +74,37 @@ export function buildYear(cat: Catalog, currency: string, all: YearMonthInput[],
     const vals = flats.map((f) => (f && typeof f[l.id] === "number" ? f[l.id] : null));
     const known = vals.filter((v): v is number => v != null);
     if (!known.length) continue;
-    sums[l.id] = round2(FIRST.has(l.id) ? known[0] : LAST.has(l.id) ? known[known.length - 1] : known.reduce((s, v) => s + v, 0));
+    const level = FIRST.has(l.id) ? known[0] : LAST.has(l.id) ? known[known.length - 1] : null;
+    const sum = known.reduce((s, v) => s + v, 0);
+    sums[l.id] = round2(level ?? sum);
+    avgs[l.id] = level ?? sum / known.length;
   }
-  const built = buildStandardized(cat, sums, {}, currency).data as { sections: { key: string; label: string; rows: (Row & { derived?: boolean })[] }[] };
-  const total: Record<string, number> = {};
-  for (const s of built.sections) for (const r of s.rows) if (typeof r.value === "number") total[r.id] = r.value;
+  type Built = { sections: { key: string; label: string; rows: (Row & { derived?: boolean })[] }[] };
+  const valuesOf = (inputs: Record<string, number>) => {
+    const o: Record<string, number> = {};
+    for (const s of (buildStandardized(cat, inputs, {}, currency).data as Built).sections) for (const r of s.rows) if (typeof r.value === "number") o[r.id] = r.value;
+    return o;
+  };
+  const total = valuesOf(sums);
+  // Niveau rapporté à un flux : valeur calculée sur le flux moyen d'un mois (voir l'en-tête).
+  const kinds = lineKinds(cat);
+  const mixed = cat.lines.filter((l) => l.formula && kinds.get(l.id) === "mixed").map((l) => l.id);
+  if (mixed.length) {
+    const monthly = valuesOf(avgs);
+    for (const id of mixed) { if (monthly[id] != null) total[id] = monthly[id]; else delete total[id]; }
+  }
+  for (const id of NO_TOTAL) delete total[id];
 
   const ca = total.ca;
+  const perUnit = perUnitLines(cat);
   const sections: YearSection[] = cat.sections.map((sec) => ({
     key: sec.key, label: sec.label,
     lines: cat.lines.filter((l) => l.section === sec.key && (total[l.id] != null || flats.some((f) => f && f[l.id] != null))).map((l) => {
       const unit = l.unit === "CUR" ? currency : (l.unit ?? "");
+      // Part du CA : pour un montant de l'année seulement (ni un niveau à une date, ni un montant par commande ou par client).
+      const shared = l.unit === "CUR" && l.id !== "ca" && kinds.get(l.id) === "flow" && !perUnit.has(l.id);
       return { id: l.id, label: l.label, unit, derived: !!l.formula, total: total[l.id] ?? null,
-        share: l.unit === "CUR" && ca > 0 && total[l.id] != null && l.id !== "ca" ? round2((total[l.id] / ca) * 100) : null,
+        share: shared && ca > 0 && total[l.id] != null ? round2((total[l.id] / ca) * 100) : null,
         months: flats.map((f) => (f && typeof f[l.id] === "number" ? f[l.id] : null)) };
     }),
   })).filter((s) => s.lines.length);
@@ -99,7 +126,65 @@ export function buildYear(cat: Catalog, currency: string, all: YearMonthInput[],
 
   return { periods, present, validated: months.filter((m) => m?.data?.meta?.validated).length,
     missing: periods.filter((_, k) => !flats[k] || !Object.keys(flats[k]!).length), sections, total,
-    facts: yearFacts(cat, currency, periods, flats, total, entities), entities };
+    facts: yearFacts(cat, currency, periods, flats, total, entities), gaps: yearGaps(cat, periods, flats, total), entities };
+}
+
+const marginOf = (total: Record<string, number>) => (total.cm3 != null ? "cm3" : total.ebitda != null ? "ebitda" : total.resultat_exploitation != null ? "resultat_exploitation" : null);
+
+// Postes saisis dont dépend une ligne calculée (formules suivies jusqu'aux postes lus).
+function inputsOf(cat: Catalog): (id: string) => string[] {
+  const ids = new Set(cat.lines.map((l) => l.id));
+  const formula = new Map(cat.lines.filter((l) => l.formula).map((l) => [l.id, l.formula as string]));
+  const walk = (id: string, seen: Set<string>): string[] => {
+    const f = formula.get(id);
+    if (!f) return [id];
+    if (seen.has(id)) return [];
+    seen.add(id);
+    return (f.match(/[A-Za-z_][A-Za-z0-9_]*/g) ?? []).filter((x) => ids.has(x) && x !== id).flatMap((x) => walk(x, seen));
+  };
+  return (id) => [...new Set(walk(id, new Set()))];
+}
+
+/** Nature de chaque ligne sur une année : un flux (s'additionne), un niveau à une date, ou un niveau rapporté à un flux. */
+export function lineKinds(cat: Catalog): Map<string, "flow" | "level" | "mixed"> {
+  const ins = inputsOf(cat);
+  const isLevel = (id: string) => LAST.has(id) || FIRST.has(id);
+  return new Map(cat.lines.map((l) => {
+    const deps = ins(l.id), lv = deps.some(isLevel), fl = deps.some((x) => !isLevel(x));
+    return [l.id, lv && fl ? "mixed" : lv ? "level" : "flow"];
+  }));
+}
+
+// Montants « par commande » ou « par client » : une division dans la formule, ou dans une ligne dont elle dépend.
+function perUnitLines(cat: Catalog): Set<string> {
+  const ids = new Set(cat.lines.map((l) => l.id));
+  const formula = new Map(cat.lines.filter((l) => l.formula).map((l) => [l.id, l.formula as string]));
+  const out = new Set<string>();
+  const check = (id: string, seen: Set<string>): boolean => {
+    const f = formula.get(id);
+    if (!f || seen.has(id)) return false;
+    seen.add(id);
+    return f.includes("/") || (f.match(/[A-Za-z_][A-Za-z0-9_]*/g) ?? []).some((x) => ids.has(x) && x !== id && check(x, seen));
+  };
+  for (const id of formula.keys()) if (check(id, new Set())) out.add(id);
+  return out;
+}
+
+/** Postes de la marge sans montant certains mois (alors qu'ils en ont la plupart des autres) : le total les ignore. */
+export function yearGaps(cat: Catalog, periods: string[], flats: (Record<string, number> | null)[], total: Record<string, number>): string[] {
+  const ins = inputsOf(cat), labelOf = new Map(cat.lines.map((l) => [l.id, l.label]));
+  const unitOf = new Map(cat.lines.map((l) => [l.id, l.unit ?? ""]));
+  const withCa = flats.map((f, k) => ({ p: periods[k], f })).filter((x): x is { p: string; f: Record<string, number> } => !!x.f && typeof x.f.ca === "number");
+  const margin = marginOf(total);
+  if (!margin || withCa.length < 2) return [];
+  const deps = [...new Set([...ins(margin), ...(total.ebitda != null ? ins("ebitda") : [])])].filter((id) => id !== "ca" && unitOf.get(id) === "CUR" && !LAST.has(id) && !FIRST.has(id));
+  const out: string[] = [];
+  for (const id of deps) {
+    const miss = withCa.filter((x) => typeof x.f[id] !== "number");
+    if (!miss.length || withCa.length - miss.length <= withCa.length / 2) continue;
+    out.push(`${labelOf.get(id) ?? id} : aucun montant en ${miss.map((x) => monthName(x.p)).join(", ")}.`);
+  }
+  return out;
 }
 
 /** Faits de l'année, dans l'ordre de la doctrine. Une ligne chacun, des chiffres constatés seulement. */
@@ -109,10 +194,11 @@ export function yearFacts(cat: Catalog, currency: string, periods: string[], fla
   const series = (id: string) => flats.map((f, k) => ({ p: periods[k], v: f && typeof f[id] === "number" ? f[id] : null })).filter((x): x is { p: string; v: number } => x.v != null);
   const ca = total.ca;
   const n = flats.filter((f) => f && typeof f.ca === "number").length;
-  const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
+  // « Marge après pub » → « marge après pub » ; un sigle (CM3, EBITDA) garde ses capitales.
+  const lower = (s: string) => (/^[A-ZÀ-Ý][a-zà-ÿ]/.test(s) ? s.charAt(0).toLowerCase() + s.slice(1) : s);
 
   // 1. Gagne-t-on de l'argent ? La marge après pub (e-commerce), sinon le résultat d'exploitation.
-  const marginId = total.cm3 != null ? "cm3" : total.ebitda != null ? "ebitda" : total.resultat_exploitation != null ? "resultat_exploitation" : null;
+  const marginId = marginOf(total);
   if (marginId && ca > 0) {
     const s = series(marginId), red = s.filter((x) => x.v < 0);
     out.push(`Sur ${n} mois, ${fmt(ca)} ${currency} de CA net laissent ${fmt(total[marginId])} ${currency} de ${lower(labelOf.get(marginId) ?? marginId)}, soit ${pct((total[marginId] / ca) * 100, 1)} du CA${red.length ? ` ; ${red.length} mois dans le rouge (${red.map((x) => monthName(x.p)).join(", ")})` : " ; aucun mois dans le rouge"}.`);
