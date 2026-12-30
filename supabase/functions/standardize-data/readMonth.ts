@@ -33,6 +33,7 @@ import { DOC_KINDS, KIND_LABELS, KIND_READING_HINT, feedsOf, isDocKind, type Doc
 import { carriesItemCosts, materialAuxLines } from "../_shared/materialsCross.ts";
 import { PERFILE_SYSTEM, contextText, readingKeyText, readingParams } from "../_shared/pieceReading.ts";
 import { sliceForMonth } from "../_shared/monthColumns.ts";
+import { MONTH_MAP_SYSTEM, describeMonthTables, monthMapBaseText, monthMapTool, monthTables, monthTablesStructure, monthValues, sanitizeMonthMap } from "../_shared/monthTable.ts";
 import { itemCostsFromTable } from "../_shared/itemCosts.ts";
 import { FACTS_VERSION, pieceFacts } from "../_shared/pieceFacts.ts";
 import { salesAuxLines, type PosTicketCheck } from "../_shared/salesAudit.ts";
@@ -43,6 +44,7 @@ import { aiSharedProposal, CLASSIFY_SYSTEM, CLASSIFY_TOOL, classifyUserText, mer
 import { DRY_NOT_READ, ENGINE_VERSION, LLM_CALL_MAX_MS, LLM_MIN_START_MS, LLM_PHASE_END_MS, PARSE_BUDGET_MS, WALL_BUDGET_MS, mapLimit, sha1 } from "./engine.ts";
 import type { Dossier, FileRow, MonthFiles, StdRequest } from "./request.ts";
 import { registerBankFile, registerFacts } from "./register.ts";
+import { monthMapStore, type MonthMapRow } from "./monthMap.ts";
 import type { DryRun } from "./simulate.ts";
 
 // Postes de charges saisis du catalogue (section « coûts », hors sous-lignes « dont … » déjà comprises dans un autre
@@ -53,7 +55,10 @@ const TICKET_POS: Record<string, string> = { eats365: "Eats365", loyverse: "Loyv
 // Lecture par l'IA mise en cache sur la ligne « llm » du fichier : mêmes fichier, nature, postes demandés et
 // contexte → même lecture. Une décision prise dans l'Audit ne fait donc pas relire (ni bouger) les autres chiffres.
 // llm_at : date de la lecture (une relecture demandée en plusieurs passages garde celles déjà refaites).
-type LlmCache = { llm_key?: string; llm?: FileExtract; llm_at?: string };
+// month_map : la pièce est un tableau à mois, ses valeurs ont été relevées par le code selon le classement gardé pour
+// le dossier (base : ce qui fixe le classement hors structure ; key et at : le classement utilisé ; covered : le
+// tableau porte ce mois). llm garde alors TOUS les postes classés : seuls ceux qui manquent au mois sont repris.
+type LlmCache = { llm_key?: string; llm?: FileExtract; llm_at?: string; month_map?: { base: string; key: string; at: string; covered: boolean } };
 
 export type MonthRead = { dataToSave: unknown; missing: unknown[]; usage: unknown; qualification: { auto: BankRule[]; proposals: Proposal[] } | null };
 
@@ -348,7 +353,18 @@ export async function readMonth(r: StdRequest, d: Dossier, m: MonthFiles & { tpl
   });
   type ToolOut = { source_type?: string; doc_kind?: string; currency?: string; period_covered?: string; fields?: { id: string; value: number | null; provenance: string }[] };
   const deferred: string[] = [];                          // reprises au passage suivant (temps du passage écoulé)
-  const notCovering: string[] = [];                       // tableaux à colonnes mensuelles qui ne portent pas le mois lu
+  const notCovering: string[] = [];                       // tableaux à mois qui ne portent pas le mois lu
+  // Tableaux à mois (compte de résultat ou suivi tenu par le client, un mois par ligne ou par colonne) : classés UNE
+  // fois pour le dossier, puis relevés par le code à chaque mois. Une relecture du mois reprend le même classement ;
+  // seul « remap » (avec « refresh ») le fait refaire. Pas encore pour les secteurs à table des sources.
+  const maps = monthMapStore(admin, client_id);
+  const remap = body.remap === true && !!refreshSince;
+  const mapUsable = (row: MonthMapRow | null): row is MonthMapRow => !!row && (!remap || Date.parse(row.read_at) >= Date.parse(refreshSince!));
+  const fromTable = (name: string, ex: FileExtract, covered: boolean, ids: Set<string>): FileExtract | null => {
+    if (!covered) { notCovering.push(name); return null; }
+    const pick = <T,>(o: Record<string, T> | undefined) => Object.fromEntries(Object.entries(o ?? {}).filter(([k]) => ids.has(k)));
+    return { ...ex, values: pick(ex.values), sources: pick(ex.sources) };
+  };
   const aiFailed: { name: string; reason: string }[] = []; // lecture impossible : signalées comme fichiers non lus
   const llmExtracts: FileExtract[] = (readable.length && (sectorTable || missingIds.length))
     ? (await mapLimit(readable, 3, async (f) => {
@@ -369,6 +385,13 @@ export async function readMonth(r: StdRequest, d: Dossier, m: MonthFiles & { tpl
           if (!dry) await admin.from("std_file_extracts").update({ extract: { ...hit, llm_key: llmKey } as LlmCache }).eq("file_id", f.id).eq("period", period).eq("fingerprint", fpOf(f));
           return hit.llm;
         }
+        // Tableau à mois déjà relevé pour ce mois : repris tant que le classement du dossier est le même.
+        const wantIds = new Set(want.map((l) => l.id));
+        const mapBase = sectorTable ? null : await sha1(monthMapBaseText({ activity, lines, params: keyParams, piece: manualByName.get(name) ?? {} }));
+        if (mapBase && hit?.llm && hit.month_map?.base === mapBase) {
+          const row = await maps.get(hit.month_map.key);
+          if (mapUsable(row) && row.read_at === hit.month_map.at) return fromTable(name, hit.llm, hit.month_map.covered, wantIds);
+        }
         // Essai à blanc : pas de lecture par l'IA (payante, et sans cache elle serait à repayer à chaque essai).
         if (dry) { dryNotRead.push({ name, reason: DRY_NOT_READ }); aiFailed.push({ name, reason: DRY_NOT_READ }); return null; }
         // Temps qu'il reste au passage : sous le minimum, la lecture attend le passage suivant (rien n'est perdu).
@@ -379,6 +402,37 @@ export async function readMonth(r: StdRequest, d: Dossier, m: MonthFiles & { tpl
         // Pièce introuvable ou illisible au moment de la lecture : dite, jamais tue.
         if ("kind" in r) { aiFailed.push({ name, reason: r.reason }); return null; }
         if (r.item.kind === "skipped") { aiFailed.push({ name, reason: r.item.reason }); return null; }
+        // Tableau à mois : classement du dossier (demandé à l'IA la première fois seulement), valeurs du mois relevées
+        // dans les cellules. Tous les postes classés sont gardés ; le mois ne reprend que ceux qui lui manquent.
+        const tables = mapBase && r.item.kind === "text" ? monthTables(name, r.item.content) : [];
+        if (mapBase && tables.length) {
+          const key = await sha1(mapBase + monthTablesStructure(tables));
+          const kept = await maps.get(key);
+          let row: MonthMapRow | null = mapUsable(kept) ? kept : null;
+          if (!row) {
+            try {
+              const ids = lines.map((l) => l.id);
+              const { input } = await callAnthropicTool<unknown>({ model: MODELS.fast, system: MONTH_MAP_SYSTEM(activity, lines, ctxText),
+                messages: [{ role: "user", content: [{ type: "text", text: `${describeMonthTables(name, tables)}\n\nClasse les séries de ce document, via l'outil.` }] } as AnthropicMessage],
+                tool: monthMapTool(ids), max_tokens: 3000, signal: AbortSignal.timeout(cap) });
+              if (!input) { aiFailed.push({ name, reason: "lecture par l'IA impossible (réponse vide)" }); return null; }
+              const map = sanitizeMonthMap(input, tables, ids);
+              // Classement non enregistré (base injoignable) : il sert quand même à ce mois, et sera redemandé ensuite.
+              row = await maps.save(key, map, name, kept?.read_at ?? null) ?? { key, map, read_at: "" };
+            } catch (e) {
+              const reason = aiFailureReason(e);
+              console.warn("classement d'un tableau à mois :", name, reason, e instanceof Error ? e.message : String(e));
+              if (reason === "délai dépassé" && cap < LLM_CALL_MAX_MS) { deferred.push(name); return null; }
+              aiFailed.push({ name, reason: `lecture par l'IA impossible (${reason === "délai dépassé" ? `délai de ${LLM_CALL_MAX_MS / 1000} s dépassé` : reason})` });
+              return null;
+            }
+          }
+          const mv = monthValues(tables, row.map, period);
+          const ex = { file: r.item.name, type: row.map.source_type, ...(row.map.currency ? { currency: row.map.currency } : {}), values: mv.values, sources: mv.sources } as FileExtract;
+          if (row.read_at) await admin.from("std_file_extracts").update({ extract: { llm_key: `mois:${key}`, llm: ex, llm_at: new Date().toISOString(),
+            month_map: { base: mapBase, key, at: row.read_at, covered: mv.covered } } as LlmCache }).eq("file_id", f.id).eq("period", period).eq("fingerprint", fpOf(f));
+          return fromTable(name, ex, mv.covered, wantIds);
+        }
         // Tableau à colonnes mensuelles (compte de résultat annuel) : l'IA ne reçoit que la colonne du mois lu. S'il ne
         // porte pas ce mois, il n'est pas lu du tout pour lui (dit dans les alertes, sans appel à l'IA).
         const slice = r.item.kind === "text" ? sliceForMonth(name, r.item.content, period) : null;
@@ -435,7 +489,7 @@ export async function readMonth(r: StdRequest, d: Dossier, m: MonthFiles & { tpl
   }
   skipped.push(...aiFailed);
   if (notCovering.length) merged.flags.push({ id: "_not_covering", severity: "info",
-    label: `Tableau${notCovering.length > 1 ? "x" : ""} à colonnes mensuelles sans colonne pour ${period.slice(0, 7)}, non lu${notCovering.length > 1 ? "s" : ""} pour ce mois : ${notCovering.join(", ")}.` });
+    label: `Tableau${notCovering.length > 1 ? "x" : ""} à mois sans montant pour ${period.slice(0, 7)}, non lu${notCovering.length > 1 ? "s" : ""} pour ce mois : ${notCovering.join(", ")}.` });
 
   // 5) FINALISATION (calcul, contrôles, tri des absences) et 6) CONTRÔLES CROISÉS : _shared/monthCore.ts, sans IA ni base,
   // rejoué tel quel par les cas de test restauration. Comparés au mois précédent standardisé.

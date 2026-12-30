@@ -36,13 +36,13 @@ function sheetsOf(text: string): { name: string | null; text: string }[] {
 }
 
 /** Mois nommé sans année (« Jan », « janv. », « January ») → 1 à 12. */
-function bareMonth(c: string): number | null {
+export function bareMonth(c: string): number | null {
   const m = c.trim().match(/^([A-Za-zéûÉÛ]{3,9})\.?$/);
   return m ? MONTH_NAMES.find(([re]) => re.test(m[1]))?.[1] ?? null : null;
 }
 /** En-tête de mois avec année ; une date de tableur suivie d'une heure (« 2025-01-31 00:00 ») compte aussi. */
-const monthCell = (c: string): string | null => monthOfCell(c.trim().replace(/^(\d{4}-\d{2}-\d{2})[ T]\d{2}:\d{2}.*$/, "$1"));
-const yearsIn = (s: string): number[] => [...s.matchAll(/(?:^|[^\d])(20\d{2})(?![\d])/g)].map((m) => +m[1]);
+export const monthCell = (c: string): string | null => monthOfCell(c.trim().replace(/^(\d{4}-\d{2}-\d{2})[ T]\d{2}:\d{2}.*$/, "$1"));
+export const yearsIn = (s: string): number[] => [...s.matchAll(/(?:^|[^\d])(20\d{2})(?![\d])/g)].map((m) => +m[1]);
 
 const oneWay = (ps: string[]): boolean => ps.every((p, k) => k === 0 || p > ps[k - 1]) || ps.every((p, k) => k === 0 || p < ps[k - 1]);
 
