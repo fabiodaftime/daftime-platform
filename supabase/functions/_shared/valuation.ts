@@ -38,6 +38,10 @@ export interface ValuationBase {
   margin: number | null;      // résultat / CA
   growth: number | null;      // CA des mois retenus vs les mêmes mois un an plus tôt
   growthMonths: number;       // mois comparables
+  /** Facteur qui ramène à 12 mois un montant constaté sur les mois où le résultat est connu (1 sur 12 mois). */
+  resultScale: number;
+  /** Marge des 3 derniers mois et marge des mois d'avant (6 mois de résultat au moins) : la pente du résultat. */
+  trend: { recent: number; earlier: number } | null;
   cash: number | null; inventory: number | null; receivables: number | null; payables: number | null;
   /** Charges que le résultat ne compte jamais sur la période (à vérifier avant de valoriser). */
   missingCosts: string[];
@@ -107,7 +111,14 @@ const EXPECTED_COSTS: Record<Sector, { ids: string[]; label: string }[]> = {
 /** Les 12 derniers mois jusqu'à `asOf` (inclus), et la croissance vs les mêmes mois un an plus tôt. */
 export function buildBase(all: MonthValues[], asOf: string, sector: Sector): ValuationBase | null {
   const end = monthIndex(asOf);
-  const byIdx = new Map(all.filter((m) => num(m.values.ca) != null).map((m) => [monthIndex(m.period), m]));
+  // Les mois d'avant la première vente ne sont pas des mois d'activité : un shop ouvert en mars n'a pas « 11 mois de
+  // chiffres » en novembre parce que l'export annuel de la boutique porte janvier et février à zéro. Les compter
+  // ramenait le CA à 12 mois sur 11 et le résultat sur 9, donc une marge fausse. Un mois à zéro APRÈS la première
+  // vente reste compté : c'est un vrai mois sans vente.
+  const known = all.filter((m) => num(m.values.ca) != null);
+  const sold = known.filter((m) => m.values.ca > 0).map((m) => monthIndex(m.period));
+  const opened = sold.length ? Math.min(...sold) : -Infinity;
+  const byIdx = new Map(known.filter((m) => monthIndex(m.period) >= opened).map((m) => [monthIndex(m.period), m]));
   const win = [...byIdx.entries()].filter(([i]) => i <= end && i > end - 12).sort((a, b) => a[0] - b[0]);
   if (!win.length) return null;
   const n = win.length, k = 12 / n;
@@ -127,11 +138,17 @@ export function buildBase(all: MonthValues[], asOf: string, sector: Sector): Val
     if (!p) continue;
     cur += m.values.ca; prev += p.values.ca; pairs++;
   }
+  // Pente : marge des 3 derniers mois de résultat contre celle des mois d'avant. Ramener une période à 12 mois
+  // suppose que sa marge moyenne tient ; quand elle baisse sur la fin, c'est à dire avant le chiffre.
+  const withRes = win.filter(([, m]) => resultOfMonth(m.values) != null);
+  const marginOf = (ms: typeof win) => { const c = ms.reduce((t, [, m]) => t + m.values.ca, 0); return c > 0 ? ms.reduce((t, [, m]) => t + resultOfMonth(m.values)!, 0) / c : null; };
+  const recentM = withRes.length >= 6 ? marginOf(withRes.slice(-3)) : null, earlierM = withRes.length >= 6 ? marginOf(withRes.slice(0, -3)) : null;
   const lastKnown = (...ids: string[]) => { for (let j = win.length - 1; j >= 0; j--) { const x = firstOf(win[j][1].values, ...ids); if (x != null) return x; } return null; };
   return {
     from: win[0][1].period, to: win[win.length - 1][1].period, months: n, validated: win.filter(([, m]) => m.validated).length, annualised: n < 12,
     revenue, result, margin: result != null && revenue > 0 ? result / revenue : null,
     growth: pairs >= 6 && prev > 0 ? cur / prev - 1 : null, growthMonths: pairs,
+    resultScale: resMonths ? 12 / resMonths : 1, trend: recentM != null && earlierM != null ? { recent: recentM, earlier: earlierM } : null,
     cash: lastKnown("cash_end"), inventory: lastKnown("inventory_value"), receivables: lastKnown("receivables"), payables: lastKnown("payables"),
     missingCosts: EXPECTED_COSTS[sector].filter((c) => !win.some(([, m]) => c.ids.some((id) => num(m.values[id]) != null && m.values[id] !== 0))).map((c) => c.label),
   };
@@ -345,7 +362,9 @@ export function valuate(o: { activity?: string | null; location?: string | null;
   if (!base) return null;
   const i = o.inputs ?? {};
   const b = o.bench ?? benchFor(sector);
-  const adj = (i.adjustments ?? []).reduce((s, a) => s + (num(a.amount) ?? 0), 0);
+  // Un exceptionnel est saisi pour son montant constaté sur la période : sur moins de 12 mois, il est retiré AVANT
+  // de ramener à 12 (le résultat ramené à 12 le compte déjà 12/n fois). Sur 12 mois, le facteur vaut 1.
+  const adj = (i.adjustments ?? []).reduce((s, a) => s + (num(a.amount) ?? 0), 0) * base.resultScale;
   const resultAdjusted = base.result == null ? null : base.result + adj;
   const ownerPay = num(i.owner_pay) ?? 0, marketPay = num(i.owner_market_pay) ?? 0;
   const sde = resultAdjusted == null ? null : resultAdjusted + ownerPay;
@@ -389,6 +408,7 @@ export function valuate(o: { activity?: string | null; location?: string | null;
   if (methods.length < 3) warnings.push(`${methods.length ? `Seulement ${methods.length} méthode${methods.length > 1 ? "s" : ""} possible${methods.length > 1 ? "s" : ""}` : "Aucune méthode possible"} : la règle est d'en croiser trois. Complète ce qui manque aux autres.`);
   if (base.annualised) warnings.push(`${base.months} mois de chiffres, ramenés à 12 : la saisonnalité n'est pas prise en compte.`);
   if (base.validated < base.months) warnings.push(`${base.months - base.validated} mois sur ${base.months} ne sont pas validés : la valorisation repose sur des chiffres non relus.`);
+  if (base.trend && base.trend.earlier > 0 && base.trend.recent < base.trend.earlier * 0.75) warnings.push(`La marge baisse : ${pct(base.trend.recent, 1)} sur les 3 derniers mois, contre ${pct(base.trend.earlier, 1)} avant. La valeur suppose que la marge de la période tient : regarde le mois suivant avant de donner un prix.`);
   if (base.missingCosts.length) warnings.push(`Le résultat ne compte jamais ${base.missingCosts.map((c) => (/^[aeiouyhéèêàâîô]/i.test(c) ? `d'${c}` : `de ${c}`)).join(", ni ")} sur la période : vérifie qu'il n'est pas trop beau avant de valoriser.`);
   if (ownerPay === 0 && marketPay === 0) warnings.push("Rémunération du dirigeant non renseignée : si elle n'est pas dans les charges, le résultat est surévalué du coût d'un remplaçant.");
   if (bal.debt == null) warnings.push("Dettes financières non renseignées : la valeur des titres suppose qu'il n'y en a pas.");
