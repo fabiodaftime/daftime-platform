@@ -60,7 +60,7 @@ export type MonthRead = { dataToSave: unknown; missing: unknown[]; usage: unknow
 export async function readMonth(r: StdRequest, d: Dossier, m: MonthFiles & { tpl: NonNullable<MonthFiles["tpl"]> }, dryRun: DryRun): Promise<Response | MonthRead> {
   const { admin, user, body, client_id, period, filesPeriod, tStart, refreshSince, partialOf } = r;
   const { client, ctx } = d;
-  const { files, duplicates, at, activity, currency, tpl, sectorTable, kindOf } = m;
+  const { files, duplicates, at, activity, currency, shopCurrency, tpl, sectorTable, kindOf } = m;
   const dry = dryRun.on;
   const dryNotRead = dryRun.notRead;
   const manualByName = new Map<string, { role?: string; note?: string }>();
@@ -93,10 +93,11 @@ export async function readMonth(r: StdRequest, d: Dossier, m: MonthFiles & { tpl
     ...ctxRules.filter((r) => r.source === "ia").map(asRule),
     ...(ctxData.playbook?.bank_rules ?? []), ...((globalCp ?? []) as { match: string; category: string }[])];
   const bankAnchors = costParams?.bank_anchors;
-  const pctx = { reporting: currency, factor, period, activity, categoryRules, bankAnchors, treasuryPerimeter: perimeter };
+  const pctx = { reporting: currency, factor, period, activity, categoryRules, bankAnchors, treasuryPerimeter: perimeter, shopCurrency };
   // Empreinte à 2 niveaux : les règles bancaires / soldes de référence n'invalident QUE les relevés
   // bancaires (une nouvelle règle « paypal → pub » ne relit pas les 34 fichiers).
-  const baseHash = await sha1(JSON.stringify({ ENGINE_VERSION, currency, factor: monthRates }));
+  // Devise de la boutique : dans l'empreinte seulement si elle est réglée (les autres dossiers gardent leurs lectures).
+  const baseHash = await sha1(JSON.stringify({ ENGINE_VERSION, currency, factor: monthRates, ...(shopCurrency ? { shop: shopCurrency } : {}) }));
   // bankParser : version du lecteur de relevés (nouvelles données extraites → relecture des seuls relevés).
   const bankHash = await sha1(JSON.stringify({ baseHash, categoryRules, bankAnchors: bankAnchors ?? null, perimeter: perimeter ?? null, bankParser: "moves-2" }));
   const fpOf = (f: FileRow, bank = false) => `${f.updated_at ?? ""}|${bank ? bankHash : baseHash}`;
