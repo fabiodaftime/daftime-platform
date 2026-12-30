@@ -37,7 +37,8 @@ export async function classifyMode(r: StdRequest, m: MonthFiles): Promise<Respon
   const batch = targets.slice(0, 8);
   const done = (await mapLimit(batch, 3, async (f) => {
     try {
-      const r = await readOneFile(admin, f, { allowEdgeXlsx: false });
+      // Début du fichier seulement : la nature d'un export se lit sur ses premières lignes, pas sur ses 28 Mo.
+      const r = await readOneFile(admin, f, { allowEdgeXlsx: false, headChars: 200_000 });
       if ("kind" in r || r.item.kind === "skipped") return null;
       const content: unknown[] = [...filesToContentBlocks([r.item]), { type: "text", text: `Nom du fichier : ${f.original_name ?? ""}. Classe ce document via l'outil.` }];
       const { input } = await callAnthropicTool<{ kind?: string; reason?: string }>({ model: MODELS.fast, system: KIND_SYSTEM(activity),

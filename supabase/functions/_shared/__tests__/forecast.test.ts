@@ -44,6 +44,11 @@ describe("import d'un fichier de prévisionnel", () => {
     expect(monthOfCell("avr. 26")).toBe("2026-04-01");
     expect(monthOfCell("Août 2026")).toBe("2026-08-01");
     expect(monthOfCell("2026-12")).toBe("2026-12-01");
+    // Un montant à décimales n'est pas un mois : l'année doit être plausible.
+    expect(monthOfCell("1212.2")).toBeNull();
+    expect(monthOfCell("9697.6")).toBeNull();
+    expect(monthOfCell("1579.06")).toBeNull();
+    expect(monthOfCell("04.2026")).toBe("2026-04-01");
     expect(monthOfCell("03/2027")).toBe("2027-03-01");
     expect(monthOfCell(new Date(Date.UTC(2027, 0, 1)))).toBe("2027-01-01");
     expect(monthOfCell("Full year")).toBeNull();

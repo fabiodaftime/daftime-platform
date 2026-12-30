@@ -4,10 +4,11 @@
 // « non reconnu → lu par l'IA » ; (2) la grille de COUVERTURE des sources (mois × famille) qui dit
 // ce qui manque avant même de standardiser.
 
-import { filenameRange, isoOf, parseCsv, parseFile } from "./parsers.ts";
+import { filenameRange, isoOf, parseCsv, parseFile, RANGE_TAIL } from "./parsers.ts";
 import { saftHeader, SAFT_PARSER } from "./saftPt.ts";
 import { guessKind, isDocKind, KIND_FAMILY, KIND_LABELS, lineSources, type DocKind } from "./docKinds.ts";
 import { monthColumnsRange } from "./monthColumns.ts";
+import { monthsOfColumn } from "./bigCsv.ts";
 
 export type SourceFamily = "sales" | "cogs" | "orders" | "logistics" | "bank" | "payments" | "ads" | "inventory" | "traffic" | "other";
 export const FAMILY_LABELS: Record<SourceFamily, string> = {
@@ -75,20 +76,26 @@ function coverage(name: string, text: string): { from?: string; to?: string; by_
   if (i < 0) { const mc = text ? monthColumnsRange(name, text) : null; return mc ? { ...mc, by_month: true } : {}; }
   const isMonth = /^(month|mois)/i.test(h[i].trim());
   // Mois marginaux (< 5 % des lignes datées : avoirs tardifs, régularisations) ignorés pour la plage.
-  const dates = rows.slice(1).map((r) => isoOf(r[i])).filter((d): d is string => !!d);
-  if (!dates.length) return {};
-  const perMonth = new Map<string, number>();
-  for (const d of dates) perMonth.set(d.slice(0, 7), (perMonth.get(d.slice(0, 7)) ?? 0) + 1);
-  const kept = new Set([...perMonth].filter(([, n]) => n >= dates.length * 0.05).map(([m]) => m));
+  // Fichier plus long que la partie découpée en cellules : la colonne de dates est relue seule sur tout le fichier,
+  // sinon la plage s'arrêtait là où la découpe s'arrête (un export annuel de 28 Mo passait pour mai à septembre).
+  const perMonth = new Map<string, { n: number; min: string; max: string }>();
+  if (text.length > 6_000_000) for (const [m, e] of monthsOfColumn(text, i)) perMonth.set(m, e);
+  else for (const r of rows.slice(1)) {
+    const d = isoOf(r[i]); if (!d) continue;
+    const m = d.slice(0, 7), e = perMonth.get(m);
+    if (!e) perMonth.set(m, { n: 1, min: d, max: d }); else { e.n++; if (d < e.min) e.min = d; if (d > e.max) e.max = d; }
+  }
+  let total = 0; for (const e of perMonth.values()) total += e.n;
+  if (!total) return {};
   let from = "", to = "";
-  for (const d of dates) { if (!kept.has(d.slice(0, 7))) continue; if (!from || d < from) from = d; if (!to || d > to) to = d; }
+  for (const e of perMonth.values()) { if (e.n < total * 0.05) continue; if (!from || e.min < from) from = e.min; if (!to || e.max > to) to = e.max; }
   if (!from) return {};
   return isMonth ? { from, to: lastDay(to.slice(0, 7)), by_month: true } : { from, to };
 }
 
 function shopifyFamily(report: string): SourceFamily {
   const r = report.toLowerCase();
-  if (/cost of goods|gross profit|margin/.test(r)) return "cogs";
+  if (/cost of goods|(^|[^a-z])cogs([^a-z]|$)|gross profit|margin/.test(r)) return "cogs";
   if (/inventory|stock/.test(r)) return "inventory";
   if (/session|visitor|conversion|search/.test(r)) return "traffic";
   if (/payment/.test(r)) return "payments";
@@ -123,7 +130,7 @@ function detectBase(name: string, text: string, activity: string): DetectedSourc
   const base = name.replace(/\.[a-z0-9]+$/i, "");
   if (p) {
     if (p.parser === "shopify") {
-      const report = base.replace(/\s*-\s*\d{4}-\d{2}-\d{2}.*$/, "").trim() || "rapport";
+      const report = base.replace(RANGE_TAIL, "").trim() || "rapport";
       return { recognized: true, parser: p.parser, role: p.role, family: shopifyFamily(report), label: `Shopify · ${report}`, ...cov };
     }
     return { recognized: true, parser: p.parser, role: p.role, family: PARSER_FAMILY[p.parser] ?? "other", label: PARSER_LABEL[p.parser] ?? p.parser, ...cov };

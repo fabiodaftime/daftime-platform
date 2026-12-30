@@ -34,3 +34,20 @@ describe("couverture", () => {
     expect(g.bank.size).toBe(0);
   });
 });
+
+describe("grands exports et noms à tirets bas", () => {
+  const HEAD = `"Month","Sale ID","Order name","Product title at time of sale","Product variant title at time of sale","Cost of goods sold"`;
+  it("export renommé : plage du nom, famille coût des marchandises, libellé sans les dates", () => {
+    const d = detectSource("Shop_COGS_by_order_2026-01-01_2026-12-29.csv", `${HEAD}\n"2026-05-01",1,"#1","Bar",,5.2\n`);
+    expect(d).toMatchObject({ recognized: true, parser: "shopify", family: "cogs", from: "2026-01-01", to: "2026-12-29", label: "Shopify · Shop_COGS_by_order" });
+  });
+  it("fichier plus long que la partie découpée : la plage couvre tout le fichier", () => {
+    const months = ["01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11", "12"];
+    const lines = [HEAD];
+    for (let i = 0; i < 120_000; i++) lines.push(`"2026-${months[Math.floor(i / 10_000)]}-01",${22400000000000 + i},"#${i}","Korean Scalp Revival Bar",,5.2`);
+    const text = lines.join("\n") + "\n";
+    expect(text.length).toBeGreaterThan(6_000_000);
+    const d = detectSource("cogs sans plage dans le nom.csv", text);
+    expect(d).toMatchObject({ from: "2026-01-01", to: "2026-12-31", by_month: true });
+  });
+});

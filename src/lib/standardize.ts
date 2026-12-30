@@ -8,6 +8,7 @@ import { derivedCsvPath, isExcelName, workbookToText } from '../../supabase/func
 import { detectSource, keepKind, withKind, type DetectedSource } from '../../supabase/functions/_shared/detectSource';
 import { guessKind, isDocKind, type DocKind } from '../../supabase/functions/_shared/docKinds';
 import { decodeXml } from '../../supabase/functions/_shared/saftPt';
+import { filenameRange } from '../../supabase/functions/_shared/parsers';
 
 const BUCKET = 'client-files';
 type FileRow = { id: string; original_name: string | null; storage_path: string | null; updated_at: string | null; detected?: DetectedSource | null };
@@ -166,21 +167,23 @@ export async function runStandardize(
 }
 
 // Mois couverts par les pièces déposées. Deux façons de le savoir :
-//  - la plage « AAAA-MM-JJ - AAAA-MM-JJ » ou « AAAAMMJJ-AAAAMMJJ » du nom (exports Shopify, Bigblue) ;
+//  - la plage « AAAA-MM-JJ - AAAA-MM-JJ » ou « AAAAMMJJ-AAAAMMJJ » du nom (exports Shopify, Bigblue), tiret bas accepté ;
 //  - le contenu, pour une pièce ventilée mois par mois (compte de résultat annuel à un mois par colonne, export à
 //    colonne « Mois ») : plage relevée au dépôt dans `detected` (by_month). Un relevé ou une liste datée n'ouvre pas
 //    la lecture multi-mois : seule une pièce ventilée par mois se lit pour chacun de ses mois.
 // Résultat : tous les mois du plus ancien au plus récent (36 au plus).
 export type CoveringFile = string | null | undefined | { original_name?: string | null; detected?: { from?: string; to?: string; by_month?: boolean } | null };
+const plausible = (d: string) => /^20\d{2}-(0[1-9]|1[0-2])/.test(d);
 export function coveredMonths(files: CoveringFile[]): string[] {
   let from = '', to = '';
   const widen = (a: string, b: string) => { if (!from || a < from) from = a; if (!to || b > to) to = b; };
   for (const f of files) {
     const s = String((f && typeof f === 'object' ? f.original_name : f) ?? '');
-    const m = s.match(/(\d{4}-\d{2}-\d{2})\s*-\s*(\d{4}-\d{2}-\d{2})/) ?? s.match(/(\d{4})(\d{2})(\d{2})\s*-\s*(\d{4})(\d{2})(\d{2})/);
-    if (m) widen(m.length > 3 ? `${m[1]}-${m[2]}` : m[1].slice(0, 7), m.length > 3 ? `${m[4]}-${m[5]}` : m[2].slice(0, 7));
+    const range = filenameRange(s);
+    if (range) widen(range.from.slice(0, 7), range.to.slice(0, 7));
     const d = f && typeof f === 'object' ? f.detected : null;
-    if (d?.by_month && d.from && d.to) widen(d.from.slice(0, 7), d.to.slice(0, 7));
+    // Plage plausible seulement : une reconnaissance fautive (montant pris pour un mois, « février 1212 ») n'ouvre aucun mois.
+    if (d?.by_month && d.from && d.to && plausible(d.from) && plausible(d.to) && d.from <= d.to) widen(d.from.slice(0, 7), d.to.slice(0, 7));
   }
   if (!from || !to || from === to) return from ? [`${from}-01`] : [];
   const out: string[] = []; let [y, mo] = from.split('-').map(Number);
