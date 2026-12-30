@@ -47,6 +47,15 @@ export interface ValuationBase {
   missingCosts: string[];
 }
 
+/** Ce qui a été CONSTATÉ sur la période, avant d'être ramené à 12 mois : c'est le chiffre que le client retrouve dans
+ *  ses comptes. `revenue` est null quand la période couvre déjà 12 mois, `result` quand le résultat est connu sur
+ *  12 mois (rien n'a été ramené). `resultMonths` : les mois où le résultat est connu. */
+export function baseActuals(b: ValuationBase): { months: number; revenue: number | null; result: number | null; resultMonths: number } {
+  const resultMonths = Math.round(12 / b.resultScale);
+  return { months: b.months, revenue: b.annualised ? (b.revenue * b.months) / 12 : null,
+    result: b.result != null && b.resultScale !== 1 ? b.result / b.resultScale : null, resultMonths };
+}
+
 export interface Adjustment { label: string; amount: number; why?: string }
 export interface ValuationInputs {
   adjustments?: Adjustment[];
@@ -212,7 +221,7 @@ function multipleResultat(x: Ctx): Outcome {
     run: () => {
       const ev = { low: res * m.low, mid: res * m.mid, high: res * m.high };
       return { enterprise: ev, equity: toEquity(ev, x.netDebt), multiple: m, sources: [bench, ...(bench.also ?? [])],
-        lines: [`${onSde ? "Résultat avant rémunération du dirigeant" : "Résultat retraité"} : ${money(res, x.currency)} sur 12 mois`,
+        lines: [`${onSde ? "Résultat avant rémunération du dirigeant" : "Résultat retraité"} : ${money(res, x.currency)} ${x.base.resultScale !== 1 ? "ramené à 12 mois" : "sur 12 mois"}`,
           `Multiple retenu : ${mult(m.mid)} (fourchette du secteur ${mult(bench.low)} à ${mult(bench.high)})`],
         hypotheses: [forced != null ? `Multiple de ${mult(forced)} fixé par le conseiller.` : "Le dossier se vend comme la moyenne des transactions du secteur, à sa place dans la fourchette.",
           ...(forced != null ? [] : abroad(bench))] };
@@ -234,7 +243,7 @@ function multipleCa(x: Ctx): Outcome {
     run: () => {
       const ev = { low: x.base.revenue * m.low, mid: x.base.revenue * m.mid, high: x.base.revenue * m.high };
       return { enterprise: ev, equity: toEquity(ev, x.netDebt), multiple: m, sources: [bench],
-        lines: [`Chiffre d'affaires : ${money(x.base.revenue, x.currency)} sur 12 mois`, `Multiple retenu : ${m.mid.toFixed(2).replace(".", ",")}x (fourchette du secteur ${bench.low.toString().replace(".", ",")}x à ${bench.high.toString().replace(".", ",")}x)`],
+        lines: [`Chiffre d'affaires : ${money(x.base.revenue, x.currency)} ${x.base.annualised ? "ramené à 12 mois" : "sur 12 mois"}`, `Multiple retenu : ${m.mid.toFixed(2).replace(".", ",")}x (fourchette du secteur ${bench.low.toString().replace(".", ",")}x à ${bench.high.toString().replace(".", ",")}x)`],
         hypotheses: [forced != null ? `Multiple fixé par le conseiller.` : "Le chiffre d'affaires se transforme en marge comme chez les sociétés du secteur : à lire avec la marge réelle du dossier.",
           ...(forced != null ? [] : abroad(bench))] };
     } };
@@ -453,8 +462,10 @@ export function valuationSummary(v: Valuation, currency: string, name: string, b
   const out: string[] = [`Valorisation de ${name}`, `Base : ${v.base.months} mois, de ${v.base.from.slice(0, 7)} à ${v.base.to.slice(0, 7)}.`, ""];
   if (v.equity) out.push(`Valeur des titres : ${m(v.equity.mid)} (fourchette ${m(v.equity.low)} à ${m(v.equity.high)}).`);
   if (v.enterprise) out.push(`Valeur d'entreprise, avant dette et trésorerie : ${m(v.enterprise.mid)}.`, "");
-  out.push("Les faits (12 mois) :", `- Chiffre d'affaires : ${m(v.base.revenue)}`);
-  if (v.base.result != null) out.push(`- Résultat d'exploitation : ${m(v.base.result)}${v.resultNormalised != null && r0(v.resultNormalised) !== r0(v.base.result) ? `, ${m(v.resultNormalised)} après retraitements` : ""}`);
+  // Sur moins de 12 mois, le constaté d'abord (ce que le client retrouve dans ses comptes), puis le ramené à 12 mois.
+  const act = baseActuals(v.base);
+  out.push("Les faits (12 mois) :", `- Chiffre d'affaires : ${m(v.base.revenue)}${act.revenue != null ? ` (${m(act.revenue)} constatés sur ${act.months} mois, ramenés à 12)` : ""}`);
+  if (v.base.result != null) out.push(`- Résultat d'exploitation : ${m(v.base.result)}${act.result != null ? ` (${m(act.result)} constatés sur ${act.resultMonths} mois, ramenés à 12)` : ""}${v.resultNormalised != null && r0(v.resultNormalised) !== r0(v.base.result) ? `, ${m(v.resultNormalised)} après retraitements` : ""}`);
   if (v.base.growth != null) out.push(`- Croissance sur un an : ${v.base.growth >= 0 ? "+" : ""}${pct(v.base.growth)}`);
   out.push("", "Les trois méthodes :");
   for (const x of v.methods) {

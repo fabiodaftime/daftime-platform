@@ -12,7 +12,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { periodLabel } from '@/lib/genericApi';
 import {
-  DEFAULT_TAX, METHOD_LABELS, valuate, valuationScenarios, valuationSummary, weightLabel,
+  baseActuals, DEFAULT_TAX, METHOD_LABELS, valuate, valuationScenarios, valuationSummary, weightLabel,
   type Adjustment, type MethodId, type MonthValues, type Range, type ValuationInputs,
 } from '../../../supabase/functions/_shared/valuation';
 import { deckFileName, valuationDeck } from '../../../supabase/functions/_shared/valuationDeck';
@@ -105,6 +105,8 @@ export function ValuationPanel({ clientId, clientName, currency, activity, locat
   const sector = sectorOf(activity);
   const bench = useMemo(() => benchFor(sector), [sector]);
   const v = useMemo(() => valuate({ activity, location, currency, months, asOf: period, inputs }), [activity, location, currency, months, period, inputs]);
+  // Sur moins de 12 mois : le constaté, que le client retrouve dans ses comptes, est rappelé sous le chiffre ramené à 12 mois.
+  const act = v ? baseActuals(v.base) : null;
   const set = (patch: Partial<ValuationInputs>) => { setInputs((p) => ({ ...p, ...patch })); setDirty(true); };
   const setBal = (k: keyof NonNullable<ValuationInputs['balance']>, val: number | null) => set({ balance: { ...(inputs.balance ?? {}), [k]: val } });
   const setAdj = (list: Adjustment[]) => set({ adjustments: list });
@@ -192,9 +194,9 @@ export function ValuationPanel({ clientId, clientName, currency, activity, locat
         </div>
         <dl className="grid grid-cols-2 lg:grid-cols-5 gap-x-6 gap-y-3 mt-5 text-sm">
           <div><dt className="text-xs text-muted-foreground">Base</dt><dd className="font-medium">{v.base.months} mois, jusqu'à {periodLabel(v.base.to)}</dd><dd className="text-xs text-muted-foreground">{v.base.validated} validé{v.base.validated > 1 ? 's' : ''} sur {v.base.months}</dd></div>
-          <div><dt className="text-xs text-muted-foreground">CA net, 12 mois</dt><dd className="font-medium tabular-nums">{m(v.base.revenue)}</dd>{v.base.growth != null && <dd className="text-xs text-muted-foreground">{v.base.growth >= 0 ? '+' : ''}{pct(v.base.growth)} sur un an</dd>}</div>
-          <div><dt className="text-xs text-muted-foreground">Résultat d'exploitation</dt><dd className="font-medium tabular-nums">{v.base.result != null ? m(v.base.result) : 'Non connu'}</dd>{v.base.margin != null && <dd className="text-xs text-muted-foreground">{pct(v.base.margin, 1)} du CA</dd>}</div>
-          <div><dt className="text-xs text-muted-foreground">Résultat retraité</dt><dd className="font-medium tabular-nums">{v.resultNormalised != null ? m(v.resultNormalised) : 'Non connu'}</dd><dd className="text-xs text-muted-foreground">après exceptionnels et dirigeant</dd></div>
+          <div><dt className="text-xs text-muted-foreground">CA net, 12 mois</dt><dd className="font-medium tabular-nums">{m(v.base.revenue)}</dd>{act?.revenue != null && <dd className="text-xs text-muted-foreground">{m(act.revenue)} constatés sur {act.months} mois</dd>}{v.base.growth != null && <dd className="text-xs text-muted-foreground">{v.base.growth >= 0 ? '+' : ''}{pct(v.base.growth)} sur un an</dd>}</div>
+          <div><dt className="text-xs text-muted-foreground">Résultat d'exploitation, 12 mois</dt><dd className="font-medium tabular-nums">{v.base.result != null ? m(v.base.result) : 'Non connu'}</dd>{act?.result != null && <dd className="text-xs text-muted-foreground">{m(act.result)} constatés sur {act.resultMonths} mois</dd>}{v.base.margin != null && <dd className="text-xs text-muted-foreground">{pct(v.base.margin, 1)} du CA</dd>}</div>
+          <div><dt className="text-xs text-muted-foreground">Résultat retraité, 12 mois</dt><dd className="font-medium tabular-nums">{v.resultNormalised != null ? m(v.resultNormalised) : 'Non connu'}</dd><dd className="text-xs text-muted-foreground">après exceptionnels et dirigeant</dd></div>
           <div><dt className="text-xs text-muted-foreground">Dette nette</dt><dd className="font-medium tabular-nums">{m(v.netDebt)}</dd><dd className="text-xs text-muted-foreground">dettes financières moins trésorerie</dd></div>
         </dl>
         {v.warnings.length > 0 && (

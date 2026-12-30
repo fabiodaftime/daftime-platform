@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildBase, dcfValue, rangePosition, valuate, valuationScenarios, valuationSummary, weightLabel, type MonthValues, type ValuationInputs } from "../valuation.ts";
+import { baseActuals, buildBase, dcfValue, rangePosition, valuate, valuationScenarios, valuationSummary, weightLabel, type MonthValues, type ValuationInputs } from "../valuation.ts";
 import { BENCHMARKS, benchFor, type Bench, type SectorBench } from "../valuationBenchmarks.ts";
 
 const B = (low: number, mid: number, high: number): Bench => ({ low, mid, high, scope: "périmètre de test", source: "Source de test", url: "https://exemple.test", date: "2026" });
@@ -60,6 +60,37 @@ describe("base de la valorisation", () => {
   });
   it("aucun mois avant la date : pas de valorisation", () => {
     expect(valuate({ activity: "ecommerce", currency: "EUR", months: months(3, 1000, 100), asOf: "2024-01-01", bench: BENCH })).toBeNull();
+  });
+});
+
+describe("ce qui a été constaté, avant d'être ramené à 12 mois", () => {
+  it("moins de 12 mois : le chiffre d'affaires et le résultat de la période", () => {
+    const v = run(months(9, 10000, 2000));
+    expect(v.base.revenue).toBeCloseTo(120000, 6);
+    expect(v.base.result).toBeCloseTo(24000, 6);
+    const a = baseActuals(v.base);
+    expect(a.months).toBe(9);
+    expect(a.revenue).toBeCloseTo(90000, 6);
+    expect(a.result).toBeCloseTo(18000, 6);
+    expect(a.resultMonths).toBe(9);
+    const s = valuationSummary(v, "EUR", "Maison Test");
+    expect(s).toMatch(/Chiffre d'affaires : 120\s000 EUR \(90\s000 EUR constatés sur 9 mois, ramenés à 12\)/);
+    expect(s).toMatch(/Résultat d'exploitation : 24\s000 EUR \(18\s000 EUR constatés sur 9 mois, ramenés à 12\)/);
+    expect(s).toMatch(/24\s000 EUR ramené à 12 mois/);
+  });
+  it("12 mois : rien n'est ramené, rien à rappeler", () => {
+    const v = run(months(12, 10000, 2000));
+    expect(baseActuals(v.base)).toEqual({ months: 12, revenue: null, result: null, resultMonths: 12 });
+    const s = valuationSummary(v, "EUR", "Maison Test");
+    expect(s).not.toContain("constatés");
+    expect(s).not.toContain("ramené à 12 mois");
+  });
+  it("résultat connu sur une partie des mois : rappelé sur ces mois-là", () => {
+    const m = months(12, 10000, null).map((x, i) => (i >= 6 ? { ...x, values: { ...x.values, ebitda: 2000 } } : x));
+    const a = baseActuals(run(m).base);
+    expect(a.revenue).toBeNull();
+    expect(a.result).toBeCloseTo(12000, 6);
+    expect(a.resultMonths).toBe(6);
   });
 });
 
