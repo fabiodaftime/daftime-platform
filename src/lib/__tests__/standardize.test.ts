@@ -15,6 +15,15 @@ describe('exports multi-mois', () => {
     expect(coveredMonths(['ventes_20260601-20260731.csv'])).toEqual(['2026-06-01', '2026-07-01']);
     expect(coveredMonths(['releve.pdf'])).toEqual([]);
   });
+  it('lit la plage d\'un nom à tirets bas et écarte une plage reconnue à tort', () => {
+    expect(coveredMonths(['Shop_Total_sales_over_time_2026-10-01_2026-12-29.csv'])).toEqual(['2026-10-01', '2026-11-01', '2026-12-01']);
+    // Reconnaissance fautive déjà enregistrée (montants pris pour des mois) : elle n'ouvre aucun mois.
+    expect(coveredMonths([{ original_name: 'pnl.xlsx', detected: { from: '1212-02-01', to: '9697-06-30', by_month: true } }])).toEqual([]);
+    expect(coveredMonths([
+      { original_name: 'pnl.xlsx', detected: { from: '1212-02-01', to: '9697-06-30', by_month: true } },
+      { original_name: 'Shop_Total_sales_over_time_2026-11-01_2026-12-29.csv' },
+    ])).toEqual(['2026-11-01', '2026-12-01']);
+  });
 
   it('retrouve le mois où est déposé l\'export qui couvre un mois sans pièce', () => {
     expect(lendingPeriod('2026-07-01', AUG)).toBe('2026-08-01');

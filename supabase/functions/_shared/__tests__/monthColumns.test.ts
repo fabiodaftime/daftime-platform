@@ -113,3 +113,43 @@ describe("tableau à colonnes mensuelles", () => {
     expect(s.text).not.toContain("186000"); // total annuel du CA
   });
 });
+
+// Compte de résultat à UN MOIS PAR LIGNE (forme du classeur lu le 30 déc. 2026) : ses montants à décimales
+// (« 1212.2 », « 9697.6 ») ont la forme « AAAA.MM ». Ils étaient pris pour des en-têtes de mois : la pièce passait
+// pour couvrir « février 1212 → juin 9697 », et sa feuille principale n'était plus lue pour aucun vrai mois.
+describe("montants pris pour des mois", () => {
+  const BY_ROW = [
+    "# Feuille: Bilan 2026",
+    ",Nombre de Ventes,Ventes Valeur (),Total ads (),Marwen,Sylvain,Bénéfice après Marwen ()",
+    "2025-12-01,,,,,,",
+    "Juillet,695,29231,13529,1579.6,789.8,6318.4",
+    "Aout,1738,71537,37396,2424.4,1212.2,9697.6",
+    "Septembre,4413,172339,83042,4859.8,2429.9,19439.2",
+    "Total,6846,273107,133967,8863.8,4431.9,35455.2",
+    "",
+    "# Feuille: Outils",
+    ",Janvier,Février,Mars,avril,mai,juin,juillet,août,septembre,octobre,novembre,décembre",
+    "Klaviyo,,,,,,,20,70,130,220,375,",
+    "Total,0,0,0,0,0,0,76,120,180,270,425,0",
+  ].join("\n");
+  const NAME = "Shop_P&L_2026-07_2026-11_en_USD.xlsx";
+
+  it("ne prend plus une ligne de montants pour des en-têtes de mois", () => {
+    expect(monthColumnsRange(NAME, BY_ROW)).toEqual({ from: "2026-01-01", to: "2026-12-31" });
+    expect(monthColumnsRange("pnl.xlsx", BY_ROW.split("\n\n")[0])).toBeNull();
+  });
+  it("garde la feuille à un mois par ligne entière pour le mois lu, et la colonne du mois de l'autre feuille", () => {
+    const s = sliceForMonth(NAME, BY_ROW, "2026-08-01")!;
+    expect(s.covered).toBe(true);
+    expect(s.months).toHaveLength(12);
+    expect(s.text).toContain("Aout,1738,71537,37396");
+    expect(s.text).toContain("Klaviyo,70");
+    expect(s.text).not.toContain("Klaviyo,,,,,,,20");
+  });
+  it("refuse des en-têtes de mois rangés dans le désordre", () => {
+    const messy = ["Poste,2026-03,2026-01,2026-02,Total", "CA,3,1,2,6"].join("\n");
+    expect(monthColumnsRange("x.csv", messy)).toBeNull();
+    const desc = ["Poste,2026-03,2026-02,2026-01,Total", "CA,3,2,1,6"].join("\n");
+    expect(monthColumnsRange("x.csv", desc)).toEqual({ from: "2026-01-01", to: "2026-03-31" });
+  });
+});

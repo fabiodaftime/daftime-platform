@@ -95,11 +95,24 @@ const prevPeriod = (period: string): string => {
 // Période couverte, lue dans le nom de fichier ("… - 2026-01-01 - 2026-08-31.csv", "orders_20260101-20260831.csv").
 // Un rapport CUMULÉ (sans colonne de date) ne vaut que pour le mois de FIN : on ne rattache jamais un
 // total multi-mois à un seul mois.
+// Séparateur : tiret (nom d'origine des exports Shopify et Bigblue) ou tiret bas (fichier renommé avant dépôt,
+// « Total_sales_2026-01-01_2026-12-29.csv »). Sans le tiret bas, un cumul annuel renommé passait pour le rapport du
+// mois lu. Les deux dates doivent exister et se suivre : une suite de chiffres quelconque n'est pas une plage.
+const RANGE_SEP = "\\s*[-_–]\\s*";
+const RANGE_ISO = new RegExp(`(\\d{4}-\\d{2}-\\d{2})${RANGE_SEP}(\\d{4}-\\d{2}-\\d{2})`);
+const RANGE_COMPACT = new RegExp(`(?:^|\\D)(\\d{4})(\\d{2})(\\d{2})${RANGE_SEP}(\\d{4})(\\d{2})(\\d{2})(?!\\d)`);
+/** Suite « - AAAA-MM-JJ - AAAA-MM-JJ… » ou « _AAAA-MM-JJ_AAAA-MM-JJ… » d'un nom de rapport (à retirer d'un libellé). */
+export const RANGE_TAIL = /\s*[-_–]\s*\d{4}-\d{2}-\d{2}.*$/;
+const realDate = (d: string): boolean => {
+  const [y, m, j] = d.split("-").map(Number);
+  return y >= 2000 && y <= 2100 && m >= 1 && m <= 12 && j >= 1 && j <= new Date(Date.UTC(y, m, 0)).getUTCDate();
+};
 export function filenameRange(name: string): { from: string; to: string } | null {
-  let m = name.match(/(\d{4}-\d{2}-\d{2})\s*-\s*(\d{4}-\d{2}-\d{2})/);
-  if (m) return { from: m[1], to: m[2] };
-  m = name.match(/(\d{4})(\d{2})(\d{2})\s*-\s*(\d{4})(\d{2})(\d{2})/);
-  if (m) return { from: `${m[1]}-${m[2]}-${m[3]}`, to: `${m[4]}-${m[5]}-${m[6]}` };
+  const range = (from: string, to: string) => (realDate(from) && realDate(to) && from <= to ? { from, to } : null);
+  let m = name.match(RANGE_ISO);
+  if (m) return range(m[1], m[2]);
+  m = name.match(RANGE_COMPACT);
+  if (m) return range(`${m[1]}-${m[2]}-${m[3]}`, `${m[4]}-${m[5]}-${m[6]}`);
   return null;
 }
 
@@ -364,7 +377,7 @@ function shopify(name: string, rows: string[][], ctx: ParseCtx): ParsedExtract |
   const mk = (role: DocRole, values: Record<string, number>, sources: Record<string, string>, extra: Partial<ParsedExtract> = {}): ParsedExtract =>
     ({ parser: "shopify", role, source_type: "sales_export", currency: ctx.reporting, values, sources, ...extra });
   const ym = ctx.period.slice(0, 7);
-  const short = name.replace(/\.[a-z0-9]+$/i, "").replace(/\s*-\s*\d{4}-\d{2}-\d{2}.*$/, "").trim();
+  const short = name.replace(/\.[a-z0-9]+$/i, "").replace(RANGE_TAIL, "").trim();
   const col = (label: string) => h.findIndex((x) => x.trim().toLowerCase() === label.toLowerCase()); // exact → exclut les colonnes « (previous_year) »
 
   // ---- SÉRIES MENSUELLES (colonne « Month ») : on prend la/les ligne(s) du mois ciblé. -----------

@@ -18,6 +18,21 @@ describe("dates et plages", () => {
     expect(filenameRange("orders_20260101-20260831.csv")).toEqual({ from: "2026-01-01", to: "2026-08-31" });
     expect(filenameRange("FA-ERRO0021-details.csv")).toBeNull();
   });
+  it("lit aussi la plage d'un export renommé avec des tirets bas, et refuse ce qui n'est pas une plage de dates", () => {
+    expect(filenameRange("Shop_COGS_by_order_2026-01-01_2026-12-29.csv")).toEqual({ from: "2026-01-01", to: "2026-12-29" });
+    expect(filenameRange("ventes_20260601_20260731.csv")).toEqual({ from: "2026-06-01", to: "2026-07-31" });
+    expect(filenameRange("Shop_P&L_2026-03_2026-11.xlsx")).toBeNull();          // mois sans jour : pas une plage de dates
+    expect(filenameRange("export_12345678-87654321.csv")).toBeNull();           // identifiants, pas des dates
+    expect(filenameRange("rapport 2026-12-29 - 2026-01-01.csv")).toBeNull();    // dates à l'envers
+    expect(filenameRange("rapport 2026-02-30 - 2026-03-31.csv")).toBeNull();    // 30 février
+  });
+  it("un cumul annuel renommé avec des tirets bas n'est pas rattaché au mois lu", () => {
+    const csv = "Product title,Net sales,Cost of goods sold\nBar,120000,30000\n";
+    const p = parseFile("Shop_Total_sales_by_product_2026-01-01_2026-12-29.csv", csv, { reporting: "USD", factor: { USD: 1 }, period: "2026-06-01", activity: "ecommerce" });
+    expect(p?.values ?? {}).toEqual({});
+    expect(p?.note).toContain("couvre une autre période");
+    expect(p?.note).toContain("« Shop_Total_sales_by_product »");
+  });
   it("lecture économe : mêmes index de colonnes, colonnes inutiles vides", () => {
     const rows = parseCsvKeep("a,b,c\n1,2,3\n4,\"5,5\",6", new Set([0, 2]));
     expect(rows).toEqual([["a", "b", "c"], ["1", "", "3"], ["4", "", "6"]]);

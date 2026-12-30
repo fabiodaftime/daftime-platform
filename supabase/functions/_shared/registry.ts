@@ -30,7 +30,7 @@ export interface Fact {
 export function sourceDoc(e: ParsedExtract, fileName: string): string {
   if (e.dedupGroup) return e.dedupGroup;
   const base = fileName.replace(/\.[a-z0-9]+$/i, "").replace(/\s*\(\d+\)\s*$/, "");
-  if (e.exclusive) return base.replace(/\s*-\s*\d{4}-\d{2}-\d{2}\s*-\s*\d{4}-\d{2}-\d{2}.*$/, "").replace(/_\d{8}-\d{8}$/, "").trim();
+  if (e.exclusive) return base.replace(/\s*[-_–]\s*\d{4}-\d{2}-\d{2}\s*[-_–]\s*\d{4}-\d{2}-\d{2}.*$/, "").replace(/_\d{8}-\d{8}$/, "").trim();
   return base.trim();
 }
 

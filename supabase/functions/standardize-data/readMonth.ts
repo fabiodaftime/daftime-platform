@@ -123,7 +123,7 @@ export async function readMonth(r: StdRequest, d: Dossier, m: MonthFiles & { tpl
       continue;
     }
     // Essai à blanc : un Excel sans CSV préparé n'est pas converti ici (la conversion dépose le CSV dans le stockage).
-    const r = await readOneFile(admin, f, { allowEdgeXlsx: !dry && doneNow === 0 });
+    const r = await readOneFile(admin, f, { allowEdgeXlsx: !dry && doneNow === 0, period });
     if ("kind" in r) {
       if (dry) dryNotRead.push({ name, reason: DRY_NOT_READ });
       else if (r.kind === "prepare") toPrepare.push({ id: f.id, name }); else pending.push(name);
@@ -374,7 +374,7 @@ export async function readMonth(r: StdRequest, d: Dossier, m: MonthFiles & { tpl
         const left = tStart + LLM_PHASE_END_MS - Date.now();
         if (left < LLM_MIN_START_MS) { deferred.push(name); return null; }
         const cap = Math.min(LLM_CALL_MAX_MS, left);
-        const r = await readOneFile(admin, f, { allowEdgeXlsx: false });
+        const r = await readOneFile(admin, f, { allowEdgeXlsx: false, period });
         // Pièce introuvable ou illisible au moment de la lecture : dite, jamais tue.
         if ("kind" in r) { aiFailed.push({ name, reason: r.reason }); return null; }
         if (r.item.kind === "skipped") { aiFailed.push({ name, reason: r.item.reason }); return null; }

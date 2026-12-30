@@ -44,6 +44,8 @@ function bareMonth(c: string): number | null {
 const monthCell = (c: string): string | null => monthOfCell(c.trim().replace(/^(\d{4}-\d{2}-\d{2})[ T]\d{2}:\d{2}.*$/, "$1"));
 const yearsIn = (s: string): number[] => [...s.matchAll(/(?:^|[^\d])(20\d{2})(?![\d])/g)].map((m) => +m[1]);
 
+const oneWay = (ps: string[]): boolean => ps.every((p, k) => k === 0 || p > ps[k - 1]) || ps.every((p, k) => k === 0 || p < ps[k - 1]);
+
 /** Colonnes de mois d'une feuille : la ligne (parmi les 40 premières) qui porte le plus d'en-têtes de mois, 3 au moins. */
 function monthColumns(rows: string[][], fileName: string): { header: number; cols: { i: number; p: string }[] } {
   let header = -1, cols: { i: number; p: string }[] = [];
@@ -51,7 +53,9 @@ function monthColumns(rows: string[][], fileName: string): { header: number; col
   for (let r = 0; r < top; r++) {
     const c = (rows[r] ?? []).map((x, i) => ({ i, p: monthCell(x) })).filter((x): x is { i: number; p: string } => !!x.p);
     // Mois tous différents : des colonnes de jours, ou deux blocs « réel » et « budget » côte à côte, ne se découpent pas.
-    if (c.length >= 3 && c.length > cols.length && new Set(c.map((x) => x.p)).size === c.length) { header = r; cols = c; }
+    // Et rangés dans un seul sens (du plus ancien au plus récent, ou l'inverse) : une ligne de montants dont trois
+    // ressemblent à « AAAA.MM » n'est pas une ligne d'en-têtes.
+    if (c.length >= 3 && c.length > cols.length && new Set(c.map((x) => x.p)).size === c.length && oneWay(c.map((x) => x.p))) { header = r; cols = c; }
   }
   if (header >= 0) return { header, cols };
   // En-têtes sans année : mois strictement croissants (pas d'exercice à cheval), et une seule année possible.

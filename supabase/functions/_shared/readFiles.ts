@@ -9,6 +9,7 @@ import { encodeBase64 } from "https://deno.land/std@0.224.0/encoding/base64.ts";
 import { derivedCsvPath, isExcelName, workbookToText } from "./xlsxText.ts";
 import { OUTSIDE_CLIENT_REASON, pathBelongsToClient } from "./storagePath.ts";
 import { decodeXml } from "./saftPt.ts";
+import { BIG_TEXT, monthRowsOfBlob } from "./bigCsv.ts";
 
 export type FileItem =
   | { kind: "text"; name: string; content: string }
@@ -38,7 +39,12 @@ export type FileRow = { id?: string; client_id?: string | null; storage_path?: s
 // "defer"   : Excel à convertir côté edge, mais pas en milieu de lot (budget CPU) → au prochain passage.
 export type ReadResult = { item: FileItem; cpuMs: number } | { kind: "prepare" | "defer"; name: string; reason: string };
 
-export async function readOneFile(admin: SupabaseClient, f: FileRow, opts: { allowEdgeXlsx?: boolean } = {}): Promise<ReadResult> {
+// period    : mois lu (AAAA-MM-01). Un gros rapport par jour ou par mois (plus de 10 Mo) n'est alors chargé que pour les
+//             lignes de ce mois (bigCsv.ts) : chargé d'un bloc, il dépassait la mémoire de la fonction.
+// headChars : ne lire que le début d'un fichier texte (classement par l'IA : la nature se lit sur les premières lignes).
+export interface ReadOpts { allowEdgeXlsx?: boolean; period?: string; headChars?: number }
+
+export async function readOneFile(admin: SupabaseClient, f: FileRow, opts: ReadOpts = {}): Promise<ReadResult> {
   const name = String(f.original_name ?? f.id ?? "fichier");
   if (!f.storage_path) return { item: { kind: "skipped", name, reason: "fichier sans contenu stocké" }, cpuMs: 0 };
   // Chemin hors du dossier (ou dossier inconnu) : rien n'est téléchargé ni écrit (pas de CSV dérivé ailleurs).
@@ -68,6 +74,14 @@ export async function readOneFile(admin: SupabaseClient, f: FileRow, opts: { all
     const size = blob.size ?? 0;
     const t0 = performance.now();
     if (/\.(csv|tsv|txt|md|json)$/.test(lower)) {
+      if (opts.headChars) {
+        const content = (await blob.slice(0, opts.headChars * 4).text()).slice(0, opts.headChars);
+        return { item: { kind: "text", name, content }, cpuMs: performance.now() - t0 };
+      }
+      if (opts.period && size > BIG_TEXT && lower.endsWith(".csv")) {
+        const m = await monthRowsOfBlob(blob, opts.period.slice(0, 7));
+        if (m) return { item: { kind: "text", name, content: m.text.slice(0, PARSE_CAP) }, cpuMs: performance.now() - t0 };
+      }
       if (size > TEXT_MAX) return { item: { kind: "skipped", name, reason: `fichier trop volumineux (${mb(size)} Mo)` }, cpuMs: 0 };
       const content = (await blob.text()).slice(0, PARSE_CAP);
       return { item: { kind: "text", name, content }, cpuMs: performance.now() - t0 };

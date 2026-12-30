@@ -140,14 +140,18 @@ export function monthOfCell(c: unknown): string | null {
   if (c instanceof Date && !isNaN(c.getTime())) { const d = new Date(c.getTime() + 12 * 3600e3); return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-01`; }
   if (typeof c !== "string") return null;
   const s = c.trim();
+  // Année plausible exigée : un montant à décimales (« 1212.02 », « 9697.6 ») a la forme « AAAA.MM » et serait pris
+  // pour le mois de février 1212 (vu le 30 déc. 2026 sur un compte de résultat à un mois par ligne).
+  const year = (y: number) => y >= 2000 && y <= 2100;
   let m = s.match(/^(\d{4})[-/.](\d{1,2})(?:[-/.]\d{1,2})?$/);
-  if (m && +m[2] >= 1 && +m[2] <= 12) return `${m[1]}-${pad(+m[2])}-01`;
+  if (m && year(+m[1]) && +m[2] >= 1 && +m[2] <= 12) return `${m[1]}-${pad(+m[2])}-01`;
   m = s.match(/^(\d{1,2})[-/.](\d{4})$/);
-  if (m && +m[1] >= 1 && +m[1] <= 12) return `${m[2]}-${pad(+m[1])}-01`;
+  if (m && year(+m[2]) && +m[1] >= 1 && +m[1] <= 12) return `${m[2]}-${pad(+m[1])}-01`;
   m = s.match(/^([A-Za-zéûÉÛ]{3,9})\.?[\s\-']+(\d{2}|\d{4})$/);
   if (m) {
     const mo = MONTH_NAMES.find(([re]) => re.test(m![1]))?.[1];
-    if (mo) return `${m[2].length === 2 ? 2000 + +m[2] : +m[2]}-${pad(mo)}-01`;
+    const y = m[2].length === 2 ? 2000 + +m[2] : +m[2];
+    if (mo && year(y)) return `${y}-${pad(mo)}-01`;
   }
   return null;
 }
