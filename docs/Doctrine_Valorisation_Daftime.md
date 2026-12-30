@@ -210,14 +210,50 @@ qu'un repreneur trouverait ». Les sigles (EBITDA, DCF, WACC, EV) restent côté
 L'onglet sort la valorisation en **présentation** (diapositives 16:9, à projeter, à télécharger ou à imprimer en PDF),
 à partir de ce qui est à l'écran : rien n'est ressaisi, rien n'est rédigé par une IA.
 
+**Elle est propre à la société et à son secteur.** Deux dossiers ne sortent pas la même présentation aux chiffres
+près : chacun y retrouve son activité, mois par mois, et ce qu'un repreneur regarde dans son métier.
+
 - **Aux couleurs du client** : couleurs, polices et logo de la charte du dossier (onglet Personnalisation). Sans
   charte, l'habillage Daftime. Pour un groupe, c'est la charte du dossier groupe.
-- **Ordre fixe** : la couverture ; la valeur et sa fourchette, avec les trois méthodes sur une même échelle ; les
-  faits (la base, et le chemin du résultat constaté au résultat retraité) ; une diapositive par méthode (pourquoi elle,
-  comment le chiffre est obtenu, ce qui est supposé, d'où viennent les repères) ; ce qui fait monter ou baisser la
-  valeur ; les sources et la méthode.
-- Les sources sont toutes citées : quand elles sont nombreuses, elles passent sur une diapositive de suite.
-- **Mêmes montants qu'à l'écran**, à l'unité près : la présentation ne recalcule ni n'arrondit rien.
+- **Ordre fixe**, du plus important au détail :
+  1. la couverture (secteur, implantation, « groupe de N shops ») ;
+  2. **ce que vaut la société** : la valeur et sa fourchette, les trois méthodes sur une même échelle, et ce que la
+     valeur représente en fois le résultat retraité et en fois le chiffre d'affaires ;
+  3. **la société en chiffres** : chiffre d'affaires et résultat de la période, les deux chiffres du métier, et le
+     chiffre d'affaires mois par mois avec ce qu'il en reste ;
+  4. pour un groupe, **ce que pèse chacun de ses dossiers** (part, chiffre d'affaires, résultat, marge), et quand
+     chacun a pesé ;
+  5. **où part le chiffre d'affaires** (la cascade du secteur, sur 100 de chiffre d'affaires) et le chemin du résultat
+     constaté au résultat retraité ;
+  6. **comment se vend une société de ce secteur** : les prix publiés, source par source, avec le multiple retenu
+     pour le dossier placé en face, et ce qu'un repreneur regarde, chaque point suivi de « chez toi » ;
+  7. une diapositive par méthode (pourquoi elle, comment le chiffre est obtenu, ce qui est supposé, d'où viennent les
+     repères ; les flux des cinq ans sont montrés) ;
+  8. **ce qui ferait bouger la valeur**, et ce qu'il faut garder en tête ;
+  9. les sources et la méthode. Les sources sont toutes citées : nombreuses, elles passent sur une diapositive de suite.
+- **Par secteur** (`_shared/valuationProfile.ts`), les chiffres du métier et la lecture du repreneur changent :
+
+  | Secteur | Chiffres du métier | Où part le chiffre d'affaires | Ce qu'un repreneur regarde |
+  |---|---|---|---|
+  | E-commerce | commandes et panier moyen ; poids de la publicité | produits, livraison, frais de paiement et de plateforme, publicité, personnel | ancienneté, tendance, dépendance à la publicité, rentabilité |
+  | Restauration | couverts et ticket moyen ; matières et personnel réunis | matières, personnel, loyer | matières et personnel, loyer (repères de la doctrine restauration), tendance, rentabilité |
+  | Hôtellerie | occupation ; prix moyen par nuit et revenu par chambre disponible | commissions de réservation, matières, personnel, loyer | occupation et prix moyen, les murs, rentabilité, tendance |
+  | Autre activité | aucun (rien n'est inventé) | personnel, autres charges | ancienneté, tendance ou croissance, rentabilité |
+
+- **Rien n'est estimé pour la présentation.** Chaque chiffre est une somme ou un rapport des mois du dossier, sur la
+  période de la valorisation. Un chiffre absent du dossier ne s'affiche pas. Les « autres charges » sont le reste
+  (chiffre d'affaires, moins les charges connues, moins le résultat) ; si les charges connues dépassent ce que laisse
+  le résultat, la cascade n'est pas montrée plutôt que d'être fausse. Sans les mois du dossier, la présentation s'en
+  tient à la valeur, au secteur et aux méthodes.
+- **Un groupe** montre ses dossiers seulement s'ils sont tous dans la devise du groupe, et s'ils sont au moins deux à
+  avoir du chiffre d'affaires sur la période. La valeur porte toujours sur l'ensemble.
+- **« Et si »** : ce qui ferait bouger la valeur est le même calcul, refait avec **une seule** hypothèse changée
+  (`valuationScenarios`) : un point de marge en plus à chiffre d'affaires égal ; le dossier vendu au milieu de la
+  fourchette du secteur, quand le multiple retenu en est éloigné de plus de 5 %. Ce sont des hypothèses, dites comme
+  telles, jamais une promesse.
+- **Mêmes montants qu'à l'écran**, à l'unité près : la présentation ne recalcule ni n'arrondit rien. Seuls les
+  graphiques abrègent (« 2,49 M », « 147 k »), la devise étant dite dans leur légende. Un poids s'écrit comme il a été
+  saisi (17,5 %, pas 18 %).
 - **Ton du client** (section 10) : tutoiement, pas de sigle. Les alertes de l'écran sont écrites pour le conseiller
   (« vérifie », « explique l'écart ») ; la présentation redit les mêmes limites au client, à partir des chiffres, sans
   jamais lui adresser une consigne de travail.

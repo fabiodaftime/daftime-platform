@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { valuate, type MonthValues, type ValuationInputs } from "../valuation.ts";
+import { valuate, valuationScenarios, type MonthValues, type ValuationInputs } from "../valuation.ts";
 import { deckFileName, deckLimits, safeLogo, valuationDeck } from "../valuationDeck.ts";
 import type { Bench, SectorBench } from "../valuationBenchmarks.ts";
 
@@ -15,22 +15,25 @@ const months = (n: number, ebitda: (i: number) => number = () => 1500): MonthVal
 const run = (m: MonthValues[], inputs: ValuationInputs = {}) => valuate({ activity: "ecommerce", location: "france", currency: "EUR", months: m, asOf: m[m.length - 1].period, inputs, bench: BENCH })!;
 const deck = (m: MonthValues[], inputs: ValuationInputs = {}, extra: Partial<Parameters<typeof valuationDeck>[0]> = {}) =>
   valuationDeck({ name: "Maison Test", currency: "EUR", v: run(m, inputs), inputs, benchDate: "30/12/2026", preparedOn: "30 décembre 2026", ...extra });
-const text = (html: string) => html.replace(/<style>[\s\S]*?<\/style>/, "").replace(/<[^>]+>/g, " ").replace(/[\u202f\u00a0]/g, " ").replace(/\s+/g, " ");
+const text = (html: string) => html.replace(/<style>[\s\S]*?<\/style>/, "").replace(/<[^>]+>/g, " ").replace(/&#39;/g, "'").replace(/[\u202f\u00a0]/g, " ").replace(/\s+/g, " ");
 const slides = (html: string) => html.match(/<section class="slide/g)?.length ?? 0;
 
 describe("présentation de la valorisation", () => {
-  it("une couverture, la valeur, les faits, une diapositive par méthode, les limites, les sources", () => {
+  it("une couverture, la valeur, les faits, le secteur, une diapositive par méthode, les limites, les sources", () => {
     const html = deck(months(12), { balance: { financial_debt: 0 }, owner_pay: 20000, owner_market_pay: 30000 });
-    expect(slides(html)).toBe(8);
+    expect(slides(html)).toBe(9);
     const t = text(html);
     expect(t).toContain("Valorisation Maison Test Situation à fin décembre 2025");
-    expect(t).toContain("Ce que vaut ta boîte");
+    expect(t).toContain("Ce que vaut Maison Test");
+    expect(t).toContain("D'où partent les chiffres");
+    expect(t).toContain("Comment se vend une boutique en ligne");
+    expect(t).toContain("Ce qui fait monter ou baisser la valeur");
     expect(t).toContain("Méthode 1 sur 3 : multiple du résultat");
     expect(t).toContain("Méthode 2 sur 3 : flux de trésorerie actualisés");
     expect(t).toContain("Source de test , 2026");
     expect(t).toContain("relevées le 30/12/2026");
-    expect(t).toContain("1 / 8");
-    expect(t).toContain("8 / 8");
+    expect(t).toContain("1 / 9");
+    expect(t).toContain("9 / 9");
   });
   it("les montants sont ceux de l'écran, les sigles restent côté cabinet", () => {
     const v = run(months(12), { balance: { financial_debt: 0 } });
@@ -80,9 +83,9 @@ describe("présentation de la valorisation", () => {
     // Les repères publiés de l'e-commerce citent sept publications aux périmètres longs : une diapositive n'y suffit pas.
     const v = valuate({ activity: "ecommerce", location: "france", currency: "EUR", months: months(12), asOf: p(11), inputs: {} })!;
     const html = valuationDeck({ name: "Maison Test", currency: "EUR", v, inputs: {}, benchDate: "30/12/2026", preparedOn: "30 décembre 2026" });
-    expect(slides(html)).toBe(9);
+    expect(slides(html)).toBe(10);
     expect(text(html)).toContain("Sources (suite)");
-    expect(text(html)).toContain("9 / 9");
+    expect(text(html)).toContain("10 / 10");
     const cited = new Set(v.methods.flatMap((x) => x.sources).map((x) => x.source));
     expect(cited.size).toBeGreaterThanOrEqual(6);
     for (const name of cited) expect(html.split('<ul class="sources').slice(1).join("")).toContain(name.replace(/&/g, "&amp;"));
@@ -90,6 +93,91 @@ describe("présentation de la valorisation", () => {
     expect(text(deck(months(12)))).not.toContain("Sources (suite)");
   });
   it("nom de fichier sans accent ni espace", () => {
-    expect(deckFileName("Yocare · Europe & Amérique du Nord", "2026-11-01")).toBe("valorisation-yocare-europe-amerique-du-nord-2026-11.html");
+    expect(deckFileName("Yoracare · Europe & Amérique du Nord", "2026-11-01")).toBe("valorisation-yoracare-europe-amerique-du-nord-2026-11.html");
+  });
+});
+
+// Propre à la société : ses mois, sa cascade, ses dossiers. Propre au secteur : ses chiffres, ce qu'un repreneur y regarde.
+describe("présentation propre à la société et au secteur", () => {
+  const shop = (n: number, ca = 10000): MonthValues[] => Array.from({ length: n }, (_, i) => ({ period: p(i), validated: true,
+    values: { ca, ebitda: ca * 0.15, cogs: ca * 0.2, ads_total: ca * 0.3, payment_fees: ca * 0.03, payroll: ca * 0.1, orders: ca / 50 } }));
+  const full = (o: { activity: string; currency?: string; m: MonthValues[]; inputs?: ValuationInputs; extra?: Partial<Parameters<typeof valuationDeck>[0]> }) => {
+    const args = { activity: o.activity, location: "france", currency: o.currency ?? "EUR", months: o.m, asOf: o.m[o.m.length - 1].period, inputs: o.inputs ?? {} };
+    const v = valuate(args)!;
+    return valuationDeck({ name: "Maison Test", currency: args.currency, v, inputs: args.inputs, months: o.m, scenarios: valuationScenarios(args, v), benchDate: "30/12/2026", preparedOn: "30 décembre 2026", ...o.extra });
+  };
+
+  it("avec les mois du dossier : l'activité mois par mois et où part le chiffre d'affaires", () => {
+    const html = full({ activity: "ecommerce", m: shop(12), extra: { place: "France" } });
+    const t = text(html);
+    expect(t).toContain("E-commerce · France");
+    expect(t).toContain("Maison Test en chiffres");
+    expect(t).toContain("Commandes 2 400 panier moyen de 50 EUR");
+    expect(t).toContain("Publicité 30,0 % du CA 1 EUR de pub ramène 3,33 EUR de ventes");
+    expect(html.split('<div class="bars">')[1].split('<section')[0].match(/<div class="bar">/g)?.length).toBe(12); // une barre par mois de la période
+    expect(t).toContain("Où part ton chiffre d'affaires");
+    expect(t).toContain("Publicité 30,0");
+    expect(t).toContain("Autres charges 22,0");
+    expect(t).toContain("Ce qu'il reste : le résultat 15,0");
+    expect(t).not.toContain("D'où partent les chiffres");
+    expect(t).toContain("La dépendance à la pub");
+    expect(html).not.toMatch(/<script/i);
+  });
+  it("ce qui ferait bouger la valeur : le même calcul avec une hypothèse changée", () => {
+    const t = text(full({ activity: "ecommerce", m: shop(12), inputs: { multiples: { resultat: 1.55 } } }));
+    expect(t).toContain("Ce qui ferait bouger la valeur");
+    expect(t).toContain("Un point de marge en plus");
+    expect(t).toContain("Au milieu de la fourchette du secteur multiple du résultat de 2,60x au lieu de 1,55x");
+    expect(t).toContain("Retenu pour Maison Test");
+    expect(t).not.toContain("Ce qui fait monter ou baisser la valeur");
+  });
+  it("un poids à décimale s'écrit tel qu'il a été saisi", () => {
+    const t = text(full({ activity: "ecommerce", m: shop(12), inputs: { weights: { multiple_resultat: 65, dcf: 17.5, multiple_ca: 17.5 } } }));
+    expect(t).toContain("65 % du poids");
+    expect(t).toContain("17,5 % du poids");
+    expect(t).not.toContain("18 % du poids");
+  });
+  it("un groupe : ce que pèse chacun de ses dossiers, mois par mois", () => {
+    const a = shop(12, 8000), b = shop(12, 2000).slice(6); // le second dossier ouvre au 7e mois
+    const html = full({ activity: "ecommerce", m: shop(12), extra: { place: "Dubaï", members: [{ name: "Mexique <b>", months: b }, { name: "Europe", months: a }] } });
+    const t = text(html);
+    expect(t).toContain("E-commerce · Dubaï · Groupe de 2 shops");
+    expect(t).toContain("Les 2 shops du groupe");
+    expect(t.indexOf("Europe")).toBeLessThan(t.indexOf("Mexique")); // le plus gros d'abord
+    expect(t).toContain("88,9 %"); // 96 000 sur 108 000
+    expect(html).not.toContain("Mexique <b>");
+    expect(html).toContain("Mexique &lt;b&gt;");
+    // Un seul dossier, ou aucun : pas de diapositive de groupe.
+    expect(text(full({ activity: "ecommerce", m: shop(12), extra: { members: [{ name: "Europe", months: a }] } }))).not.toContain("du groupe");
+  });
+  it("restaurant : couverts, matières et personnel, loyer ; rien de l'e-commerce", () => {
+    const resto: MonthValues[] = Array.from({ length: 12 }, (_, i) => ({ period: p(i), validated: true,
+      values: { ca: 100000, food_cost: 30000, payroll: 33000, rent: 10000, ebitda: 15000, covers: 2000 } }));
+    const t = text(full({ activity: "restaurant", currency: "HKD", m: resto }));
+    expect(t).toContain("Comment se vend un restaurant");
+    expect(t).toContain("Couverts 24 000 ticket moyen de 50 HKD");
+    expect(t).toContain("Matières et personnel 63,0 % du CA");
+    expect(t).toContain("Matières 30,0");
+    expect(t).toContain("Loyer 10,0");
+    expect(t).toContain("Le loyer Repère du métier");
+    expect(t).not.toContain("Commandes");
+    expect(t).not.toContain("Publicité");
+    expect(t).not.toMatch(/prime cost[^ ]/i);
+  });
+  it("hôtel : occupation, prix moyen par nuit, les murs", () => {
+    const hotel: MonthValues[] = Array.from({ length: 12 }, (_, i) => ({ period: p(i), validated: true,
+      values: { ca: 120000, room_revenue: 100000, room_nights: 800, available_room_nights: 1200, distribution_fees: 11000, payroll: 36000, gop: 36000, ebitda: 30000 } }));
+    const t = text(full({ activity: "hotel", m: hotel, inputs: { rooms: 40, owns_walls: true, balance: { fixed_assets: 3000000, financial_debt: 0 } } }));
+    expect(t).toContain("Comment se vend un hôtel");
+    expect(t).toContain("Occupation 66,7 % 9 600 nuitées vendues");
+    expect(t).toContain("Prix moyen par nuit 125 EUR");
+    expect(t).toContain("Chez toi : tu possèdes les murs (40 chambres).");
+    expect(t).toContain("Commissions de réservation");
+  });
+  it("des charges qui se recouvrent : la cascade n'est pas montrée, la présentation tient quand même", () => {
+    const odd = shop(12).map((x) => ({ ...x, values: { ...x.values, cogs: 9500 } }));
+    const t = text(full({ activity: "ecommerce", m: odd }));
+    expect(t).not.toContain("Où part ton chiffre d'affaires");
+    expect(t).toContain("D'où partent les chiffres");
   });
 });

@@ -75,6 +75,8 @@ export interface MethodResult {
   sources: Bench[];
   /** DCF : part de la valeur qui vient de l'après 5 ans, et grille taux × croissance (valeur d'entreprise). */
   terminalShare?: number; grid?: { rate: number; growth: number; value: number }[];
+  /** DCF : les flux des 5 prochaines années. Multiples : le multiple retenu (bas, central, haut). */
+  flows?: number[]; multiple?: Range;
 }
 export interface Skipped { id: MethodId; label: string; why: string; applicable: boolean }
 export interface Valuation {
@@ -95,6 +97,8 @@ const num = (v: unknown): number | null => (typeof v === "number" && isFinite(v)
 const r0 = (n: number) => Math.round(n);
 const pct = (n: number, d = 0) => `${(n * 100).toFixed(d).replace(".", ",")} %`;
 const mult = (n: number) => `${n.toFixed(2).replace(".", ",")}x`;
+/** Le poids d'une méthode, sans arrondir un demi-point (17,5 % ne s'écrit pas 18 %). */
+export const weightLabel = (w: number) => pct(w, Number.isInteger(Math.round(w * 1000) / 10) ? 0 : 1);
 const monthIndex = (p: string) => Number(p.slice(0, 4)) * 12 + Number(p.slice(5, 7)) - 1;
 const firstOf = (v: Record<string, number>, ...ids: string[]): number | null => { for (const id of ids) { const x = num(v[id]); if (x != null) return x; } return null; };
 
@@ -207,7 +211,7 @@ function multipleResultat(x: Ctx): Outcome {
     why: "le dossier dégage un résultat : c'est ce qu'un repreneur achète d'abord",
     run: () => {
       const ev = { low: res * m.low, mid: res * m.mid, high: res * m.high };
-      return { enterprise: ev, equity: toEquity(ev, x.netDebt), sources: [bench, ...(bench.also ?? [])],
+      return { enterprise: ev, equity: toEquity(ev, x.netDebt), multiple: m, sources: [bench, ...(bench.also ?? [])],
         lines: [`${onSde ? "Résultat avant rémunération du dirigeant" : "Résultat retraité"} : ${money(res, x.currency)} sur 12 mois`,
           `Multiple retenu : ${mult(m.mid)} (fourchette du secteur ${mult(bench.low)} à ${mult(bench.high)})`],
         hypotheses: [forced != null ? `Multiple de ${mult(forced)} fixé par le conseiller.` : "Le dossier se vend comme la moyenne des transactions du secteur, à sa place dans la fourchette.",
@@ -229,7 +233,7 @@ function multipleCa(x: Ctx): Outcome {
       : (x.base.growth ?? 0) >= 0.3 ? "forte croissance : le résultat du moment sous-estime l'activité" : "repère de marché complémentaire au résultat",
     run: () => {
       const ev = { low: x.base.revenue * m.low, mid: x.base.revenue * m.mid, high: x.base.revenue * m.high };
-      return { enterprise: ev, equity: toEquity(ev, x.netDebt), sources: [bench],
+      return { enterprise: ev, equity: toEquity(ev, x.netDebt), multiple: m, sources: [bench],
         lines: [`Chiffre d'affaires : ${money(x.base.revenue, x.currency)} sur 12 mois`, `Multiple retenu : ${m.mid.toFixed(2).replace(".", ",")}x (fourchette du secteur ${bench.low.toString().replace(".", ",")}x à ${bench.high.toString().replace(".", ",")}x)`],
         hypotheses: [forced != null ? `Multiple fixé par le conseiller.` : "Le chiffre d'affaires se transforme en marge comme chez les sociétés du secteur : à lire avec la marge réelle du dossier.",
           ...(forced != null ? [] : abroad(bench))] };
@@ -294,7 +298,7 @@ function dcf(x: Ctx): Outcome {
         num(x.i.discount_rate) != null ? `Taux d'actualisation de ${pct(p.rate, 1)} fixé par le conseiller.`
           : `Taux d'actualisation de ${pct(p.rate, 1)} : coût du capital du secteur (${String(rateBench!.mid).replace(".", ",")} %)${x.b.sizePremium ? ` + ${String(x.b.sizePremium.mid).replace(".", ",")} points pour une société non cotée de petite taille` : ""}.`,
       ];
-      return { enterprise: ev, equity: toEquity(ev, x.netDebt), terminalShare: mid.terminalShare, grid,
+      return { enterprise: ev, equity: toEquity(ev, x.netDebt), terminalShare: mid.terminalShare, grid, flows: mid.flows,
         sources: [rateBench, x.b.sizePremium, gBench].filter((s): s is Bench => !!s),
         lines: [`Flux des 5 prochaines années : ${mid.flows.map((f) => r0(f).toLocaleString("fr-FR")).join(" · ")} ${x.currency}`,
           `${pct(mid.terminalShare)} de la valeur vient de l'après 5 ans`, `Fourchette : taux ± 1 point, croissance à long terme ± 0,5 point`],
@@ -421,6 +425,28 @@ export function valuate(o: { activity?: string | null; location?: string | null;
   return { sector, base, resultAdjusted, resultNormalised, sde, netDebt, position, methods, skipped, equity, enterprise, spread, warnings };
 }
 
+export interface Scenario { id: "marge" | "milieu"; label: string; detail: string; equity: Range }
+/** Ce qui ferait bouger la valeur : le même calcul, refait avec UNE hypothèse changée (rien n'est estimé à part).
+ *  « marge » : un point de marge en plus sur le chiffre d'affaires. « milieu » : le dossier vendu au milieu de la
+ *  fourchette du secteur, quand le multiple du résultat retenu en est éloigné. */
+export function valuationScenarios(o: Parameters<typeof valuate>[0], v: Valuation): Scenario[] {
+  const out: Scenario[] = [], i = o.inputs ?? {};
+  if (!v.equity) return out;
+  if (v.base.result != null && v.base.revenue > 0) {
+    const gain = v.base.revenue * 0.01;
+    const w = valuate({ ...o, inputs: { ...i, adjustments: [...(i.adjustments ?? []), { label: "", amount: gain / v.base.resultScale }] } });
+    if (w?.equity && r0(w.equity.mid) !== r0(v.equity.mid)) out.push({ id: "marge", label: "Un point de marge en plus",
+      detail: `${money(gain, o.currency)} de résultat en plus sur 12 mois, à chiffre d'affaires égal`, equity: w.equity });
+  }
+  const b = (o.bench ?? benchFor(v.sector)).resultMultiple, used = v.methods.find((m) => m.id === "multiple_resultat")?.multiple;
+  if (b && used && Math.abs(used.mid - b.mid) / b.mid > 0.05) {
+    const w = valuate({ ...o, inputs: { ...i, multiples: { ...(i.multiples ?? {}), resultat: b.mid } } });
+    if (w?.equity) out.push({ id: "milieu", label: "Au milieu de la fourchette du secteur",
+      detail: `multiple du résultat de ${mult(b.mid)} au lieu de ${mult(used.mid)}`, equity: w.equity });
+  }
+  return out;
+}
+
 /** Synthèse en clair, à copier dans un mail ou une note. Fait, hypothèse et sources sont distingués. */
 export function valuationSummary(v: Valuation, currency: string, name: string, benchDate?: string): string {
   const m = (n: number) => money(n, currency);
@@ -432,7 +458,7 @@ export function valuationSummary(v: Valuation, currency: string, name: string, b
   if (v.base.growth != null) out.push(`- Croissance sur un an : ${v.base.growth >= 0 ? "+" : ""}${pct(v.base.growth)}`);
   out.push("", "Les trois méthodes :");
   for (const x of v.methods) {
-    out.push(`- ${x.label} (${pct(x.weight)} du poids) : ${m(x.equity.mid)}, de ${m(x.equity.low)} à ${m(x.equity.high)}. Retenue parce que ${x.why}.`);
+    out.push(`- ${x.label} (${weightLabel(x.weight)} du poids) : ${m(x.equity.mid)}, de ${m(x.equity.low)} à ${m(x.equity.high)}. Retenue parce que ${x.why}.`);
     for (const l of x.lines) out.push(`    ${l}`);
     for (const h of x.hypotheses) out.push(`    Hypothèse : ${h}`);
   }

@@ -1952,7 +1952,7 @@ export default function AdminClientCockpit() {
               hint={`Trois méthodes croisées, choisies selon le secteur et la situation du dossier, sur les 12 mois jusqu'à ${periodLabel(period)}. Les repères du secteur sont cités avec leur source.`} />
             {activitySlug
               ? <ValuationPanel clientId={id!} clientName={client.name} currency={client?.currency ?? ''} activity={activitySlug} location={(client as any)?.location ?? null} period={period}
-                  brand={(client as any)?.brand ?? null} logoUrl={(client as any)?.logo_url ?? null} onOpenBrand={() => setTab('custom')} />
+                  brand={(client as any)?.brand ?? null} logoUrl={(client as any)?.logo_url ?? null} onOpenBrand={() => setTab('custom')} isGroup={isGroup} />
               : noActivity}
           </div>
         )}
