@@ -27,7 +27,7 @@ const COMMERCIAL_CATEGORIES: Record<string, string> = { essai: 'Essai prospect (
 const SELECT = 'w-full h-10 rounded-md border bg-background px-3 text-sm';
 
 type Form = {
-  name: string; activity_type_id: string; currency: string; location: string; timezone: string; advisor_id: string;
+  name: string; activity_type_id: string; currency: string; shop_currency: string; location: string; timezone: string; advisor_id: string;
   requires_supervision: boolean; logo_url: string; category: string; cadence: string; cadence_months: number[];
 };
 type Row = Partial<Form> & { name?: string | null; cadence_months?: number[] | null };
@@ -62,6 +62,7 @@ export function ClientSettingsPanel({ clientId, canDelete = false, onSaved, onDe
       activity_type_id: r.activity_type_id ?? '',
       // Devise et fuseau : jamais supposés (audit C21). Vides, ils restent « à choisir » et le cockpit le signale.
       currency: r.currency ?? '',
+      shop_currency: r.shop_currency ?? '',
       location: r.location ?? 'dubai',
       timezone: r.timezone ?? '',
       advisor_id: r.advisor_id ?? '',
@@ -85,6 +86,8 @@ export function ClientSettingsPanel({ clientId, canDelete = false, onSaved, onDe
       name: form.name.trim() || null,
       activity_type_id: form.activity_type_id || null,
       currency: form.currency ? form.currency.toUpperCase() : null,
+      // Devise de la boutique : gardée seulement si elle diffère de celle du dossier (sinon vide = la même).
+      shop_currency: form.shop_currency && form.shop_currency.toUpperCase() !== form.currency.toUpperCase() ? form.shop_currency.toUpperCase() : null,
       location: form.location || 'dubai',
       timezone: form.timezone || null,
       advisor_id: form.advisor_id || null,
@@ -155,6 +158,14 @@ export function ClientSettingsPanel({ clientId, canDelete = false, onSaved, onDe
               {!form.currency && <option value="" disabled>À choisir</option>}
               {currencyOptions(form.currency).map((c) => <option key={c.code} value={c.code}>{c.label}</option>)}
             </select>
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="cs-shopcur">Devise de la boutique</Label>
+            <select id="cs-shopcur" className={SELECT} value={form.shop_currency} onChange={(e) => set('shop_currency', e.target.value)}>
+              <option value="">La même que le dossier</option>
+              {currencyOptions(form.shop_currency).filter((c) => c.code !== form.currency).map((c) => <option key={c.code} value={c.code}>{c.label}</option>)}
+            </select>
+            <p className="text-xs text-muted-foreground">À régler si la boutique vend dans une autre devise que celle du dossier : les exports Shopify n'indiquent pas la leur, leurs montants sont alors convertis au cours du mois. Change la lecture des mois : ils sont à relire.</p>
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="cs-tz">Fuseau horaire</Label>

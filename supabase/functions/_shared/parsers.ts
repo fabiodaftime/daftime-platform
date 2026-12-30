@@ -25,6 +25,9 @@ export interface ParseCtx {
   // Banque lue par un connecteur (Xero, Zoho Books, Lean, Finverse…) avec le lecteur des exports Pennylane :
   // nom de la source réelle, pour que la provenance ne dise pas « Pennylane » à tort.
   bankLabel?: string;
+  // Devise de la BOUTIQUE quand elle n'est pas celle du dossier (clients.shop_currency) : les exports Shopify, qui
+  // n'indiquent pas leur devise, sont alors lus dans celle-ci puis convertis vers `reporting`.
+  shopCurrency?: string | null;
 }
 // Rôle COMPTABLE du document — déterminé par le type de source, jamais deviné :
 //  revenue  = ce qui est FACTURÉ (= le CA). Une seule source fait foi (ex. Quaderno).
@@ -367,9 +370,52 @@ function bankSigned(rows: string[][], ctx: ParseCtx, name: string): ParsedExtrac
 }
 
 // ---- Shopify (exports analytics) ----------------------------------------------
-// Chaque rapport Shopify a son propre schéma : on mappe vers les indicateurs e-commerce.
+// Devise de la boutique ≠ devise du dossier (shop en dollars suivi en euros) : un export Shopify n'a pas de colonne de
+// devise, ses montants sont dans celle de la boutique. Ils sont convertis ici, une fois le rapport lu : postes en
+// devise, coûts observés, ventilations en montants. Les nombres (commandes, unités, sessions, clients) ne bougent pas.
+const SHOPIFY_MONEY = new Set(["ca", "gross_sales", "refunds", "shipping_billed", "cogs", "inventory_value"]);
+const SHOPIFY_MONEY_AUX = ["shopifyPaymentsGross", "salesTTC", "taxesCollected"];
+const SHOPIFY_MONEY_BREAKDOWNS = new Set(["top_products", "products_catalog", "daily_sales", "top_products_period", "product_margin_period", "sales_by_country", "payments_by_method"]);
+/** Devise dans laquelle un export Shopify est écrit : celle de la boutique si elle est réglée, sinon celle du dossier. */
+const shopCur = (ctx: ParseCtx): string => (ctx.shopCurrency || ctx.reporting).toUpperCase();
+export function fromShopCurrency(p: ParsedExtract, ctx: ParseCtx): ParsedExtract {
+  const shop = shopCur(ctx), rep = ctx.reporting.toUpperCase();
+  if (shop === rep) return p;
+  const known = typeof ctx.factor[shop] === "number"; // sans cours, convert() laisse le montant tel quel et le mois le dit
+  const c = (x: number) => r2(convert(x, shop, ctx.factor));
+  const values = { ...p.values }, sources = { ...p.sources };
+  for (const id of Object.keys(values)) {
+    if (!SHOPIFY_MONEY.has(id)) continue;
+    values[id] = c(values[id]);
+    if (known && sources[id]) sources[id] = `${sources[id]} · converti de ${shop} en ${rep}`;
+  }
+  const out: ParsedExtract = { ...p, values, sources };
+  if (p.revenueCandidate != null) out.revenueCandidate = c(p.revenueCandidate);
+  if (p.aux) {
+    const aux: Record<string, unknown> = { ...p.aux };
+    for (const k of SHOPIFY_MONEY_AUX) if (typeof aux[k] === "number") aux[k] = c(aux[k] as number);
+    if (aux.cogsObserved) aux.cogsObserved = Object.fromEntries(Object.entries(aux.cogsObserved as Record<string, number>).map(([k, x]) => [k, c(x)]));
+    if (aux.stockByProduct) aux.stockByProduct = Object.fromEntries(Object.entries(aux.stockByProduct as Record<string, { units: number; value: number }>).map(([k, x]) => [k, { ...x, value: c(x.value) }]));
+    out.aux = aux;
+  }
+  if (p.breakdowns) {
+    out.breakdowns = Object.fromEntries(Object.entries(p.breakdowns).map(([key, b]) => {
+      if (!SHOPIFY_MONEY_BREAKDOWNS.has(key)) return [key, b];
+      const money = new Set((b.columns ?? []).filter((col) => col.unit === "CUR").map((col) => col.key));
+      return [key, { ...b, rows: b.rows.map((r) => ({ ...r, value: c(r.value),
+        ...(r.values ? { values: Object.fromEntries(Object.entries(r.values).map(([k, x]) => [k, money.has(k) ? c(x) : x])) } : {}) })) }];
+    }));
+  }
+  return out;
+}
 function shopify(name: string, rows: string[][], ctx: ParseCtx): ParsedExtract | null {
+  const p = shopifyReport(name, rows, ctx);
+  return p ? fromShopCurrency(p, ctx) : p;
+}
+// Chaque rapport Shopify a son propre schéma : on mappe vers les indicateurs e-commerce.
+function shopifyReport(name: string, rows: string[][], ctx: ParseCtx): ParsedExtract | null {
   const h = rows[0]; const data = rows.slice(1);
+  const cur = shopCur(ctx); // devise des montants cités tels quels dans les notes
   const sumCol = (col: number, iDate: number) => {
     let s = 0; for (const r of data) { if (iDate >= 0 && !inMonth(r[iDate], ctx.period)) continue; const n = toNum(r[col]); if (n != null) s += n; }
     return Math.round(s * 100) / 100;
@@ -430,7 +476,7 @@ function shopify(name: string, rows: string[][], ctx: ParseCtx): ParsedExtract |
     if (has(h, "Gross payments")) {
       const g = pick("Gross payments"), t = pick("Transactions");
       return mk("payment", {}, {}, { exclusive: true, priority: 0, ...(g != null && g > 0 ? { aux: { shopifyPaymentsGross: g, shopifyPaymentsTx: t ?? 0 } } : {}),
-        note: g != null ? `Shopify Payments (réception, pas le CA) : ${fmtE(g)} ${ctx.reporting} · ${t ?? "?"} transaction(s) en ${ym}.` : undefined });
+        note: g != null ? `Shopify Payments (réception, pas le CA) : ${fmtE(g)} ${cur} · ${t ?? "?"} transaction(s) en ${ym}.` : undefined });
     }
     // Séries ventes / trafic : mapping par NOM DE COLONNE exact.
     const v: Record<string, number> = {}; const s: Record<string, string> = {};
@@ -459,7 +505,7 @@ function shopify(name: string, rows: string[][], ctx: ParseCtx): ParsedExtract |
       // Contrôles croisés (encaissements, TVA) : ventes TTC encaissables et taxes collectées du mois.
       ...(priority >= 100 && (totalTTC != null || tax != null) ? { aux: { ...(totalTTC != null ? { salesTTC: totalTTC } : {}), ...(tax != null ? { taxesCollected: tax } : {}) } } : {}),
       // Note uniquement sur le rapport de référence (évite les doublons « remises » d'un rapport secondaire).
-      note: extras.length && priority >= 100 ? `Shopify ${ym} (« ${short} ») : ${extras.join(" · ")} ${ctx.reporting}.` : undefined,
+      note: extras.length && priority >= 100 ? `Shopify ${ym} (« ${short} ») : ${extras.join(" · ")} ${cur}.` : undefined,
     });
   }
 
@@ -511,7 +557,7 @@ function shopify(name: string, rows: string[][], ctx: ParseCtx): ParsedExtract |
       if (has(h, "Net sales without cost recorded")) {
         const n = toNum(data[0]?.[col("Net sales")]), w = toNum(data[0]?.[col("Net sales without cost recorded")]);
         return mk("analytics", {}, {}, { exclusive: true, priority: 0,
-          note: n && w != null ? `Sur la période (${lab}), ${Math.round((w / n) * 1000) / 10} % des ventes nettes n'ont pas de coût renseigné dans Shopify (${fmtE(w)} ${ctx.reporting}).` : undefined });
+          note: n && w != null ? `Sur la période (${lab}), ${Math.round((w / n) * 1000) / 10} % des ventes nettes n'ont pas de coût renseigné dans Shopify (${fmtE(w)} ${cur}).` : undefined });
       }
       return mk("analytics", {}, {}, { exclusive: true, priority: 0 }); // détail par variante d'un cumul : non repris
     }
@@ -597,7 +643,7 @@ function shopify(name: string, rows: string[][], ctx: ParseCtx): ParsedExtract |
     const breakdowns: Record<string, Breakdown> = {};
     if (Object.keys(byCtry).length) breakdowns.sales_by_country = { label: "Encaissements par pays", rows: topN(byCtry) };
     if (Object.keys(byMethod).length) breakdowns.payments_by_method = { label: "Encaissements par méthode", rows: topN(byMethod) };
-    return mk("payment", {}, {}, { note: `Réception PSP (Shopify Payments) : ${Math.round(s).toLocaleString("fr-FR")} ${ctx.reporting} — réception, pas le CA.`, breakdowns: Object.keys(breakdowns).length ? breakdowns : undefined });
+    return mk("payment", {}, {}, { note: `Réception PSP (Shopify Payments) : ${Math.round(s).toLocaleString("fr-FR")} ${cur} — réception, pas le CA.`, breakdowns: Object.keys(breakdowns).length ? breakdowns : undefined });
   }
   // FALLBACK ENRICHI : tout export « dimension → total » (recherches, remises, canaux, appareils…)
   // devient un BREAKDOWN exploitable. On EXCLUT les taux/% et les séries temporelles (une somme y serait fausse).

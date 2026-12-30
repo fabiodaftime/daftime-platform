@@ -6,7 +6,7 @@
 import { json } from "../_shared/cors.ts";
 import { insertVersion } from "../_shared/versioning.ts";
 import { getCatalog } from "../_shared/templates.ts";
-import { clientCurrency } from "../_shared/clientProfile.ts";
+import { clientCurrency, shopCurrency } from "../_shared/clientProfile.ts";
 import { contentDuplicates, storageHashes } from "../_shared/duplicates.ts";
 import { guessKind, isDocKind, lineSources, type DocKind } from "../_shared/docKinds.ts";
 import type { DetectedSource } from "../_shared/detectSource.ts";
@@ -58,7 +58,7 @@ export async function loadDossier(r: StdRequest): Promise<Dossier | null> {
   const { admin, user, client_id, period } = r;
   const { data: client } = await admin
     .from("clients")
-    .select("id, name, currency, location, activity_type_id, cost_params, activity_types:activity_type_id(slug, name, config)")
+    .select("id, name, currency, shop_currency, location, activity_type_id, cost_params, activity_types:activity_type_id(slug, name, config)")
     .eq("id", client_id)
     .maybeSingle();
   if (!client) return null;
@@ -102,6 +102,8 @@ export async function loadMonthFiles(r: StdRequest, d: Dossier) {
   // toute lecture de pièce (les modes qui ne lisent aucun montant restent possibles).
   const reporting = clientCurrency(client as { currency?: string | null });
   const currency = reporting ?? "";
+  // Devise de la boutique quand elle diffère de celle du dossier (exports Shopify convertis à la lecture), sinon null.
+  const shopCur = shopCurrency(client as { currency?: string | null; shop_currency?: string | null });
   const tpl = getCatalog(at?.config);
   // NATURE de chaque document (classement) : décidée à la main ou par le bouton « Classer », sinon devinée par le nom.
   const sectorTable = lineSources(activity);
@@ -110,6 +112,6 @@ export async function loadMonthFiles(r: StdRequest, d: Dossier) {
     if (isDocKind(f.detected?.kind)) return f.detected!.kind!;
     return guessKind(f.original_name ?? "")?.kind ?? null;
   };
-  return { files, duplicates, at, activity, reporting, currency, tpl, sectorTable, kindOf };
+  return { files, duplicates, at, activity, reporting, currency, shopCurrency: shopCur, tpl, sectorTable, kindOf };
 }
 export type MonthFiles = Awaited<ReturnType<typeof loadMonthFiles>>;

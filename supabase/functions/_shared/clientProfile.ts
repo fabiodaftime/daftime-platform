@@ -15,6 +15,16 @@ export function clientCurrency(c: { currency?: string | null } | null | undefine
   return /^[A-Z]{3}$/.test(v) ? v : null;
 }
 
+/**
+ * Devise de la BOUTIQUE (clients.shop_currency) quand elle n'est pas celle du dossier : un shop qui vend en dollars et
+ * qu'on suit en euros. Les exports Shopify n'indiquent pas leur devise ; avec ce réglage, leurs montants sont convertis
+ * vers la devise du dossier à la lecture. null si elle n'est pas renseignée, mal écrite, ou égale à celle du dossier.
+ */
+export function shopCurrency(c: { currency?: string | null; shop_currency?: string | null } | null | undefined): string | null {
+  const v = String(c?.shop_currency ?? "").trim().toUpperCase();
+  return /^[A-Z]{3}$/.test(v) && v !== clientCurrency(c) ? v : null;
+}
+
 /** Phrase affichée quand la devise du dossier manque (lecture du mois, rapport, connecteurs). */
 export const NO_CURRENCY = "Devise du dossier non renseignée : choisis-la dans « Réglages du dossier ». Sans elle, aucun montant n'est converti ni additionné (rien n'est supposé en euros).";
 
