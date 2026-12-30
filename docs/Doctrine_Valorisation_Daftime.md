@@ -98,8 +98,8 @@ d'EBITDA et des flux ; le **résultat avant rémunération du dirigeant**, base 
 
 | Repère | E-commerce | Restauration | Hôtellerie | Toutes activités | Source |
 |---|---|---|---|---|---|
-| Multiple du résultat avant rémunération du dirigeant | 2,63 · 3,28 · 3,99 | 1,34 · 1,85 · 2,53 | 2,66 · 5,17 · 6,54 | 2,0 · 2,8 · 3,1 | BizBuySell, ventes conclues 2021 à 2025 (1 661 e-commerces, 8 692 restaurants) ; IBBA Market Pulse T2 2026 pour le repli |
-| Multiple du chiffre d'affaires | 0,52 · 0,90 · 1,41 | 0,23 · 0,33 · 0,46 | 0,90 · 1,79 · 2,95 | 0,53 · 0,57 · 0,62 | BizBuySell ; DealStats (via Kreischer Miller) pour le repli |
+| Multiple du résultat avant rémunération du dirigeant | 1,8 · 2,6 · 3,2 | 1,34 · 1,85 · 2,53 | 2,66 · 5,17 · 6,54 | 2,0 · 2,8 · 3,1 | E-commerce : Quiet Light, ventes conclues sur 12 mois (mise à jour du 10/07/2026), recoupé par FE International et Ecomswap ; BizBuySell, ventes conclues 2021 à 2025 (8 692 restaurants) ; IBBA Market Pulse T2 2026 pour le repli |
+| Multiple du chiffre d'affaires | 0,3 · 0,4 · 0,5 | 0,23 · 0,33 · 0,46 | 0,90 · 1,79 · 2,95 | 0,53 · 0,57 · 0,62 | E-commerce : Ecomswap (10/03/2025) ; BizBuySell ; DealStats (via Kreischer Miller) pour le repli |
 | Prix par chambre | | | 134 000 € · 268 000 € · 514 000 € | | HVS, transactions hôtelières en Europe, 1er semestre 2026 (murs compris, plus de 7,5 M€) |
 | Coût du capital du secteur | 8,01 · 8,58 · 9,07 % | 6,69 · 7,16 · 7,40 % | 7,26 · 7,36 · 7,49 % | 7,64 · 7,72 · 8,84 % | Damodaran, janvier 2026 |
 | Prime de petite taille | 6,45 points | 6,45 points | 6,45 points | 6,45 points | Duff & Phelps, Europe, 2014 |
@@ -107,6 +107,29 @@ d'EBITDA et des flux ; le **résultat avant rémunération du dirigeant**, base 
 | Marge d'exploitation du secteur | 4,31 · 7,58 · 7,94 % | 5,56 · 8,74 · 13,79 % | 13,96 · 15,18 · 16,44 % | 10,73 · 12,08 · 13,06 % | Damodaran, janvier 2026 |
 
 Les trois chiffres sont le bas, le centre et le haut de la fourchette. Adresses et périmètres exacts : dans le code.
+
+**E-commerce : les repères des courtiers de boutiques en ligne** (décision de Fabio, 30 décembre 2026). Les dossiers
+e-commerce du cabinet sont des boutiques Shopify et des marques vendues en direct : leurs multiples se relèvent chez
+les courtiers qui vendent ce type de boutique, pas dans les ventes de petites sociétés américaines tous sites
+confondus (BizBuySell, retenu jusque-là : 2,63 · 3,28 · 3,99). Sites désignés : Quiet Light, FE International,
+Ecomswap, ExitFlow, 44 Advisory.
+- **Fourchette appliquée : Quiet Light**, le seul à publier une statistique de ses ventes conclues. Sur 12 mois, la
+  moitié centrale des ventes va de 1,8x à 3,2x le résultat avant rémunération du dirigeant, stock en sus ; le centre
+  retenu est la moyenne des boutiques hors Amazon, 2,6x (3,0x toutes boutiques ; près de 4x au-delà de 1 M$ de
+  résultat, 2x à 3x pour un résultat à six chiffres). Le nombre de ventes n'est pas publié.
+- **Recoupée par FE International** (2,0x à 4,0x pour une marque tenue par son dirigeant, près de 3,0x pour une
+  boutique type ; fourchettes données pour au moins deux ans d'activité, une boutique de moins de douze mois trouve
+  rarement un financement) **et par Ecomswap** (3x à 5,5x pour des marques Shopify de 1 à 5 M$ de résultat ; boutique
+  dont le CA baisse de plus de 20 % : 1,5x à 2,2x ; forte dépendance à la publicité payante : décote). Ces deux
+  publications s'affichent avec la fourchette, sans entrer dans le calcul.
+- **Multiple du CA : 0,3x à 0,5x** (Ecomswap, pour des e-commerces en forte croissance à résultat faible ou négatif ;
+  le centre de 0,4x est calculé). Les courtiers ne s'en servent que faute de résultat : pour une boutique qui gagne de
+  l'argent, c'est un recoupement, à peser en conséquence.
+- **Rien d'exploitable** chez ExitFlow (une seule phrase, « sous 1x le résultat », sans dire si le résultat est mensuel
+  ou annuel) ni chez 44 Advisory (site pas encore en ligne) au 30 décembre 2026.
+- Les annonces en cours de ces courtiers sont des **prix demandés**, pas des ventes : elles éclairent un dossier (des
+  boutiques de un à trois ans portées par la publicité y sont proposées entre 1,3x et 1,7x leur résultat), elles
+  n'entrent pas dans les repères.
 
 **Limites connues de ce relevé, à dire au client quand elles pèsent :**
 - Les multiples de transactions de petites sociétés sont **américains**. Aucune source publique ne donne de multiple par
@@ -193,6 +216,7 @@ L'onglet sort la valorisation en **présentation** (diapositives 16:9, à projet
   faits (la base, et le chemin du résultat constaté au résultat retraité) ; une diapositive par méthode (pourquoi elle,
   comment le chiffre est obtenu, ce qui est supposé, d'où viennent les repères) ; ce qui fait monter ou baisser la
   valeur ; les sources et la méthode.
+- Les sources sont toutes citées : quand elles sont nombreuses, elles passent sur une diapositive de suite.
 - **Mêmes montants qu'à l'écran**, à l'unité près : la présentation ne recalcule ni n'arrondit rien.
 - **Ton du client** (section 10) : tutoiement, pas de sigle. Les alertes de l'écran sont écrites pour le conseiller
   (« vérifie », « explique l'écart ») ; la présentation redit les mêmes limites au client, à partir des chiffres, sans
@@ -203,9 +227,11 @@ L'onglet sort la valorisation en **présentation** (diapositives 16:9, à projet
 
 - Pas de page de valorisation dans le rapport mensuel du client : la valorisation se sort en présentation depuis
   l'onglet (section 11), ou sa synthèse se copie.
-- Pas de repères propres aux boutiques jeunes vendues sur les places de marché (Flippa, Empire Flippers) : un shop de
-  moins d'un an, porté par la publicité, est placé en bas de la fourchette des ventes de sites et d'e-commerces, mais
-  sur des repères de sociétés installées. Le conseiller impose alors son multiple, et le dit.
+- Pas de barème automatique pour une boutique de moins d'un an ou dont l'activité baisse : elle est placée en bas de
+  la fourchette des courtiers (section 4), dont les repères supposent au moins deux ans d'activité. En dessous, le
+  conseiller impose son multiple et le dit (les barèmes de baisse d'Ecomswap sont cités avec la fourchette).
+- La rentabilité d'un e-commerce se situe encore face aux marges des sociétés de commerce cotées (4 à 8 %), pas face
+  à celles des boutiques vendues par les courtiers.
 - Pas d'historique des valorisations : une valorisation courante par dossier (avec la photo du dernier calcul).
 - Pas de décote ou de prime selon la part cédée (minoritaire, majoritaire), ni de clauses de prix (complément de prix).
 - Pas de critère de taille automatique : les repères sont choisis pour des sociétés de la taille de nos clients.

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildBase, dcfValue, rangePosition, valuate, valuationSummary, type MonthValues, type ValuationInputs } from "../valuation.ts";
-import type { Bench, SectorBench } from "../valuationBenchmarks.ts";
+import { BENCHMARKS, benchFor, type Bench, type SectorBench } from "../valuationBenchmarks.ts";
 
 const B = (low: number, mid: number, high: number): Bench => ({ low, mid, high, scope: "périmètre de test", source: "Source de test", url: "https://exemple.test", date: "2026" });
 // Repères fictifs, fixés pour les tests : le calcul ne dépend pas des repères publiés du moment.
@@ -225,5 +225,31 @@ describe("synthèse", () => {
     expect(t).toContain("Les faits (12 mois)");
     expect(t).toContain("Hypothèse :");
     expect(t).toContain("Source de test, 2026");
+  });
+});
+
+describe("repères publiés", () => {
+  const all = Object.values(BENCHMARKS).flatMap((b) => [b.resultMultiple, ...(b.resultMultiple?.also ?? []), b.revenueMultiple, b.perRoom, b.discountRate, b.sizePremium, b.terminalGrowth, b.margin])
+    .filter((x): x is Bench => !!x);
+  it("chaque repère porte sa source, son adresse, sa date et une fourchette ordonnée", () => {
+    for (const b of all) {
+      expect(b.source.length, b.scope).toBeGreaterThan(5);
+      expect(b.url, b.source).toMatch(/^https:\/\//);
+      expect(b.date.length, b.source).toBeGreaterThan(3);
+      expect(b.low <= b.mid && b.mid <= b.high, b.source).toBe(true);
+    }
+  });
+  it("e-commerce : la fourchette vient des ventes conclues d'un courtier de boutiques en ligne, recoupée par deux autres", () => {
+    const e = benchFor("ecommerce");
+    expect(e.resultMultiple).toMatchObject({ basis: "SDE", low: 1.8, mid: 2.6, high: 3.2 });
+    expect(e.resultMultiple!.source).toMatch(/Quiet Light/);
+    expect(e.resultMultiple!.also!.map((s) => s.source.split(",")[0])).toEqual(["FE International", "Ecomswap"]);
+    expect(e.revenueMultiple).toMatchObject({ low: 0.3, mid: 0.4, high: 0.5 });
+    // Une boutique sans rien de connu d'elle : au centre de la fourchette, et les trois publications sont citées.
+    const v = valuate({ activity: "ecommerce", currency: "EUR", months: months(12, 100000, 12000), asOf: p(11), inputs: {} })!;
+    const m = v.methods.find((x) => x.id === "multiple_resultat")!;
+    expect(m.sources.map((s) => s.source.split(",")[0])).toEqual(["Quiet Light", "FE International", "Ecomswap"]);
+    expect(m.enterprise.low / (12 * 12000)).toBeGreaterThanOrEqual(1.8);
+    expect(m.enterprise.high / (12 * 12000)).toBeLessThanOrEqual(3.2);
   });
 });

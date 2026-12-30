@@ -76,6 +76,19 @@ describe("présentation de la valorisation", () => {
     expect(l.join(" ")).not.toMatch(/vérifie|complète|explique|saisis/i); // jamais une consigne au conseiller
     expect(deckLimits(run(months(12)), { balance: { financial_debt: 0 }, owner_pay: 10000, owner_market_pay: 10000 }).filter((x) => !x.startsWith("Les trois méthodes"))).toEqual([]);
   });
+  it("des sources nombreuses passent sur une diapositive de suite, sans en perdre une", () => {
+    // Les repères publiés de l'e-commerce citent sept publications aux périmètres longs : une diapositive n'y suffit pas.
+    const v = valuate({ activity: "ecommerce", location: "france", currency: "EUR", months: months(12), asOf: p(11), inputs: {} })!;
+    const html = valuationDeck({ name: "Maison Test", currency: "EUR", v, inputs: {}, benchDate: "30/12/2026", preparedOn: "30 décembre 2026" });
+    expect(slides(html)).toBe(9);
+    expect(text(html)).toContain("Sources (suite)");
+    expect(text(html)).toContain("9 / 9");
+    const cited = new Set(v.methods.flatMap((x) => x.sources).map((x) => x.source));
+    expect(cited.size).toBeGreaterThanOrEqual(6);
+    for (const name of cited) expect(html.split('<ul class="sources').slice(1).join("")).toContain(name.replace(/&/g, "&amp;"));
+    // Peu de sources : pas de diapositive de suite.
+    expect(text(deck(months(12)))).not.toContain("Sources (suite)");
+  });
   it("nom de fichier sans accent ni espace", () => {
     expect(deckFileName("Yocare · Europe & Amérique du Nord", "2026-11-01")).toBe("valorisation-yocare-europe-amerique-du-nord-2026-11.html");
   });

@@ -174,17 +174,30 @@ export function valuationDeck(o: DeckInput): string {
   }
   const host = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, ""); } catch { return ""; } };
   const skipped = v.skipped.map((s) => `${plain(s.label)} : ${s.why.split(" : ")[0]}`);
+  // Une diapositive ne déborde jamais : les sources se répartissent d'après la longueur de leur texte, la première
+  // diapositive à côté de la méthode (demi-largeur), les suivantes sur deux colonnes en pleine largeur.
+  type Src = { source: string; date: string; url: string; scopes: string[] };
+  const weight = (x: Src) => 70 + x.source.length + x.date.length + x.scopes.reduce((n, t) => n + t.length, 0);
+  const pages: Src[][] = [[]];
+  let room = 1800;
+  for (const x of sources.values()) {
+    const w = weight(x);
+    if (pages[pages.length - 1].length > 0 && w > room) { pages.push([]); room = 3200; }
+    pages[pages.length - 1].push(x); room -= w;
+  }
+  const srcList = (list: Src[], cls: string) => `<ul class="sources${cls}">${list.map((x) => `<li>${/^https:\/\//i.test(x.url) ? `<a href="${esc(x.url)}"><b>${esc(x.source)}</b></a>` : `<b>${esc(x.source)}</b>`}, ${esc(x.date)}${host(x.url) ? ` <em>${esc(host(x.url))}</em>` : ""}${x.scopes.map((t) => `<span>${esc(t)}</span>`).join("")}</li>`).join("")}</ul>`;
   slides.push({
     title: "Sources et méthode",
     kicker: `Les repères du secteur sont des moyennes de marché publiées${o.benchDate ? `, relevées le ${o.benchDate}` : ""}.`,
     body: `<div class="cols c-src"><div>
-        <ul class="sources${sources.size > 4 ? " tight" : ""}">${[...sources.values()].map((s) => `<li>${/^https:\/\//i.test(s.url) ? `<a href="${esc(s.url)}"><b>${esc(s.source)}</b></a>` : `<b>${esc(s.source)}</b>`}, ${esc(s.date)}${host(s.url) ? ` <em>${esc(host(s.url))}</em>` : ""}${s.scopes.map((x) => `<span>${esc(x)}</span>`).join("")}</li>`).join("")}</ul>
+        ${srcList(pages[0], sources.size > 4 ? " tight" : "")}
       </div><div class="panel">
         <span class="label">La méthode</span>
         ${li(["Trois méthodes, toujours, choisies selon le secteur et la situation du dossier.", "Chaque chiffre dit ce qu'il est : un fait, une hypothèse ou un repère de marché.", "La valeur retenue est la moyenne des trois, pondérée par ce que chacune apporte ici."], "hyp")}
         ${skipped.length ? `<span class="label gap">Méthodes écartées</span>${li(skipped, "src")}` : ""}
       </div></div>`,
   });
+  for (const list of pages.slice(1)) slides.push({ title: "Sources (suite)", kicker: "Les autres publications citées dans cette valorisation.", body: srcList(list, " tight two") });
 
   const total = slides.length + 1;
   const page = (s: (typeof slides)[number], n: number) => `<section class="slide"><div class="in">
@@ -250,6 +263,7 @@ h2{font-family:${safeFontFamily(th.headingFont)};font-size:3.1cqw;line-height:1.
 .sources span{display:block;font-size:.98cqw;color:${muted};margin-top:.25cqw}
 .sources a{color:inherit;text-decoration:none}
 .sources em{font-style:normal;font-size:.92cqw;color:${accentInk}}
+.sources.two{columns:2;column-gap:3.2cqw}.sources.two li{break-inside:avoid}
 .sources.tight li{padding:.55cqw 0;font-size:1.02cqw}.sources.tight span{font-size:.9cqw}
 .cover{background:${cover};color:#fff}
 .cover .in{padding:5cqw 6cqw 3.4cqw}
