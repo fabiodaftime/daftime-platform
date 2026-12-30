@@ -13,7 +13,7 @@
 
 import { contrast, resolveTheme } from "./dashboardTheme.ts";
 import { esc, periodLabel, safeColor, safeFontFamily } from "./renderKit.ts";
-import { baseActuals, weightLabel, type MonthValues, type Range, type Scenario, type Valuation, type ValuationInputs } from "./valuation.ts";
+import { baseActuals, baseSpan, weightLabel, type MonthValues, type Range, type Scenario, type Valuation, type ValuationInputs } from "./valuation.ts";
 import { benchFor, type SectorBench } from "./valuationBenchmarks.ts";
 import { sectorWords, valuationProfile, type Fmt } from "./valuationProfile.ts";
 
@@ -114,7 +114,7 @@ export function valuationDeck(o: DeckInput): string {
       ? `Soit ${times(v.enterprise.mid / v.resultNormalised)} ton résultat retraité et ${times(v.enterprise.mid / v.base.revenue)} ton chiffre d'affaires${v.base.annualised ? ", tous deux ramenés à 12 mois" : " de 12 mois"}.` : "";
     slides.push({
       tag: "L'essentiel", title: `Ce que vaut ${name}`,
-      kicker: `Trois méthodes croisées, sur les ${v.base.annualised ? `${v.base.months} mois d'activité jusqu'à ${asOf}, ramenés à 12 mois` : `12 mois jusqu'à ${asOf}`}.`,
+      kicker: `Trois méthodes croisées, sur les ${baseSpan(v.base, asOf)}.`,
       body: `<div class="cols c-value"><div class="hero">
           <span class="label">Valeur de tes parts</span>
           <p class="big">${esc(m(v.equity.mid))}</p>

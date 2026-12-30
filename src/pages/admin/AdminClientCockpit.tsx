@@ -169,6 +169,8 @@ export default function AdminClientCockpit() {
 
   const [client, setClient] = useState<any>(null);
   const [clientMissing, setClientMissing] = useState<string | null>(null);
+  // Période réelle de la base de valorisation, donnée par l'onglet (un dossier de 9 mois ne dit pas « sur les 12 mois »).
+  const [valuationSpan, setValuationSpan] = useState<string | null>(null);
   // Mois ouvert : celui de l'adresse (`mois=2026-11`, posé par l'accueil et la production), sinon le mois à produire
   // (le mois précédent). Avant, le dossier s'ouvrait sur le dernier mois ayant des données : en début de mois, on
   // tombait sur le mois déjà publié au lieu du mois à commencer.
@@ -1949,10 +1951,10 @@ export default function AdminClientCockpit() {
         {tab === 'valuation' && (
           <div className="space-y-5">
             <TabHead title="Valorisation"
-              hint={`Trois méthodes croisées, choisies selon le secteur et la situation du dossier, sur les 12 mois jusqu'à ${periodLabel(period)}. Les repères du secteur sont cités avec leur source.`} />
+              hint={`Trois méthodes croisées, choisies selon le secteur et la situation du dossier${valuationSpan ? `, sur les ${valuationSpan}` : ''}. Les repères du secteur sont cités avec leur source.`} />
             {activitySlug
               ? <ValuationPanel clientId={id!} clientName={client.name} currency={client?.currency ?? ''} activity={activitySlug} location={(client as any)?.location ?? null} period={period}
-                  brand={(client as any)?.brand ?? null} logoUrl={(client as any)?.logo_url ?? null} onOpenBrand={() => setTab('custom')} isGroup={isGroup} />
+                  brand={(client as any)?.brand ?? null} logoUrl={(client as any)?.logo_url ?? null} onOpenBrand={() => setTab('custom')} isGroup={isGroup} onSpan={setValuationSpan} />
               : noActivity}
           </div>
         )}
