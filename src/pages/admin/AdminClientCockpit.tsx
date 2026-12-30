@@ -1086,27 +1086,29 @@ export default function AdminClientCockpit() {
   };
   const reportStep = threadStep('report')!;
   const reportCta = reportStep.state === 'done' ? 'Voir le rapport' : reportStep.cta;
-  // Menu du dossier, rangé dans l'ordre du travail : d'abord la production du mois (données, audit, dashboard), puis
-  // ce qui se règle une fois pour le dossier. Coche = étape terminée, point = étape où reprendre.
+  // Menu du dossier, rangé dans l'ordre du travail, en groupes courts (jamais une longue liste) : la production du
+  // mois (données, contrôle, rapport), ce qu'on sait du client, ce qui se lit au-delà du mois, puis ce qui se règle
+  // une fois pour le dossier, replié tant qu'on n'y est pas. Coche = étape terminée, point = étape où reprendre.
+  const G_CLIENT = 'Le client', G_BEYOND = 'Au-delà du mois', G_SETUP = 'Réglages';
   const dataDone = thread.dataDone;
   const shellNav: ShellNavItem[] = [
     { key: 'home', label: 'Accueil', icon: Home },
     { key: 'data', label: 'Données', icon: Wand2, group: 'Production du mois', done: dataDone, badge: !!nextStep && tabOfStep(nextStep.key) === 'data' },
     { key: 'audit', label: 'Contrôle qualité', short: 'Contrôle', icon: ShieldCheck, group: 'Production du mois', done: threadStep('qc')?.state === 'done' },
     { key: 'dashboard', label: 'Rapport', icon: LayoutDashboard, group: 'Production du mois', done: published, badge: !!nextStep && tabOfStep(nextStep.key) === 'dashboard' },
-    { key: 'context', label: 'Contexte', icon: BookOpen, group: 'Dossier' },
-    { key: 'calls', label: 'Calls', icon: Mic, group: 'Dossier' },
-    { key: 'flows', label: 'Flux', icon: Waypoints, group: 'Dossier' },
-    { key: 'year', label: "Vue d'année", short: 'Année', icon: Sigma, group: 'Dossier' },
-    { key: 'forecast', label: 'Prévisionnel', short: 'Prévu', icon: CalendarRange, group: 'Dossier' },
-    { key: 'valuation', label: 'Valorisation', short: 'Valo', icon: Scale, group: 'Dossier' },
-    { key: 'custom', label: 'Personnalisation', short: 'Perso', icon: Palette, group: 'Dossier' },
-    ...(isResto ? [{ key: 'shop', label: 'Établissement', short: 'Salle', icon: SlidersHorizontal, group: 'Dossier' }]
-      : isEcom ? [{ key: 'shop', label: 'Paramètres shop', short: 'Shop', icon: SlidersHorizontal, group: 'Dossier' }]
-      : activitySlug ? [{ key: 'shop', label: 'Paramètres', short: 'Param.', icon: SlidersHorizontal, group: 'Dossier' }] : []) as ShellNavItem[],
-    { key: 'sources', label: 'Connexions', short: 'Connexions', icon: PlugZap, group: 'Dossier' },
-    { key: 'access', label: 'Accès client', short: 'Accès', icon: KeyRound, group: 'Dossier' },
-    { key: 'settings', label: 'Réglages du dossier', short: 'Réglages', icon: Settings, group: 'Dossier' },
+    { key: 'context', label: 'Contexte', icon: BookOpen, group: G_CLIENT },
+    { key: 'calls', label: 'Calls', icon: Mic, group: G_CLIENT },
+    { key: 'flows', label: 'Flux', icon: Waypoints, group: G_BEYOND },
+    { key: 'year', label: "Vue d'année", short: 'Année', icon: Sigma, group: G_BEYOND },
+    { key: 'forecast', label: 'Prévisionnel', short: 'Prévu', icon: CalendarRange, group: G_BEYOND },
+    { key: 'valuation', label: 'Valorisation', short: 'Valo', icon: Scale, group: G_BEYOND },
+    ...(isResto ? [{ key: 'shop', label: 'Établissement', short: 'Salle', icon: SlidersHorizontal, group: G_SETUP, fold: true }]
+      : isEcom ? [{ key: 'shop', label: 'Paramètres shop', short: 'Shop', icon: SlidersHorizontal, group: G_SETUP, fold: true }]
+      : activitySlug ? [{ key: 'shop', label: 'Paramètres', short: 'Param.', icon: SlidersHorizontal, group: G_SETUP, fold: true }] : []) as ShellNavItem[],
+    { key: 'custom', label: 'Personnalisation', short: 'Perso', icon: Palette, group: G_SETUP, fold: true },
+    { key: 'sources', label: 'Connexions', short: 'Connexions', icon: PlugZap, group: G_SETUP, fold: true },
+    { key: 'access', label: 'Accès client', short: 'Accès', icon: KeyRound, group: G_SETUP, fold: true },
+    { key: 'settings', label: 'Réglages du dossier', short: 'Réglages', icon: Settings, group: G_SETUP, fold: true },
   ];
   const findRow = (id: string) => { for (const sec of editData?.sections ?? []) { const r = (sec.rows ?? []).find((x: any) => x.id === id); if (r) return r; } return null; };
   const homeKpis = ['ca', 'ebitda', 'resultat_net', 'cash_end'].map(findRow).filter(Boolean) as any[];
