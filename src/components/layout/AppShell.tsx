@@ -13,7 +13,7 @@ import { useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { useAuth } from '@/hooks/useAuth';
 import { Button } from '@/components/ui/button';
-import { ArrowLeft, Check, KeyRound, LogOut, Monitor, Moon, MoreHorizontal, Sun, X } from 'lucide-react';
+import { ArrowLeft, Check, ChevronDown, KeyRound, LogOut, Monitor, Moon, MoreHorizontal, Sun, X } from 'lucide-react';
 import { StaffCommand } from './StaffCommand';
 import { useV2Theme } from './theme';
 import { DaftimeLogo } from '@/components/brand/Logo';
@@ -28,8 +28,13 @@ export const SHELL_WIDTH = 'max-w-none';
 const ACTIONS_CLASS = 'flex items-center gap-2 [&_button:hover]:bg-muted [&_select]:border [&_input]:border';
 const ACTIONS_STYLE = { ['--primary-foreground' as string]: 'var(--foreground)' };
 // short : libellé de la barre mobile ; group : intertitre affiché au-dessus du premier élément du groupe ; count : compteur à droite ;
-// done : étape terminée (coche à droite) ; badge : point d'attention (étape en cours, nouveauté).
-export interface ShellNavItem { key: string; label: string; short?: string; icon: ComponentType<{ className?: string }>; badge?: boolean; group?: string; count?: number; done?: boolean }
+// done : étape terminée (coche à droite) ; badge : point d'attention (étape en cours, nouveauté) ;
+// fold : le groupe de cet élément se replie (ce qu'on règle une fois : fermé tant qu'on n'y est pas, un clic sur
+// l'intertitre l'ouvre, et le choix est gardé sur ce navigateur).
+export interface ShellNavItem { key: string; label: string; short?: string; icon: ComponentType<{ className?: string }>; badge?: boolean; group?: string; count?: number; done?: boolean; fold?: boolean }
+
+const FOLD_KEY = 'daftime.nav.ouverts';
+const readOpen = (): Record<string, boolean> => { try { return JSON.parse(localStorage.getItem(FOLD_KEY) ?? '{}') ?? {}; } catch { return {}; } };
 
 export function AppShell({
   title, onBack, actions, children, maxWidth = SHELL_WIDTH,
@@ -65,6 +70,17 @@ export function AppShell({
   }, [menu]);
   const doSignOut = async () => { await signOut(); navigate('/auth'); };
   const initials = (user?.email ?? '?').slice(0, 2).toUpperCase();
+
+  // Groupes repliables du menu latéral : ouverts si on l'a demandé, ou si la page affichée s'y trouve.
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>(readOpen);
+  const foldable = new Set((nav ?? []).filter((x) => x.fold && x.group).map((x) => x.group!));
+  const activeGroup = nav?.find((x) => x.key === active)?.group;
+  const isOpen = (g?: string) => !g || !foldable.has(g) || g === activeGroup || !!openGroups[g];
+  const toggleGroup = (g: string) => setOpenGroups((cur) => {
+    const next = { ...cur, [g]: !cur[g] };
+    try { localStorage.setItem(FOLD_KEY, JSON.stringify(next)); } catch { /* navigation privée : le choix ne tient que pour la page */ }
+    return next;
+  });
 
   // Mobile : 4 onglets visibles, le reste dans « Plus ».
   const primary = nav ? (nav.length > 5 ? nav.slice(0, 4) : nav) : [];
@@ -130,11 +146,22 @@ export function AppShell({
                 {nav.map((item, i) => {
                   const on = item.key === active;
                   const heading = item.group && item.group !== nav[i - 1]?.group ? item.group : null;
+                  const folds = !!heading && foldable.has(heading), open = isOpen(item.group);
+                  // Groupe replié : ses entrées ne s'affichent pas (menu réduit aux icônes : toutes restent visibles).
+                  const hidden = open ? '' : navCompact ? 'hidden xl:flex' : 'hidden';
                   return (
                     <div key={item.key}>
-                      {heading && <div className={`eyebrow px-3 pb-1.5 ${i > 0 ? 'pt-5' : ''} ${navCompact ? 'xl:hidden' : ''}`}>{heading}</div>}
+                      {heading && !folds && <div className={`eyebrow px-3 pb-1.5 ${i > 0 ? 'pt-5' : ''} ${navCompact ? 'xl:hidden' : ''}`}>{heading}</div>}
+                      {folds && (
+                        <div className={`${i > 0 ? 'pt-5' : ''} ${navCompact ? 'xl:hidden' : ''}`}>
+                          <button type="button" onClick={() => toggleGroup(heading!)} aria-expanded={open} disabled={heading === activeGroup}
+                            className="eyebrow w-full flex items-center justify-between px-3 pb-1.5 rounded-md enabled:hover:text-foreground transition-colors">
+                            {heading}<ChevronDown className={`w-3.5 h-3.5 transition-transform ${open ? '' : '-rotate-90'} ${heading === activeGroup ? 'opacity-0' : ''}`} />
+                          </button>
+                        </div>
+                      )}
                       <button onClick={() => onNav?.(item.key)} aria-current={on ? 'page' : undefined} title={navCompact ? item.label : undefined}
-                        className={`relative w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm text-left transition-colors ${navCompact ? 'xl:justify-center xl:px-0' : ''} ${on ? 'text-primary font-medium' : 'text-muted-foreground hover:text-foreground hover:bg-muted/70'}`}>
+                        className={`${hidden} relative w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm text-left transition-colors ${navCompact ? 'xl:justify-center xl:px-0' : ''} ${on ? 'text-primary font-medium' : 'text-muted-foreground hover:text-foreground hover:bg-muted/70'}`}>
                         {on && <motion.span layoutId="nav-pill" className="absolute inset-0 rounded-lg bg-card shadow-[var(--shadow-card)] border" transition={{ type: 'spring', stiffness: 420, damping: 36 }} />}
                         <item.icon className="relative w-4 h-4 shrink-0" />
                         <span className={`relative min-w-0 truncate ${navCompact ? 'xl:hidden' : ''}`}>{item.label}</span>
@@ -187,14 +214,18 @@ export function AppShell({
         {more && (
           <>
             <motion.div className="lg:hidden fixed inset-0 z-40 bg-black/30" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setMore(false)} />
-            <motion.div className="lg:hidden fixed inset-x-0 bottom-0 z-50 rounded-t-2xl bg-card p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] shadow-2xl"
+            <motion.div className="lg:hidden fixed inset-x-0 bottom-0 z-50 max-h-[85vh] overflow-y-auto rounded-t-2xl bg-card p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] shadow-2xl"
               initial={{ y: '100%' }} animate={{ y: 0 }} exit={{ y: '100%' }} transition={{ type: 'spring', stiffness: 380, damping: 38 }}>
               <div className="flex items-center justify-between mb-2"><span className="eyebrow">Plus</span><button onClick={() => setMore(false)} aria-label="Fermer" className="p-1"><X className="w-4 h-4" /></button></div>
-              {overflow.map((item) => (
-                <button key={item.key} onClick={() => { onNav?.(item.key); setMore(false); }}
-                  className={`w-full flex items-center gap-3 px-3 py-3 rounded-lg text-sm ${item.key === active ? 'bg-muted font-medium' : 'hover:bg-muted'}`}>
-                  <item.icon className="w-4 h-4" /> {item.label}
-                </button>
+              {overflow.map((item, i) => (
+                <div key={item.key}>
+                  {/* Mêmes groupes que le menu latéral, quand la liste en porte plusieurs. */}
+                  {item.group && i > 0 && item.group !== overflow[i - 1]?.group && <div className="eyebrow px-3 pt-3 pb-1">{item.group}</div>}
+                  <button onClick={() => { onNav?.(item.key); setMore(false); }}
+                    className={`w-full flex items-center gap-3 px-3 py-3 rounded-lg text-sm ${item.key === active ? 'bg-muted font-medium' : 'hover:bg-muted'}`}>
+                    <item.icon className="w-4 h-4" /> {item.label}
+                  </button>
+                </div>
               ))}
             </motion.div>
           </>
