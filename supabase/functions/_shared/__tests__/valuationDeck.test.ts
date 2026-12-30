@@ -59,6 +59,15 @@ describe("présentation de la valorisation", () => {
     expect(safeLogo("http://exemple.test/logo.png")).toBeNull();
     expect(safeLogo("data:image/png;base64,AAAA")).toBe("data:image/png;base64,AAAA");
   });
+  it("les chiffres sont alignés, quelle que soit la police de la charte", () => {
+    const html = deck(months(12), {}, { brand: { fonts: { heading: "Cormorant", body: "Montserrat" } } });
+    expect(html).toContain("family=Cormorant");
+    expect(html).toMatch(/body\{[^}]*font-variant-numeric:lining-nums/);
+    // Une règle qui redéfinit les chiffres (colonnes de montants) garde l'alignement en hauteur.
+    const rules = html.match(/font-variant-numeric:[^;}]+/g) ?? [];
+    expect(rules.length).toBeGreaterThan(5);
+    for (const r of rules) expect(r).toContain("lining-nums");
+  });
   it("sans charte : l'habillage Daftime", () => {
     expect(deck(months(12))).toContain(".cover{background:#14374B");
   });
