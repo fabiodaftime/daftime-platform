@@ -207,7 +207,7 @@ function multipleResultat(x: Ctx): Outcome {
     why: "le dossier dégage un résultat : c'est ce qu'un repreneur achète d'abord",
     run: () => {
       const ev = { low: res * m.low, mid: res * m.mid, high: res * m.high };
-      return { enterprise: ev, equity: toEquity(ev, x.netDebt), sources: [bench],
+      return { enterprise: ev, equity: toEquity(ev, x.netDebt), sources: [bench, ...(bench.also ?? [])],
         lines: [`${onSde ? "Résultat avant rémunération du dirigeant" : "Résultat retraité"} : ${money(res, x.currency)} sur 12 mois`,
           `Multiple retenu : ${mult(m.mid)} (fourchette du secteur ${mult(bench.low)} à ${mult(bench.high)})`],
         hypotheses: [forced != null ? `Multiple de ${mult(forced)} fixé par le conseiller.` : "Le dossier se vend comme la moyenne des transactions du secteur, à sa place dans la fourchette.",

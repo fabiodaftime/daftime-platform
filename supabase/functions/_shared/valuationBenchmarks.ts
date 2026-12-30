@@ -9,7 +9,9 @@ export interface SectorBench {
   sector: Sector; label: string;
   /** Multiple du résultat des transactions de sociétés non cotées. basis : EBITDA retraité, ou résultat avant
    *  rémunération du dirigeant (SDE) quand c'est ce que la source mesure. */
-  resultMultiple?: Bench & { basis: "EBITDA" | "SDE" };
+  resultMultiple?: Bench & { basis: "EBITDA" | "SDE";
+    /** Autres publications lues qui recoupent la fourchette : citées avec elle, sans entrer dans le calcul. */
+    also?: Bench[] };
   revenueMultiple?: Bench;
   /** Hôtellerie : prix par chambre des transactions publiées, dans la devise dite. */
   perRoom?: Bench & { currency?: string };
@@ -28,6 +30,12 @@ export const BENCH_DATE = "30/12/2026";
 // périmètre de chaque repère, donc affiché à l'écran et dans la synthèse.
 const DAMODARAN = "https://pages.stern.nyu.edu/~adamodar/pc/datasets/";
 const BBS = "https://www.bizbuysell.com/learning-center/valuation-benchmarks/";
+// E-commerce : les multiples viennent des courtiers qui vendent des boutiques en ligne (Shopify, marques vendues en
+// direct), désignés par Fabio le 30/12/2026 : c'est ce type de dossier que le cabinet valorise. ExitFlow et
+// 44 Advisory, désignés aussi, ne publient aucun multiple exploitable à cette date.
+const QUIETLIGHT = "https://quietlight.com/what-are-the-current-market-multiples-for-ecommerce-businesses-in-the-us-to-estimate-a-sale-price/";
+const FEI = "https://www.feinternational.com/blog/value-and-sell-an-e-commerce-business";
+const ECOMSWAP = "https://ecomswap.io/blog/";
 const KPMG = "https://assets.kpmg.com/content/dam/kpmgsites/ch/pdf/cost-of-capital-study-2026.pdf.coredownload.inline.pdf";
 
 const bizbuysell = (page: string, scope: string, low: number, mid: number, high: number): Bench => ({ low, mid, high, scope,
@@ -52,10 +60,22 @@ const SIZE_PREMIUM: Bench = { low: 1.31, mid: 6.45, high: 11.1,
 
 export const BENCHMARKS: Record<Sector, SectorBench> = {
   ecommerce: { sector: "ecommerce", label: "E-commerce",
-    resultMultiple: { basis: "SDE", ...bizbuysell("websites-ecommerce",
-      "Prix de vente rapporté au résultat avant rémunération du dirigeant : quartile bas, médiane, quartile haut de 1 661 ventes de sites et d'e-commerces aux États-Unis (prix médian 825 000 $, CA médian 1 000 000 $)", 2.63, 3.28, 3.99) },
-    revenueMultiple: bizbuysell("websites-ecommerce",
-      "Prix de vente rapporté au CA : quartile bas, médiane, quartile haut de 1 661 ventes de sites et d'e-commerces aux États-Unis", 0.52, 0.9, 1.41),
+    resultMultiple: { basis: "SDE", low: 1.8, mid: 2.6, high: 3.2,
+      scope: "Prix de vente, stock en sus, rapporté au résultat avant rémunération du dirigeant, ventes de boutiques en ligne conclues par le courtier sur 12 mois aux États-Unis : la moitié centrale des ventes va de 1,8x à 3,2x ; moyenne 2,6x hors boutiques Amazon (3,0x toutes boutiques ; près de 4x au-delà de 1 M$ de résultat, 2x à 3x pour un résultat à six chiffres). Nombre de ventes non publié",
+      source: "Quiet Light, Ecommerce Valuation Multiples and Market Trends (ventes conclues)", url: QUIETLIGHT, date: "mise à jour du 10/07/2026",
+      also: [
+        { low: 2.0, mid: 3.0, high: 4.0,
+          scope: "Marques en ligne tenues par leur dirigeant : 2,0x à 4,0x le résultat avant rémunération du dirigeant, près de 3,0x pour une boutique type, 2,0x à 3,0x chez les repreneurs individuels. Fourchettes données pour au moins deux ans d'activité : une boutique de moins de douze mois trouve rarement un financement",
+          source: "FE International, Ecommerce Valuation Multiples in 2026 et Shopify Ecommerce Brand Valuation 2026", url: FEI, date: "22/09/2026 et 15/07/2026" },
+        { low: 3.0, mid: 4.2, high: 5.5,
+          scope: "Marques Shopify vendues par le courtier : 3x à 5,5x le résultat, 4,2x en moyenne pour une marque saine de 1 à 5 M$ de résultat. Boutique dont le CA baisse : 2,4x à 3,0x pour 5 à 10 % de baisse, 2,0x à 2,6x pour 10 à 20 %, 1,5x à 2,2x au-delà de 20 % ; encore 0,2x à 0,5x de moins quand la baisse vient d'un canal payant. Plus de 60 % des nouveaux clients par Meta sans relais : décote",
+          source: "Ecomswap, Ecommerce Multiples in 2026 et How to Value a Declining Ecommerce Business", url: `${ECOMSWAP}ecommerce-multiples-in-2026/`, date: "15/04/2026 et 15/05/2026" },
+      ] },
+    // Ni Quiet Light ni FE International ne publient de multiple du CA pour une petite boutique ; Ecomswap ne s'en
+    // sert que faute de résultat. Le milieu (0,4x) est le centre de la fourchette publiée, pas un chiffre publié.
+    revenueMultiple: { low: 0.3, mid: 0.4, high: 0.5,
+      scope: "Prix rapporté au CA annuel des e-commerces en forte croissance à résultat faible ou négatif : 0,3x à 0,5x (exemple du courtier : 0,45x ; le milieu de 0,4x est calculé). Les courtiers ne s'en servent que faute de résultat à valoriser",
+      source: "Ecomswap, How to Value an Ecommerce Business", url: `${ECOMSWAP}how-to-value-an-ecommerce-business/`, date: "10/03/2025" },
     // « Retail (Online) » n'est plus publié par Damodaran (absent en janvier 2025 et 2026) : commerce spécialisé.
     discountRate: wacc("Retail (Special Lines)", 8.01, 8.58, 9.07, "États-Unis 8,01 %, Monde 8,58 %, Europe 9,07 % (le secteur « Retail (Online) » n'est plus publié)"),
     terminalGrowth: growth(1.3, "biens de consommation"),
