@@ -13,7 +13,7 @@
 
 import { contrast, resolveTheme } from "./dashboardTheme.ts";
 import { esc, periodLabel, safeColor, safeFontFamily } from "./renderKit.ts";
-import { weightLabel, type MonthValues, type Range, type Scenario, type Valuation, type ValuationInputs } from "./valuation.ts";
+import { baseActuals, weightLabel, type MonthValues, type Range, type Scenario, type Valuation, type ValuationInputs } from "./valuation.ts";
 import { benchFor, type SectorBench } from "./valuationBenchmarks.ts";
 import { sectorWords, valuationProfile, type Fmt } from "./valuationProfile.ts";
 
@@ -111,10 +111,10 @@ export function valuationDeck(o: DeckInput): string {
       <div class="track"><i class="fill" style="left:${at(r.low)}%;width:${(Number(at(r.high)) - Number(at(r.low))).toFixed(2)}%"></i><i class="tick" style="left:${at(r.mid)}%"></i></div>
       <div class="row-v"><b>${esc(m(r.mid))}</b><span>${esc(m(r.low))} à ${esc(m(r.high))}</span></div></div>`;
     const implied = v.enterprise && v.resultNormalised != null && v.resultNormalised > 0 && v.base.revenue > 0
-      ? `Soit ${times(v.enterprise.mid / v.resultNormalised)} ton résultat retraité et ${times(v.enterprise.mid / v.base.revenue)} ton chiffre d'affaires de 12 mois.` : "";
+      ? `Soit ${times(v.enterprise.mid / v.resultNormalised)} ton résultat retraité et ${times(v.enterprise.mid / v.base.revenue)} ton chiffre d'affaires${v.base.annualised ? ", tous deux ramenés à 12 mois" : " de 12 mois"}.` : "";
     slides.push({
       tag: "L'essentiel", title: `Ce que vaut ${name}`,
-      kicker: `Trois méthodes croisées, sur les ${v.base.annualised ? `${v.base.months} mois d'activité` : "12 mois"} jusqu'à ${asOf}.`,
+      kicker: `Trois méthodes croisées, sur les ${v.base.annualised ? `${v.base.months} mois d'activité jusqu'à ${asOf}, ramenés à 12 mois` : `12 mois jusqu'à ${asOf}`}.`,
       body: `<div class="cols c-value"><div class="hero">
           <span class="label">Valeur de tes parts</span>
           <p class="big">${esc(m(v.equity.mid))}</p>
@@ -132,8 +132,14 @@ export function valuationDeck(o: DeckInput): string {
   const b = v.base, adjustments = (inputs.adjustments ?? []).filter((a) => num(a.amount) != null && a.amount !== 0);
   const ownerPay = num(inputs.owner_pay) ?? 0, marketPay = num(inputs.owner_market_pay) ?? 0;
   const tile = (label: string, value: string, sub: string) => `<div class="tile"><span class="label">${esc(label)}</span><b>${esc(value)}</b><span class="sub">${esc(sub)}</span></div>`;
-  const tRevenue = tile("Chiffre d'affaires net", m(b.revenue), b.annualised ? `${b.months} mois, ramenés à 12` : "sur 12 mois");
-  const tResult = tile("Résultat d'exploitation", b.result != null ? m(b.result) : "Non connu", b.margin != null ? `${pct(b.margin, 1)} du chiffre d'affaires` : "");
+  // Sur moins de 12 mois : le CONSTATÉ d'abord (le chiffre que le client retrouve dans ses comptes), le ramené à 12
+  // mois ensuite. La valorisation, elle, part toujours du chiffre ramené à 12 mois.
+  const act = baseActuals(b);
+  const tRevenue = act.revenue != null ? tile("Chiffre d'affaires net", m(act.revenue), `sur ${b.months} mois, soit ${m(b.revenue)} ramené à 12 mois`)
+    : tile("Chiffre d'affaires net", m(b.revenue), "sur 12 mois");
+  const tResult = b.result != null && act.result != null
+    ? tile("Résultat d'exploitation", m(act.result), `${act.resultMonths === b.months ? (b.margin != null ? `${pct(b.margin, 1)} du CA` : `sur ${b.months} mois`) : `sur les ${act.resultMonths} mois où il est connu`}, soit ${m(b.result)} ramené à 12 mois`)
+    : tile("Résultat d'exploitation", b.result != null ? m(b.result) : "Non connu", b.margin != null ? `${pct(b.margin, 1)} du chiffre d'affaires` : "");
   const tPeriod = tile("Période", `${b.months} mois`, span);
   const tGrowth = b.growth != null ? tile("Croissance sur un an", `${b.growth >= 0 ? "+" : ""}${pct(b.growth)}`, "contre les mêmes mois un an plus tôt") : tile("Mois relus", `${b.validated} sur ${b.months}`, "chiffres validés par le cabinet");
   const hasSeries = profile.series.length >= 2;
@@ -188,9 +194,12 @@ export function valuationDeck(o: DeckInput): string {
   // 3. Les faits : où part le chiffre d'affaires, puis le chemin du résultat constaté au résultat qu'un repreneur trouverait.
   const bridge: [string, string, string][] = [];
   if (b.result != null) {
-    bridge.push(["Résultat d'exploitation, sur 12 mois", m(b.result), ""]);
-    // Cinq lignes au plus : au-delà, les derniers retraitements sont regroupés (la diapositive ne déborde pas).
-    const shown = adjustments.length > 5 ? adjustments.slice(0, 4) : adjustments, rest = adjustments.slice(shown.length);
+    if (act.result != null) bridge.push([`Résultat d'exploitation, ${act.resultMonths === b.months ? span : `sur les ${act.resultMonths} mois où il est connu`}`, m(act.result), ""], ["Ramené à 12 mois", m(b.result), ""]);
+    else bridge.push(["Résultat d'exploitation, sur 12 mois", m(b.result), ""]);
+    // Huit lignes au plus avant le total, dont cinq retraitements au plus : au-delà, les derniers sont regroupés (la
+    // diapositive ne déborde pas, même sur une période ramenée à 12 mois avec la rémunération des dirigeants).
+    const room = Math.min(5, 8 - bridge.length - (ownerPay ? 1 : 0) - (marketPay ? 1 : 0));
+    const shown = adjustments.length > room ? adjustments.slice(0, room - 1) : adjustments, rest = adjustments.slice(shown.length);
     for (const a of shown) bridge.push([a.label || "Élément exceptionnel", signed(a.amount * b.resultScale), b.resultScale !== 1 ? `${m(Math.abs(a.amount))} sur la période, ramené à 12 mois` : ""]);
     if (rest.length) bridge.push([`${rest.length} autres retraitements`, signed(rest.reduce((t, a) => t + a.amount, 0) * b.resultScale), ""]);
     if (ownerPay) bridge.push(["Rémunération des dirigeants, comptée dans les charges", signed(ownerPay), ""]);
@@ -200,7 +209,7 @@ export function valuationDeck(o: DeckInput): string {
   const bridgePanel = `<div class="panel">
         <span class="label">Le résultat qu'un repreneur trouverait</span>
         ${b.result == null ? `<p class="note">Le résultat d'exploitation n'est pas connu sur la période.</p>`
-          : `<table class="bridge">${bridge.map(([l, val, sub]) => `<tr><td>${esc(l)}${sub ? `<span class="sub">${esc(sub)}</span>` : ""}</td><td>${esc(val)}</td></tr>`).join("")}
+          : `<table class="bridge${bridge.length >= 6 ? " dense" : ""}">${bridge.map(([l, val, sub]) => `<tr><td>${esc(l)}${sub ? `<span class="sub">${esc(sub)}</span>` : ""}</td><td>${esc(val)}</td></tr>`).join("")}
             <tr class="total"><td>Résultat retraité</td><td>${esc(m(v.resultNormalised ?? b.result))}</td></tr></table>
             ${retreated ? "" : `<p class="note">Aucun retraitement : le résultat est pris tel qu'il est constaté.</p>`}`}
       </div>`;
@@ -420,6 +429,7 @@ h2{font-family:${safeFontFamily(th.headingFont)};font-size:2.95cqw;line-height:1
 .bridge td{padding:.55cqw 0;border-bottom:1px solid ${border};vertical-align:top;line-height:1.3}
 .bridge td:last-child{text-align:right;white-space:nowrap;font-variant-numeric:lining-nums tabular-nums;padding-left:1.5cqw}
 .bridge .total td{border-bottom:0;font-weight:600;font-size:1.36cqw;padding-top:.85cqw;padding-bottom:0}
+.bridge.dense{font-size:1.1cqw;margin-top:.7cqw}.bridge.dense td{padding:.36cqw 0;line-height:1.25}.bridge.dense .sub{margin-top:.05cqw}.bridge.dense .total td{font-size:1.3cqw;padding-top:.6cqw}
 .members{width:100%;border-collapse:collapse;font-size:1.24cqw}
 .members th{text-align:right;font-size:.92cqw;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:${accentInk};padding:0 0 .9cqw 1.6cqw}
 .members th:first-child,.members th:nth-child(2){text-align:left;padding-left:0}

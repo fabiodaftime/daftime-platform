@@ -52,6 +52,9 @@ compléter. On ne force jamais une méthode qui n'a pas de sens (un multiple sur
 - La base est constituée des **12 derniers mois** du dossier (ou du groupe consolidé) jusqu'au mois choisi : chiffre
   d'affaires net et résultat d'exploitation avant amortissements.
 - Moins de 12 mois : les chiffres sont ramenés à 12 et **c'est dit** (la saisonnalité n'est pas prise en compte).
+  **Le constaté passe d'abord** : partout où un montant ramené à 12 mois est affiché (écran, présentation, synthèse),
+  le montant constaté sur la période est donné avec lui, et le mot « ramené à 12 mois » est écrit. Le client doit
+  retrouver le chiffre de ses comptes avant de lire celui qui sert à la valeur.
 - Les mois d'**avant la première vente** ne sont pas des mois d'activité : un shop ouvert en mars n'a pas onze mois de
   chiffres en novembre parce que l'export annuel de la boutique porte janvier et février à zéro. Ils sortent de la
   base. Un mois sans vente après l'ouverture, lui, reste compté.
@@ -219,12 +222,14 @@ près : chacun y retrouve son activité, mois par mois, et ce qu'un repreneur re
   1. la couverture (secteur, implantation, « groupe de N shops ») ;
   2. **ce que vaut la société** : la valeur et sa fourchette, les trois méthodes sur une même échelle, et ce que la
      valeur représente en fois le résultat retraité et en fois le chiffre d'affaires ;
-  3. **la société en chiffres** : chiffre d'affaires et résultat de la période, les deux chiffres du métier, et le
-     chiffre d'affaires mois par mois avec ce qu'il en reste ;
+  3. **la société en chiffres** : chiffre d'affaires et résultat **constatés sur la période** (sur moins de 12 mois,
+     le montant ramené à 12 mois vient en dessous, jamais à la place), les deux chiffres du métier, et le chiffre
+     d'affaires mois par mois avec ce qu'il en reste ;
   4. pour un groupe, **ce que pèse chacun de ses dossiers** (part, chiffre d'affaires, résultat, marge), et quand
      chacun a pesé ;
   5. **où part le chiffre d'affaires** (la cascade du secteur, sur 100 de chiffre d'affaires) et le chemin du résultat
-     constaté au résultat retraité ;
+     constaté au résultat retraité : résultat constaté sur la période, puis « ramené à 12 mois », puis chaque
+     retraitement, puis le résultat retraité ;
   6. **comment se vend une société de ce secteur** : les prix publiés, source par source, avec le multiple retenu
      pour le dossier placé en face, et ce qu'un repreneur regarde, chaque point suivi de « chez toi » ;
   7. une diapositive par méthode (pourquoi elle, comment le chiffre est obtenu, ce qui est supposé, d'où viennent les

@@ -79,6 +79,30 @@ describe("présentation de la valorisation", () => {
     expect(many).not.toContain("Ligne 5");
     expect(many).toContain("3 autres retraitements + 300 EUR");
   });
+  it("moins de 12 mois : le constaté d'abord, le ramené à 12 mois ensuite", () => {
+    // 6 mois à 10 000 de CA et 1 500 de résultat : 60 000 et 9 000 constatés, 120 000 et 18 000 ramenés à 12 mois.
+    const m = months(6), t = text(deck(m, { adjustments: [{ label: "Déménagement", amount: 600 }] }, { months: m }));
+    expect(t).toContain("Chiffre d'affaires net 60 000 EUR sur 6 mois, soit 120 000 EUR ramené à 12 mois");
+    expect(t).toContain("Résultat d'exploitation 9 000 EUR 15,0 % du CA, soit 18 000 EUR ramené à 12 mois");
+    expect(t).toContain("Résultat d'exploitation, de janvier 2025 à juin 2025 9 000 EUR Ramené à 12 mois 18 000 EUR Déménagement");
+    expect(t).toContain("sur les 6 mois d'activité jusqu'à juin 2025, ramenés à 12 mois");
+    expect(t).toContain("ton chiffre d'affaires, tous deux ramenés à 12 mois.");
+    expect(t).toContain("EUR ramené à 12 mois Multiple retenu");
+    expect(t).not.toContain("Résultat d'exploitation, sur 12 mois");
+    // Sur 12 mois, rien n'est ramené : le chiffre est celui des comptes, dit « sur 12 mois ».
+    const y = months(12), full = text(deck(y, {}, { months: y }));
+    expect(full).toContain("Chiffre d'affaires net 120 000 EUR sur 12 mois");
+    expect(full).toContain("Résultat d'exploitation, sur 12 mois 18 000 EUR");
+    expect(full).not.toContain("ramené");
+  });
+  it("période courte, dirigeant et retraitements nombreux : huit lignes au plus avant le résultat retraité", () => {
+    const html = deck(months(6), { owner_pay: 1000, owner_market_pay: 2000, adjustments: Array.from({ length: 6 }, (_, i) => ({ label: `Ligne ${i + 1}`, amount: 100 })) });
+    const t = text(html);
+    expect(t).toContain("Ligne 3");
+    expect(t).not.toContain("Ligne 4");
+    expect(t).toContain("3 autres retraitements + 600 EUR");
+    expect(html.match(/<table class="bridge dense">([\s\S]*?)<\/table>/)![1].match(/<tr/g)).toHaveLength(9);
+  });
   it("les limites sont dites au client à partir des chiffres", () => {
     const young = months(9, (i) => (i >= 6 ? 500 : 1500));
     const l = deckLimits(run(young));
