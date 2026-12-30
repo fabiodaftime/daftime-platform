@@ -41,6 +41,23 @@ describe("base de la valorisation", () => {
     expect(v.warnings.some((w) => w.includes("personnel"))).toBe(true);
     expect(v.warnings.some((w) => w.includes("12 mois sur 12 ne sont pas validés"))).toBe(true);
   });
+  it("les mois à zéro d'avant la première vente ne comptent pas, un mois à zéro ensuite si", () => {
+    // Export annuel d'une boutique ouverte en mars : janvier et février à zéro, sans résultat.
+    const m: MonthValues[] = Array.from({ length: 11 }, (_, i) => ({ period: p(i), validated: i >= 2,
+      values: i < 2 ? { ca: 0 } : { ca: 9000, ebitda: 900, payroll: 100, other_opex: 100, cogs: 2000 } }));
+    const b = buildBase(m, p(10), "ecommerce")!;
+    expect(b.months).toBe(9);
+    expect(b.from).toBe(p(2));
+    expect(b.validated).toBe(9);
+    expect(b.revenue).toBe(108000);
+    expect(b.result).toBe(10800);
+    expect(b.margin).toBeCloseTo(0.1, 6);
+    // Un mois sans vente au milieu reste un mois d'activité.
+    const hole = m.map((x, i) => (i === 5 ? { ...x, values: { ...x.values, ca: 0 } } : x));
+    expect(buildBase(hole, p(10), "ecommerce")!.months).toBe(9);
+    // Aucun mois vendu : la base garde les mois lus (rien à écarter).
+    expect(buildBase(m.slice(0, 2), p(1), "ecommerce")!.months).toBe(2);
+  });
   it("aucun mois avant la date : pas de valorisation", () => {
     expect(valuate({ activity: "ecommerce", currency: "EUR", months: months(3, 1000, 100), asOf: "2024-01-01", bench: BENCH })).toBeNull();
   });
@@ -52,6 +69,30 @@ describe("retraitements", () => {
     expect(v.resultAdjusted).toBe(30000);    // 24 000 + 6 000
     expect(v.sde).toBe(30000);
     expect(v.resultNormalised).toBe(20000);  // un remplaçant coûterait 10 000
+  });
+  it("moins de 12 mois : l'exceptionnel est retiré avant de ramener à 12, la paie du dirigeant reste annuelle", () => {
+    // 6 mois à 1 000 de résultat, dont une charge exceptionnelle de 600 : (6 000 + 600) × 12 / 6 = 13 200.
+    const v = run(months(6, 10000, 1000), { adjustments: [{ label: "Déménagement", amount: 600 }], owner_market_pay: 2000 });
+    expect(v.base.resultScale).toBe(2);
+    expect(v.resultAdjusted).toBe(13200);
+    expect(v.resultNormalised).toBe(11200);
+  });
+});
+
+describe("pente de la marge", () => {
+  const falling = (n: number): MonthValues[] => Array.from({ length: n }, (_, i) => ({ period: p(i), validated: true,
+    values: { ca: 10000, ebitda: i >= n - 3 ? 500 : 1500, payroll: 100, other_opex: 100, cogs: 2000 } }));
+  it("la marge des 3 derniers mois est comparée à celle d'avant, et sa baisse est dite", () => {
+    const v = run(falling(9));
+    expect(v.base.trend!.recent).toBeCloseTo(0.05, 6);
+    expect(v.base.trend!.earlier).toBeCloseTo(0.15, 6);
+    expect(v.warnings.some((w) => w.startsWith("La marge baisse : 5,0 % sur les 3 derniers mois, contre 15,0 % avant"))).toBe(true);
+  });
+  it("marge stable, ou moins de 6 mois de résultat : rien n'est dit", () => {
+    expect(run(months(12, 10000, 1000)).warnings.some((w) => w.startsWith("La marge baisse"))).toBe(false);
+    const short = run(falling(5));
+    expect(short.base.trend).toBeNull();
+    expect(short.warnings.some((w) => w.startsWith("La marge baisse"))).toBe(false);
   });
 });
 

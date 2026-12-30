@@ -52,6 +52,12 @@ compléter. On ne force jamais une méthode qui n'a pas de sens (un multiple sur
 - La base est constituée des **12 derniers mois** du dossier (ou du groupe consolidé) jusqu'au mois choisi : chiffre
   d'affaires net et résultat d'exploitation avant amortissements.
 - Moins de 12 mois : les chiffres sont ramenés à 12 et **c'est dit** (la saisonnalité n'est pas prise en compte).
+- Les mois d'**avant la première vente** ne sont pas des mois d'activité : un shop ouvert en mars n'a pas onze mois de
+  chiffres en novembre parce que l'export annuel de la boutique porte janvier et février à zéro. Ils sortent de la
+  base. Un mois sans vente après l'ouverture, lui, reste compté.
+- **La pente compte autant que le niveau** : dès 6 mois de résultat, la marge des 3 derniers mois est comparée à celle
+  des mois d'avant. Si elle a perdu plus d'un quart, c'est dit en tête : ramener la période à 12 mois suppose que sa
+  marge moyenne tient, et il faut regarder le mois suivant avant de donner un prix.
 - La croissance se mesure contre les **mêmes mois un an plus tôt** (au moins 6 mois comparables), jamais d'un mois sur
   l'autre.
 - Des mois non validés, ou un résultat qui ne compte jamais de personnel, de loyer ou de matières sur toute la
@@ -64,7 +70,10 @@ compléter. On ne force jamais une méthode qui n'a pas de sens (un multiple sur
 Le résultat comptable n'est pas celui qu'on valorise. On le ramène à ce qu'un repreneur trouverait :
 
 1. **Éléments exceptionnels ou non récurrents** : retirés (un litige, un déménagement, une aide ponctuelle). Chaque
-   retraitement porte un libellé et un montant ; c'est une hypothèse du conseiller, à justifier.
+   retraitement porte un libellé et un montant ; c'est une hypothèse du conseiller, à justifier. Le montant est
+   celui constaté sur la période : sur moins de 12 mois, il est retiré **avant** de ramener le résultat à 12 mois
+   (sinon l'exceptionnel resterait compté pour la part extrapolée). Une charge que le résultat ne compte pas (la part
+   d'un associé, un poste à créer) se saisit de la même façon, en négatif.
 2. **Rémunération du dirigeant** : on remet dans le résultat ce que le dirigeant se verse, puis on retire ce que
    coûterait un remplaçant salarié. Un dirigeant qui ne se paie pas gonfle le résultat ; un dirigeant qui se paie trop
    le réduit.
@@ -173,9 +182,30 @@ Tutoiement. On dit « ce que vaut ta boîte », « la valeur de l'activité », 
 qu'un repreneur trouverait ». Les sigles (EBITDA, DCF, WACC, EV) restent côté cabinet ; face au client, on écrit
 « résultat d'exploitation », « flux de trésorerie à venir », « taux d'actualisation », « valeur avant dette ».
 
-## 11. Ce que la v1 ne fait pas encore
+## 11. La présentation
 
-- Pas de page de valorisation dans le rapport client : la synthèse se copie depuis l'onglet.
+L'onglet sort la valorisation en **présentation** (diapositives 16:9, à projeter, à télécharger ou à imprimer en PDF),
+à partir de ce qui est à l'écran : rien n'est ressaisi, rien n'est rédigé par une IA.
+
+- **Aux couleurs du client** : couleurs, polices et logo de la charte du dossier (onglet Personnalisation). Sans
+  charte, l'habillage Daftime. Pour un groupe, c'est la charte du dossier groupe.
+- **Ordre fixe** : la couverture ; la valeur et sa fourchette, avec les trois méthodes sur une même échelle ; les
+  faits (la base, et le chemin du résultat constaté au résultat retraité) ; une diapositive par méthode (pourquoi elle,
+  comment le chiffre est obtenu, ce qui est supposé, d'où viennent les repères) ; ce qui fait monter ou baisser la
+  valeur ; les sources et la méthode.
+- **Mêmes montants qu'à l'écran**, à l'unité près : la présentation ne recalcule ni n'arrondit rien.
+- **Ton du client** (section 10) : tutoiement, pas de sigle. Les alertes de l'écran sont écrites pour le conseiller
+  (« vérifie », « explique l'écart ») ; la présentation redit les mêmes limites au client, à partir des chiffres, sans
+  jamais lui adresser une consigne de travail.
+- Chaque diapositive rappelle qu'une valorisation est une fourchette, pas un prix. La page ne contient aucun script.
+
+## 12. Ce que la v1 ne fait pas encore
+
+- Pas de page de valorisation dans le rapport mensuel du client : la valorisation se sort en présentation depuis
+  l'onglet (section 11), ou sa synthèse se copie.
+- Pas de repères propres aux boutiques jeunes vendues sur les places de marché (Flippa, Empire Flippers) : un shop de
+  moins d'un an, porté par la publicité, est placé en bas de la fourchette des ventes de sites et d'e-commerces, mais
+  sur des repères de sociétés installées. Le conseiller impose alors son multiple, et le dit.
 - Pas d'historique des valorisations : une valorisation courante par dossier (avec la photo du dernier calcul).
 - Pas de décote ou de prime selon la part cédée (minoritaire, majoritaire), ni de clauses de prix (complément de prix).
 - Pas de critère de taille automatique : les repères sont choisis pour des sociétés de la taille de nos clients.

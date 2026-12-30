@@ -2,16 +2,20 @@
 // des repères sectoriels publiés, avec leur source et leur date. La base est relue dans les mois du dossier (ou du
 // groupe) : rien n'est recopié. Le conseiller saisit ce que les chiffres ne disent pas (retraitements, bilan, dettes,
 // ancienneté) et peut imposer une hypothèse, un multiple, une méthode ou un poids. Calcul : _shared/valuation.ts.
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Check, ClipboardCopy, Loader2, Plus, Save, X } from 'lucide-react';
+// « Présentation » sort ce qui est à l'écran en diapositives aux couleurs du dossier (_shared/valuationDeck.ts).
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Check, ClipboardCopy, Download, Loader2, Plus, Presentation, Printer, Save, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { supabase } from '@/integrations/supabase/client';
 import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { periodLabel } from '@/lib/genericApi';
 import {
   DEFAULT_TAX, METHOD_LABELS, valuate, valuationSummary,
   type Adjustment, type MethodId, type MonthValues, type Range, type ValuationInputs,
 } from '../../../supabase/functions/_shared/valuation';
+import { deckFileName, valuationDeck } from '../../../supabase/functions/_shared/valuationDeck';
+import { hasBrandColors } from '../../../supabase/functions/_shared/dashboardTheme';
 import { BENCH_DATE, benchFor } from '../../../supabase/functions/_shared/valuationBenchmarks';
 import { sectorOf } from '../../../supabase/functions/_shared/sector';
 
@@ -47,8 +51,10 @@ function RangeBar({ r, min, max }: { r: Range; min: number; max: number }) {
   );
 }
 
-export function ValuationPanel({ clientId, clientName, currency, activity, location, period }: {
+export function ValuationPanel({ clientId, clientName, currency, activity, location, period, brand, logoUrl, onOpenBrand }: {
   clientId: string; clientName: string; currency: string; activity?: string | null; location?: string | null; period: string;
+  /** Charte du dossier (clients.brand) et logo de la fiche : la présentation les reprend. */
+  brand?: Record<string, unknown> | null; logoUrl?: string | null; onOpenBrand?: () => void;
 }) {
   const [months, setMonths] = useState<MonthValues[]>([]);
   const [inputs, setInputs] = useState<ValuationInputs>({});
@@ -58,6 +64,8 @@ export function ValuationPanel({ clientId, clientName, currency, activity, locat
   const [saving, setSaving] = useState(false);
   const [savedAt, setSavedAt] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [deckOpen, setDeckOpen] = useState(false);
+  const deckRef = useRef<HTMLIFrameElement>(null);
 
   const load = useCallback(async () => {
     setLoading(true); setErr(null);
@@ -93,6 +101,25 @@ export function ValuationPanel({ clientId, clientName, currency, activity, locat
     setSaving(false);
     if (error) { setErr(error.message); return; }
     setDirty(false); setSavedAt(new Date().toISOString()); toast.success('Valorisation enregistrée');
+  };
+  // La présentation reprend ce qui est à l'écran (même non enregistré) : rendue seulement quand elle est ouverte.
+  const deckHtml = useMemo(() => (deckOpen && v ? valuationDeck({ name: clientName, currency, v, inputs, brand, logoUrl, benchDate: BENCH_DATE,
+    preparedOn: new Date().toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }) }) : ''), [deckOpen, v, clientName, currency, inputs, brand, logoUrl]);
+  const printDeck = () => {
+    // La page est dans un cadre sans script : c'est l'écran qui lance l'impression (une diapositive par page).
+    try { const w = deckRef.current?.contentWindow; if (!w) throw new Error('cadre absent'); w.focus(); w.print(); }
+    catch {
+      const w = window.open('', '_blank');
+      if (!w) { toast.error("Impression impossible ici : télécharge la présentation, puis imprime-la depuis ton navigateur."); return; }
+      w.document.open(); w.document.write(deckHtml); w.document.close();
+      w.onload = () => setTimeout(() => { w.focus(); w.print(); }, 500);
+    }
+  };
+  const downloadDeck = () => {
+    const url = URL.createObjectURL(new Blob([deckHtml], { type: 'text/html' }));
+    const a = document.createElement('a');
+    a.href = url; a.download = deckFileName(clientName, period); a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
   };
   const copy = async () => {
     if (!v) return;
@@ -133,6 +160,7 @@ export function ValuationPanel({ clientId, clientName, currency, activity, locat
             {v.equity && <p className="text-sm text-muted-foreground mt-1">Fourchette : {m(v.equity.low)} à {m(v.equity.high)}{v.enterprise && <> · valeur d'entreprise, avant dette et trésorerie : {m(v.enterprise.mid)}</>}</p>}
           </div>
           <div className="flex items-center gap-2">
+            <Button size="sm" variant="outline" onClick={() => setDeckOpen(true)} disabled={!v.equity}><Presentation className="w-3.5 h-3.5 mr-1.5" />Présentation</Button>
             <Button size="sm" variant="outline" onClick={copy}><ClipboardCopy className="w-3.5 h-3.5 mr-1.5" />Copier la synthèse</Button>
             <Button size="sm" onClick={save} disabled={saving || missingTable || (!dirty && !!savedAt)}>
               {saving ? <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" /> : dirty || !savedAt ? <Save className="w-3.5 h-3.5 mr-1.5" /> : <Check className="w-3.5 h-3.5 mr-1.5" />}{dirty || !savedAt ? 'Enregistrer' : 'Enregistré'}
@@ -208,7 +236,7 @@ export function ValuationPanel({ clientId, clientName, currency, activity, locat
               ))}
             </div>
             <Button size="sm" variant="outline" className="mt-2" onClick={() => setAdj([...adjustments, { label: '', amount: 0 }])}><Plus className="w-3.5 h-3.5 mr-1.5" />Ajouter un retraitement</Button>
-            <p className="text-[11px] text-muted-foreground mt-1.5">Montant positif : une charge qui ne reviendra pas (le résultat monte). Négatif : un produit qui ne reviendra pas.</p>
+            <p className="text-[11px] text-muted-foreground mt-1.5">Montant constaté sur la période. Positif : une charge qui ne reviendra pas (le résultat monte). Négatif : un produit qui ne reviendra pas, ou une charge que le résultat ne compte pas.{v.base.resultScale !== 1 && <> Sur {v.base.months} mois, il est retiré avant de ramener le résultat à 12 mois.</>}</p>
           </div>
           <div className="grid sm:grid-cols-2 gap-3 pt-1">
             <Num label="Ancienneté de l'activité" suffix="années" value={inputs.years_in_business} onChange={(x) => set({ years_in_business: x })} hint="Moins de 2 ans : bas de la fourchette du secteur. 5 ans et plus : haut." />
@@ -288,6 +316,26 @@ export function ValuationPanel({ clientId, clientName, currency, activity, locat
         </section>
       </div>
       <p className="text-xs text-muted-foreground">Repères sectoriels relevés le {BENCH_DATE}. Ce sont des moyennes de marché : une valorisation reste une fourchette, pas un prix.</p>
+
+      {/* La présentation : les diapositives à gauche de leurs actions, dans un cadre sans script. */}
+      <Dialog open={deckOpen} onOpenChange={setDeckOpen}>
+        <DialogContent className="w-[96vw] max-w-[1400px] h-[92vh] p-0 gap-0 flex flex-col overflow-hidden">
+          <div className="shrink-0 flex items-start gap-3 flex-wrap border-b px-5 py-3 pr-12">
+            <div className="mr-auto min-w-0">
+              <DialogTitle className="text-base">Présentation de la valorisation</DialogTitle>
+              <DialogDescription className="text-xs mt-0.5">
+                {hasBrandColors(brand)
+                  ? <>Aux couleurs de {clientName}. Elle reprend ce qui est à l'écran, à fin {periodLabel(v.base.to)}.</>
+                  : <>Ce dossier n'a pas encore de charte : la présentation prend l'habillage Daftime.{' '}
+                    {onOpenBrand ? <button type="button" className="underline hover:text-foreground" onClick={() => { setDeckOpen(false); onOpenBrand(); }}>Renseigner la charte du client</button> : <>Renseigne la charte du client dans Personnalisation.</>}</>}
+              </DialogDescription>
+            </div>
+            <Button size="sm" variant="outline" onClick={downloadDeck}><Download className="w-3.5 h-3.5 mr-1.5" />Télécharger</Button>
+            <Button size="sm" onClick={printDeck}><Printer className="w-3.5 h-3.5 mr-1.5" />Imprimer ou PDF</Button>
+          </div>
+          <iframe ref={deckRef} title="Présentation de la valorisation" srcDoc={deckHtml} sandbox="allow-same-origin allow-modals" className="flex-1 min-h-0 w-full border-0 bg-[#E9E9E7]" />
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
