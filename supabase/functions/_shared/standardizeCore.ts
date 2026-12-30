@@ -498,8 +498,11 @@ export function finalize(inp: FinalizeInput): { data: Record<string, unknown>; m
   const { tpl, currency, merged: m } = inp;
   const lines = inputLines(tpl);
   const labelOf = (id: string) => tpl.lines.find((l) => l.id === id)?.label ?? id;
-  const NON_MONEY = new Set(["%", "x", "u", "nb", "ratio", "pts", "j", "jours", "mois", "q", "score"]);
-  const monetaryIds = new Set(lines.filter((l) => !l.unit || !NON_MONEY.has(l.unit.trim())).map((l) => l.id));
+  // Postes en devise : unité « CUR » (ou un code de devise). Une unité vide est un NOMBRE (commandes, unités, clients,
+  // sessions, couverts) : il ne se convertit pas. Avant le 30 déc. 2026, une unité vide passait pour un montant, et les
+  // commandes lues dans un compte de résultat en dollars étaient multipliées par le cours du dollar.
+  const isMoneyUnit = (u: string | null | undefined) => u == null || u.trim() === "CUR" || /^[A-Z]{3}$/.test(u.trim());
+  const monetaryIds = new Set(lines.filter((l) => isMoneyUnit(l.unit)).map((l) => l.id));
   // Secteur doté d'une table « poste → sources » (restauration) : ce que les lecteurs déterministes ont lu (relevés
   // bancaires) devient UNE source parmi les autres — la banque ne prime plus sur l'inventaire ou le journal de paie.
   // Une correction du conseiller (confiance « manual ») reste au-dessus de tout.
