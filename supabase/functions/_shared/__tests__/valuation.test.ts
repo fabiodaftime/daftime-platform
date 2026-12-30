@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { baseActuals, buildBase, dcfValue, rangePosition, valuate, valuationScenarios, valuationSummary, weightLabel, type MonthValues, type ValuationInputs } from "../valuation.ts";
+import { baseActuals, baseSpan, buildBase, dcfValue, rangePosition, valuate, valuationScenarios, valuationSummary, weightLabel, type MonthValues, type ValuationInputs } from "../valuation.ts";
 import { BENCHMARKS, benchFor, type Bench, type SectorBench } from "../valuationBenchmarks.ts";
 
 const B = (low: number, mid: number, high: number): Bench => ({ low, mid, high, scope: "périmètre de test", source: "Source de test", url: "https://exemple.test", date: "2026" });
@@ -77,6 +77,10 @@ describe("ce qui a été constaté, avant d'être ramené à 12 mois", () => {
     expect(s).toMatch(/Chiffre d'affaires : 120\s000 EUR \(90\s000 EUR constatés sur 9 mois, ramenés à 12\)/);
     expect(s).toMatch(/Résultat d'exploitation : 24\s000 EUR \(18\s000 EUR constatés sur 9 mois, ramenés à 12\)/);
     expect(s).toMatch(/24\s000 EUR ramené à 12 mois/);
+  });
+  it("la période est dite telle qu'elle est : 9 mois ramenés à 12, ou 12 mois", () => {
+    expect(baseSpan(run(months(9, 10000, 2000)).base, "septembre 2025")).toBe("9 mois d'activité jusqu'à septembre 2025, ramenés à 12 mois");
+    expect(baseSpan(run(months(12, 10000, 2000)).base, "décembre 2025")).toBe("12 mois jusqu'à décembre 2025");
   });
   it("12 mois : rien n'est ramené, rien à rappeler", () => {
     const v = run(months(12, 10000, 2000));

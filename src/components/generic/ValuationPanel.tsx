@@ -12,7 +12,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { periodLabel } from '@/lib/genericApi';
 import {
-  baseActuals, DEFAULT_TAX, METHOD_LABELS, valuate, valuationScenarios, valuationSummary, weightLabel,
+  baseActuals, baseSpan, DEFAULT_TAX, METHOD_LABELS, valuate, valuationScenarios, valuationSummary, weightLabel,
   type Adjustment, type MethodId, type MonthValues, type Range, type ValuationInputs,
 } from '../../../supabase/functions/_shared/valuation';
 import { deckFileName, valuationDeck } from '../../../supabase/functions/_shared/valuationDeck';
@@ -52,10 +52,13 @@ function RangeBar({ r, min, max }: { r: Range; min: number; max: number }) {
   );
 }
 
-export function ValuationPanel({ clientId, clientName, currency, activity, location, period, brand, logoUrl, onOpenBrand, isGroup }: {
+export function ValuationPanel({ clientId, clientName, currency, activity, location, period, brand, logoUrl, onOpenBrand, isGroup, onSpan }: {
   clientId: string; clientName: string; currency: string; activity?: string | null; location?: string | null; period: string;
   /** Dossier groupe : la présentation montre ce que pèse chacun de ses dossiers. */
   isGroup?: boolean;
+  /** La période réelle de la base (« 9 mois d'activité jusqu'à novembre 2026, ramenés à 12 mois »), pour le sous-titre de
+   *  l'onglet ; null tant qu'aucune base n'est calculée. */
+  onSpan?: (span: string | null) => void;
   /** Charte du dossier (clients.brand) et logo de la fiche : la présentation les reprend. */
   brand?: Record<string, unknown> | null; logoUrl?: string | null; onOpenBrand?: () => void;
 }) {
@@ -107,6 +110,8 @@ export function ValuationPanel({ clientId, clientName, currency, activity, locat
   const v = useMemo(() => valuate({ activity, location, currency, months, asOf: period, inputs }), [activity, location, currency, months, period, inputs]);
   // Sur moins de 12 mois : le constaté, que le client retrouve dans ses comptes, est rappelé sous le chiffre ramené à 12 mois.
   const act = v ? baseActuals(v.base) : null;
+  const span = v ? baseSpan(v.base, periodLabel(v.base.to)) : null;
+  useEffect(() => { onSpan?.(span); return () => onSpan?.(null); }, [span, onSpan]);
   const set = (patch: Partial<ValuationInputs>) => { setInputs((p) => ({ ...p, ...patch })); setDirty(true); };
   const setBal = (k: keyof NonNullable<ValuationInputs['balance']>, val: number | null) => set({ balance: { ...(inputs.balance ?? {}), [k]: val } });
   const setAdj = (list: Adjustment[]) => set({ adjustments: list });

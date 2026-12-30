@@ -56,6 +56,12 @@ export function baseActuals(b: ValuationBase): { months: number; revenue: number
     result: b.result != null && b.resultScale !== 1 ? b.result / b.resultScale : null, resultMonths };
 }
 
+/** La période de la base, telle qu'on la dit au lecteur : « 9 mois d'activité jusqu'à novembre 2026, ramenés à 12 mois »
+ *  ou « 12 mois jusqu'à novembre 2026 ». `asOf` : le dernier mois de la base, déjà écrit en clair. Même phrase à
+ *  l'écran et dans la présentation. */
+export const baseSpan = (b: ValuationBase, asOf: string): string =>
+  b.annualised ? `${b.months} mois d'activité jusqu'à ${asOf}, ramenés à 12 mois` : `12 mois jusqu'à ${asOf}`;
+
 export interface Adjustment { label: string; amount: number; why?: string }
 export interface ValuationInputs {
   adjustments?: Adjustment[];
