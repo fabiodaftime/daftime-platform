@@ -95,6 +95,26 @@ describe("lecture du mois : la conversion d'une pièce en dollars est dite", () 
   });
 });
 
+describe("lecture du mois : un nombre lu dans une pièce en dollars n'est pas converti", () => {
+  // Cas du 30 déc. 2026 : compte de résultat en USD dans un dossier en MXN. Les charges se convertissent, pas les
+  // unités vendues ni les commandes (6 931 unités étaient devenues 135 238).
+  const TPL: Catalog = { sections: [{ key: "pnl", label: "Compte de résultat" }, { key: "kpi", label: "Indicateurs" }],
+    lines: [{ id: "ads_total", label: "Dépense publicitaire totale", section: "pnl", unit: "CUR", core: true },
+      { id: "orders", label: "Nombre de commandes", section: "kpi", unit: "" },
+      { id: "units", label: "Unités vendues", section: "kpi", unit: "" }], checks: [] };
+  it("montant converti, commandes et unités intactes", () => {
+    const f = trackConversions({ MXN: 1, USD: 19.512 }, "MXN");
+    const out = finalize({ tpl: TPL, activity: "ecommerce", currency: "MXN", period: "2026-11-01", entity: null, merged: mergeParsed([], new Map(), (id) => id, "MXN"),
+      llmExtracts: [{ file: "pnl_en_USD.xlsx", type: "pnl", values: { ads_total: 133_707, orders: 6_922, units: 6_931 }, currency: "USD", by: "ia" }],
+      factor: f, fxSource: "BCE", fxDay: "2026-11-27", skipped: [] });
+    const rows = (out.data as { sections: { rows: { id: string; value: number }[] }[] }).sections.flatMap((x) => x.rows);
+    const v = (id: string) => rows.find((r) => r.id === id)?.value;
+    expect(v("ads_total")).toBeCloseTo(133_707 * 19.512, 0);
+    expect(v("orders")).toBe(6_922);
+    expect(v("units")).toBe(6_931);
+  });
+});
+
 describe("rapport", () => {
   it("hypothèses du mois depuis meta.fx", () => {
     expect(fxHypotheses({ reporting: "HKD", factor: { USD: 7.8 }, fallback: ["USD"] })[0]).toContain("taux de secours");
