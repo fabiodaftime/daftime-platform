@@ -16,11 +16,12 @@ export type EbookContent = {
   subtitle: string;
   bullets: string[];
   meta: string;                  // PDF · pages · lecture
+  edition: string;
   cover: string;
   quote: { text: string; after: string };
   stats: { value: string | Money; label: string }[];
   previews: { src: string; caption: string }[];
-  /** Bloc central : la carte « menu du lundi » (10 chiffres) ou les 12 pièges (trésorerie). */
+  /** Bloc central : la liste numérotée (8 situations ou 12 pièges), avec la carte des 10 indicateurs ou la prévision en face. */
   inside: { eyebrow: string; title: string; intro: string };
   menu?: { section: string; lines: MenuLine[] }[];
   traps?: string[];
@@ -32,57 +33,77 @@ export type EbookContent = {
 const CTA = 'Recevoir l’e-book gratuit';
 
 export const EBOOKS: Record<EbookKey, EbookContent> = {
+  // Depuis janvier 2027, cette clé sert « Piloter son restaurant : 10 indicateurs à lire ensemble », qui remplace
+  // « Les 10 chiffres » : même adresse, même clé (pubs en ligne, base, séquences de mails, Sheet). Chiffres repris
+  // tels quels du nouvel e-book ; ses pages 8 et 16, qui se contredisent avec d'autres, ne sont pas citées ici.
   '10-chiffres': {
-    docTitle: 'Les 10 chiffres qu’un restaurateur doit regarder chaque semaine · E-book gratuit Daftime',
-    label: 'Les 10 chiffres',
-    title: ['Les 10 chiffres qu’un restaurateur doit regarder', 'chaque semaine.'],
+    docTitle: 'Piloter son restaurant : 10 indicateurs à lire ensemble · E-book gratuit Daftime',
+    label: 'Piloter son restaurant',
+    title: ['Piloter son restaurant : 10 indicateurs à lire ensemble', 'pour mieux décider.'],
     subtitle:
-      'Formules, bons niveaux, exemples chiffrés et quoi faire lundi s’ils dérapent. ' +
-      '20 minutes de lecture pour reprendre la main sur ta marge.',
+      'Comment relier tes chiffres, éviter les mauvais réflexes et choisir la bonne action chaque mois. ' +
+      '30 minutes de lecture.',
     bullets: [
-      'Food cost, beverage cost, coût du personnel, prime cost : les bons niveaux',
-      'Le seuil de rentabilité en couverts par jour, à afficher en cuisine',
-      'Le rituel du lundi en 30 minutes, tel qu’on le pratique avec nos clients',
+      'Les 10 indicateurs du mois : le calcul, le repère, un cas chiffré et comment décider',
+      '8 situations où la première explication trompe : salle pleine, ticket qui monte, livraison qui décolle…',
+      'Un mois complet, de la lecture à la décision, et ta page de synthèse à remplir',
     ],
-    meta: 'PDF · 16 pages · 20 min de lecture',
-    cover: '/ebooks/apercus/10-chiffres-p01.webp',
+    meta: 'PDF · 30 pages · 30 min de lecture',
+    edition: 'Édition janvier 2027',
+    cover: '/ebooks/apercus/piloter-p01.webp',
     quote: {
-      text: '« On a du monde tous les soirs, mais il ne reste rien à la fin du mois. »',
-      after: 'Si cette phrase te parle, le problème n’est presque jamais le manque de clients. Il se cache dans quelques chiffres que personne ne regarde assez souvent.',
+      text: 'Un chiffre seul donne souvent la mauvaise réponse.',
+      after: 'Ton coût du personnel monte, tu réduis le planning. Le ratio s’améliore, puis le service ralentit et les clients reviennent moins. Trois mois plus tard, l’économie a disparu et la salle est moins pleine. Le chiffre était juste. C’est la décision qui était fausse.',
     },
     stats: [
-      { value: '60 %', label: 'du chiffre d’affaires part en matières et en personnel' },
-      { value: { EUR: '6 700 €', AED: '28 000 AED', HKD: '60 000 HKD' }, label: 'perdus par an pour 1 point de food cost en trop (restaurant de 60 places)' },
-      { value: '2 à 4 mois', label: 'de retard des comptes annuels : trop tard pour corriger' },
+      { value: { EUR: '330 €', AED: '1 400 AED', HKD: '3 000 HKD' }, label: 'de plus chaque vendredi en gagnant 20 minutes par table, sans travaux ni publicité (restaurant exemple de 60 places)' },
+      { value: '8 %', label: 'de ce que rapporte la livraison reste une fois tout payé, contre jusqu’à 66 % en salle, dans le même exemple' },
+      { value: '37 %', label: 'du résultat arrive vraiment sur le compte, après l’emprunt, les impôts, les stocks et les fournisseurs' },
     ],
     previews: [
-      { src: '/ebooks/apercus/10-chiffres-p03.webp', caption: 'Les 10 chiffres en un coup d’œil' },
-      { src: '/ebooks/apercus/10-chiffres-p06.webp', caption: 'Chaque chiffre : formule, repère, cas réel, actions' },
-      { src: '/ebooks/apercus/10-chiffres-p14.webp', caption: 'Le rituel du lundi et les trois zones de décision' },
+      { src: '/ebooks/apercus/piloter-p03.webp', caption: 'La carte : l’argent suivi des ventes au compte en banque' },
+      { src: '/ebooks/apercus/piloter-p05.webp', caption: 'Chaque indicateur : calcul, repère, cas chiffré, décision' },
+      { src: '/ebooks/apercus/piloter-p20.webp', caption: 'Une lecture croisée : la salle est pleine, le résultat déçoit' },
     ],
     inside: {
       eyebrow: 'Au menu',
-      title: 'Les 10 chiffres de la semaine',
-      intro: 'Servis avec leur formule, le bon niveau et quoi faire s’ils dérapent. Tous les exemples suivent le même restaurant de 60 places.',
+      title: '8 situations où la première explication trompe',
+      intro: 'Pour chacune : ce qu’on se dit d’abord, ce que montre un deuxième chiffre, et ce que tu peux faire. Tous les exemples suivent le même restaurant de 60 places.',
     },
+    traps: [
+      'Le CA tient, le ticket monte',
+      'Le food cost monte',
+      'Un plat au food cost trop élevé',
+      'Le coût du personnel monte',
+      'Le coût du personnel baisse',
+      'La salle est pleine, le résultat déçoit',
+      'Les ventes montent, pas le résultat',
+      'Le résultat est bon, le compte se vide',
+    ],
     menu: [
-      { section: 'Entrées', lines: [{ name: 'Couverts', target: '≥ N-1' }, { name: 'Ticket moyen', target: '≥ inflation' }] },
       {
-        section: 'Plats',
+        section: 'Ventes',
         lines: [
-          { name: 'Food cost', target: '28-32 %' },
-          { name: 'Beverage cost', target: '< 28 %' },
-          { name: 'Coût du personnel', target: '25-35 %' },
-          { name: 'Prime cost', target: '< 65 %' },
+          { name: 'Couverts', target: '≥ N-1' },
+          { name: 'Ticket moyen', target: '≥ attendu' },
+          { name: 'Retour des clients', target: 'ta tendance' },
+          { name: 'Revenu par place', target: 'par heure' },
         ],
       },
       {
-        section: 'Desserts',
+        section: 'Marge',
         lines: [
-          { name: 'CA par heure travaillée', target: 'par créneau' },
+          { name: 'Food cost réel', target: '28-32 %' },
+          { name: 'Coût du personnel', target: '25-35 %' },
+          { name: 'Prime cost', target: '60-65 %' },
+        ],
+      },
+      {
+        section: 'Résultat et trésorerie',
+        lines: [
           { name: 'Seuil de rentabilité', target: 'marge > 15 %' },
-          { name: 'Marge par canal', target: 'connue' },
-          { name: 'Jours de trésorerie', target: '≥ 30 j' },
+          { name: 'Part gardée', target: 'par € en plus' },
+          { name: 'Résultat devenu cash', target: 'positif' },
         ],
       },
     ],
@@ -103,6 +124,7 @@ export const EBOOKS: Record<EbookKey, EbookContent> = {
       'Le plan d’action si ta prévision passe sous zéro, du levier le plus rapide au plus lent',
     ],
     meta: 'PDF · 21 pages · 25 min de lecture',
+    edition: 'Édition décembre 2026',
     cover: '/ebooks/apercus/tresorerie-p01.webp',
     quote: {
       text: '« Je ne savais pas que février serait aussi serré. »',
@@ -151,18 +173,27 @@ export const EBOOKS: Record<EbookKey, EbookContent> = {
       },
     },
     cta: CTA,
-    other: { key: '10-chiffres', label: 'Les 10 chiffres qu’un restaurateur doit regarder chaque semaine', pitch: 'Food cost, prime cost, seuil de rentabilité : les repères du lundi.' },
+    other: { key: '10-chiffres', label: 'Piloter son restaurant : 10 indicateurs à lire ensemble', pitch: 'Relier tes chiffres, éviter les mauvais réflexes, choisir la bonne action chaque mois.' },
   },
 };
 
-/** Accroches des pubs (visuels v2), reprises mot pour mot en titre de page quand le lien porte `?a=`.
- *  Deux temps comme le titre du livre : le second prend la couleur d'accent. Trésorerie : une accroche par marché. */
+/** Accroches des pubs, reprises en titre de page quand le lien porte `?a=`. Deux temps comme le titre du livre : le
+ *  second prend la couleur d'accent. Trésorerie : une accroche par marché.
+ *  menu, salle, chef, fabio : pubs de décembre 2026, certaines restent en ligne. « menu » disait 20 minutes et
+ *  10 chiffres sur la pub : la page dit ce que contient l'e-book servi aujourd'hui.
+ *  agenda à samedi : pubs de janvier 2027. */
 type Hook = { title: [string, string]; signature?: string };
 const HOOKS: Record<Exclude<HookKey, 'treso'>, Hook> = {
-  menu: { title: ['Un café, 20 minutes.', 'Tes 10 chiffres en main.'] },
+  menu: { title: ['Un café, 30 minutes.', 'Tes 10 indicateurs en main.'] },
   salle: { title: ['Salle pleine.', 'Et ta marge ?'] },
   chef: { title: ['Tu gères le coup de feu.', 'Qui gère ta marge ?'] },
   fabio: { title: ['Les 10 chiffres que je regarde', 'en premier dans un restaurant.'], signature: 'Fabio · Daftime Advisory' },
+  agenda: { title: ['Ta première réservation de 2027.', 'Tes chiffres, à table.'] },
+  resolutions: { title: ['Tes résolutions 2027.', 'Garde celle qui rapporte.'] },
+  ecran: { title: ['Ton restaurant, sur un écran.', 'Tu regardes quoi en premier ?'] },
+  minutes: { title: ['Ta salle est pleine.', 'Il lui manque 20 minutes.'] },
+  recette: { title: ['Belle recette.', 'Et qui paie la note ?'] },
+  samedi: { title: ['Samedi, tu refuses du monde.', 'Lundi, le compte est à découvert.'] },
 };
 const HOOKS_TRESO: Record<Market, Hook> = {
   pt: { title: ['14 salaires par an.', 'Ta trésorerie est prête ?'] },
@@ -176,17 +207,17 @@ export function hookOf(key: HookKey | null, market: Market | null): Hook | null 
 }
 /** Sous une accroche de pub : la phrase qui dit que la réponse est dans l'e-book. */
 export const HOOK_INTRO: Record<EbookKey, string> = {
-  '10-chiffres': 'La réponse tient dans un e-book gratuit : les 10 chiffres à regarder chaque semaine, leur bon niveau et quoi faire lundi s’ils dérapent.',
+  '10-chiffres': 'La réponse tient dans un e-book gratuit : 10 indicateurs à lire ensemble, 8 situations où la première explication trompe, et la bonne action à choisir chaque mois.',
   tresorerie: 'La réponse tient dans un e-book gratuit : la prévision à 13 semaines et les 12 pièges de trésorerie, avec comment les résoudre.',
 };
 
-/** Un visage près du formulaire. Rien d'inventé : la phrase reprend le texte de pub validé par Fabio (10 chiffres)
- *  et la présentation du cabinet (trésorerie). */
+/** Un visage près du formulaire. Rien d'inventé : la phrase reprend l'introduction de l'e-book (Piloter son
+ *  restaurant) et la présentation du cabinet (trésorerie). */
 export const PROOF = {
   photo: '/ebooks/fabio-evenement.jpg', // en conférence, micro en main : la même que la carte de contact de la newsletter Portugal
   name: 'Fabio · Daftime Advisory',
   quote: {
-    '10-chiffres': 'Quand j’ouvre les comptes d’un restaurant, je regarde toujours ces 10 chiffres en premier.',
+    '10-chiffres': 'Un chiffre seul donne souvent la mauvaise réponse. Je les lis toujours ensemble avant de décider.',
     tresorerie: 'La prévision à 13 semaines, c’est la méthode qu’on applique avec nos clients restaurateurs.',
   } as Record<EbookKey, string>,
 };
@@ -203,14 +234,14 @@ export const MARKETS: Record<Market | 'default', { eyebrow: string; local: Recor
   ae: {
     eyebrow: 'Restaurateurs à Dubaï et aux Émirats',
     local: {
-      '10-chiffres': 'Exemples convertis en dirhams : 1 point de food cost en trop, c’est environ 28 000 AED par an pour un restaurant de 60 places.',
+      '10-chiffres': 'À Dubaï, l’été vide les salles. Dans l’exemple de l’e-book, 10 % de clients en moins font tomber le résultat de 41 % : tu apprends à calculer ta marge de sécurité avant.',
       tresorerie: 'À Dubaï, le loyer part en quelques chèques, la TVA tombe chaque trimestre et l’été vide les salles : la prévision à 13 semaines met chaque échéance face à ton solde.',
     },
   },
   hk: {
     eyebrow: 'Restaurateurs à Hong Kong',
     local: {
-      '10-chiffres': 'Avec les loyers de Hong Kong, le seuil de rentabilité en couverts par jour n’est pas une option. Exemples convertis en HKD.',
+      '10-chiffres': 'Avec les loyers de Hong Kong, savoir combien de clients tu peux perdre avant d’être en perte n’est pas une option. L’e-book te donne le calcul, en couverts par jour.',
       tresorerie: 'Double salaire du Nouvel An chinois, loyer, impôt provisionnel, mois creux : à Hong Kong aussi, tout se voit trois mois à l’avance.',
     },
   },

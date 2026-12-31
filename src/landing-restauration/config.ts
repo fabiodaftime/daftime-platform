@@ -130,14 +130,14 @@ export function withLeadContext(url: string, search?: string): string {
  * Sheet, mails) : rien n'est collecté ici.
  *
  * L'e-book suit l'accroche de la pub : les deux qui parlent de trésorerie (vidéo « le trou de juillet », statique
- * « du chiffre, mais pas de cash ») mènent à l'e-book trésorerie, toutes les autres aux « 10 chiffres ».
+ * « du chiffre, mais pas de cash ») mènent à l'e-book trésorerie, toutes les autres à « Piloter son restaurant » (clé 10-chiffres).
  * Les e-books n'existent qu'en français : la version anglaise de la page n'affiche pas cette option (content.en.ts).
  */
 export type EbookKey = '10-chiffres' | 'tresorerie';
 const TREASURY_VARIANTS = new Set([4, 6]);
 export const ebookForVariant = (variant: number): EbookKey => (TREASURY_VARIANTS.has(variant) ? 'tresorerie' : '10-chiffres');
 export const EBOOK_COVER: Record<EbookKey, string> = {
-  '10-chiffres': '/ebooks/apercus/10-chiffres-p01.webp',
+  '10-chiffres': '/ebooks/apercus/piloter-p01.webp',
   tresorerie: '/ebooks/apercus/tresorerie-p01.webp',
 };
 /**

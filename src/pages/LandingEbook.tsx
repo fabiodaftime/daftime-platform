@@ -34,15 +34,15 @@ function CtaButton({ label, className = '', petit = false }: { label: string; cl
   );
 }
 
-/** Carte « menu du lundi » : les 10 chiffres et leur repère, comme sur la pub. */
+/** Carte « menu du mois » : les 10 indicateurs et leur repère, dans l'ordre de l'e-book (des ventes au compte en banque). */
 function MenuCard({ ebook }: { ebook: EbookKey }) {
   const c = EBOOKS[ebook];
   if (!c.menu) return null;
   return (
     <div className="mx-auto max-w-[520px] border border-[#14374B]/30 bg-[#F2ECE9] px-6 py-8 sm:px-10">
-      <p className="text-center font-mono text-[11px] text-[#14374B]">Menu du lundi</p>
+      <p className="text-center font-mono text-[11px] text-[#14374B]">Menu du mois</p>
       <p className="mt-3 text-center font-display text-[34px] leading-[1.05] text-[#030E15] sm:text-[40px]">
-        Les 10 chiffres <span className="text-[#14374B]/70">de la semaine</span>
+        10 indicateurs <span className="text-[#14374B]/70">à lire ensemble</span>
       </p>
       {c.menu.map((s) => (
         <div key={s.section} className="mt-6 border-t border-[#14374B]/20 pt-4">
@@ -201,7 +201,7 @@ export default function LandingEbook() {
                   ))}
                 </ul>
                 <p className="mt-5 max-w-lg border-l border-[#79A5BE] pl-3.5 text-[14px] leading-[1.5] text-[#F2ECE9]/75">{m.local[ebook]}</p>
-                <p className="mt-5 font-mono text-[10.5px] text-[#79A5BE]">{c.meta} · Édition décembre 2026</p>
+                <p className="mt-5 font-mono text-[10.5px] text-[#79A5BE]">{c.meta} · {c.edition}</p>
               </div>
             </div>
           </div>
@@ -235,8 +235,8 @@ export default function LandingEbook() {
             )}
             {c.menu && (
               <p className="mt-6 max-w-lg text-[15px] leading-[1.5] text-[#030E15]/70">
-                Pour chaque chiffre : la formule, le repère sain, un cas chiffré et ce que tu fais lundi s’il est hors cible.
-                Puis le rituel du lundi en 30 minutes et les trois zones de décision : solide, vigilance, décision.
+                Et avant ça, les 10 indicateurs un par un : le calcul, le repère, un cas chiffré, et ce que le chiffre ne dit
+                pas tout seul. À la fin, 5 questions à te poser chaque mois et une page à remplir pour ton restaurant.
               </p>
             )}
             <CtaButton label={c.cta} className="mt-8 w-full sm:w-auto" />

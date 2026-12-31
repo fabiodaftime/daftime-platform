@@ -1,12 +1,12 @@
 // ═══════════════════════════════════════════════════════════════════════════
 //  DAFTIME ADVISORY — landings « e-book » (Meta Ads, campagne restaurateurs)
 //
-//    /ebook/10-chiffres    Les 10 chiffres qu'un restaurateur doit regarder chaque semaine
+//    /ebook/10-chiffres    Piloter son restaurant : 10 indicateurs à lire ensemble (a remplacé « Les 10 chiffres »)
 //    /ebook/tresorerie     Trésorerie : ne plus jamais être surpris à 3 mois
 //
 //  `?m=ae|hk|pt` (posé dans le lien de chaque pub) adapte l'accroche au marché et présélectionne le pays
 //  du formulaire ; les montants d'exemple passent dans la devise locale. Sans paramètre : page générique.
-//  `?a=menu|salle|chef|fabio|treso` reprend en titre l'accroche de la pub d'où vient le visiteur.
+//  `?a=` (voir HookKey) reprend en titre l'accroche de la pub d'où vient le visiteur.
 //
 //  Le formulaire part vers l'edge function ebook-intake (note du lead, suivi commercial, puis Make :
 //  Google Sheet de l'équipe + e-mail avec l'e-book). Les textes sont dans content.ts.
@@ -36,20 +36,25 @@ export function marketFromSearch(search = window.location.search): Market | null
 
 /** Accroche de la pub, reprise en titre de la page (`?a=` dans le lien de la pub) : le visiteur retrouve la
  *  promesse sur laquelle il vient de cliquer. Sans paramètre, ou s'il ne correspond pas à l'e-book : titre du livre. */
-export type HookKey = 'menu' | 'salle' | 'chef' | 'fabio' | 'treso';
-const HOOK_EBOOK: Record<HookKey, EbookKey> = { menu: '10-chiffres', salle: '10-chiffres', chef: '10-chiffres', fabio: '10-chiffres', treso: 'tresorerie' };
+export type HookKey = 'menu' | 'salle' | 'chef' | 'fabio' | 'agenda' | 'resolutions' | 'ecran' | 'minutes' | 'recette' | 'samedi' | 'treso';
+const HOOK_EBOOK: Record<HookKey, EbookKey> = {
+  menu: '10-chiffres', salle: '10-chiffres', chef: '10-chiffres', fabio: '10-chiffres',
+  agenda: '10-chiffres', resolutions: '10-chiffres', ecran: '10-chiffres', minutes: '10-chiffres', recette: '10-chiffres', samedi: '10-chiffres',
+  treso: 'tresorerie',
+};
 export function hookFromSearch(ebook: EbookKey, search = window.location.search): HookKey | null {
   try {
     const a = new URLSearchParams(search).get('a')?.trim().toLowerCase() ?? '';
-    return a in HOOK_EBOOK && HOOK_EBOOK[a as HookKey] === ebook ? (a as HookKey) : null;
+    return Object.prototype.hasOwnProperty.call(HOOK_EBOOK, a) && HOOK_EBOOK[a as HookKey] === ebook ? (a as HookKey) : null;
   } catch {
     return null;
   }
 }
 
-/** Le PDF servi après le formulaire (copie dans public/ebooks/). */
+/** Le PDF servi après le formulaire (copie dans public/ebooks/). L'ancien « 10 chiffres » y reste : les e-mails déjà
+ *  envoyés pointent dessus. */
 export const PDF: Record<EbookKey, string> = {
-  '10-chiffres': '/ebooks/10-chiffres-restaurateur-daftime.pdf',
+  '10-chiffres': '/ebooks/piloter-son-restaurant-daftime.pdf',
   tresorerie: '/ebooks/tresorerie-3-mois-restaurateur-daftime.pdf',
 };
 

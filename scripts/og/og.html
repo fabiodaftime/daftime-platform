@@ -26,11 +26,17 @@ h1 span{color:var(--ciel)}
 h1 span.ligne{display:block}
 .sub{margin-top:18px;max-width:920px;font-size:23px;line-height:1.4;color:rgba(242,236,233,.8);text-wrap:pretty}
 .foot{flex:none;border-top:1px solid var(--marine);padding:19px 0 30px;font:400 15px/1 'Chivo Mono',monospace;letter-spacing:.08em;text-transform:uppercase;color:var(--ciel)}
+/* E-book : la couverture à droite, dans une colonne séparée par un filet. */
+.couv{display:none}
+body.livre{padding-right:428px}
+body.livre .couv{display:flex;align-items:center;justify-content:center;position:absolute;top:0;right:0;bottom:0;width:372px;border-left:1px solid var(--marine);background:var(--nuit)}
+.couv img{width:252px;border:1px solid var(--marine)}
 </style>
 </head>
 <body>
 <div class="head"><img class="logo" src="../../src/assets/brand/daftime-logo-negative.svg" alt="Daftime"></div>
 <div class="lead"><div class="tag"><span id="tag"></span></div><h1 id="h1"></h1><p class="sub" id="sub"></p></div>
+<div class="couv"><img id="couv" alt=""></div>
 <div class="foot" id="foot">Dubaï · Hong Kong · Lisbonne · Paris</div>
 <script>
 // Une entrée par image : étiquette, titre (début en coton, fin en bleu ciel), sous-titre. Textes des pages, inchangés.
@@ -41,6 +47,7 @@ const IMAGES = {
   "hong-kong":  { tag: "Daftime Hong Kong", a: "Une société à Hong Kong,", b: "déclarée là où tu vis.", ligne: true, sub: "Création, secrétariat, compta, audit et régime offshore à Hong Kong, plus la déclaration aux Émirats, en France ou au Portugal." },
   portugal:     { tag: "Daftime Portugal", a: "Ta compta portugaise,", b: "expliquée en français.", ligne: true, sub: "Contabilista certificada portugaise + interlocuteur francophone. Déclarations annuelles comprises." },
   restauration: { tag: "Restauration", a: "Tes chiffres parlent.", b: "Encore faut-il savoir les écouter.", ligne: true, sub: "Un directeur financier pour ton restaurant, ton café ou ton hôtel" },
+  "ebook-piloter": { tag: "E-book gratuit · PDF", a: "Piloter son restaurant : 10 indicateurs à lire ensemble", b: "pour mieux décider.", h1: 58, sub: "Relier tes chiffres, éviter les mauvais réflexes, choisir la bonne action chaque mois.", couv: "../../public/ebooks/apercus/piloter-p01.webp" },
   // La landing restauration en anglais (/restauration-en) : seul le pied change aussi (pied : texte du bas, si différent).
   "restauration-en": { tag: "Hospitality", a: "Your numbers are talking.", b: "You just need to know how to listen.", ligne: true, sub: "A CFO for your restaurant, café or hotel", pied: "Dubai · Hong Kong · Lisbon · Paris" },
 };
@@ -48,6 +55,8 @@ const d = IMAGES[location.hash.slice(1)] ?? IMAGES.ecommerce;
 document.getElementById("tag").textContent = d.tag;
 document.getElementById("h1").append(d.a + " ", Object.assign(document.createElement("span"), { textContent: d.b, className: d.ligne ? "ligne" : "" }));
 document.getElementById("sub").textContent = d.sub;
+if (d.h1) document.documentElement.style.setProperty("--h1", d.h1 + "px");
+if (d.couv) { document.body.classList.add("livre"); document.getElementById("couv").src = d.couv; }
 if (d.pied) document.getElementById("foot").textContent = d.pied;
 // Contrôle des polices : si l'une des trois manque (Google Fonts injoignable), render.sh le lit et prévient.
 document.fonts.ready.then(() => {
