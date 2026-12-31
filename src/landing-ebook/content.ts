@@ -188,7 +188,7 @@ const HOOKS: Record<Exclude<HookKey, 'treso'>, Hook> = {
   salle: { title: ['Salle pleine.', 'Et ta marge ?'] },
   chef: { title: ['Tu gères le coup de feu.', 'Qui gère ta marge ?'] },
   fabio: { title: ['Les 10 chiffres que je regarde', 'en premier dans un restaurant.'], signature: 'Fabio · Daftime Advisory' },
-  agenda: { title: ['Ta première réservation de 2027 :', 'tes chiffres, à table.'] },
+  agenda: { title: ['Ta première réservation de 2027.', 'Tes chiffres, à table.'] },
   resolutions: { title: ['Tes résolutions 2027.', 'Garde celle qui rapporte.'] },
   ecran: { title: ['Ton restaurant, sur un écran.', 'Tu regardes quoi en premier ?'] },
   minutes: { title: ['Ta salle est pleine.', 'Il lui manque 20 minutes.'] },
