@@ -18,7 +18,8 @@ export type Recontact = 'semaine' | 'plus_tard' | 'non';
 export type Grade = 'A' | 'B' | 'C' | 'D';
 
 export const EBOOKS: Record<Ebook, { title: string; file: string }> = {
-  '10-chiffres': { title: 'Les 10 chiffres qu’un restaurateur doit regarder chaque semaine', file: '10-chiffres-restaurateur-daftime.pdf' },
+  // Clé gardée : depuis janvier 2027 elle sert « Piloter son restaurant », qui a remplacé « Les 10 chiffres ».
+  '10-chiffres': { title: 'Piloter son restaurant : 10 indicateurs à lire ensemble pour mieux décider', file: 'piloter-son-restaurant-daftime.pdf' },
   tresorerie: { title: 'Trésorerie : ne plus jamais être surpris à 3 mois', file: 'tresorerie-3-mois-restaurateur-daftime.pdf' },
 };
 

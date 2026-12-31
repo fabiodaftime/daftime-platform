@@ -217,9 +217,9 @@ export const EBOOK = {
   footerBefore: 'Tu préfères lire d’abord ? ',
   books: {
     '10-chiffres': {
-      name: 'Les 10 chiffres qu’un restaurateur doit regarder chaque semaine',
-      pitch: 'Les bons niveaux de food cost, de personnel et de prime cost, ton seuil de rentabilité en couverts par jour, et quoi faire lundi s’ils dérapent.',
-      meta: 'PDF · 16 pages · 20 min de lecture',
+      name: 'Piloter son restaurant : 10 indicateurs à lire ensemble',
+      pitch: 'Comment relier tes chiffres, éviter les mauvais réflexes et choisir la bonne action chaque mois, avec 8 situations où la première explication trompe.',
+      meta: 'PDF · 30 pages · 30 min de lecture',
     },
     tresorerie: {
       name: 'Trésorerie : ne plus jamais être surpris à 3 mois',

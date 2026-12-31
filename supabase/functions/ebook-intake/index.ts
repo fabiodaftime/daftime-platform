@@ -64,7 +64,7 @@ function dubaiStamp(d: Date): string {
 /** Lien WhatsApp prêt à l'emploi pour l'équipe (message d'ouverture prérempli, modifiable avant envoi). */
 function whatsappUrl(digits: string, firstName: string, ebook: Ebook): string {
   if (!digits) return "";
-  const sujet = ebook === "tresorerie" ? "la trésorerie à 3 mois" : "les 10 chiffres du restaurateur";
+  const sujet = ebook === "tresorerie" ? "la trésorerie à 3 mois" : "les 10 indicateurs pour piloter ton restaurant";
   const text = `Bonjour ${firstName}, c'est Clément de Daftime. Tu as téléchargé notre e-book sur ${sujet} : as-tu 10 minutes cette semaine pour qu'on regarde tes chiffres ensemble ?`;
   return `https://wa.me/${digits}?text=${encodeURIComponent(text)}`;
 }
@@ -107,7 +107,7 @@ async function attachLead(admin: SupabaseClient, d: {
     if (id) {
       await admin.from("lead_events").insert({
         lead_id: id, kind: "ebook",
-        detail: `E-book « ${d.ebook === "tresorerie" ? "Trésorerie à 3 mois" : "Les 10 chiffres"} » téléchargé · note ${d.grade} (${d.score}/100) · rappel : ${d.recontactLabel}`,
+        detail: `E-book « ${d.ebook === "tresorerie" ? "Trésorerie à 3 mois" : "Piloter son restaurant"} » téléchargé · note ${d.grade} (${d.score}/100) · rappel : ${d.recontactLabel}`,
       });
     }
     return { id, repeat };
