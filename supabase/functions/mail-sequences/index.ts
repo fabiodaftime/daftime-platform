@@ -23,11 +23,11 @@ import { corsHeaders, json } from "../_shared/cors.ts";
 import { requireStaff } from "../_shared/guard.ts";
 import { serviceClient } from "../_shared/supabaseClients.ts";
 import { SEQUENCES } from "../_shared/mailSequenceContent.ts";
-import { EVENTS_TAG, EXPECTED_MAX_AGE_MS, EXPECTED_MIN_AGE_MS, TRACKED_MAX_AGE_MS, collectEvents, eventsPath, oldestFirst, ownTrace, type BrevoEvent } from "../_shared/mailEvents.ts";
+import { EVENTS_TAG, EXPECTED_MAX_AGE_MS, EXPECTED_MIN_AGE_MS, TRACKED_MAX_AGE_MS, collectEvents, eventsPath, isUnsubscribeClick, oldestFirst, ownTrace, type BrevoEvent } from "../_shared/mailEvents.ts";
 import {
-  BOOKED_STAGES, SAMPLE_COMPANY, SEQUENCE_KEYS, SITE, bookedSince, bookingUrl, contentHash, countryOf, ebookOf, entryOf, firstNameOf, isCountry, isSector,
+  SAMPLE_COMPANY, SEQUENCE_KEYS, SITE, bookingUrl, contentHash, countryOf, ebookOf, entryOf, firstNameOf, isCountry, isSector,
   renderMail, sectorOf, sendAtFor, stopReasonOf, STOP_LABEL,
-  type Country, type DownloadLite, type LeadEventLite, type LeadLite, type Sector, type SequenceKey,
+  type Country, type DownloadLite, type LeadLite, type Sector, type SequenceKey,
 } from "../_shared/mailSequences.ts";
 
 const KEY = Deno.env.get("BREVO_API_KEY") ?? "";
@@ -169,6 +169,22 @@ async function pullEvents(db: SupabaseClient, now: Date): Promise<Row> {
   };
   if (!events.length) return { evenements: 0, ...how };
   let applied = 0;
+  // Le lien de désinscription n'est pas un clic vers nous : il prouve l'ouverture, pas l'intérêt. Un clic déjà daté
+  // sur ce lien (suivi d'avant le 31 déc. 2026) est effacé ; un vrai clic lu plus bas le redate.
+  const unsubClicks = new Set<string>();
+  let erased = 0;
+  for (const ev of events) {
+    const s = sends.get(String(ev.messageId ?? ""));
+    if (!s || !isUnsubscribeClick(ev)) continue;
+    unsubClicks.add(`${String(ev.messageId)}|${String(ev.date ?? "")}`);
+    if (s.clicked_at && Date.parse(String(s.clicked_at)) === Date.parse(String(ev.date ?? ""))) {
+      await db.from("mail_sends").update({ clicked_at: null }).eq("id", s.id);
+      s.clicked_at = null;
+      erased++;
+    }
+  }
+  if (unsubClicks.size) how.clics_desinscription = unsubClicks.size;
+  if (erased) how.clics_effaces = erased;
   // loadedByProxy : ouverture par un relais (Apple Mail surtout), datée à part de l'ouverture classique.
   const COL: Record<string, string> = {
     delivered: "delivered_at", opened: "opened_at", clicks: "clicked_at", hardBounces: "bounced_at", invalid: "bounced_at", blocked: "bounced_at",
@@ -179,7 +195,9 @@ async function pullEvents(db: SupabaseClient, now: Date): Promise<Row> {
   for (const ev of oldestFirst(events)) {
     const s = sends.get(String(ev.messageId ?? ""));
     if (!s) continue;
-    const kind = String(ev.event ?? ""), col = COL[kind];
+    const kind = String(ev.event ?? "");
+    // Clic sur le lien de désinscription : daté comme une ouverture seulement.
+    const col = isUnsubscribeClick(ev) ? "opened_at" : COL[kind];
     if (col && !s[col]) {
       const patch: Row = { [col]: String(ev.date) };
       // Un clic prouve l'ouverture (les images sont souvent bloquées).
@@ -326,20 +344,6 @@ async function state(db: SupabaseClient): Promise<Row> {
     if (r.ok) senderOk = ((r.data.senders as { email?: string; active?: boolean }[] | undefined) ?? []).some((x) => String(x.email ?? "").toLowerCase() === settings.sender_email!.toLowerCase() && x.active === true);
   }
   const byId = new Map(w.leads.map((l) => [l.id, l]));
-  // Séquences e-book : date à laquelle l'historique du lead prouve son rendez-vous. L'écran ne compte que les
-  // rendez-vous pris après un mail de la séquence (sequenceStats.ts).
-  const bookedIds = [...new Set(w.enrollments
-    .filter((e) => ebookOf(e.sequence_key as SequenceKey) && BOOKED_STAGES.includes(String(byId.get(String(e.lead_id))?.stage ?? "")))
-    .map((e) => String(e.lead_id)))];
-  const history = new Map<string, LeadEventLite[]>();
-  for (let i = 0; i < bookedIds.length; i += 100) {
-    const { data } = await db.from("lead_events").select("lead_id, kind, detail, created_at")
-      .in("lead_id", bookedIds.slice(i, i + 100)).in("kind", ["etape", "rdv_pris", "rdv_deplace"]).order("created_at").limit(5000);
-    for (const ev of (data ?? []) as Row[]) {
-      const k = String(ev.lead_id);
-      history.set(k, [...(history.get(k) ?? []), { kind: String(ev.kind), detail: (ev.detail as string | null) ?? null, created_at: String(ev.created_at) }]);
-    }
-  }
   const who = (l: Lead | undefined) => ({ id: l?.id ?? null, name: l?.name ?? null, company: l?.company ?? null, email: l?.email ?? null, stage: l?.stage ?? null });
   return {
     settings, brevo: { configured: !!KEY, sender_ok: senderOk }, blocked: blockedWhy(settings),
@@ -350,7 +354,6 @@ async function state(db: SupabaseClient): Promise<Row> {
     enrollments: w.enrollments.map((e) => ({
       id: e.id, sequence_key: e.sequence_key, status: e.status, stop_reason: e.stop_reason, country: e.country, sector: e.sector,
       consent_source: e.consent_source, step: e.step, next_send_at: e.next_send_at, enrolled_at: e.enrolled_at, ended_at: e.ended_at, lead: who(byId.get(String(e.lead_id))),
-      rdv_at: history.has(String(e.lead_id)) && ebookOf(e.sequence_key as SequenceKey) ? bookedSince(history.get(String(e.lead_id))!) : null,
     })),
     sends: sends ?? [],
     optouts: w.optouts.size,
