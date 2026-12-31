@@ -152,7 +152,8 @@ function MailTable({ seqKey, stats }: { seqKey: SequenceKey; stats: SequenceStat
         </table>
       </div>
       <p className="mt-2 text-xs text-muted-foreground">
-        Rendez-vous : réservations faites depuis le bouton de ce mail. Désinscrits : leads partis alors que ce mail était le dernier reçu.
+        Rendez-vous : réservations faites depuis le bouton de ce mail, les seules comptées ici (un rendez-vous obtenu par un appel de l’équipe se lit dans le suivi des leads).
+        Cliqués : clics sur un lien du mail, hors lien de désinscription. Désinscrits : leads partis alors que ce mail était le dernier reçu.
         Les ouvertures sont indicatives (certaines messageries ouvrent les mails toutes seules) ; les clics et les rendez-vous sont fiables.
         « Par relais » : mails ouverts seulement par un relais comme celui d’Apple Mail, qui les charge souvent sans que la personne les lise. Ils ne sont pas ajoutés aux ouverts.
       </p>
@@ -174,13 +175,14 @@ function SequenceCard({ s, state, sends, enrollments }: { s: SequenceState; stat
       label: 'Ouverts', value: totals.opened,
       hint: totals.sent ? `${share(totals.opened, totals.sent)} des mails partis${totals.proxyOnly ? ` · + ${totals.proxyOnly} par relais (Apple Mail)` : ''}` : '',
     },
-    { label: 'Cliqués', value: totals.clicked, hint: totals.sent ? `${share(totals.clicked, totals.sent)} des mails partis` : '' },
+    { label: 'Cliqués', value: totals.clicked, hint: totals.sent ? `${share(totals.clicked, totals.sent)} des mails partis · hors lien de désinscription` : '' },
     {
       label: 'Rendez-vous pris', value: totals.booked,
-      // Ne sont comptés que les rendez-vous pris après un mail de la séquence ; les autres sont dits, à part.
+      // Seules les réservations faites depuis le bouton d'un mail sont comptées : c'est ce que la séquence amène
+      // elle-même. Les fiches arrivées en rendez-vous ou plus loin autrement (appels de l'équipe surtout) sont dites, à part.
       hint: [
-        totals.booked ? `${share(totals.booked, totals.entered)} des leads entrés · ${totals.bookedFromMail} depuis le bouton d’un mail` : '',
-        totals.bookedBefore ? plural(totals.bookedBefore, 'pris avant le premier mail, non compté', 'pris avant le premier mail, non comptés') : '',
+        totals.entered ? `depuis le bouton d’un mail${totals.booked ? ` · ${share(totals.booked, totals.entered)} des leads entrés` : ''}` : '',
+        totals.bookedElsewhere ? plural(totals.bookedElsewhere, 'lead avancé par l’équipe, non compté', 'leads avancés par l’équipe, non comptés') : '',
       ].filter(Boolean).join(' · '),
     },
   ];

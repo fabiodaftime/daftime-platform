@@ -108,6 +108,15 @@ export async function collectEvents(fetchPage: FetchPage, expectedIds: string[])
   };
 }
 
+/**
+ * Clic sur le lien de désinscription d'un de nos mails (…/desinscription?t=…). Brevo le journalise comme tout autre
+ * clic, avec le lien dans `link` : il prouve que le mail a été ouvert, pas que le lead s'intéresse à l'offre. Sans
+ * `link`, on ne peut pas trancher : le clic reste un clic.
+ */
+export function isUnsubscribeClick(e: BrevoEvent): boolean {
+  return String(e.event ?? "") === "clicks" && /\/desinscription(?:[?#/]|$)/.test(String(e.link ?? ""));
+}
+
 /** Du plus ancien au plus récent (les lectures arrivent du plus récent au plus ancien, et peuvent se recouvrir). */
 export function oldestFirst(events: BrevoEvent[]): BrevoEvent[] {
   const t = (e: BrevoEvent) => { const n = Date.parse(String(e.date ?? "")); return Number.isNaN(n) ? 0 : n; };

@@ -125,24 +125,6 @@ const EBOOK_ENTRY_STAGES = ["nouveau", "contacte", "rdv_pris"];
 const EBOOK_FURTHER_STAGES = ["diagnostic", "proposition"];
 /** Étapes d'une fiche qui prouvent qu'un rendez-vous a été pris. */
 export const BOOKED_STAGES = ["rdv_pris", "rdv_fait", "diagnostic", "proposition", "gagne"];
-// Libellés de ces étapes tels que l'historique d'un lead les écrit (« Étape : A → B »), dans le suivi des leads
-// (src/lib/leads.ts) comme dans la synchro du Sheet des e-books (ebookSheetSync.ts). Tenu d'accord par un test.
-const BOOKED_MOVE = /→\s*(RDV pris|RDV fait|Diagnostic|Proposition|Gagné)/;
-export type LeadEventLite = { kind: string; detail: string | null; created_at: string };
-/**
- * Date à laquelle l'historique d'un lead prouve un rendez-vous : la première réservation reçue de cal.com, ou le
- * premier passage à l'étape « RDV pris » ou plus loin (posé par l'équipe, par le Sheet, par un paiement). null si
- * l'historique ne le dit pas. Sert à ne compter, dans les chiffres d'une séquence, que les rendez-vous pris après
- * un mail : un rendez-vous obtenu au téléphone avant le premier mail ne doit rien à la séquence.
- */
-export function bookedSince(events: LeadEventLite[]): string | null {
-  let first: string | null = null;
-  for (const e of events) {
-    const proves = e.kind === "rdv_pris" || e.kind === "rdv_deplace" || (e.kind === "etape" && BOOKED_MOVE.test(e.detail ?? ""));
-    if (proves && (first === null || Date.parse(e.created_at) < Date.parse(first))) first = e.created_at;
-  }
-  return first;
-}
 /** Jours sans mouvement après un rendez-vous avant de relancer par mail. */
 export const IDLE_DAYS_AFTER_RDV = 10;
 

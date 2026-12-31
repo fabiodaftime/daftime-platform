@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   EVENTS_DAYS, EVENTS_PAGE, EVENTS_TAG, EXPECTED_MAX_AGE_MS, EXPECTED_MIN_AGE_MS, MAX_PAGES_ALL, MAX_PAGES_TAGGED, TRACKED_MAX_AGE_MS,
-  collectEvents, eventsPath, oldestFirst, ownTrace,
+  collectEvents, eventsPath, isUnsubscribeClick, oldestFirst, ownTrace,
   type BrevoEvent, type EventPage, type FetchPage,
 } from './mailEvents';
 
@@ -149,5 +149,21 @@ describe('ownTrace', () => {
     expect(ownTrace([{ ...ev('a'), tag: ['sequence', 'apres-rdv'] }], ours).etiquette).toBe('["sequence","apres-rdv"]');
     expect(ownTrace([ev('a')], ours).etiquette).toBeUndefined();
     expect(ownTrace([], ours)).toEqual({ types: {} });
+  });
+});
+
+describe('isUnsubscribeClick', () => {
+  const click = (link?: string): BrevoEvent => ({ ...ev('m1', 'clicks'), ...(link === undefined ? {} : { link }) });
+  it('reconnaît le lien de désinscription de nos mails', () => {
+    expect(isUnsubscribeClick(click('https://www.daftime-advisory-platform.com/desinscription?t=abc123'))).toBe(true);
+    expect(isUnsubscribeClick(click('https://www.daftime-advisory-platform.com/desinscription'))).toBe(true);
+  });
+  it('laisse compter le bouton de rendez-vous, et un clic dont Brevo ne dit pas le lien', () => {
+    expect(isUnsubscribeClick(click('https://www.daftime-advisory-platform.com/restauration?utm_source=email&utm_campaign=seq-ebook-10-chiffres&utm_content=mail-1#reserver'))).toBe(false);
+    expect(isUnsubscribeClick(click('https://www.daftime-advisory-platform.com/desinscription-info'))).toBe(false);
+    expect(isUnsubscribeClick(click())).toBe(false);
+  });
+  it('ne regarde que les clics', () => {
+    expect(isUnsubscribeClick({ ...ev('m1', 'opened'), link: 'https://x/desinscription?t=a' })).toBe(false);
   });
 });
