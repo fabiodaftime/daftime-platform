@@ -26,8 +26,9 @@ import {
 } from './prospectionView';
 import {
   depositLinks,
-  PROSPECTS_KEY, discardProspect, eventsKey, markHandled, markPaperGiven, saveCorrections, useProspects, validateProspects, type ActionResult,
+  KNOWN_KEY, PROSPECTS_KEY, discardProspect, eventsKey, markHandled, markPaperGiven, saveCorrections, useKnownMatches, useProspects, validateProspects, type ActionResult,
 } from './prospectsApi';
+import { KNOWN_SCOPE, knownBadge, knownByProspect, type KnownMatch } from './knownContacts';
 import { ProspectSheet } from './ProspectSheet';
 import { WorkTable, type Column } from './WorkTable';
 
@@ -52,6 +53,9 @@ const breakEvenCell = (p: ProspectRow) => {
   return b.ok ? b.text : <><span className="font-medium text-warn">{b.text}</span><div className="text-xs text-muted-foreground">{b.reason}</div></>;
 };
 const COL_RESTAURANT: Column<ProspectRow> = { key: 'restaurant', head: 'Restaurant', cell: restaurantCell };
+/** Où en est le contrôle « déjà connu de Daftime ? ». */
+export type KnownState = 'ok' | 'loading' | 'error';
+const NO_MATCH: KnownMatch[] = [];
 const COL_PLACE: Column<ProspectRow> = { key: 'ville', head: 'Ville', cell: placeLabel, className: 'whitespace-nowrap' };
 
 export function ProspectionPanel() {
@@ -63,6 +67,10 @@ export function ProspectionPanel() {
   const query = useProspects(isStaff);
   const rows = useMemo(() => query.data ?? [], [query.data]);
   const counts = useMemo(() => subViewCounts(rows), [rows]);
+  // « Déjà connu de Daftime ? » : les fiches rapprochées d'un contact qu'on a déjà. Un échec se dit, sans rien bloquer.
+  const knownQuery = useKnownMatches(isStaff);
+  const known = useMemo(() => knownByProspect(knownQuery.data ?? []), [knownQuery.data]);
+  const knownState: KnownState = knownQuery.error ? 'error' : knownQuery.isLoading ? 'loading' : 'ok';
   const [openId, setOpenId] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);   // fiche (ou « lot ») dont un geste est en cours
   const opened = openId ? rows.find((p) => p.id === openId) ?? null : null;
@@ -79,6 +87,7 @@ export function ProspectionPanel() {
       const res = await action();
       qc.setQueryData<ProspectRow[]>(PROSPECTS_KEY, (cur) => (cur ?? []).map((r) => res.rows.find((c) => c.id === r.id) ?? r));
       for (const r of res.rows) void qc.invalidateQueries({ queryKey: eventsKey(r.id) });
+      void qc.invalidateQueries({ queryKey: KNOWN_KEY });   // une adresse corrigée peut changer le rapprochement
       const message = done(res.rows);
       if (res.warning) toast.warning(res.warning); else if (message) toast.success(message);
       return res.rows;
@@ -146,7 +155,10 @@ export function ProspectionPanel() {
         </div>
       ) : query.isLoading ? empty('Chargement…') : rows.length === 0 ? empty('Aucune fiche pour l’instant. Elles arrivent ici dès qu’un lot de restaurants est préparé.') : (
         <>
-          {vue === 'a-valider' && <ToValidate rows={rows} openId={openId} onOpen={open} busy={busy === 'lot'} onValidate={validateMany} />}
+          {vue === 'a-valider' && (
+            <ToValidate rows={rows} openId={openId} onOpen={open} busy={busy === 'lot'} onValidate={validateMany}
+              known={known} knownState={knownState} knownError={knownQuery.error ? (knownQuery.error as Error).message : null} onRetryKnown={() => { void knownQuery.refetch(); }} />
+          )}
           {vue === 'en-cours' && <InProgress rows={rows} openId={openId} onOpen={open} />}
           {vue === 'a-traiter' && <ToHandle rows={rows} openId={openId} onOpen={open} busy={busy} onHandled={handled} />}
           {vue === 'tournee' && (
@@ -160,6 +172,7 @@ export function ProspectionPanel() {
       <AnimatePresence>
         {opened && (
           <ProspectSheet key={opened.id} prospect={opened} busy={busy === opened.id} onClose={closeSheet}
+            known={known.get(opened.id) ?? NO_MATCH} knownState={knownState}
             onSave={async (patch) => (await run(opened.id, () => saveCorrections(opened.id, patch), () => 'Corrections enregistrées.'))?.[0] ?? null}
             onValidate={(patch, mail) => validateOne(opened, patch, mail)}
             onDiscard={async () => {
@@ -176,15 +189,18 @@ export function ProspectionPanel() {
 
 // ───────── À valider ─────────
 
-function ToValidate({ rows, openId, onOpen, busy, onValidate }: {
+function ToValidate({ rows, openId, onOpen, busy, onValidate, known, knownState, knownError, onRetryKnown }: {
   rows: ProspectRow[]; openId: string | null; onOpen: (p: ProspectRow) => void; busy: boolean; onValidate: (ids: string[]) => Promise<boolean>;
+  known: Map<string, KnownMatch[]>; knownState: KnownState; knownError: string | null; onRetryKnown: () => void;
 }) {
   const [batch, setBatch] = useState('');
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const all = useMemo(() => toValidate(rows), [rows]);
   const batches = useMemo(() => [...new Set(all.map((p) => p.batch))], [all]);
   const list = batch ? all.filter((p) => p.batch === batch) : all;
-  const ready = (p: ProspectRow) => breakEvenOf(p).ok;
+  // Cochable en lot : calcul possible, et aucun contact déjà connu en face (celles-là se valident depuis leur fiche).
+  const ready = (p: ProspectRow) => breakEvenOf(p).ok && !known.has(p.id);
+  const flagged = list.filter((p) => known.has(p.id));
   // Seules les fiches visibles et calculables partent : une case cochée puis filtrée ne se valide pas en douce.
   const ids = list.filter((p) => selected.has(p.id) && ready(p)).map((p) => p.id);
   const pickable = list.filter(ready).map((p) => p.id);
@@ -192,7 +208,10 @@ function ToValidate({ rows, openId, onOpen, busy, onValidate }: {
   const setAll = (keys: string[], on: boolean) => setSelected((cur) => { const next = new Set(cur); for (const k of keys) { if (on) next.add(k); else next.delete(k); } return next; });
 
   const columns: Column<ProspectRow>[] = [
-    COL_RESTAURANT,
+    {
+      key: 'restaurant', head: 'Restaurant',
+      cell: (p) => { const badge = knownBadge(known.get(p.id)); return <>{restaurantCell(p)}{badge && <StatusBadge tone={badge.tone} className="mt-1">{badge.label}</StatusBadge>}</>; },
+    },
     COL_PLACE,
     { key: 'patron', head: 'Patron', cell: (p) => p.owner_name || p.owner_first_name || MISSING },
     {
@@ -225,6 +244,19 @@ function ToValidate({ rows, openId, onOpen, busy, onValidate }: {
         </BoutonCharte>
       </div>
       <p className="text-[13px] text-muted-foreground">Ouvre une fiche pour relire ses hypothèses et son mail, ou coche celles qui sont bonnes et valide-les d’un coup.</p>
+      {knownState === 'error' ? (
+        <div className={cn('flex flex-wrap items-center gap-3 rounded-lg border px-4 py-2 text-sm', TONE_BANNER.warn)}>
+          <span>Le contrôle « déjà connu de Daftime » n’a pas pu tourner{knownError ? ` (${knownError})` : ''} : ces fiches ne sont pas comparées à nos contacts.</span>
+          <Button variant="outline" size="sm" onClick={onRetryKnown}>Réessayer</Button>
+        </div>
+      ) : flagged.length > 0 ? (
+        <p className={cn('rounded-lg border px-4 py-2 text-sm', TONE_BANNER.warn)}>
+          {plural(flagged.length, 'fiche concerne', 'fiches concernent')} quelqu’un que Daftime connaît peut-être déjà : {flagged.map((p) => p.restaurant).join(', ')}.{' '}
+          Ouvre {flagged.length > 1 ? 'chacune' : 'la fiche'} pour voir le rapprochement : {flagged.length > 1 ? 'elles ne se valident' : 'elle ne se valide'} pas en lot.
+        </p>
+      ) : knownState === 'ok' ? (
+        <p className="text-[13px] text-muted-foreground">Aucune de ces fiches ne correspond à un contact déjà connu. {KNOWN_SCOPE}</p>
+      ) : null}
       <WorkTable rows={list} columns={columns} rowKey={(p) => p.id} caption="Fiches à valider" onOpen={onOpen} openKey={openId}
         selection={{ selected, onToggle: (k) => setSelected((cur) => toggled(cur, k)), onToggleAll: setAll, can: ready, label: (p) => p.restaurant }} />
     </div>

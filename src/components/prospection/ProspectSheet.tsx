@@ -1,14 +1,16 @@
 // Fiche d'un restaurant prospecté, dans le volet de droite. Tant que la fiche est « à valider », on y corrige les
 // faits, les hypothèses et le mail, et le point mort se recalcule pendant la saisie ; ensuite elle se lit seulement.
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { ExternalLink, Mail, Phone, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { BoutonCharte } from '@/components/brand/charte';
 import { askConfirm } from '@/components/common/ConfirmDialog';
-import { StatusBadge } from '@/components/common/StatusBadge';
+import { StatusBadge, TONE_BANNER } from '@/components/common/StatusBadge';
 import { MISSING } from '@/lib/format';
 import { useGmailCompose } from '@/lib/gmail';
+import { cn } from '@/lib/utils';
 import {
   HYPOTHESIS_KEYS, HYPOTHESIS_LABEL, PROSPECT_STEP_LABEL, PROVENANCE_LABEL, PUBLIC_SITE_URL, analysisUrl, effectiveHypotheses, emailDraft, isExpired, money, prospectStep, prospectView,
   type EmailDraft, type HypothesisKey, type ProspectRow,
@@ -18,6 +20,7 @@ import {
   STEP_TONE, adjustedLines, breakEvenOf, correctionsOf, draftEmail, draftOf, draftRow, parseAmount, placeLabel, requestOf,
   type CorrectionPatch, type ProspectDraft,
 } from './prospectionView';
+import { KNOWN_SCOPE, knownConfirm, knownLeadLink, knownLevel, knownLine, knownTitle, knownWhy, type KnownMatch } from './knownContacts';
 import { useProspectEvents } from './prospectsApi';
 
 const field = 'rounded-lg border px-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary/25 h-10 w-full bg-background disabled:opacity-60';
@@ -51,9 +54,13 @@ function Section({ title, aside, children }: { title: string; aside?: ReactNode;
   );
 }
 
-export function ProspectSheet({ prospect: p, busy, onClose, onSave, onValidate, onDiscard, onHandled }: {
+export function ProspectSheet({ prospect: p, busy, known, knownState, onClose, onSave, onValidate, onDiscard, onHandled }: {
   prospect: ProspectRow;
   busy: boolean;
+  /** Contacts déjà connus de Daftime rapprochés de cette fiche (vide : aucun). */
+  known: KnownMatch[];
+  /** Où en est ce contrôle : s'il n'a pas tourné, la fiche le dit au lieu de laisser croire qu'il n'y a personne. */
+  knownState: 'ok' | 'loading' | 'error';
   onClose: () => void;
   /** Enregistre les corrections ; rend la fiche enregistrée, ou null si l'écriture a échoué. */
   onSave: (patch: CorrectionPatch) => Promise<ProspectRow | null>;
@@ -107,7 +114,12 @@ export function ProspectSheet({ prospect: p, busy, onClose, onSave, onValidate, 
   const setMail = (change: Partial<EmailDraft>) => setDraft((d) => ({ ...d, emailAuto: false, subject: mail?.subject ?? '', body: mail?.body ?? '', ...change }));
 
   const save = async () => { const saved = await onSave(patch); if (saved) { setDraft(draftOf(saved, url)); setEditFacts(false); } };
-  const validate = async () => { if (mail) await onValidate(patch, { subject: mail.subject.trim(), body: mail.body.trim() }); };
+  const validate = async () => {
+    if (!mail) return;
+    // Déjà connu de Daftime : on prévient, on n'interdit pas.
+    if (known.length && !(await askConfirm({ ...knownConfirm(p.restaurant, known), confirmLabel: 'Valider quand même', cancelLabel: 'Ne pas valider', danger: true }))) return;
+    await onValidate(patch, { subject: mail.subject.trim(), body: mail.body.trim() });
+  };
   const discard = async () => {
     if (!(await askConfirm({ title: `Écarter ${p.restaurant} ?`, description: 'Rien ne lui sera envoyé. La fiche quitte la liste à valider.', confirmLabel: 'Écarter', danger: true }))) return;
     await onDiscard();
@@ -143,6 +155,28 @@ export function ProspectSheet({ prospect: p, busy, onClose, onSave, onValidate, 
               {p.callback_phone && <a href={`tel:${tel}`} className="inline-flex items-center gap-2 text-primary hover:underline"><Phone className="h-4 w-4 shrink-0" /> {p.callback_phone}</a>}
             </div>
           )}
+
+          {known.length > 0 ? (
+            <div role="status" className={cn('space-y-2 rounded-lg border p-3.5 text-sm', TONE_BANNER[knownLevel(known) === 'sur' ? 'bad' : 'warn'])}>
+              <p className="font-medium">{knownTitle(known)}</p>
+              <ul className="space-y-1.5">
+                {known.map((m, i) => {
+                  const lead = knownLeadLink(m);
+                  return (
+                    <li key={`${m.source}-${m.contact_ref ?? i}`}>
+                      {knownLine(m)} <span className="text-muted-foreground">Rapproché par {knownWhy(m)}.</span>
+                      {lead && <> <Link to={lead} className="whitespace-nowrap text-primary underline-offset-2 hover:underline">Ouvrir le lead</Link></>}
+                    </li>
+                  );
+                })}
+              </ul>
+              <p className="text-xs text-muted-foreground">{editable ? 'Si c’est bien lui, écarte la fiche. ' : ''}{KNOWN_SCOPE}</p>
+            </div>
+          ) : editable && knownState === 'ok' ? (
+            <p className="text-xs text-muted-foreground">Aucun contact déjà connu ne correspond à cette fiche. {KNOWN_SCOPE}</p>
+          ) : editable && knownState === 'error' ? (
+            <p className="text-xs text-warn">Le contrôle « déjà connu de Daftime » n’a pas pu tourner : cette fiche n’est pas comparée à nos contacts.</p>
+          ) : null}
 
           <div className="surface p-3.5">
             <p className="eyebrow">{figures.length ? 'Point mort, avec ses chiffres' : 'Point mort'}</p>
