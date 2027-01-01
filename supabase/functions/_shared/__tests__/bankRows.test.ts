@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { BANK_ROWS, isBankRows, parseFile, pennylaneTransactions } from "../parsers";
 import { detectSource } from "../detectSource";
-import { mergeParsed } from "../standardizeCore";
+import { mergeParsed, summedSource } from "../standardizeCore";
 
 // Données INVENTÉES, à la forme de deux exports réels : un relevé de compte en ligne (montant signé, solde courant,
 // du plus récent au plus ancien, en-têtes en français) et un export de cartes et de comptes sans colonne de solde.
@@ -140,6 +140,19 @@ describe("plusieurs relevés dans le mois", () => {
     const flag = m.flags.find((f) => f.id === "_cash_partial")!;
     expect(flag.label).toMatch(/12\s400 USD \(wise\.csv\)/);
     expect(flag.label).toContain("Primary Account (Cash)");
+  });
+  it("dit l'origine d'un poste additionné : chaque relevé et sa part, pas seulement le premier", () => {
+    const m = mergeParsed([read("wise.csv", wise), read("slash.csv", slash)], new Map(), labelOf, "USD");
+    expect(m.sources.ads_total).toMatch(/^somme de 2 pièces : wise\.csv 4\s000 \(relevé bancaire \(Wise\)/);
+    expect(m.sources.ads_total).toMatch(/\+ slash\.csv 5\s100 \(relevé bancaire \(Slash\)/);
+    // Un poste lu dans une seule pièce garde son origine telle quelle.
+    const one = mergeParsed([read("wise.csv", wise)], new Map(), labelOf, "USD");
+    expect(one.sources.ads_total).toMatch(/^relevé bancaire \(Wise\)/);
+  });
+  it("résume l'origine quand les pièces sont nombreuses ou lues de la même façon", () => {
+    const five = Array.from({ length: 5 }, (_, i) => ({ file: `facture-${i + 1}.csv`, value: 100, how: "total de la facture" }));
+    expect(summedSource(five)).toBe("somme de 5 pièces : facture-1.csv 100 + facture-2.csv 100 + facture-3.csv 100 + facture-4.csv 100 + 1 autre(s) · total de la facture");
+    expect(summedSource([{ file: "a.csv", value: 1, how: "x" }, { file: "b.csv", value: 2 }])).toBe("somme de 2 pièces : a.csv 1 + b.csv 2 · x");
   });
   it("garde la trésorerie quand tous les relevés donnent leur solde", () => {
     const m = mergeParsed([read("wise.csv", wise)], new Map(), labelOf, "USD");
