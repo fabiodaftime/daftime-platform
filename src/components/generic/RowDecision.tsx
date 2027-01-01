@@ -1,8 +1,12 @@
 // Données › Vérifier : trancher le chiffre ouvert à côté de sa pièce. Les valeurs lues dans chaque pièce, celle que le
-// moteur a retenue et pourquoi ; « Retenir celle-ci », « Confirmer ce chiffre », ou revenir au choix automatique.
-// Une décision est enregistrée tout de suite : le poste sort des chiffres « à vérifier » et reste dans « Tous ». Si une
-// nouvelle pièce change ensuite la valeur que le moteur retient seul, le chiffre tranché revient « à revoir ».
-import { Check, ChevronDown, GitMerge, Info, Scale, Sparkles, Undo2, UserCheck } from 'lucide-react';
+// moteur a retenue et pourquoi ; « Retenir », « Confirmer ce chiffre », ou revenir au choix automatique.
+// Une décision s'affiche tout de suite : le poste sort des chiffres « à vérifier » et reste dans « Tous » ; elle part
+// au serveur avec les suivantes (une seule relecture du mois). Si une nouvelle pièce change ensuite la valeur que le
+// moteur retient seul, le chiffre tranché revient « à revoir ».
+// Au clavier (Vérifier) : Entrée lance le geste principal ; choisir entre deux pièces reste un clic.
+import { Check, ChevronDown, GitMerge, Info, Loader2, Scale, Sparkles, Undo2, UserCheck } from 'lucide-react';
+import type { ReactNode } from 'react';
+import { Button } from '@/components/ui/button';
 import { KIND_LABELS, divergenceHints, isDocKind, type DocKind } from '../../../supabase/functions/_shared/docKinds';
 import { isDecided } from '../../../supabase/functions/_shared/dataGuide';
 import { proofOf, type Row as AuditRow } from '../../../supabase/functions/_shared/audit';
@@ -34,8 +38,44 @@ export function hasDecision(row: DecisionRow | null): boolean {
   return (row.candidates?.length ?? 0) >= 2 || ['arbitrated', 'conflict', 'estimated'].includes(row.confidence ?? '') || isDecided(row) || aiToConfirm(row);
 }
 
-export function RowDecision({ row, activity, busy, onDecide, meta }: {
-  row: DecisionRow; activity?: string; busy?: boolean; onDecide: Decide; meta?: DecisionMeta | null;
+const same = (a: number, b: number | null) => b != null && Math.abs(a - b) < 0.005;
+export interface Choice { value: number; source: string; label: string }
+
+/** Le geste principal du chiffre ouvert (bouton plein, touche Entrée) : confirmer le chiffre du moteur, de l'IA ou
+ *  l'estimation, ou garder sa valeur après un changement des pièces. Aucun quand il faut choisir entre des pièces. */
+export function primaryDecision(row: DecisionRow | null, meta?: DecisionMeta | null): Choice | null {
+  if (!row || !hasDecision(row)) return null;
+  const current = typeof row.value === 'number' ? row.value : null;
+  if (current == null) return null;
+  const conf = row.confidence ?? '';
+  if (isDecided(row)) {
+    return row.decision_stale ? { value: current, source: decisionReason(meta?.source) || 'valeur gardée après changement des pièces', label: 'Garder ma valeur' } : null;
+  }
+  const aiRead = aiToConfirm(row);
+  if (conf !== 'arbitrated' && conf !== 'estimated' && !aiRead) return null;
+  return { value: current, label: 'Confirmer ce chiffre',
+    source: conf === 'estimated' ? 'estimation confirmée à la vérification' : aiRead ? 'lecture de l\'IA confirmée à la vérification' : 'choix du moteur confirmé à la vérification' };
+}
+
+/** Les pièces du chiffre ouvert, dans l'ordre affiché : celle déjà retenue (null), ou la décision qui la retient. */
+function candidateChoices(row: DecisionRow | null): (Choice | null)[] {
+  if (!row || !hasDecision(row)) return [];
+  const current = typeof row.value === 'number' ? row.value : null;
+  const decided = isDecided(row);
+  // En conflit, aucune valeur n'est encore retenue : chacune se choisit, même celle déjà affichée.
+  return (row.candidates ?? []).map((c) => (same(c.value, current) && (decided || row.confidence !== 'conflict') ? null
+    : { value: c.value, source: `${c.file} (${natureOf(c).toLowerCase()}), choisi à la vérification`, label: 'Retenir' }));
+}
+
+const Key = ({ children }: { children: ReactNode }) => (
+  <kbd className="hidden lg:inline-block ml-1.5 px-1 rounded border border-current/30 text-[10px] leading-4 font-sans opacity-70">{children}</kbd>
+);
+
+export function RowDecision({ row, activity, pending, onDecide, meta }: {
+  row: DecisionRow; activity?: string;
+  /** Décision affichée, pas encore relue par le serveur. */
+  pending?: boolean;
+  onDecide: Decide; meta?: DecisionMeta | null;
 }) {
   if (!hasDecision(row)) return null;
   const cands = row.candidates ?? [];
@@ -47,7 +87,8 @@ export function RowDecision({ row, activity, busy, onDecide, meta }: {
   const aiRead = !decided && aiToConfirm(row);
   const toDecide = conf === 'conflict' || conf === 'arbitrated' || conf === 'estimated' || aiRead;
   const hints = cands.length >= 2 ? divergenceHints(row.id, cands.map((c) => (isDocKind(c.kind) ? c.kind : null)), activity) : [];
-  const same = (a: number, b: number | null) => b != null && Math.abs(a - b) < 0.005;
+  const primary = primaryDecision(row, meta);
+  const choices = candidateChoices(row);
 
   const stale = decided ? row.decision_stale : undefined;
   const head = stale
@@ -75,19 +116,19 @@ export function RowDecision({ row, activity, busy, onDecide, meta }: {
   const pieces = cands.length > 0 && (
     <div className="border rounded divide-y">
       {cands.map((c, i) => {
-        // En conflit, aucune valeur n'est encore retenue : chacune se choisit, même celle déjà affichée.
-        const isCur = same(c.value, current) && (decided || conf !== 'conflict');
+        const choice = choices[i];
         return (
-          <div key={i} className={`px-2.5 py-1.5 flex items-center gap-x-2.5 gap-y-1 flex-wrap ${isCur ? 'bg-good/[0.05]' : ''}`}>
+          <div key={i} className={`px-2.5 py-1.5 flex items-center gap-x-2.5 gap-y-1 flex-wrap ${choice ? '' : 'bg-good/[0.05]'}`}>
             <span className="min-w-0 flex-1">
               <span className="font-medium">{natureOf(c)}</span>
               <span className="block text-muted-foreground truncate" title={`${c.file}${c.loc ? ` — ${c.loc}` : ''}`}>{c.file}{c.loc ? ` — ${c.loc}` : ''}</span>
             </span>
             <span className="num font-semibold whitespace-nowrap">{nf(c.value)}{unit}</span>
-            {isCur
-              ? <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-good/15 text-good whitespace-nowrap"><Check className="w-3 h-3" />{c.summed && !decided ? 'additionné' : 'retenu'}</span>
-              : <button type="button" disabled={busy} onClick={() => onDecide(row.id, c.value, `${c.file} (${natureOf(c).toLowerCase()}), choisi à la vérification`)}
-                  className="px-2 py-0.5 rounded border bg-background hover:bg-muted disabled:opacity-50 whitespace-nowrap">Retenir celle-ci</button>}
+            {choice
+              ? <Button type="button" size="sm" variant={primary ? 'outline' : 'default'} className="h-8 px-2.5 text-xs" onClick={() => onDecide(row.id, choice.value, choice.source)}>
+                  {choice.label}
+                </Button>
+              : <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-good/15 text-good whitespace-nowrap"><Check className="w-3 h-3" />{c.summed && !decided ? 'additionné' : 'retenu'}</span>}
           </div>
         );
       })}
@@ -134,26 +175,19 @@ export function RowDecision({ row, activity, busy, onDecide, meta }: {
 
       {(decided || toDecide) && (
         <div className="flex flex-wrap items-center gap-2">
-          {!decided && current != null && (conf === 'arbitrated' || conf === 'estimated' || aiRead) && (
-            <button type="button" disabled={busy} onClick={() => onDecide(row.id, current, conf === 'estimated' ? 'estimation confirmée à la vérification'
-              : aiRead ? 'lecture de l\'IA confirmée à la vérification' : 'choix du moteur confirmé à la vérification')}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-primary text-primary-foreground hover:opacity-90 disabled:opacity-50">
-              <Check className="w-3.5 h-3.5" />Confirmer ce chiffre
-            </button>
-          )}
-          {stale && current != null && (
-            <button type="button" disabled={busy} onClick={() => onDecide(row.id, current, decisionReason(meta?.source) || 'valeur gardée après changement des pièces')}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-primary text-primary-foreground hover:opacity-90 disabled:opacity-50">
-              <Check className="w-3.5 h-3.5" />Garder ma valeur
-            </button>
+          {primary && (
+            <Button type="button" size="sm" className="h-8 px-3 text-xs" onClick={() => onDecide(row.id, primary.value, primary.source)}>
+              <Check />{primary.label}<Key>Entrée</Key>
+            </Button>
           )}
           {decided && (
-            <button type="button" disabled={busy} onClick={() => onDecide(row.id, null, '')}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-md border hover:bg-muted disabled:opacity-50">
-              <Undo2 className="w-3 h-3" />Revenir au choix automatique{typeof row.auto === 'number' ? ` (${nf(row.auto)})` : ''}
-            </button>
+            <Button type="button" size="sm" variant="outline" className="h-8 px-2.5 text-xs" onClick={() => onDecide(row.id, null, '')}>
+              <Undo2 />Revenir au choix automatique{typeof row.auto === 'number' ? ` (${nf(row.auto)})` : ''}
+            </Button>
           )}
-          <span className="text-muted-foreground">{decided ? 'Ta décision est gardée à chaque relecture de ce mois.' : 'Ta décision s\'applique à ce mois et sort le chiffre de « À vérifier ».'}</span>
+          {pending
+            ? <span className="inline-flex items-center gap-1 text-muted-foreground"><Loader2 className="w-3 h-3 animate-spin" />Enregistrement…</span>
+            : decided && <span className="text-muted-foreground">Gardée à chaque relecture du mois.</span>}
         </div>
       )}
     </div>

@@ -63,6 +63,11 @@ describe("monthGuide", () => {
     expect(ok[2].state).toBe("done");
     expect(currentStep(ok)?.key).toBe("review");
     expect(monthGuide({ ...read, pendingEdits: 1 })[3].state).toBe("warn");
+    // Le bouton de l'étape dit ce qu'il fait : aller aux chiffres à vérifier, ou valider quand il n'en reste pas.
+    expect(monthGuide({ ...read, toCheck: 3 })[3].cta).toBe("Vérifier 3 chiffres");
+    expect(monthGuide({ ...read, toCheck: 1 })[3].cta).toBe("Vérifier 1 chiffre");
+    expect(monthGuide({ ...read, toCheck: 0 })[3].cta).toBe("Valider le mois");
+    expect(monthGuide(read)[3].cta).toBe("Valider le mois");
     expect(monthGuide({ ...read, blocking: ["Champ clé introuvable : CA"] })[3].state).toBe("blocked");
     expect(currentStep(monthGuide({ ...read, validated: true }))).toBeNull();
   });

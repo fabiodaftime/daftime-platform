@@ -71,6 +71,8 @@ export interface GuideInput {
   requests?: { required?: boolean | null; status?: string | null; label?: string | null }[];
   sd?: { created_at?: string | null } | null; missingCount: number;
   isTemplate: boolean; validated: boolean; blocking: string[]; gaps: string[]; pendingEdits: number;
+  /** Chiffres encore à vérifier (sources en conflit ou arbitrées, estimations, lectures de l'IA) : le bouton de l'étape y mène. */
+  toCheck?: number;
   /** Sources connectées actives (banque en direct, logiciel comptable…) : lues sans pièce déposée. */
   liveSources?: string[];
   /** Dossier « groupe » : aucune pièce à lui, son mois est la somme de ses dossiers membres (consolidation). */
@@ -127,7 +129,9 @@ export function monthGuide(i: GuideInput): GuideStep[] {
   else if (i.pendingEdits) review = { key: "review", title: "Vérifier et valider", state: "warn", detail: `${plural(i.pendingEdits, "correction")} à enregistrer avant de valider.`, cta: "Enregistrer mes corrections" };
   else if (i.blocking.length) review = { key: "review", title: "Vérifier et valider", state: "blocked", detail: `Bloqué : ${i.blocking[0]}${i.blocking.length > 1 ? ` (+${i.blocking.length - 1})` : ""}`, cta: "Régler les points bloquants" };
   else review = { key: "review", title: "Vérifier et valider", state: "todo",
-    detail: `Relis chaque chiffre (clic sur la pièce pour vérifier)${i.gaps.length ? `, explique ${i.gaps.length > 1 ? "les écarts" : "l'écart"} : ${i.gaps.join(", ")}` : ""}, puis valide.`, cta: "Relire et valider" };
+    detail: `Relis chaque chiffre (clic sur la pièce pour vérifier)${i.gaps.length ? `, explique ${i.gaps.length > 1 ? "les écarts" : "l'écart"} : ${i.gaps.join(", ")}` : ""}, puis valide.`,
+    // Le bouton dit ce qu'il fait : aller au prochain chiffre à vérifier, ou valider quand il n'en reste pas.
+    cta: i.toCheck ? `Vérifier ${plural(i.toCheck, "chiffre")}` : "Valider le mois" };
 
   return [gather, classify, read, review];
 }
