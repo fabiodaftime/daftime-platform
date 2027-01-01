@@ -40,6 +40,27 @@
 @media (min-width: 720px) { .ana-deux { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
 .ana-invite { padding: 14px 16px; border: 1px dashed var(--ana-filet-fort); max-width: 44em; }
 
+/* Page 1 : les deux seuils (couvrir ses charges, se verser une rémunération), chacun lu face à la salle */
+.ana-seuils { display: grid; grid-template-columns: minmax(0, 1fr); border-top: 1px solid var(--ana-filet-fort); border-bottom: 1px solid var(--ana-filet-fort); }
+.ana-seuil { padding: 14px 0 16px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.ana-seuil + .ana-seuil { border-top: 1px solid var(--ana-filet); }
+.ana-seuil .legende { color: hsl(var(--marine)); }
+.ana-seuil-chiffre { font-size: 15px; }
+.ana-seuil-chiffre .chiffre { font-size: 34px; margin-right: 6px; white-space: nowrap; }
+.ana-seuil--paie { background: hsl(var(--ciel) / 0.18); padding-left: 14px; padding-right: 14px; }
+@media (min-width: 640px) {
+  .ana-seuils--deux { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .ana-seuils--deux .ana-seuil + .ana-seuil { border-top: 0; border-left: 1px solid var(--ana-filet); }
+  .ana-seuils--deux .ana-seuil:first-child { padding-right: 18px; }
+}
+.ana-table .ana-somme th, .ana-table .ana-somme td { font-weight: 600; border-top: 1px solid var(--ana-filet-fort); border-bottom: 0; }
+.ana-table .ana-somme td:last-child { font-weight: 400; font-size: 13.5px; color: hsl(var(--marine)); }
+/* « Vos chiffres » : les trois chiffres de plus, repliés par défaut */
+.ana-plus { border-top: 1px solid var(--ana-filet); padding-top: 10px; }
+.ana-plus summary { cursor: pointer; font-size: 14px; color: hsl(var(--marine)); text-decoration: underline; text-underline-offset: 3px; }
+.ana-plus[open] summary { margin-bottom: 12px; }
+.ana-plus > .ana-champ + .ana-champ { margin-top: 12px; }
+
 /* Barres (couverts par charge, répartition d'un ticket) */
 .ana-barre { display: flex; height: 26px; gap: 2px; }
 .ana-seg { display: block; min-width: 3px; }
@@ -192,6 +213,28 @@
 .ana--papier .ana-titre { font-size: 25pt; max-width: none; }
 .ana--papier .ana-chapo { font-size: 11pt; max-width: none; }
 .ana--papier .ana-constat { font-size: 11pt; padding: 2.5mm 4mm; }
+.ana--papier .ana-seuils { grid-template-columns: minmax(0, 1fr); }
+.ana--papier .ana-seuils--deux { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.ana--papier .ana-seuils--deux .ana-seuil + .ana-seuil { border-top: 0; border-left: 1px solid var(--ana-filet); }
+.ana--papier .ana-seuil { padding: 2.6mm 0 3mm; gap: 1mm; }
+.ana--papier .ana-seuil--paie { padding-left: 4mm; padding-right: 3mm; }
+.ana--papier .ana-seuil-chiffre { font-size: 9.4pt; }
+.ana--papier .ana-seuil-chiffre .chiffre { font-size: 19pt; }
+.ana--papier .ana-table .ana-somme td:last-child { font-size: 8.4pt; }
+/* Sur la feuille, une étiquette longue passe à la ligne plutôt que d'écraser le libellé voisin. */
+.ana--papier .ana-tag { white-space: normal; }
+.ana--papier .ana-table th[scope='row'] { white-space: nowrap; }
+/* Page 1 avec les deux seuils : la légende des charges tient sur une ligne, quatre colonnes. */
+.ana--papier .ana-legendes--charges { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: 2mm; }
+.ana--papier .ana-legendes--charges .ana-total { border-top: 0; }
+.ana--papier .ana-legendes--charges .chiffre { font-size: 15pt; }
+.ana--papier .ana-legendes--charges .ana-total .chiffre { font-size: 15pt; }
+/* Page 1 : le tableau des hypothèses porte les étiquettes de provenance, il lui faut plus de largeur que les faits. */
+.ana--papier .ana-page--1 .ana-deux { grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr); }
+/* Page 1 avec les deux seuils : tout se resserre un peu, comme la page 3, pour tenir sur la feuille. */
+.ana--papier .ana-page--dense .ana-corps { gap: 3.2mm; }
+.ana--papier .ana-page--dense .ana-scan { grid-template-columns: 23mm minmax(0, 1fr); padding: 2.4mm; }
+.ana--papier .ana-page--dense .ana-qr { width: 23mm; height: 23mm; }
 .ana--papier .ana-petit { font-size: 8.6pt; max-width: none; }
 .ana--papier .ana-sous { margin-bottom: 2mm; font-size: 7.5pt; }
 .ana--papier .ana-deux { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8mm; }

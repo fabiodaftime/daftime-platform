@@ -124,6 +124,17 @@ describe("cleanAdjusted", () => {
     expect(cleanAdjusted({ rent: 0, staff: "0" })).toEqual({ ok: true, value: { rent: 0, staff: 0 } });
   });
 
+  it("lit les trois chiffres de « Plus de précision » : places, autres charges, rémunération", () => {
+    expect(cleanAdjusted({ seats: "41,6", otherFixed: "6 500", ownerPay: "3000" })).toEqual({
+      ok: true,
+      value: { seats: 42, otherFixed: 6500, ownerPay: 3000 },
+    });
+    // Zéro est une réponse pour les autres charges et la rémunération, pas pour les places.
+    expect(cleanAdjusted({ otherFixed: 0, ownerPay: 0 })).toEqual({ ok: true, value: { otherFixed: 0, ownerPay: 0 } });
+    expect(cleanAdjusted({ seats: 0 })).toEqual({ ok: false, error: "Chiffre à revoir : places assises." });
+    expect(cleanAdjusted({ ownerPay: -5 })).toEqual({ ok: false, error: "Chiffre à revoir : votre rémunération." });
+  });
+
   it("refuse quand aucun chiffre n'est donné", () => {
     const none = { ok: false, error: "Aucun chiffre reçu." };
     expect(cleanAdjusted({})).toEqual(none);
@@ -433,5 +444,62 @@ describe("money", () => {
     expect(money(50700.4, "EUR")).toMatch(/^50\s700\s€$/);
     expect(money(1234567, "AED")).toMatch(/^1\s234\s567\sAED$/);
     expect(money(-9932, "HKD")).toMatch(/^-9\s932\sHKD$/);
+  });
+});
+
+describe("chiffres du patron sur un point mort détaillé", () => {
+  const detailed = {
+    hypotheses: {
+      currency: "EUR", ticket: 32, openDays: 26, foodCostPct: 30, staff: 34000, rent: 8000, otherFixed: 7700,
+      energy: 3000, admin: 2000, upkeep: 1500, marketing: 1200, paymentPct: 1.5, seats: 60, ownerPay: 4000,
+    },
+    sources: {
+      otherFixed: { kind: "repere" as const, note: "détail en page 2" }, energy: { kind: "repere" as const, note: "4 % des ventes" },
+      seats: { kind: "vu" as const, note: "ton site" }, ownerPay: { kind: "repere" as const },
+    },
+    adjusted: null,
+  };
+
+  it("garde le détail tant que le patron n'a pas donné son total", () => {
+    const e = effectiveHypotheses(detailed);
+    expect(e.hypotheses.energy).toBe(3000);
+    expect(e.hypotheses.otherFixed).toBe(7700);
+    expect(e.hypotheses.seats).toBe(60);
+    expect(e.hypotheses.ownerPay).toBe(4000);
+  });
+
+  it("recale le total sur le détail quand les deux ne disent plus la même chose", () => {
+    const e = effectiveHypotheses({ ...detailed, hypotheses: { ...detailed.hypotheses, otherFixed: 12345 } });
+    expect(e.hypotheses.otherFixed).toBe(7700);
+  });
+
+  it("remplace le détail par le total du patron, sans laisser de ligne comptée deux fois", () => {
+    const e = effectiveHypotheses(detailed, { otherFixed: 5200 });
+    expect(e.hypotheses.otherFixed).toBe(5200);
+    expect(e.hypotheses.energy).toBeUndefined();
+    expect(e.hypotheses.marketing).toBeUndefined();
+    expect(e.sources.otherFixed).toEqual({ kind: "declare" });
+    expect(e.sources.energy).toBeUndefined();
+    const a = analysisOf(detailed, { otherFixed: 5200 });
+    if (!a.ok) throw new Error(a.reason);
+    expect(a.otherDetail).toBeNull();
+    expect(a.fixedCosts).toBe(34000 + 8000 + 5200);
+    // La fiche elle-même n'est pas touchée.
+    expect(detailed.hypotheses.energy).toBe(3000);
+  });
+
+  it("prend les places et la rémunération du patron ; zéro retire le second seuil", () => {
+    const e = effectiveHypotheses(detailed, { seats: 48, ownerPay: 2500 });
+    expect(e.hypotheses.seats).toBe(48);
+    expect(e.sources.seats).toEqual({ kind: "declare" });
+    expect(e.hypotheses.ownerPay).toBe(2500);
+    const none = analysisOf(detailed, { ownerPay: 0 });
+    if (!none.ok) throw new Error(none.reason);
+    expect(none.ownerPay).toBeNull();
+  });
+
+  it("laisse une fiche sans détail exactement comme avant", () => {
+    const old = { hypotheses: { currency: "EUR", ticket: 32, openDays: 26, foodCostPct: 30, staff: 34000, rent: 8000, otherFixed: 8700 }, sources: {}, adjusted: null };
+    expect(effectiveHypotheses(old).hypotheses).toEqual({ ...old.hypotheses, covers: null });
   });
 });

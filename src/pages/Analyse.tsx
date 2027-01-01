@@ -15,14 +15,14 @@ import { AnalyseDocument, analyseDates, lastMonthLabel } from '@/analyse/Analyse
 import { DEPOSIT_EXTENSIONS, DEPOSIT_MAX_BYTES, DEPOSIT_MAX_FILES, analyseApi, putFile } from '@/analyse/api';
 import { downloadAnalysisPdf } from '@/analyse/pdf';
 import {
-  ADJUSTABLE_KEYS, analysisOf, cleanAdjusted, money,
+  ADJUSTABLE_KEYS, MORE_ADJUSTABLE_KEYS, analysisOf, cleanAdjusted, money,
   type ProspectAdjusted, type PublicProspect,
 } from '../../supabase/functions/_shared/prospects';
-import { breakEvenPhrase } from '../../supabase/functions/_shared/prospectAnalysis';
+import { breakEvenPhrase, otherFixedOf } from '../../supabase/functions/_shared/prospectAnalysis';
 
 type Key = keyof ProspectAdjusted;
 type Draft = Record<Key, string>;
-const EMPTY: Draft = { covers: '', ticket: '', rent: '', staff: '' };
+const EMPTY: Draft = { covers: '', ticket: '', rent: '', staff: '', seats: '', otherFixed: '', ownerPay: '' };
 
 const parse = (s: string): number | null => {
   const t = s.replace(/\s/g, '').replace(',', '.');
@@ -30,12 +30,14 @@ const parse = (s: string): number | null => {
   const n = Number(t);
   return Number.isFinite(n) && n >= 0 ? n : null;
 };
-const toDraft = (a: ProspectAdjusted | null): Draft => ({
-  covers: a?.covers != null ? String(a.covers) : '',
-  ticket: a?.ticket != null ? String(a.ticket) : '',
-  rent: a?.rent != null ? String(a.rent) : '',
-  staff: a?.staff != null ? String(a.staff) : '',
-});
+const toDraft = (a: ProspectAdjusted | null): Draft => {
+  const out = { ...EMPTY };
+  for (const k of ADJUSTABLE_KEYS) if (a?.[k] != null) out[k] = String(a[k]);
+  return out;
+};
+/** Chiffres où zéro est une vraie réponse (pas de loyer, pas de rémunération comptée) ; les autres doivent être positifs. */
+const ZERO_OK: Key[] = ['rent', 'staff', 'otherFixed', 'ownerPay'];
+const WHOLE: Key[] = ['covers', 'seats'];
 const unit = (currency: string) => (currency === 'EUR' ? '€' : currency);
 
 /** Lien de rendez-vous : l'origine « prospection » suit la réservation jusqu'au suivi commercial, sans jeton ni nom. */
@@ -58,35 +60,53 @@ function Panneau({ prospect, draft, setDraft, live, dirty, saving, savedOnce, de
   const h = prospect.hypotheses;
   const a = analysisOf({ hypotheses: h, sources: prospect.sources, adjusted: live });
   // « J'ai lu » quand le chiffre vient d'une source publique, « J'ai supposé » sinon.
-  const said = (k: 'ticket' | 'rent' | 'staff') => (prospect.sources[k]?.kind === 'vu' ? 'J’ai lu' : 'J’ai supposé');
-  const fields: { key: Key; label: string; hint: string; suffix: string }[] = [
+  const said = (k: 'ticket' | 'rent' | 'staff' | 'seats') => (prospect.sources[k]?.kind === 'vu' ? 'J’ai lu' : 'J’ai supposé');
+  type Field = { key: Key; label: string; hint: string; suffix: string };
+  const fields: Field[] = [
     { key: 'covers', label: 'Vos couverts par jour', hint: 'En moyenne, midi et soir réunis.', suffix: 'par jour' },
     { key: 'ticket', label: 'Votre ticket moyen', hint: `${said('ticket')} ${money(h.ticket, h.currency)}.`, suffix: unit(h.currency) },
     { key: 'rent', label: 'Votre loyer par mois', hint: `${said('rent')} ${money(h.rent, h.currency)}.`, suffix: unit(h.currency) },
     { key: 'staff', label: 'Vos salaires par mois', hint: `Charges comprises. ${said('staff')} ${money(h.staff, h.currency)}.`, suffix: unit(h.currency) },
   ];
+  const other = otherFixedOf(h);
+  const more: Field[] = [
+    { key: 'seats', label: 'Vos places assises', hint: h.seats ? `${said('seats')} ${h.seats} places.` : 'Je ne les connais pas : avec elles, je vous dis combien de fois remplir votre salle.', suffix: 'places' },
+    { key: 'otherFixed', label: 'Vos autres charges par mois', hint: `Énergie, assurance, comptable, entretien, marketing. J’ai compté ${money(other, h.currency)}.`, suffix: unit(h.currency) },
+    { key: 'ownerPay', label: 'Ce que vous voulez vous verser par mois', hint: h.ownerPay ? `J’ai pris ${money(h.ownerPay, h.currency)}, un repère du métier. Mettez 0 si vous êtes déjà compté dans les salaires.` : 'En plus de l’équipe : je vous donne alors le nombre de couverts qui vous paie aussi.', suffix: unit(h.currency) },
+  ];
+  const input = (f: Field) => (
+    <div className="ana-champ" key={f.key}>
+      <label htmlFor={`ana-${f.key}`}>{f.label}</label>
+      <div className="ana-saisie">
+        <input
+          id={`ana-${f.key}`} inputMode="decimal" autoComplete="off" value={draft[f.key]}
+          onChange={(e) => setDraft({ ...draft, [f.key]: e.target.value })}
+        />
+        <span>{f.suffix}</span>
+      </div>
+      <small>{f.hint}</small>
+    </div>
+  );
   return (
     <form className="ana-cadre" onSubmit={onSave} noValidate>
       <h2 className="titre ana-cadre-titre">Vos chiffres</h2>
       {!(savedOnce && !dirty) && <p className="ana-petit">Remplacez ce que vous connaissez. Un seul chiffre suffit, les quatre pages se recalculent pendant que vous tapez.</p>}
-      {fields.map((f) => (
-        <div className="ana-champ" key={f.key}>
-          <label htmlFor={`ana-${f.key}`}>{f.label}</label>
-          <div className="ana-saisie">
-            <input
-              id={`ana-${f.key}`} inputMode="decimal" autoComplete="off" value={draft[f.key]}
-              onChange={(e) => setDraft({ ...draft, [f.key]: e.target.value })}
-            />
-            <span>{f.suffix}</span>
-          </div>
-          <small>{f.hint}</small>
-        </div>
-      ))}
+      {fields.map(input)}
+      {/* Ouvert d'office quand le patron y a déjà mis un chiffre : il doit le retrouver sans chercher. */}
+      <details className="ana-plus" open={MORE_ADJUSTABLE_KEYS.some((k) => draft[k].trim() !== '') || undefined}>
+        <summary>Plus de précision : votre salle, vos autres charges, votre rémunération</summary>
+        {more.map(input)}
+      </details>
       {a.ok && (
         <div className="ana-resume" aria-live="polite">
           <span className="legende">Votre point mort</span>
           <span className="chiffre">{a.range.exact ? a.range.low : `${a.range.low} à ${a.range.high}`}</span>
           <span className="ana-petit">couverts par jour{a.range.exact ? '' : ' : donnez votre loyer et vos salaires pour un seul chiffre'}</span>
+          {a.ownerPay && (
+            <span className="ana-petit">
+              Et {a.ownerPay.range.exact ? a.ownerPay.range.low : `${a.ownerPay.range.low} à ${a.ownerPay.range.high}`} pour vous verser aussi {money(a.ownerPay.pay, h.currency)} par mois.
+            </span>
+          )}
         </div>
       )}
       {error && <p className="ana-erreur" role="alert">{error}</p>}
@@ -352,7 +372,7 @@ export default function Analyse() {
     const out: ProspectAdjusted = { ...(saved ?? {}) };
     for (const k of ADJUSTABLE_KEYS) {
       const n = parse(draft[k]);
-      if (n !== null && (k === 'rent' || k === 'staff' ? n >= 0 : n > 0)) out[k] = k === 'covers' ? Math.round(n) : n;
+      if (n !== null && (ZERO_OK.includes(k) ? n >= 0 : n > 0)) out[k] = WHOLE.includes(k) ? Math.round(n) : n;
     }
     return Object.keys(out).length ? out : null;
   }, [saved, draft]);
