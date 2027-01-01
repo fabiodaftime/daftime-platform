@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { emailDraft, money, type ProspectRow } from '../../../supabase/functions/_shared/prospects';
 import {
-  adjustedLines, breakEvenOf, correctionsOf, draftEmail, draftOf, inProgress, paperRound, parseAmount, pilotActuals, placeLabel, reasonText, requestOf,
+  adjustedLines, awaitsSending, breakEvenOf, correctionsOf, draftEmail, draftOf, inProgress, outgoingMail, paperRound, parseAmount, pilotActuals, placeLabel, reasonText, requestOf,
   subViewCounts, subViewOf, toHandle, toValidate,
 } from './prospectionView';
 
@@ -147,5 +147,30 @@ describe('brouillon d’une fiche', () => {
     expect(patch.sources?.ticket).toEqual({ kind: 'vu', note: 'ta carte' });
     expect(patch.facts).toEqual([{ label: 'Horaires', value: 'Ouvert 7 jours sur 7', source: 'fiche Google' }]);
     expect(patch.hypotheses).toBeUndefined();
+  });
+});
+
+describe('envoi depuis la boîte Gmail de l’équipe', () => {
+  it('attend l’envoi : fiche validée, avec une adresse, pas encore partie', () => {
+    expect(awaitsSending(fiche({ status: 'valide' }))).toBe(true);
+    expect(awaitsSending(fiche({ status: 'a_valider' }))).toBe(false);                                  // pas encore relue
+    expect(awaitsSending(fiche({ status: 'valide', email: ' ' }))).toBe(false);                           // sans adresse : papier seulement
+    expect(awaitsSending(fiche({ status: 'valide', email: null }))).toBe(false);
+    expect(awaitsSending(fiche({ status: 'envoye', sent_at: '2027-01-03T09:00:00Z' }))).toBe(false);      // déjà partie
+    expect(awaitsSending(fiche({ status: 'valide', paper_given_at: '2027-01-03T09:00:00Z' }))).toBe(true); // remise en papier : le mail peut encore partir
+    expect(awaitsSending(fiche({ status: 'ecarte' }))).toBe(false);
+  });
+  it('part avec le texte figé à la validation, sinon avec le texte proposé', () => {
+    const frozen = outgoingMail(fiche({ status: 'valide', email_subject: ' Objet relu ', email_body: ' Texte relu ' }), URL);
+    expect(frozen).toEqual({ subject: 'Objet relu', body: 'Texte relu' });
+    const proposed = outgoingMail(fiche({ status: 'valide' }), URL)!;
+    expect(proposed.subject).toContain('Le Comptoir');
+    expect(proposed.body).toContain(URL);
+    expect(proposed.body.startsWith('Bonjour Marc,')).toBe(true);
+    // Un objet relu seul garde le texte proposé.
+    expect(outgoingMail(fiche({ email_subject: 'Objet relu' }), URL)).toEqual({ subject: 'Objet relu', body: proposed.body });
+  });
+  it('ne prépare aucun mail quand le calcul est impossible', () => {
+    expect(outgoingMail(fiche({ hypotheses: { currency: 'EUR', ticket: 32, openDays: 40, foodCostPct: 30, staff: 34000, rent: 8000, otherFixed: 8700 } }), URL)).toBeNull();
   });
 });
