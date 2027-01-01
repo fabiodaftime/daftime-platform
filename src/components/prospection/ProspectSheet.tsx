@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { ExternalLink, Mail, Phone, X } from 'lucide-react';
+import { ExternalLink, Mail, Phone, Send, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { BoutonCharte } from '@/components/brand/charte';
 import { askConfirm } from '@/components/common/ConfirmDialog';
@@ -17,7 +17,7 @@ import {
 } from '../../../supabase/functions/_shared/prospects';
 import type { Provenance } from '../../../supabase/functions/_shared/prospectAnalysis';
 import {
-  STEP_TONE, adjustedLines, breakEvenOf, correctionsOf, draftEmail, draftOf, draftRow, parseAmount, placeLabel, requestOf,
+  STEP_TONE, adjustedLines, awaitsSending, breakEvenOf, correctionsOf, draftEmail, draftOf, draftRow, outgoingMail, parseAmount, placeLabel, requestOf,
   type CorrectionPatch, type ProspectDraft,
 } from './prospectionView';
 import { KNOWN_SCOPE, knownConfirm, knownLeadLink, knownLevel, knownLine, knownTitle, knownWhy, type KnownMatch } from './knownContacts';
@@ -37,7 +37,7 @@ const valueOf = (k: HypothesisKey, v: number | undefined, currency: string | und
     : k === 'openDays' ? `${v} jours par mois` : k === 'foodCostPct' ? `${String(v).replace('.', ',')} % des ventes` : `${money(v, currency ?? '')}${k === 'ticket' ? '' : ' par mois'}`;
 
 const EVENT_LABEL: Record<string, string> = {
-  valide: 'Fiche validée', ecarte: 'Fiche écartée', corrige: 'Corrections enregistrées', traite: 'Demande traitée', papier: 'Analyse remise en main propre',
+  valide: 'Fiche validée', envoi: 'Mail envoyé depuis Gmail', ecarte: 'Fiche écartée', corrige: 'Corrections enregistrées', traite: 'Demande traitée', papier: 'Analyse remise en main propre',
   ouverture: 'Analyse ouverte', ajustement: 'Chiffres ajustés par le patron', clic_rdv: 'Clic sur le rendez-vous', rappel_demande: 'Rappel demandé',
   depot: 'Z déposé', pdf_demande: 'Analyse téléchargée en PDF', stop: 'Ne veut plus rien recevoir',
 };
@@ -54,18 +54,22 @@ function Section({ title, aside, children }: { title: string; aside?: ReactNode;
   );
 }
 
-export function ProspectSheet({ prospect: p, busy, known, knownState, onClose, onSave, onValidate, onDiscard, onHandled }: {
+export function ProspectSheet({ prospect: p, busy, known, knownState, sender, onClose, onSave, onValidate, onSent, onDiscard, onHandled }: {
   prospect: ProspectRow;
   busy: boolean;
   /** Contacts déjà connus de Daftime rapprochés de cette fiche (vide : aucun). */
   known: KnownMatch[];
   /** Où en est ce contrôle : s'il n'a pas tourné, la fiche le dit au lieu de laisser croire qu'il n'y a personne. */
   knownState: 'ok' | 'loading' | 'error';
+  /** Compte Google de la personne connectée : c'est de sa boîte Gmail que le mail part. */
+  sender: string | null;
   onClose: () => void;
   /** Enregistre les corrections ; rend la fiche enregistrée, ou null si l'écriture a échoué. */
   onSave: (patch: CorrectionPatch) => Promise<ProspectRow | null>;
   /** Enregistre les corrections s'il y en a, puis valide avec le mail relu. */
   onValidate: (patch: CorrectionPatch, mail: EmailDraft) => Promise<boolean>;
+  /** Le mail est parti de la boîte Gmail : la fiche passe « envoyée ». */
+  onSent: () => Promise<boolean>;
   onDiscard: () => Promise<boolean>;
   onHandled: () => Promise<boolean>;
 }) {
@@ -88,6 +92,11 @@ export function ProspectSheet({ prospect: p, busy, known, knownState, onClose, o
   const canSave = dirty && unreadable.length === 0 && !busy;
   const canValidate = breakEven.ok && !!mail?.subject.trim() && !!mail?.body.trim() && unreadable.length === 0 && !busy;
   const step = prospectStep(p);
+  // Fiche validée dont le mail attend : il s'ouvre tout prêt dans Gmail, l'équipe l'envoie puis le note ici.
+  const toSend = awaitsSending(p);
+  const outgoing = useMemo(() => (toSend ? outgoingMail(p, url) : null), [toSend, p, url]);
+  const composeUrl = toSend && outgoing && p.email ? gmail({ to: p.email.trim(), subject: outgoing.subject, body: outgoing.body }) : null;
+  const willMail = editable && !!draft.email.trim();
   const toHandle = prospectView(p) === 'a_traiter';
   const request = requestOf(p);
   const effective = effectiveHypotheses(p);
@@ -118,7 +127,19 @@ export function ProspectSheet({ prospect: p, busy, known, knownState, onClose, o
     if (!mail) return;
     // Déjà connu de Daftime : on prévient, on n'interdit pas.
     if (known.length && !(await askConfirm({ ...knownConfirm(p.restaurant, known), confirmLabel: 'Valider quand même', cancelLabel: 'Ne pas valider', danger: true }))) return;
-    await onValidate(patch, { subject: mail.subject.trim(), body: mail.body.trim() });
+    const relu = { subject: mail.subject.trim(), body: mail.body.trim() };
+    const to = draft.email.trim();
+    if (!(await onValidate(patch, relu)) || !to) return;
+    // Validée : le mail s'ouvre tout prêt dans Gmail. Si le navigateur bloque l'onglet, le bouton de la fiche l'ouvre.
+    window.open(gmail({ to, ...relu }), '_blank', 'noopener,noreferrer');
+  };
+  const sent = async () => {
+    if (!(await askConfirm({
+      title: `Le mail pour ${p.restaurant} est bien parti ?`,
+      description: 'La fiche passe « Envoyé » : le lien de son analyse devient actif pour 30 jours, et ce que le patron y fait est suivi ici.',
+      confirmLabel: 'Oui, il est parti', cancelLabel: 'Pas encore',
+    }))) return;
+    await onSent();
   };
   const discard = async () => {
     if (!(await askConfirm({ title: `Écarter ${p.restaurant} ?`, description: 'Rien ne lui sera envoyé. La fiche quitte la liste à valider.', confirmLabel: 'Écarter', danger: true }))) return;
@@ -153,6 +174,15 @@ export function ProspectSheet({ prospect: p, busy, known, knownState, onClose, o
             <div className="surface space-y-1 p-3.5 text-sm">
               <div className="font-medium text-warn">{request.label}{request.at ? `, ${dateTime(request.at)}` : ''}</div>
               {p.callback_phone && <a href={`tel:${tel}`} className="inline-flex items-center gap-2 text-primary hover:underline"><Phone className="h-4 w-4 shrink-0" /> {p.callback_phone}</a>}
+            </div>
+          )}
+
+          {toSend && (
+            <div role="status" className={cn('space-y-1 rounded-lg border p-3.5 text-sm', TONE_BANNER.info)}>
+              <p className="font-medium">Mail prêt, pas encore parti</p>
+              {composeUrl
+                ? <p>Ouvre-le dans Gmail{sender ? ` (compte ${sender})` : ''}, relis, envoie, puis reviens noter qu’il est parti. Tant que ce n’est pas noté, le lien reste en aperçu et rien n’est suivi.</p>
+                : <p>Le mail ne peut pas être préparé : les hypothèses de cette fiche ne permettent pas le calcul.</p>}
             </div>
           )}
 
@@ -337,16 +367,26 @@ export function ProspectSheet({ prospect: p, busy, known, knownState, onClose, o
           </details>
         </div>
 
-        {(editable || toHandle) && (
+        {(editable || toHandle || toSend) && (
           <footer className="flex flex-wrap items-center gap-2 border-t px-5 py-3">
             {editable ? (
               <>
-                <BoutonCharte petit onClick={validate} disabled={!canValidate} fleche={busy ? 'attente' : 'avance'}>Valider et envoyer</BoutonCharte>
+                <BoutonCharte petit onClick={validate} disabled={!canValidate} fleche={busy ? 'attente' : 'avance'}>{willMail ? 'Valider et ouvrir dans Gmail' : 'Valider'}</BoutonCharte>
                 <Button variant="outline" size="sm" className="h-10" onClick={save} disabled={!canSave}>Enregistrer les corrections</Button>
                 <Button variant="ghost" size="sm" className="ml-auto h-10 text-muted-foreground hover:text-destructive" onClick={discard} disabled={busy}>Écarter</Button>
               </>
             ) : (
-              <BoutonCharte petit onClick={() => { void onHandled(); }} disabled={busy} fleche={busy ? 'attente' : 'avance'}>Marquer comme traité</BoutonCharte>
+              <>
+                {toHandle && <BoutonCharte petit onClick={() => { void onHandled(); }} disabled={busy} fleche={busy ? 'attente' : 'avance'}>Marquer comme traité</BoutonCharte>}
+                {toSend && composeUrl && (
+                  <>
+                    <Button asChild variant="outline" size="sm" className="h-10">
+                      <a href={composeUrl} target="_blank" rel="noopener noreferrer"><Send className="h-4 w-4 shrink-0" /> Ouvrir le mail dans Gmail</a>
+                    </Button>
+                    <Button variant={toHandle ? 'outline' : 'default'} size="sm" className="h-10" onClick={sent} disabled={busy}>Le mail est parti</Button>
+                  </>
+                )}
+              </>
             )}
           </footer>
         )}

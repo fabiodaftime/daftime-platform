@@ -21,18 +21,21 @@ import {
   type EmailDraft, type ProspectMarket, type ProspectRow, type ProspectStats,
 } from '../../../supabase/functions/_shared/prospects';
 import {
-  MARKETS, PILOT_TARGETS, STEP_TONE, SUB_VIEWS, SUB_VIEW_LABEL, adjustedLines, breakEvenOf, inProgress, marketOf, paperRound, pilotActuals, placeLabel, requestOf,
+  MARKETS, PILOT_TARGETS, STEP_TONE, SUB_VIEWS, SUB_VIEW_LABEL, adjustedLines, awaitsSending, breakEvenOf, inProgress, marketOf, paperRound, pilotActuals, placeLabel, requestOf,
   subViewCounts, subViewOf, toHandle, toValidate, totalStats, type CorrectionPatch, type SubView,
 } from './prospectionView';
 import {
   depositLinks,
-  KNOWN_KEY, PROSPECTS_KEY, discardProspect, eventsKey, markHandled, markPaperGiven, saveCorrections, useKnownMatches, useProspects, validateProspects, type ActionResult,
+  KNOWN_KEY, PROSPECTS_KEY, discardProspect, eventsKey, markHandled, markPaperGiven, markSent, saveCorrections, useKnownMatches, useProspects, validateProspects, type ActionResult,
 } from './prospectsApi';
 import { KNOWN_SCOPE, knownBadge, knownByProspect, type KnownMatch } from './knownContacts';
 import { ProspectSheet } from './ProspectSheet';
 import { WorkTable, type Column } from './WorkTable';
 
-/** L'outil d'envoi automatique n'est pas encore branché : une fiche validée attend au statut « validé ». */
+/**
+ * Aucun outil d'envoi automatique n'est branché. Une fiche validée attend au statut « validé » : son mail s'ouvre
+ * tout prêt dans la boîte Gmail de la personne connectée, qui l'envoie puis le note sur la fiche (« Le mail est parti »).
+ */
 const SENDING_CONNECTED = false;
 
 const tool = 'rounded-lg border px-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary/25 h-9 bg-card';
@@ -99,7 +102,7 @@ export function ProspectionPanel() {
     }
   };
 
-  const waiting = SENDING_CONNECTED ? '' : ' Elles attendent que l’envoi automatique soit branché.';
+  const waiting = SENDING_CONNECTED ? '' : ' Ouvre chacune dans « En cours » pour envoyer son mail depuis Gmail.';
   /** Le mail figé avec la validation : le texte enregistré, sinon le texte proposé qu'on avait sous les yeux. */
   const mailOf = (p: ProspectRow): EmailDraft | null => {
     if (p.email_subject?.trim() && p.email_body?.trim()) return null;   // déjà enregistré : rien à figer
@@ -114,7 +117,13 @@ export function ProspectionPanel() {
     // Le mail relu part avec la validation : il n'est pas enregistré deux fois.
     const { email_subject: _s, email_body: _b, ...corrections } = patch;
     if (Object.keys(corrections).length && !(await run(p.id, () => saveCorrections(p.id, corrections), () => ''))) return false;
-    const ok = !!(await run(p.id, () => validateProspects([p.id], user?.id, { [p.id]: mail }), () => `${p.restaurant} : fiche validée.${SENDING_CONNECTED ? '' : ' Elle attend que l’envoi automatique soit branché.'}`));
+    const done = await run(p.id, () => validateProspects([p.id], user?.id, { [p.id]: mail }), (rows) => `${p.restaurant} : fiche validée.${!SENDING_CONNECTED && rows.some(awaitsSending) ? ' Envoie son mail depuis Gmail, puis note-le comme parti.' : ''}`);
+    // Avec une adresse, la fiche reste ouverte : c'est d'ici que le mail s'envoie et se note comme parti.
+    if (done && !(!SENDING_CONNECTED && done.some(awaitsSending))) setOpenId(null);
+    return !!done;
+  };
+  const sent = async (p: ProspectRow) => {
+    const ok = !!(await run(p.id, () => markSent(p.id), () => `${p.restaurant} : mail noté comme parti. Son lien est actif.`));
     if (ok) setOpenId(null);
     return ok;
   };
@@ -131,11 +140,11 @@ export function ProspectionPanel() {
       <div>
         <span className="eyebrow">Commercial</span>
         <h1 className="mt-1 text-2xl font-semibold tracking-tight">Prospection</h1>
-        <p className="hidden text-sm text-muted-foreground sm:block">Des restaurants contactés à froid. Tu valides la fiche, l’envoi et les relances partent seuls.</p>
+        <p className="hidden text-sm text-muted-foreground sm:block">{SENDING_CONNECTED ? 'Des restaurants contactés à froid. Tu valides la fiche, l’envoi et les relances partent seuls.' : 'Des restaurants contactés à froid. Tu valides la fiche, tu envoies son mail depuis ton Gmail, et tu suis ici ce que le patron en fait.'}</p>
       </div>
 
       {!SENDING_CONNECTED && (
-        <p className={cn('rounded-lg border px-4 py-2 text-sm text-muted-foreground', TONE_BANNER.neutral)}>Envoi automatique pas encore branché : les fiches validées attendent.</p>
+        <p className={cn('rounded-lg border px-4 py-2 text-sm text-muted-foreground', TONE_BANNER.neutral)}>Pas d’envoi automatique : le mail d’une fiche validée s’ouvre tout prêt dans ton Gmail, tu l’envoies, puis tu le notes comme parti sur la fiche.</p>
       )}
 
       <div className="no-scrollbar -mx-1 flex gap-1.5 overflow-x-auto px-1" role="tablist" aria-label="Vues de la prospection">
@@ -172,7 +181,8 @@ export function ProspectionPanel() {
       <AnimatePresence>
         {opened && (
           <ProspectSheet key={opened.id} prospect={opened} busy={busy === opened.id} onClose={closeSheet}
-            known={known.get(opened.id) ?? NO_MATCH} knownState={knownState}
+            known={known.get(opened.id) ?? NO_MATCH} knownState={knownState} sender={user?.email ?? null}
+            onSent={() => sent(opened)}
             onSave={async (patch) => (await run(opened.id, () => saveCorrections(opened.id, patch), () => 'Corrections enregistrées.'))?.[0] ?? null}
             onValidate={(patch, mail) => validateOne(opened, patch, mail)}
             onDiscard={async () => {
@@ -277,10 +287,15 @@ function InProgress({ rows, openId, onOpen }: { rows: ProspectRow[]; openId: str
     { key: 'ajuste', head: 'Ajusté le', cell: (p) => day(p.adjusted_at), className: 'whitespace-nowrap' },
     { key: 'relances', head: 'Relances', cell: (p) => p.followup_count, num: true },
   ];
-  if (list.length === 0) return empty('Aucune fiche en cours. Une fiche validée arrive ici, puis avance seule.');
+  const waitingMail = list.filter(awaitsSending);
+  if (list.length === 0) return empty('Aucune fiche en cours. Une fiche validée arrive ici.');
   return (
     <div className="space-y-3">
-      <p className="text-sm text-muted-foreground">Tout avance seul.</p>
+      {waitingMail.length > 0 ? (
+        <p className={cn('rounded-lg border px-4 py-2 text-sm', TONE_BANNER.info)}>
+          {plural(waitingMail.length, 'mail attend', 'mails attendent')} ton envoi : {waitingMail.map((p) => p.restaurant).join(', ')}. Ouvre la fiche, envoie le mail depuis Gmail, puis note-le comme parti.
+        </p>
+      ) : <p className="text-sm text-muted-foreground">Aucun mail en attente d’envoi. La suite se lit ici : ouverture, chiffres ajustés, demandes.</p>}
       <WorkTable rows={list} columns={columns} rowKey={(p) => p.id} caption="Fiches en cours" onOpen={onOpen} openKey={openId} />
     </div>
   );

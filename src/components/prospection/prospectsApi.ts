@@ -122,6 +122,25 @@ export async function markPaperGiven(id: string): Promise<ActionResult> {
   return withEvent([row], 'papier');
 }
 
+/**
+ * Le mail est parti de la boîte Gmail de l'équipe (rien n'est envoyé d'ici) : la fiche passe « envoyée », et le lien
+ * de l'analyse vaut LINK_DAYS jours, s'il ne courait pas déjà. Seule une fiche validée et pas encore partie est
+ * touchée : un second clic, ou une fiche écartée entre-temps, ne réécrit pas la date d'envoi.
+ */
+export async function markSent(id: string): Promise<ActionResult> {
+  const now = new Date();
+  const at = now.toISOString();
+  const sent = await prospectsTable().update({ status: 'envoye', sent_at: at, last_email_at: at }).eq('id', id).eq('status', 'valide').is('sent_at', null).select('*').maybeSingle();
+  if (sent.error) throw new Error(`Envoi non noté : ${sent.error.message}`);
+  if (!sent.data) throw new Error('Envoi non noté : la fiche n’est plus « validée, prête à partir » (déjà notée comme envoyée, ou écartée entre-temps).');
+  let row = toRow(sent.data);
+  const expires_at = new Date(now.getTime() + LINK_DAYS * 86_400_000).toISOString();
+  const { data, error } = await prospectsTable().update({ expires_at }).eq('id', id).is('expires_at', null).select('*').maybeSingle();
+  if (error) return withEvent([row], 'envoi', { canal: 'gmail' }, `Envoi noté, mais la fin de validité du lien n'a pas été posée : ${error.message}`);
+  if (data) row = toRow(data);
+  return withEvent([row], 'envoi', { canal: 'gmail' });
+}
+
 /** Bucket privé des dépôts (phase 46) : les Z d'un prospect sont sous prospection/<id du prospect>/. */
 const DEPOSIT_BUCKET = 'prospect-uploads';
 

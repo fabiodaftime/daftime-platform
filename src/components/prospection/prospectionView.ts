@@ -44,6 +44,22 @@ export function inProgress(rows: ProspectRow[]): ProspectRow[] {
   return rows.filter((p) => prospectView(p) === 'en_cours').sort((a, b) => moved(b).localeCompare(moved(a)) || byText(a.restaurant, b.restaurant));
 }
 
+/**
+ * Fiche validée, avec une adresse, dont le mail n'est pas encore parti : c'est à l'équipe de l'envoyer depuis sa
+ * boîte Gmail, puis de le noter. Sans adresse, la fiche ne part qu'en papier.
+ */
+export const awaitsSending = (p: Pick<ProspectRow, 'status' | 'sent_at' | 'email'>): boolean =>
+  p.status === 'valide' && !p.sent_at && !!p.email?.trim();
+
+/** Le mail qui part pour cette fiche : le texte figé à la validation, sinon le texte proposé. Rien sans calcul possible. */
+export function outgoingMail(p: ProspectRow, url: string): EmailDraft | null {
+  const subject = p.email_subject?.trim();
+  const body = p.email_body?.trim();
+  if (subject && body) return { subject, body };
+  const proposed = emailDraft(p, url);
+  return proposed ? { subject: subject || proposed.subject, body: body || proposed.body } : null;
+}
+
 /** Ce que le patron a demandé, et quand (la demande la plus récente). */
 export function requestOf(p: Pick<ProspectRow, 'callback_requested_at' | 'deposit_at'>): { label: string; at: string | null } {
   const label = [p.callback_requested_at ? 'Rappel demandé' : null, p.deposit_at ? 'Z déposé' : null].filter(Boolean).join(' et ');
