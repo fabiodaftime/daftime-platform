@@ -11,7 +11,7 @@ import { inputLines, type CatalogLine } from "../_shared/templates.ts";
 import type { FileExtract } from "../_shared/reconcile.ts";
 import { ACCOUNTING_PNL_LABELS, restaurantLinesFromAccounts, type PnlAccount } from "../_shared/accountingPnl.ts";
 import { ratesToReporting, trackConversions } from "../_shared/fx.ts";
-import { classifyDebit, parseFile, type ParsedExtract } from "../_shared/parsers.ts";
+import { classifyDebit, isBankRows, parseFile, type ParsedExtract } from "../_shared/parsers.ts";
 import { combineSaft, SAFT_PARSER, type SaftMonth } from "../_shared/saftPt.ts";
 import { API_BANK_LABELS, API_BANK_SOURCES, bankTxsToPennylaneCsv, isApiBankSource, preferDirectBank, type Fact } from "../_shared/registry.ts";
 import { markPaymentTransfers } from "../_shared/paymentAccounts.ts";
@@ -49,6 +49,10 @@ import type { DryRun } from "./simulate.ts";
 
 // Postes de charges saisis du catalogue (section « coûts », hors sous-lignes « dont … » déjà comprises dans un autre
 // poste) : leur somme se compare aux charges du compte de résultat de la comptabilité.
+// Raison notée sur une pièce qu'aucun lecteur n'a reconnue. L'ancienne formule marque les pièces classées avant les
+// lecteurs d'aujourd'hui : elles leur sont représentées une fois (un relevé Wise ou Slash était laissé à l'IA), puis
+// prennent la nouvelle. Ajouter un lecteur de plus tard : changer UNKNOWN_FORMAT et ajouter l'ancienne valeur ici.
+const UNKNOWN_FORMAT = "format non reconnu par les lecteurs (2) → IA", UNKNOWN_FORMAT_OLD = "format non reconnu → IA";
 type CacheRow = { file_id: string; fingerprint: string; status: "parsed" | "llm" | "skipped"; extract: ParsedExtract | null; reason: string | null };
 // Caisses dont chaque ticket est contrôlé à la synchro (src_connections.meta.read_checks) → nom affiché.
 const TICKET_POS: Record<string, string> = { eats365: "Eats365", loyverse: "Loyverse", vendus: "Vendus", invoicexpress: "InvoiceXpress" };
@@ -110,10 +114,16 @@ export async function readMonth(r: StdRequest, d: Dossier, m: MonthFiles & { tpl
 
   // 1) CACHE : extractions déjà faites pour ce mois avec la même empreinte.
   const cache = new Map<string, CacheRow>();
+  const retry = new Map<string, CacheRow>();
   if (files.length) {
     const { data: rows } = await admin.from("std_file_extracts")
       .select("file_id, fingerprint, status, extract, reason").eq("client_id", client_id).eq("period", period).in("file_id", files.map((f) => f.id));
-    for (const r of (rows ?? []) as CacheRow[]) { const f = files.find((x) => x.id === r.file_id); if (f && r.fingerprint === fpOf(f, isBank(r.extract))) cache.set(r.file_id, r); }
+    for (const r of (rows ?? []) as CacheRow[]) {
+      const f = files.find((x) => x.id === r.file_id);
+      if (!f || r.fingerprint !== fpOf(f, isBank(r.extract))) continue;
+      // Pièce laissée à l'IA par une version des lecteurs plus ancienne : représentée UNE fois aux lecteurs d'aujourd'hui.
+      if (r.status === "llm" && r.reason === UNKNOWN_FORMAT_OLD) retry.set(r.file_id, r); else cache.set(r.file_id, r);
+    }
   }
 
   // 2) LOT : lecture + parsing des fichiers pas encore en cache, dans la limite du budget.
@@ -123,18 +133,24 @@ export async function readMonth(r: StdRequest, d: Dossier, m: MonthFiles & { tpl
   let spent = 0, doneNow = 0;
   for (const f of todo) {
     const name = f.original_name ?? f.id;
+    // Pièce déjà lue par l'IA, seulement représentée aux lecteurs : si ce passage n'a pas le temps ou ne peut pas la
+    // rouvrir, sa lecture d'avant sert encore (elle sera représentée à la lecture suivante), rien n'attend après elle.
+    const kept = retry.get(f.id);
     if ((spent >= PARSE_BUDGET_MS || Date.now() - tStart > WALL_BUDGET_MS) && doneNow > 0) {
-      if (dry) dryNotRead.push({ name, reason: DRY_NOT_READ });
+      if (kept) cache.set(f.id, kept);
+      else if (dry) dryNotRead.push({ name, reason: DRY_NOT_READ });
       else pending.push(name);
       continue;
     }
     // Essai à blanc : un Excel sans CSV préparé n'est pas converti ici (la conversion dépose le CSV dans le stockage).
-    const r = await readOneFile(admin, f, { allowEdgeXlsx: !dry && doneNow === 0, period });
+    const r = await readOneFile(admin, f, { allowEdgeXlsx: !dry && doneNow === 0 && !kept, period });
     if ("kind" in r) {
-      if (dry) dryNotRead.push({ name, reason: DRY_NOT_READ });
+      if (kept) cache.set(f.id, kept);
+      else if (dry) dryNotRead.push({ name, reason: DRY_NOT_READ });
       else if (r.kind === "prepare") toPrepare.push({ id: f.id, name }); else pending.push(name);
       continue;
     }
+    if (kept && r.item.kind !== "text") { cache.set(f.id, kept); continue; }
     if (r.item.kind === "skipped" && r.item.reason === MISSING_CONTENT) { missingContent.add(f.id); continue; }
     const t0 = performance.now();
     let row: CacheRow;
@@ -144,8 +160,9 @@ export async function readMonth(r: StdRequest, d: Dossier, m: MonthFiles & { tpl
       if (p) {
         p.file = name; row = { file_id: f.id, fingerprint: fpOf(f, isBank(p)), status: "parsed", extract: p, reason: null };
         // REGISTRE (double écriture) : transactions bancaires BRUTES, une seule fois par version du fichier.
-        if (p.parser === "pennylane_bank" && !dry) await registerBankFile(admin, client_id, f, r.item.content);
-      } else row = { file_id: f.id, fingerprint: fpOf(f), status: "llm", extract: null, reason: "format non reconnu → IA" };
+        if (isBankRows(p.parser) && !dry) await registerBankFile(admin, client_id, f, r.item.content);
+        // Toujours pas reconnue : sa lecture par l'IA, déjà faite, est gardée telle quelle.
+      } else row = { file_id: f.id, fingerprint: fpOf(f), status: "llm", extract: retry.get(f.id)?.extract ?? null, reason: UNKNOWN_FORMAT };
     } else row = { file_id: f.id, fingerprint: fpOf(f), status: "llm", extract: null, reason: "PDF/image → IA" };
     spent += performance.now() - t0 + r.cpuMs; doneNow++;
     if (!dry) {
@@ -209,7 +226,7 @@ export async function readMonth(r: StdRequest, d: Dossier, m: MonthFiles & { tpl
       const p = parseFile("API Pennylane.csv", bankTxsToPennylaneCsv(apiTx), { ...pctx, bankLabel: via });
       if (p) {
         p.file = `API ${via} (connecteur)`; p.aux = { ...(p.aux ?? {}), connector: true };
-        for (let i = parsed.length - 1; i >= 0; i--) if (parsed[i].parser === "pennylane_bank") parsed.splice(i, 1);
+        for (let i = parsed.length - 1; i >= 0; i--) if (isBankRows(parsed[i].parser)) parsed.splice(i, 1);
         connectorExtracts.push(p);
       }
     }
@@ -231,7 +248,7 @@ export async function readMonth(r: StdRequest, d: Dossier, m: MonthFiles & { tpl
     ((connFacts ?? []) as Fact[]).filter((f) => !(sectorTable && ACCOUNTING_PNL_LABELS[f.source])), !dry);
   // Rattrapage : relevé déjà en cache (lu avant le registre) → ses transactions sont enregistrées une fois.
   if (!dry) for (const f of files) {
-    if (cache.get(f.id)?.extract?.parser !== "pennylane_bank") continue;
+    if (!isBankRows(cache.get(f.id)?.extract?.parser)) continue;
     await registerBankFile(admin, client_id, f, async () => {
       const r = await readOneFile(admin, f, { allowEdgeXlsx: false });
       return "kind" in r || r.item.kind !== "text" ? null : r.item.content;
