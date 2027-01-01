@@ -379,7 +379,8 @@ describe("emailDraft", () => {
   it("vouvoie le patron : premier contact à froid, aucun tutoiement dans le texte", () => {
     const draft = emailDraft(prospect(), url);
     if (!draft) throw new Error("e-mail attendu");
-    expect(draft.body).toContain("sans vous demander votre avis");
+    expect(draft.body).toContain("Je me suis permis de préparer une analyse chiffrée de Le Comptoir. La voici : ");
+    expect(draft.body).not.toContain("demander votre avis");
     expect(draft.body).toContain("répondez « stop »");
     expect(draft.body).not.toMatch(/(^|[^\p{L}])(tu|te|toi|ton|ta|tes)(?=[^\p{L}]|$)/iu);
     expect(draft.body).not.toMatch(/(^|[^\p{L}])t['’]/iu);

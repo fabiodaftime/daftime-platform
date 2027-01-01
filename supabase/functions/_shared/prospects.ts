@@ -401,7 +401,7 @@ export function emailDraft(
   const body = [
     first ? `Bonjour ${first},` : "Bonjour,",
     "",
-    `J'ai préparé une analyse pour ${p.restaurant} sans vous demander votre avis, alors je vous la montre : ${url}`,
+    `Je me suis permis de préparer une analyse chiffrée de ${p.restaurant}. La voici : ${url}`,
     "",
     `Votre carte donne un ticket moyen autour de ${money(h.ticket, h.currency)}. Vous ouvrez ${daysPerWeek} jours sur 7. ` +
       `Avec le loyer et l'équipe que je vous suppose, il vous faut ${phrase} pour couvrir vos charges.`,
