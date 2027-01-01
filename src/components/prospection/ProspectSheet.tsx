@@ -12,12 +12,12 @@ import { MISSING } from '@/lib/format';
 import { useGmailCompose } from '@/lib/gmail';
 import { cn } from '@/lib/utils';
 import {
-  HYPOTHESIS_KEYS, HYPOTHESIS_LABEL, PROSPECT_STEP_LABEL, PROVENANCE_LABEL, PUBLIC_SITE_URL, analysisUrl, effectiveHypotheses, emailDraft, isExpired, money, prospectStep, prospectView,
+  ALL_HYPOTHESIS_KEYS, DETAIL_HYPOTHESIS_KEYS, EXTRA_HYPOTHESIS_KEYS, HYPOTHESIS_KEYS, HYPOTHESIS_LABEL, PROSPECT_STEP_LABEL, PROVENANCE_LABEL, PUBLIC_SITE_URL, analysisUrl, effectiveHypotheses, emailDraft, isExpired, money, prospectStep, prospectView,
   type EmailDraft, type HypothesisKey, type ProspectRow,
 } from '../../../supabase/functions/_shared/prospects';
 import type { Provenance } from '../../../supabase/functions/_shared/prospectAnalysis';
 import {
-  STEP_TONE, adjustedLines, awaitsSending, breakEvenOf, correctionsOf, draftEmail, draftOf, draftRow, outgoingMail, parseAmount, placeLabel, requestOf,
+  STEP_TONE, adjustedLines, awaitsSending, breakEvenOf, correctionsOf, draftEmail, draftOf, draftRow, hasOtherDetail, outgoingMail, placeLabel, requestOf, unreadableKeys,
   type CorrectionPatch, type ProspectDraft,
 } from './prospectionView';
 import { KNOWN_SCOPE, knownConfirm, knownLeadLink, knownLevel, knownLine, knownTitle, knownWhy, type KnownMatch } from './knownContacts';
@@ -30,11 +30,17 @@ const dateTime = (iso: string) => new Date(iso).toLocaleString('fr-FR', { day: '
 const PICKABLE: Provenance[] = ['vu', 'suppose', 'repere'];
 /** Côté équipe, un chiffre saisi par le patron se lit « son chiffre » (sa page, elle, lui dit « votre chiffre »). */
 const provenanceLabel = (k: Provenance) => (k === 'declare' ? 'son chiffre' : PROVENANCE_LABEL[k]);
+const PERCENT_KEYS: HypothesisKey[] = ['foodCostPct', 'paymentPct'];
 const unitOf = (k: HypothesisKey, currency: string | undefined) =>
-  k === 'openDays' ? 'jours par mois' : k === 'foodCostPct' ? '% des ventes' : `${currency === 'EUR' ? '€' : currency ?? ''}${k === 'ticket' ? '' : ' par mois'}`.trim();
-const valueOf = (k: HypothesisKey, v: number | undefined, currency: string | undefined) =>
+  k === 'openDays' ? 'jours par mois' : PERCENT_KEYS.includes(k) ? '% des ventes' : k === 'seats' ? 'places'
+    : `${currency === 'EUR' ? '€' : currency ?? ''}${k === 'ticket' ? '' : ' par mois'}`.trim();
+const valueOf = (k: HypothesisKey, v: number | null | undefined, currency: string | undefined) =>
   typeof v !== 'number' || !Number.isFinite(v) ? MISSING
-    : k === 'openDays' ? `${v} jours par mois` : k === 'foodCostPct' ? `${String(v).replace('.', ',')} % des ventes` : `${money(v, currency ?? '')}${k === 'ticket' ? '' : ' par mois'}`;
+    : k === 'openDays' ? `${v} jours par mois` : PERCENT_KEYS.includes(k) ? `${String(v).replace('.', ',')} % des ventes` : k === 'seats' ? `${v} places`
+      : `${money(v, currency ?? '')}${k === 'ticket' ? '' : ' par mois'}`;
+/** Ce qu'on attend dans la note d'un chiffre, selon sa nature. */
+const notePlaceholder = (k: HypothesisKey) =>
+  DETAIL_HYPOTHESIS_KEYS.includes(k as never) || k === 'paymentPct' || k === 'ownerPay' ? 'Note (le repère et sa source)' : 'Note (votre carte, vos horaires…)';
 
 const EVENT_LABEL: Record<string, string> = {
   valide: 'Fiche validée', envoi: 'Mail envoyé depuis Gmail', ecarte: 'Fiche écartée', corrige: 'Corrections enregistrées', traite: 'Demande traitée', papier: 'Analyse remise en main propre',
@@ -88,7 +94,9 @@ export function ProspectSheet({ prospect: p, busy, known, knownState, sender, on
   const mail = useMemo(() => (editable ? draftEmail(p, draft, url) : (p.email_subject && p.email_body ? { subject: p.email_subject, body: p.email_body } : emailDraft(p, url))), [editable, p, draft, url]);
   const patch = useMemo(() => (editable ? correctionsOf(p, draft, url) : {}), [editable, p, draft, url]);
   const dirty = Object.keys(patch).length > 0;
-  const unreadable = HYPOTHESIS_KEYS.filter((k) => !Number.isFinite(parseAmount(draft.values[k])));
+  const unreadable = unreadableKeys(draft);
+  // Dès qu'une ligne du détail est remplie, le total des autres charges se calcule : il ne se saisit plus.
+  const detailed = hasOtherDetail(draft);
   const canSave = dirty && unreadable.length === 0 && !busy;
   const canValidate = breakEven.ok && !!mail?.subject.trim() && !!mail?.body.trim() && unreadable.length === 0 && !busy;
   const step = prospectStep(p);
@@ -112,6 +120,23 @@ export function ProspectSheet({ prospect: p, busy, known, knownState, sender, on
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [dirty, onClose]);
+
+  const hypothesisField = (k: HypothesisKey) => {
+    const computed = k === 'otherFixed' && detailed;
+    return (
+      <div key={k}>
+        <label htmlFor={`hyp-${k}`} className="text-[13px] font-medium">{HYPOTHESIS_LABEL[k]} <span className="font-normal text-muted-foreground">({unitOf(k, p.hypotheses?.currency)}{computed ? ', somme du détail' : ''})</span></label>
+        <div className="mt-1 grid grid-cols-2 gap-2 sm:grid-cols-[8rem_8rem_minmax(0,1fr)]">
+          <input id={`hyp-${k}`} inputMode="decimal" className={`${field} tabular-nums ${unreadable.includes(k) ? 'border-warn' : ''}`} disabled={computed}
+            value={computed ? String(Math.round(next.hypotheses.otherFixed)) : draft.values[k]} onChange={(e) => setValue(k, e.target.value)} />
+          <select className={field} aria-label={`${HYPOTHESIS_LABEL[k]} : d’où vient le chiffre`} value={draft.sources[k].kind} onChange={(e) => setSource(k, { kind: e.target.value as Provenance })}>
+            {[...PICKABLE, ...(PICKABLE.includes(draft.sources[k].kind) ? [] : [draft.sources[k].kind])].map((o) => <option key={o} value={o}>{provenanceLabel(o)}</option>)}
+          </select>
+          <input className={`${field} col-span-2 sm:col-span-1`} aria-label={`${HYPOTHESIS_LABEL[k]} : note`} placeholder={notePlaceholder(k)} value={draft.sources[k].note} onChange={(e) => setSource(k, { note: e.target.value })} />
+        </div>
+      </div>
+    );
+  };
 
   const set = (change: Partial<ProspectDraft>) => setDraft((d) => ({ ...d, ...change }));
   const setValue = (k: HypothesisKey, v: string) => setDraft((d) => ({ ...d, values: { ...d.values, [k]: v } }));
@@ -282,23 +307,24 @@ export function ProspectSheet({ prospect: p, busy, known, knownState, sender, on
           <Section title="Hypothèses">
             {editable ? (
               <div className="space-y-3">
-                {HYPOTHESIS_KEYS.map((k) => (
-                  <div key={k}>
-                    <label htmlFor={`hyp-${k}`} className="text-[13px] font-medium">{HYPOTHESIS_LABEL[k]} <span className="font-normal text-muted-foreground">({unitOf(k, p.hypotheses?.currency)})</span></label>
-                    <div className="mt-1 grid grid-cols-2 gap-2 sm:grid-cols-[8rem_8rem_minmax(0,1fr)]">
-                      <input id={`hyp-${k}`} inputMode="decimal" className={`${field} tabular-nums ${unreadable.includes(k) ? 'border-warn' : ''}`} value={draft.values[k]} onChange={(e) => setValue(k, e.target.value)} />
-                      <select className={field} aria-label={`${HYPOTHESIS_LABEL[k]} : d’où vient le chiffre`} value={draft.sources[k].kind} onChange={(e) => setSource(k, { kind: e.target.value as Provenance })}>
-                        {[...PICKABLE, ...(PICKABLE.includes(draft.sources[k].kind) ? [] : [draft.sources[k].kind])].map((o) => <option key={o} value={o}>{provenanceLabel(o)}</option>)}
-                      </select>
-                      <input className={`${field} col-span-2 sm:col-span-1`} aria-label={`${HYPOTHESIS_LABEL[k]} : note`} placeholder="Note (votre carte, vos horaires…)" value={draft.sources[k].note} onChange={(e) => setSource(k, { note: e.target.value })} />
-                    </div>
-                  </div>
-                ))}
+                {HYPOTHESIS_KEYS.map((k) => hypothesisField(k))}
+                <div className="space-y-3 rounded-lg border border-dashed p-3">
+                  <p className="text-[13px] text-muted-foreground">
+                    <span className="font-medium text-foreground">Détail des autres charges.</span> Dès qu’une ligne est remplie, leur somme remplace le total ci-dessus. Vide : le calcul garde le total.
+                  </p>
+                  {DETAIL_HYPOTHESIS_KEYS.map((k) => hypothesisField(k))}
+                </div>
+                <div className="space-y-3 rounded-lg border border-dashed p-3">
+                  <p className="text-[13px] text-muted-foreground">
+                    <span className="font-medium text-foreground">Pour un point mort plus solide.</span> Les frais de carte s’ajoutent aux matières, les places disent combien de fois il faut remplir la salle, la rémunération donne le second seuil. Vide : la page n’en parle pas.
+                  </p>
+                  {EXTRA_HYPOTHESIS_KEYS.map((k) => hypothesisField(k))}
+                </div>
                 {unreadable.length > 0 && <p className="text-[13px] text-warn">Chiffre à saisir : {unreadable.map((k) => HYPOTHESIS_LABEL[k].toLowerCase()).join(', ')}.</p>}
               </div>
             ) : (
               <ul className="space-y-1.5 text-sm">
-                {HYPOTHESIS_KEYS.map((k) => {
+                {ALL_HYPOTHESIS_KEYS.filter((k) => HYPOTHESIS_KEYS.includes(k as never) || typeof effective.hypotheses[k] === 'number').map((k) => {
                   const src = effective.sources[k];
                   return (
                     <li key={k} className="flex flex-wrap items-baseline justify-between gap-x-3">

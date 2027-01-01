@@ -1,10 +1,10 @@
 // Onglet Prospection : ce que chaque vue montre, et le brouillon d'une fiche en cours de correction.
 // Sans React ni Supabase, pour être testé seul. Le contrat (statuts, étapes, calcul, e-mail) vient du module partagé.
 import {
-  HYPOTHESIS_KEYS, HYPOTHESIS_LABEL, MARKET_LABEL, analysisOf, emailDraft, money, prospectView,
+  ALL_HYPOTHESIS_KEYS, DETAIL_HYPOTHESIS_KEYS, HYPOTHESIS_KEYS, HYPOTHESIS_LABEL, MARKET_LABEL, OPTIONAL_HYPOTHESIS_KEYS, analysisOf, emailDraft, money, prospectView,
   type EmailDraft, type HypothesisKey, type HypothesisSource, type ProspectFact, type ProspectMarket, type ProspectRow, type ProspectStats, type ProspectStep,
 } from '../../../supabase/functions/_shared/prospects';
-import { breakEvenPhrase, type ProspectHypotheses, type Provenance } from '../../../supabase/functions/_shared/prospectAnalysis';
+import { breakEvenPhrase, otherFixedOf, type ProspectHypotheses, type Provenance } from '../../../supabase/functions/_shared/prospectAnalysis';
 import type { Tone } from '@/components/common/StatusBadge';
 
 /** Ton de la pastille d'étape : à faire en orange, en route en bleu, réaction du patron en vert. */
@@ -113,6 +113,9 @@ export function adjustedLines(p: Pick<ProspectRow, 'adjusted' | 'hypotheses'>): 
     a.ticket !== undefined ? `Ticket moyen ${money(a.ticket, cur)}` : null,
     a.rent !== undefined ? `Loyer ${money(a.rent, cur)}` : null,
     a.staff !== undefined ? `Salaires ${money(a.staff, cur)}` : null,
+    a.seats !== undefined ? `${a.seats} places assises` : null,
+    a.otherFixed !== undefined ? `Autres charges ${money(a.otherFixed, cur)}` : null,
+    a.ownerPay !== undefined ? (a.ownerPay > 0 ? `Veut se verser ${money(a.ownerPay, cur)} par mois` : 'Ne compte pas de rémunération pour lui') : null,
   ].filter((l): l is string => !!l);
 }
 
@@ -173,7 +176,7 @@ export function draftOf(p: ProspectRow, url: string): ProspectDraft {
   const emailAuto = (!subject && !body) || (!!proposed && p.email_subject === proposed.subject && p.email_body === proposed.body);
   const values = {} as ProspectDraft['values'];
   const sources = {} as ProspectDraft['sources'];
-  for (const k of HYPOTHESIS_KEYS) {
+  for (const k of ALL_HYPOTHESIS_KEYS) {
     const v = p.hypotheses?.[k];
     values[k] = typeof v === 'number' && Number.isFinite(v) ? String(v).replace('.', ',') : '';
     sources[k] = { kind: p.sources?.[k]?.kind ?? 'suppose', note: p.sources?.[k]?.note ?? '' };
@@ -188,17 +191,41 @@ export function draftOf(p: ProspectRow, url: string): ProspectDraft {
   };
 }
 
-/** Hypothèses du brouillon : la devise et le reste de la fiche sont gardés, seuls les six chiffres changent. */
+/** Un chiffre facultatif est rempli dès que son champ n'est pas vide. */
+const filled = (d: ProspectDraft, k: HypothesisKey) => (d.values[k] ?? '').trim() !== '';
+
+/** Vrai quand au moins une ligne du détail des autres charges est remplie : leur somme fait alors le total. */
+export const hasOtherDetail = (d: ProspectDraft): boolean => DETAIL_HYPOTHESIS_KEYS.some((k) => filled(d, k));
+
+/** Chiffres du brouillon qu'on ne sait pas lire : un des six obligatoires vide, ou un facultatif mal saisi. */
+export function unreadableKeys(d: ProspectDraft): HypothesisKey[] {
+  const detail = hasOtherDetail(d);
+  return [
+    // Avec un détail, le total des autres charges n'est plus saisi : il se calcule.
+    ...HYPOTHESIS_KEYS.filter((k) => !(k === 'otherFixed' && detail) && !Number.isFinite(parseAmount(d.values[k]))),
+    ...OPTIONAL_HYPOTHESIS_KEYS.filter((k) => filled(d, k) && !(parseAmount(d.values[k]) >= 0)),
+  ];
+}
+
+/**
+ * Hypothèses du brouillon : la devise et le reste de la fiche sont gardés, seuls les chiffres saisis changent. Un
+ * chiffre facultatif laissé vide n'est pas enregistré ; le total des autres charges suit le détail quand il y en a un.
+ */
 export function draftHypotheses(p: Pick<ProspectRow, 'hypotheses'>, d: ProspectDraft): ProspectHypotheses {
   const h: ProspectHypotheses = { ...p.hypotheses };
   for (const k of HYPOTHESIS_KEYS) h[k] = parseAmount(d.values[k]);
+  for (const k of OPTIONAL_HYPOTHESIS_KEYS) {
+    if (filled(d, k)) h[k] = parseAmount(d.values[k]); else delete h[k];
+  }
+  if (hasOtherDetail(d)) h.otherFixed = otherFixedOf(h);
   return h;
 }
 
-/** Provenances du brouillon ; une note vide n'est pas enregistrée. */
+/** Provenances du brouillon ; une note vide n'est pas enregistrée, ni la provenance d'un chiffre facultatif absent. */
 export function draftSources(d: ProspectDraft): Partial<Record<HypothesisKey, HypothesisSource>> {
   const out: Partial<Record<HypothesisKey, HypothesisSource>> = {};
-  for (const k of HYPOTHESIS_KEYS) out[k] = d.sources[k].note.trim() ? { kind: d.sources[k].kind, note: d.sources[k].note.trim() } : { kind: d.sources[k].kind };
+  const keys = [...HYPOTHESIS_KEYS, ...OPTIONAL_HYPOTHESIS_KEYS.filter((k) => filled(d, k))];
+  for (const k of keys) out[k] = d.sources[k].note.trim() ? { kind: d.sources[k].kind, note: d.sources[k].note.trim() } : { kind: d.sources[k].kind };
   return out;
 }
 
@@ -226,7 +253,14 @@ export function correctionsOf(p: ProspectRow, d: ProspectDraft, url: string): Co
   const next = draftRow(p, d);
   const patch: CorrectionPatch = {};
   if (!same(next.hypotheses, p.hypotheses)) patch.hypotheses = next.hypotheses;
-  if (HYPOTHESIS_KEYS.some((k) => !same(next.sources[k], p.sources?.[k] ?? { kind: 'suppose' }))) patch.sources = { ...(p.sources ?? {}), ...next.sources };
+  const optional = new Set<HypothesisKey>(OPTIONAL_HYPOTHESIS_KEYS);
+  // Un chiffre obligatoire sans provenance enregistrée compte comme « supposé » ; un facultatif absent n'en a pas.
+  const stored = (k: HypothesisKey) => p.sources?.[k] ?? (optional.has(k) ? null : { kind: 'suppose' });
+  if (ALL_HYPOTHESIS_KEYS.some((k) => !same(next.sources[k] ?? null, stored(k)))) {
+    const merged = { ...(p.sources ?? {}), ...next.sources };
+    for (const k of OPTIONAL_HYPOTHESIS_KEYS) if (!next.sources[k]) delete merged[k];
+    patch.sources = merged;
+  }
   if (!same(next.facts, p.facts ?? [])) patch.facts = next.facts;
   for (const k of ['owner_name', 'owner_first_name', 'email', 'email_kind'] as const) {
     if ((next[k] ?? null) !== (p[k] ?? null)) (patch as Record<string, unknown>)[k] = next[k];

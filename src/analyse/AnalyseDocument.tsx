@@ -1,5 +1,6 @@
-// L’analyse d’un restaurant prospecté, en quatre pages : (1) son point mort, (2) ce qu’il lui reste selon ses
-// couverts, (3) trois leviers chiffrés et ce que l’analyse ne voit pas, (4) la suite avec ses vrais chiffres.
+// L’analyse d’un restaurant prospecté, en quatre pages : (1) son point mort, face à sa salle et à ce qu’il veut se
+// verser, (2) ce qu’il lui reste selon ses couverts et le détail de ses autres charges, (3) trois leviers chiffrés
+// et ce que l’analyse ne voit pas, (4) la suite avec ses vrais chiffres.
 // Un seul contenu, deux versions : « ecran » (page privée /analyse/<jeton>, où quatre chiffres se modifient) et
 // « papier » (feuilles A4 à imprimer, où chaque bouton devient un QR code vers la version en ligne).
 // Calcul : doctrine restauration (supabase/functions/_shared/prospectAnalysis.ts). Rédaction pour un patron de
@@ -11,10 +12,10 @@ import { Etiquette } from '@/components/brand/charte';
 import { Qr } from './Qr';
 import {
   HYPOTHESIS_KEYS, HYPOTHESIS_LABEL, PROVENANCE_LABEL, analysisOf, effectiveHypotheses, formalNote, money,
-  type HypothesisKey, type ProspectAdjusted, type PublicProspect,
+  type HypothesisKey, type HypothesisSource, type ProspectAdjusted, type PublicProspect,
 } from '../../supabase/functions/_shared/prospects';
 import {
-  REPERES_RESTAURATION, breakEvenPhrase, type ProspectAnalysis, type ProspectHypotheses,
+  REPERES_RESTAURATION, breakEvenPhrase, roomPhrase, type ProspectAnalysis, type ProspectHypotheses,
 } from '../../supabase/functions/_shared/prospectAnalysis';
 import './analyse.css';
 
@@ -79,22 +80,36 @@ function hypothesisValue(key: HypothesisKey, h: ProspectHypotheses): string {
     case 'ticket': return price(h.ticket, h.currency);
     case 'openDays': return `${h.openDays} jours par mois`;
     case 'foodCostPct': return `${h.foodCostPct.toLocaleString('fr-FR')}\u00a0% du ticket`;
-    case 'staff': return `${money(h.staff, h.currency)} par mois`;
-    case 'rent': return `${money(h.rent, h.currency)} par mois`;
-    default: return `${money(h.otherFixed, h.currency)} par mois`;
+    case 'paymentPct': return `${(h.paymentPct ?? 0).toLocaleString('fr-FR')}\u00a0% du ticket`;
+    case 'seats': return `${h.seats ?? 0} places`;
+    default: return `${money(h[key] ?? 0, h.currency)} par mois`;
   }
+}
+
+/** Étiquette de provenance d'un chiffre : « vu · votre carte », « repère · 4 % des ventes », « votre chiffre ». */
+function Tag({ source }: { source: HypothesisSource | undefined }) {
+  const s = source ?? { kind: 'suppose' as const };
+  return <span className={`ana-tag ana-tag--${s.kind}`}>{PROVENANCE_LABEL[s.kind]}{s.note && s.kind !== 'declare' ? ` · ${formalNote(s.note)}` : ''}</span>;
+}
+
+/** Lignes du tableau « Mes hypothèses » : les six du calcul, puis les frais de carte et les places quand la fiche les a. */
+function hypothesisRows(h: ProspectHypotheses): HypothesisKey[] {
+  const extra: HypothesisKey[] = [];
+  if ((h.paymentPct ?? 0) > 0) extra.push('paymentPct');
+  if ((h.seats ?? 0) >= 1) extra.push('seats');
+  return [...HYPOTHESIS_KEYS, ...extra];
 }
 
 /** « à partir de votre carte et de vos horaires » : ce qui a été vu, d'après les sources des hypothèses. */
 function seenFrom(prospect: PublicProspect): string {
-  const notes = HYPOTHESIS_KEYS
+  const notes = ([...HYPOTHESIS_KEYS, 'seats'] as HypothesisKey[])
     .map((k) => prospect.sources[k])
     .filter((s) => s?.kind === 'vu' && s.note)
     .map((s) => formalNote(s!.note as string));
   const unique = [...new Set(notes)];
   if (!unique.length) return 'à partir de ce qui se voit de l\u2019extérieur';
   if (unique.length === 1) return `à partir de ${unique[0]}`;
-  return `à partir de ${unique.slice(0, -1).join(', ')} et de ${unique[unique.length - 1]}`;
+  return `à partir de ${unique.slice(0, -1).join(', de ')} et de ${unique[unique.length - 1]}`;
 }
 
 /** « de décembre », « d’avril » : le dernier mois complet, celui dont on demande le Z. */
@@ -121,11 +136,11 @@ const Z_SHOWS = [
 ];
 
 // ── Cadre d'une page ──────────────────────────────────────────────────────────────────────────────────────
-function Page({ n, id, titre, prospect, mode, children }: {
-  n: number; id: string; titre: ReactNode; prospect: PublicProspect; mode: AnalyseMode; children: ReactNode;
+function Page({ n, id, titre, prospect, mode, dense, children }: {
+  n: number; id: string; titre: ReactNode; prospect: PublicProspect; mode: AnalyseMode; dense?: boolean; children: ReactNode;
 }) {
   return (
-    <section className={`ana-page ana-page--${n}`} id={mode === 'ecran' ? id : undefined} aria-labelledby={mode === 'ecran' ? `${id}-titre` : undefined}>
+    <section className={`ana-page ana-page--${n}${dense ? ' ana-page--dense' : ''}`} id={mode === 'ecran' ? id : undefined} aria-labelledby={mode === 'ecran' ? `${id}-titre` : undefined}>
       {mode === 'papier' && (
         <header className="ana-entete">
           <DaftimeLogo className="ana-logo" />
@@ -173,9 +188,11 @@ function PageUn({ prospect, a, h, mode, url, slots, sources }: Inner) {
     { key: 'autres', label: 'Vos autres charges', covers: other },
   ];
   const gap = Math.ceil(a.breakEvenCovers) - a.referenceCovers;
+  // Sur la feuille, les deux seuils prennent de la place : la légende des charges passe alors sur une ligne.
+  const compact = mode === 'papier' && !!(a.room || a.ownerPay);
 
   return (
-    <Page n={1} id="page-1" prospect={prospect} mode={mode} titre={(
+    <Page n={1} id="page-1" prospect={prospect} mode={mode} dense={compact} titre={(
       <>
         {prenom ? `${prenom}, il vous faut ` : 'Il vous faut '}
         <span className="ana-fort">{phrase}</span> pour couvrir vos charges.
@@ -184,7 +201,7 @@ function PageUn({ prospect, a, h, mode, url, slots, sources }: Inner) {
     )}>
       <p className="ana-chapo">
         {mode === 'papier'
-          ? <>J’ai chiffré {prospect.restaurant} vu de l’extérieur, {seenFrom(prospect)}. {a.range.exact ? 'Le calcul part de vos chiffres.' : 'Votre loyer et vos salaires, je les ai supposés : le détail est dans ces quatre pages.'} Le QR code ouvre la version en ligne, où vos vrais chiffres corrigent tout le calcul en 30 secondes.</>
+          ? <>J’ai chiffré {prospect.restaurant} vu de l’extérieur, {seenFrom(prospect)}. {a.range.exact ? 'Le calcul part de vos chiffres.' : 'Votre loyer et vos salaires, je les ai supposés : le détail est dans ces quatre pages.'}{compact ? '' : ' Le QR code ouvre la version en ligne, où vos vrais chiffres corrigent tout le calcul en 30 secondes.'}</>
           : <>J’ai chiffré {prospect.restaurant} vu de l’extérieur, {seenFrom(prospect)}. {a.range.exact ? 'Le point mort ci-dessus est calculé avec votre loyer et vos salaires.' : 'Votre loyer et vos salaires, je les ai supposés : c’est pour ça que je vous donne une fourchette. Avec vos chiffres, elle devient un seul nombre.'}</>}
         <span className="ana-signature">Fabio Vieira, cofondateur, Daftime Advisory</span>
       </p>
@@ -197,6 +214,30 @@ function PageUn({ prospect, a, h, mode, url, slots, sources }: Inner) {
         </p>
       )}
 
+      {(a.room || a.ownerPay) && (
+        <div className={`ana-seuils${a.ownerPay ? ' ana-seuils--deux' : ''}`}>
+          <div className="ana-seuil">
+            <p className="legende">Pour couvrir vos charges</p>
+            <p className="ana-seuil-chiffre"><span className="chiffre">{a.range.exact ? a.range.low : `${a.range.low} à ${a.range.high}`}</span> couverts par jour</p>
+            {a.room && <p className="ana-petit">Soit {roomPhrase(a.room.seats, a.room)}.</p>}
+          </div>
+          {a.ownerPay && (
+            <div className="ana-seuil ana-seuil--paie">
+              <p className="legende">Pour vous verser aussi {money(a.ownerPay.pay, h.currency)} par mois</p>
+              <p className="ana-seuil-chiffre"><span className="chiffre">{a.ownerPay.range.exact ? a.ownerPay.range.low : `${a.ownerPay.range.low} à ${a.ownerPay.range.high}`}</span> couverts par jour</p>
+              {a.room && a.ownerPay.room && <p className="ana-petit">Soit {roomPhrase(a.room.seats, a.ownerPay.room)}.</p>}
+              <p className="ana-petit">
+                {sources.ownerPay?.kind === 'declare'
+                  ? 'Le montant est le vôtre, en plus de l’équipe comptée.'
+                  : mode === 'papier'
+                    ? <>Un repère{sources.ownerPay?.note ? ` (${formalNote(sources.ownerPay.note)})` : ''}, en plus de l’équipe comptée.</>
+                    : <>Montant pris sur un repère{sources.ownerPay?.note ? ` (${formalNote(sources.ownerPay.note)})` : ''}, en plus de l’équipe comptée. Mettez le vôtre.</>}
+              </p>
+            </div>
+          )}
+        </div>
+      )}
+
       <div className="ana-bloc">
         <h3 className="legende ana-sous">Ce que chaque charge vous demande, en couverts par jour</h3>
         <div className="ana-barre" role="img" aria-label={`${total} couverts par jour : ${bars.map((b) => `${b.label.toLowerCase()} ${b.covers}`).join(', ')}`}>
@@ -204,7 +245,7 @@ function PageUn({ prospect, a, h, mode, url, slots, sources }: Inner) {
             <span key={b.key} className={`ana-seg ana-seg--${b.key}`} style={{ flexGrow: Math.max(b.covers, 0.5) }} />
           ))}
         </div>
-        <ul className="ana-legendes">
+        <ul className={`ana-legendes${compact ? ' ana-legendes--ligne ana-legendes--charges' : ''}`}>
           {bars.map((b) => (
             <li key={b.key}>
               <span className={`ana-puce ana-seg--${b.key}`} />
@@ -238,23 +279,20 @@ function PageUn({ prospect, a, h, mode, url, slots, sources }: Inner) {
           <h3 className="legende ana-sous">Mes hypothèses</h3>
           <table className="ana-table">
             <tbody>
-              {HYPOTHESIS_KEYS.map((k) => {
-                const s = sources[k] ?? { kind: 'suppose' as const };
-                return (
-                  <tr key={k}>
-                    <th scope="row">{HYPOTHESIS_LABEL[k]}</th>
-                    <td className="ana-num">{hypothesisValue(k, h)}</td>
-                    <td><span className={`ana-tag ana-tag--${s.kind}`}>{PROVENANCE_LABEL[s.kind]}{s.note && s.kind !== 'declare' ? ` · ${formalNote(s.note)}` : ''}</span></td>
-                  </tr>
-                );
-              })}
+              {hypothesisRows(h).map((k) => (
+                <tr key={k}>
+                  <th scope="row">{HYPOTHESIS_LABEL[k]}</th>
+                  <td className="ana-num">{hypothesisValue(k, h)}</td>
+                  <td><Tag source={sources[k]} /></td>
+                </tr>
+              ))}
             </tbody>
           </table>
         </div>
       </div>
 
       <p className="ana-petit">
-        Le calcul : un couvert vous laisse {cents(a.marginPerCover, h.currency)} une fois les matières payées. Vos charges
+        Le calcul : un couvert vous laisse {cents(a.marginPerCover, h.currency)} une fois les matières{a.paymentPct > 0 ? ' et les frais de carte' : ''} payés. Vos charges
         fixes du mois, {money(a.fixedCosts, h.currency)}, se divisent par cette marge, puis par vos {h.openDays} jours
         d’ouverture. Votre équipe est comptée comme une charge fixe : c’est prudent. Si vous employez beaucoup d’extras,
         votre point mort réel est plus bas.
@@ -268,7 +306,7 @@ function PageUn({ prospect, a, h, mode, url, slots, sources }: Inner) {
 }
 
 // ── Page 2 : ce qu'il te reste selon tes couverts ─────────────────────────────────────────────────────────
-function PageDeux({ prospect, a, h, mode, url, slots }: Inner) {
+function PageDeux({ prospect, a, h, mode, url, slots, sources }: Inner) {
   const max = Math.max(...a.scenarios.map((s) => Math.abs(s.result)), 1);
   const even = a.fixedCosts * 0.005;
   const labels = ['Un mois creux', a.coversDeclared ? 'Vos couverts' : 'Votre point mort', 'Un bon mois'];
@@ -279,7 +317,8 @@ function PageDeux({ prospect, a, h, mode, url, slots }: Inner) {
     { key: 'equipe', label: 'Équipe', value: p.staff },
     { key: 'autres', label: 'Autres charges', value: p.other },
     { key: 'loyer', label: 'Loyer', value: p.rent },
-    { key: 'reste', label: 'Il vous reste', value: p.rest },
+    // Au point mort arrondi, le reste n'est pas « −0,05 € » : c'est l'équilibre, comme le dit le scénario du dessus.
+    { key: 'reste', label: 'Il vous reste', value: Math.abs(ref.result) <= even ? 0 : p.rest },
   ];
   const R = REPERES_RESTAURATION;
   const ratios = [
@@ -331,6 +370,32 @@ function PageDeux({ prospect, a, h, mode, url, slots }: Inner) {
         </ul>
       </div>
 
+      {a.otherDetail && (
+        <div className="ana-bloc">
+          <h3 className="legende ana-sous">Le détail de vos autres charges, par mois</h3>
+          <table className="ana-table">
+            <tbody>
+              {a.otherDetail.map((l) => (
+                <tr key={l.key}>
+                  <th scope="row">{HYPOTHESIS_LABEL[l.key]}</th>
+                  <td className="ana-num">{money(l.amount, h.currency)}</td>
+                  <td><Tag source={sources[l.key] ?? { kind: 'repere' }} /></td>
+                </tr>
+              ))}
+              <tr className="ana-somme">
+                <th scope="row">Vos autres charges fixes</th>
+                <td className="ana-num">{money(a.otherFixed, h.currency)}</td>
+                <td>{a.paymentPct > 0 ? `Les frais de carte, ${a.paymentPct.toLocaleString('fr-FR')}\u00a0% des ventes, s’y ajoutent selon vos couverts.` : ''}</td>
+              </tr>
+            </tbody>
+          </table>
+          <p className="ana-petit">
+            Ce sont des repères publiés du métier, relevés à l’étranger faute de chiffres publiés pour votre ville et rapportés à vos ventes au point mort : pas vos factures. Si vous connaissez
+            votre total, il remplace ces lignes{mode === 'papier' ? ' dans la version en ligne' : ' dans « Vos chiffres », sous « Plus de précision »'}.
+          </p>
+        </div>
+      )}
+
       {a.coversDeclared ? (
         <div className="ana-deux">
           <div className="ana-bloc">
@@ -342,7 +407,7 @@ function PageDeux({ prospect, a, h, mode, url, slots }: Inner) {
                 <tr className="ana-palier"><th scope="row">Il reste après matières</th><td className="ana-num">{money(ref.afterMaterials, h.currency)}</td></tr>
                 <tr className="ana-moins"><th scope="row">Votre équipe</th><td className="ana-num">{signed(-h.staff, h.currency)}</td></tr>
                 <tr className="ana-palier"><th scope="row">Il reste après équipe</th><td className="ana-num">{money(ref.afterStaff, h.currency)}</td></tr>
-                <tr className="ana-moins"><th scope="row">Autres charges</th><td className="ana-num">{signed(-h.otherFixed, h.currency)}</td></tr>
+                <tr className="ana-moins"><th scope="row">{a.paymentPct > 0 ? 'Autres charges et frais de carte' : 'Autres charges'}</th><td className="ana-num">{signed(-ref.other, h.currency)}</td></tr>
                 <tr className="ana-palier"><th scope="row">Il reste avant loyer</th><td className="ana-num">{money(ref.beforeRent, h.currency)}</td></tr>
                 <tr className="ana-moins"><th scope="row">Loyer</th><td className="ana-num">{signed(-h.rent, h.currency)}</td></tr>
                 <tr className="ana-final"><th scope="row">Résultat du mois</th><td className="ana-num">{ref.result < 0 ? signed(ref.result, h.currency) : money(ref.result, h.currency)}</td></tr>

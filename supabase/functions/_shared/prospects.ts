@@ -14,6 +14,8 @@
 import {
   analyseProspect,
   breakEvenPhrase,
+  OTHER_DETAIL_KEYS,
+  otherFixedOf,
   type ProspectAnalysisResult,
   type ProspectHypotheses,
   type ProspectSources,
@@ -44,8 +46,20 @@ export interface ProspectFact {
   source: string;
 }
 
-export type HypothesisKey = "ticket" | "openDays" | "foodCostPct" | "staff" | "rent" | "otherFixed";
-export const HYPOTHESIS_KEYS: HypothesisKey[] = ["ticket", "openDays", "foodCostPct", "staff", "rent", "otherFixed"];
+/** Les six chiffres sans lesquels le calcul ne tourne pas. */
+export type CoreHypothesisKey = "ticket" | "openDays" | "foodCostPct" | "staff" | "rent" | "otherFixed";
+/** Le détail des autres charges fixes : dès qu'une de ces lignes est remplie, leur somme remplace le total. */
+export type DetailHypothesisKey = "energy" | "admin" | "upkeep" | "marketing";
+/** Ce qui solidifie le point mort sans lui être indispensable : frais de carte, places, paie du patron. */
+export type ExtraHypothesisKey = "paymentPct" | "seats" | "ownerPay";
+export type HypothesisKey = CoreHypothesisKey | DetailHypothesisKey | ExtraHypothesisKey;
+
+export const HYPOTHESIS_KEYS: CoreHypothesisKey[] = ["ticket", "openDays", "foodCostPct", "staff", "rent", "otherFixed"];
+export const DETAIL_HYPOTHESIS_KEYS: DetailHypothesisKey[] = [...OTHER_DETAIL_KEYS];
+export const EXTRA_HYPOTHESIS_KEYS: ExtraHypothesisKey[] = ["paymentPct", "seats", "ownerPay"];
+/** Les chiffres facultatifs : un champ vide veut dire « pas de chiffre », jamais zéro. */
+export const OPTIONAL_HYPOTHESIS_KEYS: (DetailHypothesisKey | ExtraHypothesisKey)[] = [...DETAIL_HYPOTHESIS_KEYS, ...EXTRA_HYPOTHESIS_KEYS];
+export const ALL_HYPOTHESIS_KEYS: HypothesisKey[] = [...HYPOTHESIS_KEYS, ...OPTIONAL_HYPOTHESIS_KEYS];
 
 export const HYPOTHESIS_LABEL: Record<HypothesisKey, string> = {
   ticket: "Ticket moyen",
@@ -54,6 +68,13 @@ export const HYPOTHESIS_LABEL: Record<HypothesisKey, string> = {
   staff: "Salaires",
   rent: "Loyer",
   otherFixed: "Autres charges fixes",
+  energy: "Énergie et eau",
+  admin: "Assurance, comptable, logiciels",
+  upkeep: "Entretien, réparations, nettoyage",
+  marketing: "Marketing",
+  paymentPct: "Frais de carte",
+  seats: "Places assises",
+  ownerPay: "Rémunération du patron",
 };
 
 /** D'où vient une hypothèse, avec un mot sur la source (« ta carte », « tes horaires » : voir formalNote). */
@@ -81,14 +102,24 @@ export function formalNote(note: string | null | undefined): string {
     .replace(/(^|[^\p{L}])(tes)(?=\s)/giu, (_m, before: string, word: string) => `${before}${keepCase(word, "vos")}`);
 }
 
-/** Les quatre chiffres que le patron peut remplacer sur sa page. */
+/**
+ * Les chiffres que le patron peut remplacer sur sa page : les quatre premiers d'emblée, les trois suivants
+ * (places, autres charges en un total, ce qu'il veut se verser) sous « Plus de précision ».
+ */
 export interface ProspectAdjusted {
   covers?: number;
   ticket?: number;
   rent?: number;
   staff?: number;
+  seats?: number;
+  otherFixed?: number;
+  ownerPay?: number;
 }
-export const ADJUSTABLE_KEYS: (keyof ProspectAdjusted)[] = ["covers", "ticket", "rent", "staff"];
+/** Ceux que la page montre d'emblée. */
+export const MAIN_ADJUSTABLE_KEYS: (keyof ProspectAdjusted)[] = ["covers", "ticket", "rent", "staff"];
+/** Ceux qu'elle range sous « Plus de précision ». */
+export const MORE_ADJUSTABLE_KEYS: (keyof ProspectAdjusted)[] = ["seats", "otherFixed", "ownerPay"];
+export const ADJUSTABLE_KEYS: (keyof ProspectAdjusted)[] = [...MAIN_ADJUSTABLE_KEYS, ...MORE_ADJUSTABLE_KEYS];
 
 /** Une ligne de la table `prospects`. */
 export interface ProspectRow {
@@ -165,6 +196,9 @@ const BOUNDS: Record<keyof ProspectAdjusted, { min: number; max: number; label: 
   ticket: { min: 0.5, max: 100000, label: "ticket moyen" },
   rent: { min: 0, max: 100000000, label: "loyer" },
   staff: { min: 0, max: 100000000, label: "salaires" },
+  seats: { min: 1, max: 3000, label: "places assises" },
+  otherFixed: { min: 0, max: 100000000, label: "autres charges" },
+  ownerPay: { min: 0, max: 100000000, label: "votre rémunération" },
 };
 
 /**
@@ -180,7 +214,7 @@ export function cleanAdjusted(input: unknown): { ok: true; value: ProspectAdjust
     const n = typeof raw === "number" ? raw : Number(String(raw).replace(/\s/g, "").replace(",", "."));
     const b = BOUNDS[key];
     if (!Number.isFinite(n) || n < b.min || n > b.max) return { ok: false, error: `Chiffre à revoir : ${b.label}.` };
-    value[key] = key === "covers" ? Math.round(n) : Math.round(n * 100) / 100;
+    value[key] = key === "covers" || key === "seats" ? Math.round(n) : Math.round(n * 100) / 100;
   }
   if (Object.keys(value).length === 0) return { ok: false, error: "Aucun chiffre reçu." };
   return { ok: true, value };
@@ -205,6 +239,27 @@ export function effectiveHypotheses(
   if (adj.staff !== undefined) {
     hypotheses.staff = adj.staff;
     sources.staff = { kind: "declare" };
+  }
+  if (adj.otherFixed !== undefined) {
+    // Le total du patron remplace le détail par repères : ses lignes ne sont plus comptées ni montrées.
+    for (const k of OTHER_DETAIL_KEYS) {
+      delete hypotheses[k];
+      delete sources[k];
+    }
+    hypotheses.otherFixed = adj.otherFixed;
+    sources.otherFixed = { kind: "declare" };
+  } else {
+    // Le total suit toujours le détail : une fiche dont les lignes ont été corrigées ne garde pas un vieux total.
+    hypotheses.otherFixed = otherFixedOf(hypotheses);
+  }
+  if (adj.seats !== undefined) {
+    hypotheses.seats = adj.seats;
+    sources.seats = { kind: "declare" };
+  }
+  if (adj.ownerPay !== undefined) {
+    // Zéro est une réponse : le patron ne veut pas de second seuil.
+    hypotheses.ownerPay = adj.ownerPay > 0 ? adj.ownerPay : null;
+    sources.ownerPay = { kind: "declare" };
   }
   hypotheses.covers = adj.covers ?? null;
   return {

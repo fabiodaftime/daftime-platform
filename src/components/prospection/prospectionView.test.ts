@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { emailDraft, money, type ProspectRow } from '../../../supabase/functions/_shared/prospects';
 import {
-  adjustedLines, awaitsSending, breakEvenOf, correctionsOf, draftEmail, draftOf, inProgress, outgoingMail, paperRound, parseAmount, pilotActuals, placeLabel, reasonText, requestOf,
+  adjustedLines, awaitsSending, breakEvenOf, correctionsOf, draftEmail, draftOf, hasOtherDetail, unreadableKeys, inProgress, outgoingMail, paperRound, parseAmount, pilotActuals, placeLabel, reasonText, requestOf,
   subViewCounts, subViewOf, toHandle, toValidate,
 } from './prospectionView';
 
@@ -172,5 +172,74 @@ describe('envoi depuis la boîte Gmail de l’équipe', () => {
   });
   it('ne prépare aucun mail quand le calcul est impossible', () => {
     expect(outgoingMail(fiche({ hypotheses: { currency: 'EUR', ticket: 32, openDays: 40, foodCostPct: 30, staff: 34000, rent: 8000, otherFixed: 8700 } }), URL)).toBeNull();
+  });
+});
+
+describe('brouillon d’une fiche au point mort détaillé', () => {
+  const detailed = () => fiche({
+    hypotheses: { currency: 'EUR', ticket: 32, openDays: 26, foodCostPct: 30, staff: 34000, rent: 8000, otherFixed: 7700, energy: 3000, admin: 2000, upkeep: 1500, marketing: 1200, paymentPct: 1.5, seats: 60, ownerPay: 4000 },
+    sources: {
+      ticket: { kind: 'vu', note: 'ta carte' }, openDays: { kind: 'vu', note: 'tes horaires' }, foodCostPct: { kind: 'repere' }, staff: { kind: 'suppose' }, rent: { kind: 'suppose' },
+      otherFixed: { kind: 'repere', note: 'détail en page 2' }, energy: { kind: 'repere', note: '4 % des ventes' }, admin: { kind: 'repere' }, upkeep: { kind: 'repere' }, marketing: { kind: 'repere' },
+      paymentPct: { kind: 'repere' }, seats: { kind: 'vu', note: 'ton site' }, ownerPay: { kind: 'repere' },
+    },
+  });
+
+  it('ne voit aucune correction sur une fiche détaillée qu’on vient d’ouvrir, ni sur une ancienne', () => {
+    const p = detailed();
+    expect(correctionsOf(p, draftOf(p, URL), URL)).toEqual({});
+    expect(hasOtherDetail(draftOf(p, URL))).toBe(true);
+    // Une fiche d'avant le détail : ses chiffres facultatifs restent absents, ils ne deviennent pas des zéros.
+    const old = fiche();
+    const d = draftOf(old, URL);
+    expect(d.values.energy).toBe('');
+    expect(hasOtherDetail(d)).toBe(false);
+    expect(correctionsOf(old, d, URL)).toEqual({});
+  });
+
+  it('fait suivre le total des autres charges dès qu’une ligne du détail change', () => {
+    const p = detailed();
+    const d = draftOf(p, URL);
+    const patch = correctionsOf(p, { ...d, values: { ...d.values, energy: '3 500' } }, URL);
+    expect(patch.hypotheses?.energy).toBe(3500);
+    expect(patch.hypotheses?.otherFixed).toBe(8200);
+  });
+
+  it('ajoute un détail à une ancienne fiche : la somme remplace le total saisi', () => {
+    const old = fiche();
+    const d = draftOf(old, URL);
+    const next = { ...d, values: { ...d.values, energy: '3000', admin: '2000' }, sources: { ...d.sources, energy: { kind: 'repere' as const, note: '4 % des ventes' }, admin: { kind: 'repere' as const, note: '' } } };
+    const patch = correctionsOf(old, next, URL);
+    expect(patch.hypotheses).toEqual({ ...old.hypotheses, energy: 3000, admin: 2000, otherFixed: 5000 });
+    expect(patch.sources?.energy).toEqual({ kind: 'repere', note: '4 % des ventes' });
+    expect(patch.sources?.admin).toEqual({ kind: 'repere' });
+    expect(patch.sources?.upkeep).toBeUndefined();
+  });
+
+  it('retire un chiffre facultatif vidé, avec sa provenance', () => {
+    const p = detailed();
+    const d = draftOf(p, URL);
+    const patch = correctionsOf(p, { ...d, values: { ...d.values, seats: '', ownerPay: '' } }, URL);
+    expect(patch.hypotheses && 'seats' in patch.hypotheses).toBe(false);
+    expect(patch.hypotheses && 'ownerPay' in patch.hypotheses).toBe(false);
+    expect(patch.sources && 'seats' in patch.sources).toBe(false);
+    expect(patch.sources?.energy).toEqual({ kind: 'repere', note: '4 % des ventes' });
+  });
+
+  it('signale un chiffre illisible, sans exiger le total quand le détail le calcule', () => {
+    const p = detailed();
+    const d = draftOf(p, URL);
+    expect(unreadableKeys(d)).toEqual([]);
+    expect(unreadableKeys({ ...d, values: { ...d.values, otherFixed: '' } })).toEqual([]);        // le total se calcule
+    expect(unreadableKeys({ ...d, values: { ...d.values, seats: 'abc', rent: '' } })).toEqual(['rent', 'seats']);
+    const old = draftOf(fiche(), URL);
+    expect(unreadableKeys({ ...old, values: { ...old.values, otherFixed: '' } })).toEqual(['otherFixed']);
+  });
+
+  it('liste les chiffres de « Plus de précision » donnés par le patron', () => {
+    expect(adjustedLines({ adjusted: { seats: 48, otherFixed: 5200, ownerPay: 2500 }, hypotheses: fiche().hypotheses })).toEqual([
+      '48 places assises', 'Autres charges 5 200 €', 'Veut se verser 2 500 € par mois',
+    ]);
+    expect(adjustedLines({ adjusted: { ownerPay: 0 }, hypotheses: fiche().hypotheses })).toEqual(['Ne compte pas de rémunération pour lui']);
   });
 });
