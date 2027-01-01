@@ -369,7 +369,7 @@ describe("emailDraft", () => {
     if (!draft) throw new Error("e-mail attendu");
     expect(draft.subject).toBe("Le Comptoir : 75 à 100 couverts par jour ?");
     expect(draft.body).toContain(url);
-    expect(draft.body).toContain("« stop »");
+    expect(draft.body).not.toContain("stop");
     expect(draft.body.startsWith("Bonjour Marc,\n")).toBe(true);
     expect(draft.body).toContain("entre 75 et 100 couverts par jour");
     expect(draft.body).toContain("Vous ouvrez 6 jours sur 7");
@@ -381,7 +381,7 @@ describe("emailDraft", () => {
     if (!draft) throw new Error("e-mail attendu");
     expect(draft.body).toContain("Je me suis permis de préparer une analyse chiffrée de Le Comptoir. La voici : ");
     expect(draft.body).not.toContain("demander votre avis");
-    expect(draft.body).toContain("répondez « stop »");
+    expect(draft.body.trimEnd().endsWith("Fabio Vieira, cofondateur, Daftime Advisory")).toBe(true);
     expect(draft.body).not.toMatch(/(^|[^\p{L}])(tu|te|toi|ton|ta|tes)(?=[^\p{L}]|$)/iu);
     expect(draft.body).not.toMatch(/(^|[^\p{L}])t['’]/iu);
   });
