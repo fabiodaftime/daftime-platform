@@ -785,8 +785,9 @@ export default function AdminClientCockpit() {
     if (pendingEdits.length) throw new Error(`${pendingEdits.length} correction${pendingEdits.length > 1 ? 's' : ''} non enregistrée${pendingEdits.length > 1 ? 's' : ''} : enregistre-${pendingEdits.length > 1 ? 'les' : 'la'} d'abord sous ${pendingEdits.length > 1 ? 'leur' : 'sa'} ligne (les ratios seront recalculés).`);
     const v = sd?.data?.meta?.validation;
     if (v && v.ok === false) throw new Error(`Validation impossible, il reste des points bloquants : ${(v.blocking ?? []).join(' · ')}`);
-    const gaps = ((sd?.data?.controls ?? []) as { label: string; status: string }[]).filter((c) => c.status === 'ecart');
-    if (gaps.length && !(await askConfirm({ title: 'Valider le mois malgré des contrôles en écart ?', description: <><p>En écart : {gaps.map((c) => c.label).join(', ')}.</p><p>L’écart doit être expliqué ou corrigé.</p></>, confirmLabel: 'Valider quand même' }))) return KEEP_NOTICE;
+    // Seuls les écarts encore à traiter font hésiter : un écart expliqué, négligeable ou mineur ne demande plus de confirmation.
+    const gaps = openChecks;
+    if (gaps.length && !(await askConfirm({ title: `Valider le mois malgré ${gaps.length > 1 ? `${gaps.length} écarts` : 'un écart'} à traiter ?`, description: <><p>{gaps.map((c) => c.label).join(', ')}.</p><p>Tu peux les trancher ou les expliquer dans Vérifier, onglet Écarts.</p></>, confirmLabel: 'Valider quand même' }))) return KEEP_NOTICE;
     try { await monthOnServer('validate_standardized_month', {}); }
     catch (e) { if (isStale(e)) await loadStandardized(); throw e; }
     await loadStandardized();

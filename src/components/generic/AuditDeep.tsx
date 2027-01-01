@@ -12,6 +12,8 @@ import { hasRowChecks } from '../../../supabase/functions/_shared/rowChecks';
 import { DEFAULT_MATERIALITY_PCT, MATERIALITY_PCT_MAX, MATERIALITY_PCT_MIN, parsePct } from '../../../supabase/functions/_shared/materiality';
 import type { BenchOverride } from '../../../supabase/functions/_shared/benchmarks';
 import type { CashEvent } from '../../../supabase/functions/_shared/cashEvents';
+import { toast } from 'sonner';
+import { Button } from '@/components/ui/button';
 import { dateFr } from './RowDecision';
 import { ChecksList, Explain, Pill, type SavedNote } from './ChecksList';
 import { Segmented } from './Segmented';
@@ -120,9 +122,39 @@ export function AuditDeep({ data, period, prevMonths, activity, currency, foreca
       : toldChecks ? `${toldChecks} écart${toldChecks > 1 ? 's' : ''} expliqué${toldChecks > 1 ? 's' : ''}` : gapChecks.length ? `${gapChecks.length} à regarder` : 'tout concorde',
     opinion: concl ? 'arrêté' : 'à arrêter',
   };
+  // Revue d'un poste : la note part, et le poste suivant encore à revoir s'ouvre (dans l'ordre affiché, en repartant du début).
+  const showPost = (id: string | null) => {
+    setOpenId(id);
+    if (id) window.setTimeout(() => document.getElementById(`post-${id}`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 60);
+  };
+  const reviewPost = (p: AuditPost, status: 'ok' | 'reserve' | null) => {
+    void save({ posts: { [p.id]: status ? { status, note: notes[p.id] ?? review?.posts?.[p.id]?.note ?? '' } : null } });
+    if (!status) return;
+    const left = posts.filter((x) => x.id !== p.id && needsReview(x) && !validPost(review, x.id, x.value));
+    const at = posts.findIndex((x) => x.id === p.id);
+    showPost((left.find((x) => posts.indexOf(x) > at) ?? left[0])?.id ?? null);
+  };
+  // Revue groupée : les postes à revoir sans assertion en défaut et à la preuve solide. Un poste avec une assertion en
+  // défaut ou une preuve faible se revoit un par un (il demande une note). L'annulation est offerte aussitôt.
+  const clean = open.posts.filter((p) => !p.weak && p.assertions.every((a) => a.status !== 'ko'));
+  const cleanWarn = clean.filter((p) => p.assertions.some((a) => a.status === 'warn')).length;
+  const reviewClean = () => {
+    const ids = clean.map((p) => p.id);
+    if (!ids.length) return;
+    void save({ posts: Object.fromEntries(ids.map((id) => [id, { status: 'ok' as const, note: notes[id] ?? '' }])) });
+    // Ce qu'il reste demande un regard : le premier poste encore à revoir s'ouvre.
+    showPost(posts.find((x) => !ids.includes(x.id) && needsReview(x) && !validPost(review, x.id, x.value))?.id ?? null);
+    toast.success(`${ids.length} poste${ids.length > 1 ? 's' : ''} marqué${ids.length > 1 ? 's' : ''} « revu, rien à signaler »`, {
+      action: { label: 'Annuler', onClick: () => void save({ posts: Object.fromEntries(ids.map((id) => [id, null])) }) },
+    });
+  };
   const [part, setPart] = useState<Part>(() => PARTS.find((x) => x.key !== 'opinion' && left[x.key] > 0)?.key ?? (concl ? 'posts' : 'opinion'));
-  const barRef = useRef<HTMLDivElement>(null);
-  const go = (k: Part) => { setPart(k); barRef.current?.scrollIntoView({ block: 'start' }); };
+  // Changer d'étape : si la page avait défilé, on revient au début de l'étape (juste sous la barre, qui reste en place).
+  const topRef = useRef<HTMLDivElement>(null);
+  const go = (k: Part) => {
+    setPart(k);
+    window.requestAnimationFrame(() => { const el = topRef.current; if (el && el.getBoundingClientRect().top < 120) el.scrollIntoView({ block: 'start' }); });
+  };
   const next = PARTS[PARTS.findIndex((x) => x.key === part) + 1];
 
   // Seuil du dossier : un pourcentage du CA, le même pour tous les mois et tous les écrans (choix n° 5 du 8 déc. 2026).
@@ -152,14 +184,14 @@ export function AuditDeep({ data, period, prevMonths, activity, currency, foreca
           <div className="text-[11px] uppercase tracking-wide text-muted-foreground flex items-center gap-1.5"><Scale className="w-3.5 h-3.5" />Seuil de signification</div>
           {matEdit == null
             ? <p className="mt-1 text-lg font-semibold num">{fmt(m.overall, currency)}
-                <button type="button" onClick={() => setMatEdit(String(m.pct).replace('.', ','))} className="ml-2 text-xs font-normal text-primary hover:underline">modifier</button></p>
+                <Button variant="link" className="ml-2 h-auto p-0 text-xs font-normal" onClick={() => setMatEdit(String(m.pct).replace('.', ','))}>Modifier</Button></p>
             : (
               <div className="mt-1 flex flex-wrap items-center gap-1.5">
                 <input value={matEdit} onChange={(e) => setMatEdit(e.target.value)} inputMode="decimal" aria-label="Seuil en % du CA" className="w-20 bg-background border rounded px-2 py-1 text-sm num" />
                 <span className="text-sm">% du CA</span>
-                <button type="button" disabled={busy || matPct == null} onClick={saveMat} className="text-xs px-2 py-1 rounded bg-primary text-primary-foreground disabled:opacity-50">OK</button>
-                {m.custom && <button type="button" disabled={busy} onClick={async () => { await save({ materiality_pct: null }); setMatEdit(null); }} className="text-xs text-muted-foreground hover:underline">défaut (1 %)</button>}
-                <button type="button" onClick={() => setMatEdit(null)} className="text-xs text-muted-foreground hover:underline">annuler</button>
+                <Button size="sm" className="h-7 px-2.5 text-xs" disabled={busy || matPct == null} onClick={saveMat}>Enregistrer</Button>
+                {m.custom && <Button size="sm" variant="outline" className="h-7 px-2.5 text-xs" disabled={busy} onClick={async () => { await save({ materiality_pct: null }); setMatEdit(null); }}>Revenir à 1 %</Button>}
+                <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => setMatEdit(null)}>Annuler</Button>
                 {matPct == null && <span className="w-full text-[11px] text-warn">Entre {String(MATERIALITY_PCT_MIN).replace('.', ',')} et {MATERIALITY_PCT_MAX} % du CA.</span>}
               </div>
             )}
@@ -182,15 +214,16 @@ export function AuditDeep({ data, period, prevMonths, activity, currency, foreca
         </div>
       </section>
 
-      {/* Étapes : une à la fois, avec ce qu'il reste à faire dans chacune */}
-      <div ref={barRef} className="surface px-4 py-3 scroll-mt-24">
-        <ol className="flex items-center gap-1 flex-wrap" role="tablist" aria-label="Étapes de l'audit">
+      {/* Étapes : une à la fois, avec ce qu'il reste à faire dans chacune. La barre reste sous l'en-tête quand la page
+          défile : on sait toujours où l'on est, et l'étape suivante est à portée de main. */}
+      <div className="surface px-4 py-2.5 sticky top-[4.5rem] z-10 shadow-sm flex flex-wrap items-center gap-x-3 gap-y-2">
+        <ol className="flex items-center gap-1 flex-wrap mr-auto" role="tablist" aria-label="Étapes de l'audit">
           {PARTS.map((x, i) => {
             const on = part === x.key, done = left[x.key] === 0;
             return (
               <li key={x.key} className="flex items-center gap-1">
                 {i > 0 && <span className="hidden sm:block w-3 h-px bg-border" aria-hidden />}
-                <button type="button" role="tab" aria-selected={on} onClick={() => setPart(x.key)}
+                <button type="button" role="tab" aria-selected={on} onClick={() => go(x.key)}
                   className={`flex items-center gap-2 pl-1.5 pr-3 py-1.5 rounded-lg text-sm transition-colors ${on ? 'bg-primary/10 text-primary font-medium' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}`}>
                   <span className={`w-6 h-6 rounded-full grid place-items-center text-xs num ${done ? 'bg-good/15 text-good' : on ? 'bg-primary text-primary-foreground' : 'bg-warn/15 text-warn'}`}>
                     {done ? <Check className="w-3.5 h-3.5" /> : i + 1}
@@ -202,13 +235,27 @@ export function AuditDeep({ data, period, prevMonths, activity, currency, foreca
             );
           })}
         </ol>
+        {next && (
+          <Button size="sm" variant={left[part] === 0 ? 'default' : 'outline'} onClick={() => go(next.key)}>
+            Étape suivante : {next.title}<ArrowRight className="w-3.5 h-3.5 ml-1.5" />
+          </Button>
+        )}
       </div>
+      <div ref={topRef} className="scroll-mt-40 -mt-5" aria-hidden />
 
       {/* Programme de travail */}
       {part === 'posts' && <Block icon={<ListChecks className="w-4 h-4" />} title="Programme de travail par poste"
         hint={<>Pour chaque poste lu, les cinq assertions d'audit testées depuis les pièces ({ASSERTIONS.map((a) => `${a.short} ${a.label.toLowerCase()}`).join(' · ')}), puis les vérifications à faire à la main. Un poste est à revoir s'il dépasse le seuil de travail ou si une assertion est en défaut. La colonne Preuve dit sur quoi repose le chiffre : un montant estimé, saisi à la main ou sans pièce au-dessus du seuil de travail porte une réserve automatique, jusqu'à ce que la revue la lève.</>}
         right={(
+          <div className="flex flex-wrap items-center gap-2">
+            {clean.length > 0 && (
+              <Button size="sm" variant="outline" className="h-8 text-xs" disabled={busy} onClick={reviewClean}
+                title={`Aucune assertion en défaut, preuve solide${cleanWarn ? ` (${cleanWarn} avec une assertion « à vérifier »)` : ''} : ${clean.map((p) => p.label).join(', ')}. Les autres postes se revoient un par un.`}>
+                <CheckCircle2 className="w-3.5 h-3.5 mr-1.5" />{clean.length > 1 ? `Marquer revus les ${clean.length} postes sans défaut` : 'Marquer revu le poste sans défaut'}
+              </Button>
+            )}
           <Segmented<'review' | 'all'> size="sm" label="Postes affichés" value={filter} onPick={setFilter} options={[['review', `À revoir (${toReview.length})`], ['all', `Tous (${file.posts.length})`]]} />
+          </div>
         )}>
         <div className="border rounded-lg overflow-x-auto">
           <table className="w-full text-sm">
@@ -232,10 +279,13 @@ export function AuditDeep({ data, period, prevMonths, activity, currency, foreca
                   <PostRow key={p.id} p={p} rv={rv} stale={!!rv && !validPost(review, p.id, p.value)} isOpen={isOpen} hist={hist} period={period} busy={busy}
                     note={notes[p.id] ?? rv?.note ?? ''} setNote={(t) => setNotes((n) => ({ ...n, [p.id]: t }))}
                     onToggle={() => setOpenId(isOpen ? null : p.id)} onOpenRow={onOpenRow}
-                    onReview={(status) => save({ posts: { [p.id]: status ? { status, note: notes[p.id] ?? rv?.note ?? '' } : null } })} />
+                    onReview={(status) => reviewPost(p, status)} />
                 );
               })}
               {!posts.length && <tr><td colSpan={12} className="px-3 py-4 text-sm text-muted-foreground">Aucun poste à revoir : tous sont sous le seuil de travail et sans assertion en défaut.</td></tr>}
+              {posts.length > 0 && toReview.length > 0 && !open.posts.length && (
+                <tr><td colSpan={12} className="px-3 py-2.5 text-sm text-good bg-good/[0.05]"><span className="inline-flex items-center gap-1.5"><CheckCircle2 className="w-4 h-4" />Tous les postes à revoir sont revus.</span></td></tr>
+              )}
             </tbody>
           </table>
         </div>
@@ -264,22 +314,14 @@ export function AuditDeep({ data, period, prevMonths, activity, currency, foreca
         <textarea rows={2} value={conclNote ?? concl?.note ?? ''} onChange={(e) => setConclNote(e.target.value)}
           placeholder="Commentaire (réserves, points à suivre le mois prochain)…" className="mt-3 w-full bg-background border rounded px-2.5 py-1.5 text-sm" />
         <div className="mt-2 flex flex-wrap items-center gap-3">
-          <button type="button" disabled={busy} onClick={async () => { await save({ conclusion: { opinion: chosen, note: conclNote ?? concl?.note ?? '' } }); setOpinion(null); setConclNote(null); }}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-primary text-primary-foreground text-sm disabled:opacity-50">
-            <Gavel className="w-4 h-4" />{concl ? 'Mettre à jour l\'avis' : 'Arrêter l\'avis'}
-          </button>
-          {concl && <button type="button" disabled={busy} onClick={() => save({ conclusion: null })} className="text-xs text-muted-foreground hover:underline">Retirer l'avis</button>}
+          <Button size="sm" disabled={busy} onClick={async () => { await save({ conclusion: { opinion: chosen, note: conclNote ?? concl?.note ?? '' } }); setOpinion(null); setConclNote(null); }}>
+            <Gavel className="w-4 h-4 mr-1.5" />{concl ? 'Mettre à jour l\'avis' : 'Arrêter l\'avis'}
+          </Button>
+          {concl && <Button size="sm" variant="ghost" className="text-muted-foreground" disabled={busy} onClick={() => save({ conclusion: null })}>Retirer l'avis</Button>}
           {concl && <span className="text-xs text-muted-foreground">{OPINION_LABELS[concl.opinion]}{concl.by ? ` · ${concl.by}` : ''}{concl.at ? ` le ${dateFr(concl.at)}` : ''}</span>}
         </div>
       </Block>}
 
-      {next && (
-        <div className="flex justify-end">
-          <button type="button" onClick={() => go(next.key)} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border bg-background text-sm hover:bg-muted">
-            Étape suivante : {next.title}<ArrowRight className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      )}
     </div>
   );
 }
@@ -290,7 +332,7 @@ function PostRow({ p, rv, stale, isOpen, hist, period, busy, note, setNote, onTo
 }) {
   return (
     <>
-      <tr className={`border-b last:border-0 cursor-pointer hover:bg-muted/30 ${isOpen ? 'bg-muted/30' : ''}`} {...rowAction(onToggle, { expanded: isOpen })}>
+      <tr id={`post-${p.id}`} className={`border-b last:border-0 cursor-pointer hover:bg-muted/30 scroll-mt-40 ${isOpen ? 'bg-muted/30' : ''}`} {...rowAction(onToggle, { expanded: isOpen })}>
         <td className="pl-2 text-muted-foreground">{isOpen ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}</td>
         <td className="px-3 py-1.5">{p.label}</td>
         <td className="px-3 py-1.5 text-right num whitespace-nowrap">{fmt(p.value, p.unit)}</td>
@@ -352,10 +394,10 @@ function PostRow({ p, rv, stale, isOpen, hist, period, busy, note, setNote, onTo
                 <textarea rows={2} value={note} onClick={(e) => e.stopPropagation()} onChange={(e) => setNote(e.target.value)}
                   placeholder="Ce que tu as vérifié, ce qui reste à suivre…" className="w-full bg-background border rounded px-2 py-1 text-xs" />
                 <div className="flex flex-wrap items-center gap-2" onClick={(e) => e.stopPropagation()}>
-                  <button type="button" disabled={busy || (p.weak && !note.trim())} title={p.weak && !note.trim() ? 'Écris dans la note ce qui justifie le chiffre' : undefined} onClick={() => onReview('ok')} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-primary text-primary-foreground text-xs disabled:opacity-50"><CheckCircle2 className="w-3.5 h-3.5" />{p.weak ? 'Chiffre justifié, lever la réserve' : 'Revu, rien à signaler'}</button>
-                  <button type="button" disabled={busy || !note.trim()} title={note.trim() ? undefined : 'Écris la réserve dans la note'} onClick={() => onReview('reserve')} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border text-xs hover:bg-muted disabled:opacity-50"><AlertTriangle className="w-3.5 h-3.5" />Revu avec réserve</button>
-                  {rv && <button type="button" disabled={busy} onClick={() => onReview(null)} className="text-xs text-muted-foreground hover:underline">Effacer la revue</button>}
-                  <button type="button" onClick={() => onOpenRow(p.id)} className="ml-auto text-xs text-primary hover:underline inline-flex items-center gap-1">Voir le chiffre<ArrowRight className="w-3 h-3" /></button>
+                  <Button size="sm" className="h-7 px-2.5 text-xs" disabled={busy || (p.weak && !note.trim())} title={p.weak && !note.trim() ? 'Écris dans la note ce qui justifie le chiffre' : 'Le poste suivant à revoir s\'ouvre ensuite'} onClick={() => onReview('ok')}><CheckCircle2 className="w-3.5 h-3.5 mr-1.5" />{p.weak ? 'Chiffre justifié, lever la réserve' : 'Revu, rien à signaler'}</Button>
+                  <Button size="sm" variant="outline" className="h-7 px-2.5 text-xs" disabled={busy || !note.trim()} title={note.trim() ? undefined : 'Écris la réserve dans la note'} onClick={() => onReview('reserve')}><AlertTriangle className="w-3.5 h-3.5 mr-1.5" />Revu avec réserve</Button>
+                  {rv && <Button size="sm" variant="ghost" className="h-7 px-2 text-xs text-muted-foreground" disabled={busy} onClick={() => onReview(null)}>Effacer la revue</Button>}
+                  <Button variant="link" className="ml-auto h-auto p-0 text-xs" onClick={() => onOpenRow(p.id)}>Voir le chiffre<ArrowRight className="w-3 h-3 ml-1" /></Button>
                 </div>
                 {rv && <p className="text-[11px] text-muted-foreground">{rv.status === 'ok' ? 'Revu' : 'Réserve'}{rv.by ? ` par ${rv.by}` : ''}{rv.at ? ` le ${dateFr(rv.at)}` : ''}
                   {stale && <span className="text-warn">{` sur ${fmt(rv.value, p.unit)} : le chiffre est maintenant ${fmt(p.value, p.unit)}, revois-le`}</span>}</p>}
