@@ -316,6 +316,31 @@ export interface AuditInput {
 /** conclusion : celle du verdict unique (verdict.ts), la même que le Contrôle qualité. */
 export interface AuditFile { materiality: Materiality; posts: AuditPost[]; analytics: AnalyticLine[]; checks: CrossCheck[]; conclusion: AuditConclusion }
 
+/** Les contrôles notés du mois (verdict.ts), mis en forme de recoupements : attendu, constaté, écart, pièces et geste.
+ *  Une seule mise en forme pour tous les écrans (Vérifier, Contrôle qualité, audit approfondi) : la même liste partout. */
+export function crossChecksOf(graded: Graded[], currency: string): CrossCheck[] {
+  const STATUS_OF: Record<Grade, CheckStatus> = { ok: "ok", negligible: "ok", minor: "minor", variation: "minor", material: "material", open: "material", not_covered: "na" };
+  const checks: CrossCheck[] = graded.map((c) => {
+    // Un recoupement de deux montants garde son écart, même nul ; un contrôle du moteur sans écart n'en montre pas.
+    const g = typeof c.gap === "number" && isFinite(c.gap) && (c.gap !== 0 || c.measure === "amount") ? c.gap
+      : c.measure === "amount" && typeof c.expected === "number" && typeof c.actual === "number" ? Math.round((c.actual - c.expected) * 100) / 100 : null;
+    const kind: CrossCheck["kind"] = c.measure === "ratio" ? "ratio" : isSoft(c) ? "variation" : g != null || c.measure === "amount" ? "amount" : "engine";
+    return { id: c.id, kind, label: c.label, expected: c.expected ?? null, actual: c.actual ?? null, gap: g, ...(c.unit ? { unit: c.unit } : g != null ? { unit: currency } : {}),
+      status: STATUS_OF[c.grade], grade: c.grade, explained: c.explained, detail: c.detail, ...(c.status !== "ok" && c.action ? { action: c.action } : {}),
+      ...(c.row ? { rowId: c.row } : {}), ...(c.cycle ? { cycle: c.cycle } : {}), ...(g != null && c.gap_parts?.length ? { parts: c.gap_parts } : {}),
+      ...(c.nature ? { nature: c.nature } : {}), ...(c.sources ? { sources: c.sources } : {}), ...(c.rows ? { rows: c.rows } : {}),
+      ...(c.gesture ? { gesture: c.gesture } : {}), ...(c.ai_read?.length ? { ai_read: c.ai_read } : {}) };
+  });
+  // Cycle d'audit de chaque recoupement : celui du contrôle du moteur, sinon celui du poste qu'il vérifie.
+  for (const c of checks) if (!c.cycle && c.rowId && ROW_CYCLE[c.rowId]) c.cycle = ROW_CYCLE[c.rowId];
+  const order: Record<CheckStatus, number> = { material: 0, minor: 1, na: 3, ok: 2 };
+  checks.sort((a, b) => order[a.status] - order[b.status]);
+  return checks;
+}
+/** Un contrôle reste « à traiter » : écart au-dessus du seuil, écart sans montant ou variation, que l'équipe n'a pas
+ *  encore expliqué (même lecture que le verdict et que les points ouverts de l'audit). */
+export const isOpenCheck = (c: CrossCheck) => (c.status === "material" || (isVariation(c) && c.status === "minor")) && !c.explained;
+
 export function runAudit(inp: AuditInput): AuditFile {
   const { rows, period, activity, currency } = inp;
   const m = materialityOf(rows, currency, inp.pct);
@@ -394,22 +419,7 @@ export function runAudit(inp: AuditInput): AuditFile {
   const controls = monthControls({ sections: [{ rows }], controls: inp.controls ?? [], meta: { currency, documents: inp.documents ?? [], ...(inp.rowChecksStored ? { row_checks: true } : {}) } },
     { pct: inp.pct, currency, period, prev: inp.prev.map((p) => ({ sections: [{ rows: p.rows }] })), cashEvents: inp.cashEvents, pieces: inp.pieces });
   const graded = gradeControls(controls, m.overall > 0 ? m : null, inp.review);
-  const STATUS_OF: Record<Grade, CheckStatus> = { ok: "ok", negligible: "ok", minor: "minor", variation: "minor", material: "material", open: "material", not_covered: "na" };
-  const checks: CrossCheck[] = graded.map((c) => {
-    // Un recoupement de deux montants garde son écart, même nul ; un contrôle du moteur sans écart n'en montre pas.
-    const g = typeof c.gap === "number" && isFinite(c.gap) && (c.gap !== 0 || c.measure === "amount") ? c.gap
-      : c.measure === "amount" && typeof c.expected === "number" && typeof c.actual === "number" ? Math.round((c.actual - c.expected) * 100) / 100 : null;
-    const kind: CrossCheck["kind"] = c.measure === "ratio" ? "ratio" : isSoft(c) ? "variation" : g != null || c.measure === "amount" ? "amount" : "engine";
-    return { id: c.id, kind, label: c.label, expected: c.expected ?? null, actual: c.actual ?? null, gap: g, ...(c.unit ? { unit: c.unit } : g != null ? { unit: currency } : {}),
-      status: STATUS_OF[c.grade], grade: c.grade, explained: c.explained, detail: c.detail, ...(c.status !== "ok" && c.action ? { action: c.action } : {}),
-      ...(c.row ? { rowId: c.row } : {}), ...(c.cycle ? { cycle: c.cycle } : {}), ...(g != null && c.gap_parts?.length ? { parts: c.gap_parts } : {}),
-      ...(c.nature ? { nature: c.nature } : {}), ...(c.sources ? { sources: c.sources } : {}), ...(c.rows ? { rows: c.rows } : {}),
-      ...(c.gesture ? { gesture: c.gesture } : {}), ...(c.ai_read?.length ? { ai_read: c.ai_read } : {}) };
-  });
-  // Cycle d'audit de chaque recoupement : celui du contrôle du moteur, sinon celui du poste qu'il vérifie.
-  for (const c of checks) if (!c.cycle && c.rowId && ROW_CYCLE[c.rowId]) c.cycle = ROW_CYCLE[c.rowId];
-  const order: Record<CheckStatus, number> = { material: 0, minor: 1, na: 3, ok: 2 };
-  checks.sort((a, b) => order[a.status] - order[b.status]);
+  const checks = crossChecksOf(graded, currency);
   const values: Record<string, number | undefined> = {};
   for (const r of rows) { const x = num(r.value); if (x != null) values[r.id] = x; }
   const money = (x: number) => `${nf(Math.round(x))} ${currency}`;

@@ -22,7 +22,7 @@ import { LeadPipelineContainer } from '@/components/commercial/LeadPipelineConta
 import { AdsPanel } from '@/components/ads/AdsPanel';
 import { SequencesPanel } from '@/components/commercial/SequencesPanel';
 import { CallsInbox } from '@/components/calls/CallsInbox';
-import { reliabilityTone } from '@/components/generic/ControlsPanel';
+import { reliabilityTone } from '@/components/generic/ChecksList';
 import { liveScore } from '../../supabase/functions/_shared/verdict';
 import { materialityPct } from '../../supabase/functions/_shared/materiality';
 import { reviewFrom, type MonthDecision } from '../../supabase/functions/_shared/decisions';

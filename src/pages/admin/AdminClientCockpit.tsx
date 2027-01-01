@@ -20,7 +20,9 @@ import { BrandPanel } from '@/components/generic/BrandPanel';
 import { BenchmarksPanel } from '@/components/generic/BenchmarksPanel';
 import { QualityCheck } from '@/components/generic/QualityCheck';
 import { AuditDeep, type AuditPatch } from '@/components/generic/AuditDeep';
-import { applyAuditPatch, proofOf, type AuditReview, type Row as AuditRow } from '../../../supabase/functions/_shared/audit';
+import { ChecksList } from '@/components/generic/ChecksList';
+import { Segmented } from '@/components/generic/Segmented';
+import { applyAuditPatch, crossChecksOf, isOpenCheck, proofOf, type AuditReview, type Row as AuditRow } from '../../../supabase/functions/_shared/audit';
 import { overridesFrom, reviewFrom, type MonthDecision } from '../../../supabase/functions/_shared/decisions';
 import { carryOutdated, type CarryUsed } from '../../../supabase/functions/_shared/auditPlan';
 import { toast } from 'sonner';
@@ -202,7 +204,7 @@ export default function AdminClientCockpit() {
   const [lent, setLent] = useState<{ from: string; files: any[] } | null>(null);
   const [editData, setEditData] = useState<any>({ sections: [] });
   const [selRow, setSelRow] = useState<{ id: string; ref: number } | null>(null);   // Données › Vérifier : chiffre ouvert à côté
-  const [figFilter, setFigFilter] = useState<'check' | 'ia' | 'all'>('check');
+  const [figFilter, setFigFilter] = useState<'check' | 'gaps' | 'ia' | 'all'>('check');
   // Ce que l'assistant de standardisation propose, en attente de confirmation (rien n'est enregistré avant).
   const [chatProposal, setChatProposal] = useState<ChatProposal | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -967,6 +969,9 @@ export default function AdminClientCockpit() {
       .filter((f) => f.original_name && f.doc_role !== 'ignore').map((f) => ({ file: f.original_name as string, kind: f.detected?.kind ?? (f.doc_role === 'bank' ? 'bank' : null) })),
   }), [auditReview, matPct, client?.currency, period, prevMonths, cashEvents, qcInputsFor, pieces]);
   const verdict = useMemo(() => (sd?.data ? monthVerdict(sd.data, verdictInput) : null), [sd?.data, verdictInput]);
+  // Les contrôles du mois, mis en forme une fois : la même liste dans Vérifier (onglet Écarts), la relecture et l'audit.
+  const monthChecks = useMemo(() => (verdict ? crossChecksOf(verdict.checks, client?.currency ?? '') : []), [verdict, client?.currency]);
+  const openChecks = useMemo(() => monthChecks.filter(isOpenCheck), [monthChecks]);
   const checkCtx: CheckCtx | null = verdict?.materiality ? { currency: client?.currency ?? '', performance: verdict.materiality.performance } : null;
   // Chiffres « à vérifier » du mois : ceux du verdict, plus ceux vus depuis l'ouverture (tranchés depuis, ils restent listés).
   const seenKey = sd && (sd as any).period === period ? `${id}|${period}` : '';
@@ -991,14 +996,16 @@ export default function AdminClientCockpit() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reviewRows, selRow, checkCtx?.performance, checkCtx?.currency]);
   // Le filtre du tableau et, dans l'ordre affiché, les lignes que les flèches du clavier parcourent.
-  const onlyIds = figFilter === 'check' && checkIds.size ? checkIds : figFilter === 'ia' && iaIds.size ? iaIds : null;
+  const figShown = (figFilter === 'check' && !checkIds.size) || (figFilter === 'ia' && !iaIds.size) || (figFilter === 'gaps' && !monthChecks.length) ? 'all' : figFilter;
+  const onlyIds = figShown === 'check' ? checkIds : figShown === 'ia' ? iaIds : null;
   const guideSteps = useMemo(() => monthGuide({
     activity: activitySlug, files: pieces, hasKinds: !!lineSources(activitySlug), requests: docReqs,
     sd: sd ? { created_at: (sd as any).created_at } : null, missingCount: (sd?.missing_items ?? []).length,
     isTemplate, validated: !!editData?.meta?.validated, blocking: (sd?.data?.meta?.validation?.blocking ?? []) as string[],
-    gaps: ((sd?.data?.controls ?? []) as { label: string; status: string }[]).filter((c) => c.status === 'ecart').map((c) => c.label),
+    // Seuls les écarts encore à traiter (au-dessus du seuil, à trancher, variations) : un écart expliqué ou négligeable n'est plus cité.
+    gaps: openChecks.map((c) => c.label),
     pendingEdits: pendingEdits.length, toCheck: liveToCheck, liveSources: activitySlug ? liveSources : [], group: isGroup,
-  }), [activitySlug, pieces, docReqs, sd, isTemplate, editData, pendingEdits, liveToCheck, liveSources, isGroup]);
+  }), [activitySlug, pieces, docReqs, sd, isTemplate, editData, pendingEdits, liveToCheck, liveSources, isGroup, openChecks]);
   // Bouton « à faire maintenant » du guide : lance l'action de l'étape quand elle est évidente, sinon y mène.
   const dataViews = useMemo(() => monthViews(guideSteps), [guideSteps]);
   const nowStep = currentStep(guideSteps);
@@ -1007,9 +1014,6 @@ export default function AdminClientCockpit() {
   const setDataView = (v: DataViewKey) => setSearchParams((prev) => { const p = new URLSearchParams(prev); p.set('step', v); return p; }, { replace: true });
   const qcView = (searchParams.get('qc') === 'deep' ? 'deep' : 'check') as 'check' | 'deep';
   const setQcView = (v: 'check' | 'deep') => setSearchParams((prev) => { const p = new URLSearchParams(prev); if (v === 'deep') p.set('qc', 'deep'); else p.delete('qc'); return p; }, { replace: true });
-  // Contrôle qualité → « Expliquer » : l'audit approfondi s'ouvre sur ce recoupement, sa note à écrire (règle (b)).
-  const [deepFocus, setDeepFocus] = useState<{ id: string; at: number } | null>(null);
-  const explainCheck = (checkId: string) => { setDeepFocus({ id: checkId, at: Date.now() }); setQcView('deep'); };
   // Audit approfondi : les notes de l'équipe (revue des postes, explications, avis), gardées avec le mois. Aucun chiffre
   // ne change. La note s'affiche tout de suite ; l'enregistrement part en arrière-plan, un à la fois, dans l'ordre où
   // l'équipe les a notées (une ligne par décision). En cas d'échec, l'écran revient à l'état enregistré.
@@ -1069,6 +1073,7 @@ export default function AdminClientCockpit() {
     const t = e.target instanceof HTMLElement ? e.target : null;
     if (t?.closest('input, textarea, select, [contenteditable="true"]') || document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      if (figFilter === 'gaps') return; // la liste des écarts n'est pas le tableau des chiffres
       const ids = reviewRows.filter((r) => !onlyIds || onlyIds.has(r.id)).map((r) => r.id as string);
       if (!ids.length) return;
       const at = ids.indexOf(selRow?.id ?? '');
@@ -1106,7 +1111,8 @@ export default function AdminClientCockpit() {
     // file : la pièce à montrer à côté du chiffre (un recoupement renvoie vers la pièce à l'origine de l'écart).
     const row = file ? reviewRows.find((r) => r.id === rowId) : null;
     const at = row ? rowRefs(row, pieces).findIndex((x) => x.file === file) : -1;
-    setFigFilter('all'); setSelRow({ id: rowId, ref: Math.max(at, 0) });
+    // Depuis les écarts de Vérifier, la liste reste en place : le chiffre et sa pièce s'ouvrent à côté.
+    setFigFilter((f) => (f === 'gaps' && tab === 'data' && dataView === 'review' ? f : 'all')); setSelRow({ id: rowId, ref: Math.max(at, 0) });
     setSearchParams((prev) => { const p = new URLSearchParams(prev); p.set('tab', 'data'); p.set('step', 'review'); return p; }, { replace: true });
   };
   const goCheck = () => {
@@ -1748,26 +1754,13 @@ export default function AdminClientCockpit() {
                   <section className="surface p-5 min-w-0">
                     <div className="flex items-center gap-2 flex-wrap mb-3">
                       <h2 className="font-semibold mr-auto">Chiffres de {periodLabel(period)}</h2>
-                      <div className="inline-flex rounded-lg border p-0.5 text-sm" role="tablist" aria-label="Filtre des chiffres">
-                        {checkIds.size > 0 && (
-                          <button type="button" role="tab" aria-selected={figFilter === 'check'} onClick={() => setFigFilter('check')}
-                            title={liveToCheck < checkIds.size ? `${checkIds.size - liveToCheck} déjà tranché${checkIds.size - liveToCheck > 1 ? 's' : ''} : ils restent dans la liste` : undefined}
-                            className={`px-3 py-1 rounded-md ${figFilter === 'check' ? 'bg-warn/15 text-warn font-medium' : 'text-muted-foreground hover:text-foreground'}`}>
-                            À vérifier ({liveToCheck})
-                          </button>
-                        )}
-                        {iaIds.size > 0 && (
-                          <button type="button" role="tab" aria-selected={figFilter === 'ia'} onClick={() => setFigFilter('ia')}
-                            title="Chiffres lus par l'IA dans une seule pièce : le rapport les marque « lu par l'IA » tant que tu ne les as pas confirmés."
-                            className={`px-3 py-1 rounded-md ${figFilter === 'ia' ? 'bg-warn/15 text-warn font-medium' : 'text-muted-foreground hover:text-foreground'}`}>
-                            Lus par l'IA ({iaIds.size})
-                          </button>
-                        )}
-                        <button type="button" role="tab" aria-selected={figFilter === 'all' || (figFilter === 'check' && !checkIds.size) || (figFilter === 'ia' && !iaIds.size)} onClick={() => setFigFilter('all')}
-                          className={`px-3 py-1 rounded-md ${figFilter === 'all' || (figFilter === 'check' && !checkIds.size) || (figFilter === 'ia' && !iaIds.size) ? 'bg-muted text-foreground font-medium' : 'text-muted-foreground hover:text-foreground'}`}>
-                          Tous ({reviewRows.length})
-                        </button>
-                      </div>
+                      <Segmented<'check' | 'gaps' | 'ia' | 'all'> label="Filtre des chiffres" value={figShown} onPick={setFigFilter}
+                        options={[
+                          ...(checkIds.size > 0 ? [['check', `À vérifier (${liveToCheck})`, liveToCheck < checkIds.size ? `${checkIds.size - liveToCheck} déjà décidé${checkIds.size - liveToCheck > 1 ? 's' : ''} : ils restent dans la liste` : undefined] as const] : []),
+                          ...(monthChecks.length > 0 ? [['gaps', `Écarts (${openChecks.length})`, 'Les contrôles du mois : écarts entre les pièces à trancher ou à expliquer'] as const] : []),
+                          ...(iaIds.size > 0 ? [['ia', `Lus par l'IA (${iaIds.size})`, "Chiffres lus par l'IA dans une seule pièce : le rapport les marque « lu par l'IA » tant que tu ne les as pas confirmés."] as const] : []),
+                          ['all', `Tous (${reviewRows.length})`] as const,
+                        ]} />
                     </div>
                     {sd?.data?.meta?.validation?.ok === false && (
                       <p id="points-bloquants" className="mb-3 text-xs rounded-md border border-bad/30 bg-bad/[0.07] text-bad px-3 py-2">
@@ -1777,6 +1770,11 @@ export default function AdminClientCockpit() {
                       <p className="mb-3 text-sm rounded-md border border-good/30 bg-good/[0.07] text-good px-3 py-2 flex items-center gap-2">
                         <CheckCircle2 className="w-4 h-4 shrink-0" />Tous les chiffres à vérifier sont tranchés : tu peux valider le mois.
                       </p>)}
+                    {figShown === 'gaps' && (
+                      <ChecksList key={period} embedded checks={monthChecks} review={auditReview} busy={!!busy} onSave={saveAudit} onOpenRow={openRow} onAsk={goAsks} files={pieces}
+                        coverage={sd?.data?.audit_coverage} />
+                    )}
+                    {figShown !== 'gaps' && <>
                     <p className="hidden lg:block mb-2 text-xs text-muted-foreground">
                       Au clavier : <kbd className="px-1 rounded border">↑</kbd> <kbd className="px-1 rounded border">↓</kbd> changent de chiffre, <kbd className="px-1 rounded border">Entrée</kbd> confirme le chiffre ouvert.
                     </p>
@@ -1787,6 +1785,7 @@ export default function AdminClientCockpit() {
                       selectedId={selRow?.id ?? null}
                       onSelect={(r) => setSelRow((cur) => (cur?.id === r.id ? cur : { id: r.id, ref: 0 }))}
                       onOpenSource={(r, _refs, i) => setSelRow({ id: r.id, ref: i })} />
+                    </>}
                   </section>
                   <aside ref={docRef} className="surface min-w-0 overflow-hidden xl:sticky xl:top-20 h-[70vh] min-h-[420px] flex flex-col"
                     style={docH ? { height: docH - 72 } : undefined}>
@@ -1870,13 +1869,8 @@ export default function AdminClientCockpit() {
               hint={qcView === 'deep'
                 ? "La vérification interne, comme un auditeur : seuil de signification, revue de chaque poste, ratios face au secteur, recoupements, puis un avis. Elle ne bloque pas l'envoi du rapport."
                 : "La relecture avant d'envoyer le rapport au client : fiabilité du mois, contrôles croisés, variations inhabituelles et décisions prises. Rien ne se corrige ici : chaque point ouvre le chiffre dans Données."} />
-            <div className="inline-flex rounded-md border p-0.5 text-sm mb-4">
-              {([['check', 'Relecture avant envoi'], ['deep', 'Audit approfondi']] as const).map(([k, l]) => (
-                <button key={k} type="button" onClick={() => setQcView(k)} className={`px-3 py-1 rounded ${qcView === k ? 'bg-primary text-primary-foreground' : 'hover:bg-muted'}`}>
-                  {l}{k === 'deep' && auditReview?.conclusion ? ' ✓' : ''}
-                </button>
-              ))}
-            </div>
+            <Segmented<'check' | 'deep'> className="mb-4" label="Vue du contrôle qualité" value={qcView} onPick={setQcView}
+              options={[['check', 'Relecture avant envoi'], ['deep', `Audit approfondi${auditReview?.conclusion ? ' ✓' : ''}`]]} />
             {carryNotice}
             {pieceAsks.length > 0 && (
               <div className="mb-4 rounded-lg border border-warn/30 bg-warn/[0.04] px-4 py-3 text-sm flex items-center gap-x-4 gap-y-2 flex-wrap">
@@ -1899,10 +1893,10 @@ export default function AdminClientCockpit() {
                   : sd?.data && qcView === 'deep'
                   ? <AuditDeep data={sd.data} period={period} prevMonths={prevMonths} activity={activitySlug} currency={client?.currency ?? ''}
                       forecast={forecastMonth} cashEvents={cashEvents} benchOverrides={(client as any)?.benchmarks ?? {}} review={auditReview} pct={matPct}
-                      files={pieces} busy={!!busy} onSave={saveAudit} onOpenRow={openRow} focus={deepFocus} />
+                      files={pieces} busy={!!busy} onSave={saveAudit} onOpenRow={openRow} onAsk={goAsks} />
                   : sd?.data
-                  ? <QualityCheck data={sd.data} period={period} prevMonths={prevMonths} decisions={decisionsMeta} activity={activitySlug} files={pieces} verdict={verdict}
-                      busy={!!busy} onOpenRow={openRow} onRevert={(rowId) => decideValue(rowId, null, '')} onGoCheck={goCheck} onExplain={explainCheck} onAsk={goAsks} />
+                  ? <QualityCheck data={sd.data} period={period} prevMonths={prevMonths} decisions={decisionsMeta} activity={activitySlug} files={pieces} verdict={verdict} checks={monthChecks} review={auditReview}
+                      busy={!!busy} onOpenRow={openRow} onRevert={(rowId) => decideValue(rowId, null, '')} onGoCheck={goCheck} onSaveAudit={saveAudit} onAsk={goAsks} />
                   : (
                     <div className="surface p-8 text-sm text-muted-foreground flex items-center gap-3 flex-wrap">
                       <span>Rien à contrôler pour ce mois : les pièces ne sont pas encore lues.</span>

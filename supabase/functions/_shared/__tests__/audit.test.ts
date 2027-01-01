@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { applyAuditPatch, materialityOf, monthsIn, openPoints, proofOf, runAudit, suggestOpinion, type AuditInput } from "../audit";
+import { applyAuditPatch, crossChecksOf, isOpenCheck, materialityOf, monthsIn, openPoints, proofOf, runAudit, suggestOpinion, type AuditInput } from "../audit";
+import { monthVerdict } from "../verdict";
 
 const R = (id: string, value: number | null, o: Record<string, unknown> = {}) => ({ id, label: id, value, unit: "HKD", ...o });
 const ref = (file: string, loc = "") => ({ refs: [{ file, loc }] });
@@ -344,5 +345,24 @@ describe("origine des recoupements : ce qui est comparé, depuis quelles pièces
     expect(s.opinion).not.toBe("sans_reserve");
     expect(s.reasons.join(" ")).toMatch(/\d+ écarts? expliqués?, non corrigés?/);
     expect(applyAuditPatch(review, { checks: Object.fromEntries(before.map((id) => [id, null])) }, { at: "x" }).checks).toBeUndefined();
+  });
+});
+
+// Liste unique des contrôles : Vérifier, la relecture et l'audit approfondi montrent la même mise en forme du verdict.
+describe("crossChecksOf — la même liste de contrôles sur tous les écrans", () => {
+  const data = { sections: [{ rows: shop }], controls, meta: { currency: "EUR" } };
+  const inp = { currency: "EUR", period: eshop.period, prev: eshop.prev.map((p) => ({ sections: [{ rows: p.rows }] })) };
+  it("la liste tirée du verdict du mois est celle de l'audit approfondi", () => {
+    const fromVerdict = crossChecksOf(monthVerdict(data, inp).checks, "EUR");
+    expect(fromVerdict.length).toBeGreaterThan(0);
+    expect(fromVerdict).toEqual(runAudit(eshop).checks);
+  });
+  it("« à traiter » : les écarts ouverts de l'audit, et plus rien une fois expliqués", () => {
+    const file = runAudit(eshop);
+    const open = file.checks.filter(isOpenCheck);
+    expect(open.map((c) => c.id).sort()).toEqual(openPoints(file, null).checks.map((c) => c.id).sort());
+    expect(open.length).toBeGreaterThan(0);
+    const review = { checks: Object.fromEntries(open.map((c) => [c.id, { note: "vu avec le client", ...(c.gap != null ? { value: c.gap } : {}) }])) };
+    expect(runAudit({ ...eshop, review }).checks.filter(isOpenCheck)).toEqual([]);
   });
 });

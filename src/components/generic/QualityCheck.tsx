@@ -1,13 +1,16 @@
-// CONTRÔLE QUALITÉ du mois (ancien « Audit ») : la relecture avant d'envoyer le rapport au client. Rien ne s'y corrige :
-// chaque point renvoie au chiffre dans Données › Vérifier. Verdict unique du mois (verdict.ts : fiabilité /100, cible 90,
-// complétude dite à part), contrôles notés avec le seuil du dossier, points signalés par le moteur, variations
-// inhabituelles sur 4 mois, journal des décisions, documents lus, détails techniques.
-import { AlertTriangle, ArrowRight, CheckCircle2, FileText, History, ListChecks, TrendingUp, Undo2, Wrench } from 'lucide-react';
-import { ControlsPanel, reliabilityTone } from './ControlsPanel';
+// CONTRÔLE QUALITÉ du mois (ancien « Audit ») : la relecture avant d'envoyer le rapport au client. Aucun chiffre ne s'y
+// corrige : chaque point renvoie au chiffre dans Données › Vérifier ; un écart s'y explique sur place. Verdict unique du
+// mois (verdict.ts : fiabilité /100, cible 90, complétude dite à part), liste unique des contrôles (ChecksList, la même
+// que dans Vérifier et l'audit approfondi), points signalés par le moteur, variations inhabituelles sur 4 mois, journal
+// des décisions, documents lus, détails techniques.
+import { AlertTriangle, ArrowRight, CheckCircle2, FileText, History, TrendingUp, Undo2, Wrench } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { ChecksList, reliabilityTone } from './ChecksList';
 import { DataAudit } from './DataAudit';
 import { dateFr, decisionReason, type DecisionMeta } from './RowDecision';
 import { isDecided, monthDrift } from '../../../supabase/functions/_shared/dataGuide';
 import type { MonthVerdict } from '../../../supabase/functions/_shared/verdict';
+import type { AuditPatch, AuditReview, CrossCheck } from '../../../supabase/functions/_shared/audit';
 import { KIND_LABELS, isDocKind, type DocKind } from '../../../supabase/functions/_shared/docKinds';
 import type { FileLite } from '../../../supabase/functions/_shared/provenance';
 
@@ -31,10 +34,14 @@ function Block({ icon, title, hint, children }: { icon: React.ReactNode; title: 
   );
 }
 
-export function QualityCheck({ data, period, prevMonths, decisions, activity, files, verdict, busy, onOpenRow, onRevert, onGoCheck, onExplain, onAsk }: {
+export function QualityCheck({ data, period, prevMonths, decisions, activity, files, verdict, checks, review, busy, onOpenRow, onRevert, onGoCheck, onSaveAudit, onAsk }: {
   data: any;
   /** Verdict unique du mois (monthVerdict), calculé par la page avec le seuil et les notes du dossier. */
   verdict: MonthVerdict | null;
+  /** Les contrôles notés du mois, mis en forme (crossChecksOf) : la liste unique, la même que dans Vérifier et l'audit. */
+  checks: CrossCheck[];
+  /** Notes de l'équipe pour le mois (explications des écarts). */
+  review: AuditReview | null;
   period: string;
   /** Les mois précédents déjà lus, du plus récent au plus ancien (3 au plus). */
   prevMonths: { period: string; data: any }[];
@@ -46,12 +53,11 @@ export function QualityCheck({ data, period, prevMonths, decisions, activity, fi
   onOpenRow: (id: string, file?: string) => void;
   onRevert: (id: string) => void;
   onGoCheck: () => void;
-  /** Gestes d'un contrôle (règle (b)) : expliquer l'écart dans l'audit approfondi, demander la pièce au client. */
-  onExplain?: (checkId: string) => void;
+  /** Gestes d'un contrôle (règle (b)) : l'explication d'un écart s'écrit sur place ; demander la pièce au client. */
+  onSaveAudit: (patch: AuditPatch) => Promise<void> | void;
   onAsk?: () => void;
 }) {
   const rows = rowsOf(data);
-  const controls = verdict?.checks ?? [];
   const flags = ((data?.flags ?? []) as { label: string; severity: string }[]).filter((f) => f.severity === 'error' || f.severity === 'warn');
   const toCheckIds = new Set(verdict?.toCheck ?? []);
   const toCheck = rows.filter((r) => toCheckIds.has(r.id));
@@ -72,7 +78,7 @@ export function QualityCheck({ data, period, prevMonths, decisions, activity, fi
   const score = verdict?.score ?? null;
   const ready = !!verdict?.ready; // même verdict que le fil du mois, l'audit approfondi et le rapport
   const todo: React.ReactNode[] = [];
-  if (toCheck.length) todo.push(<button key="c" type="button" onClick={onGoCheck} className="underline">{toCheck.length} chiffre{toCheck.length > 1 ? 's' : ''} à vérifier dans Données</button>);
+  if (toCheck.length) todo.push(<Button key="c" variant="link" className="h-auto p-0 text-sm" onClick={onGoCheck}>{toCheck.length} chiffre{toCheck.length > 1 ? 's' : ''} à vérifier dans Données<ArrowRight className="w-3.5 h-3.5 ml-1" /></Button>);
   // Les autres points du verdict, tels quels (le détail des contrôles est plus bas).
   for (const [i, t] of (verdict?.issues ?? []).entries()) {
     if (/chiffres? à vérifier$/.test(t) || /cycles? d'audit non tourné/.test(t) || /points? bloquants?$/.test(t)) continue;
@@ -115,20 +121,21 @@ export function QualityCheck({ data, period, prevMonths, decisions, activity, fi
         </div>
       </section>
 
-      {/* Contrôles croisés */}
-      {(controls.length > 0 || flags.length > 0) && (
-        <Block icon={<ListChecks className="w-4 h-4" />} title="Contrôles du mois" hint="Les chiffres se recoupent-ils entre eux ? Chaque contrôle dit ce qu'il compare et depuis quelles pièces. Les écarts sont ouverts avec leur geste : trancher (le chiffre à côté de sa pièce), expliquer (audit approfondi) ou demander la pièce au client. Un contrôle qui concorde se déplie au clic.">
-          <ControlsPanel controls={controls} coverage={data?.audit_coverage} conclusion={verdict?.conclusion} bare compact onOpenRow={onOpenRow} onExplain={onExplain} onAsk={onAsk} />
-          {flags.length > 0 && (
-            <div className="space-y-1.5">
-              {flags.map((f, i) => (
-                <div key={i} className={`flex items-start gap-2 text-xs rounded-md border px-3 py-1.5 ${f.severity === 'error' ? 'border-bad/30 bg-bad/[0.07] text-bad' : 'border-warn/30 bg-warn/[0.07] text-warn'}`}>
-                  <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />{f.label}
-                </div>
-              ))}
+      {/* Contrôles du mois : la liste unique, « à traiter » d'abord, l'explication d'un écart écrite sur place */}
+      {checks.length > 0 && (
+        <ChecksList key={period} checks={checks} review={review} busy={busy} onSave={onSaveAudit} onOpenRow={onOpenRow} onAsk={onAsk} files={files}
+          coverage={data?.audit_coverage} conclusion={verdict?.conclusion}
+          hint="Les chiffres se recoupent-ils entre eux ? Un écart se tranche à côté de sa pièce, s'explique ici, ou attend une pièce du client." />
+      )}
+      {flags.length > 0 && (
+        <section className="surface p-5 min-w-0 space-y-1.5">
+          <h2 className="font-semibold flex items-center gap-2 mb-2"><AlertTriangle className="w-4 h-4" />Signalé par le moteur</h2>
+          {flags.map((f, i) => (
+            <div key={i} className={`flex items-start gap-2 text-xs rounded-md border px-3 py-1.5 ${f.severity === 'error' ? 'border-bad/30 bg-bad/[0.07] text-bad' : 'border-warn/30 bg-warn/[0.07] text-warn'}`}>
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />{f.label}
             </div>
-          )}
-        </Block>
+          ))}
+        </section>
       )}
 
       {/* Variations inhabituelles */}
@@ -162,7 +169,7 @@ export function QualityCheck({ data, period, prevMonths, decisions, activity, fi
                             : d.abs ? `${(d.delta ?? 0) > 0 ? '+' : '−'}${nf(Math.abs(d.delta ?? 0))}${d.unit ? ` ${d.unit}` : ''}`
                             : `${(d.delta ?? 0) > 0 ? '+' : '−'}${nf(Math.abs(d.delta ?? 0), 1)} pts`}
                         </td>
-                        <td className="px-3 py-1.5 text-right"><button type="button" onClick={() => onOpenRow(d.id)} className="text-xs text-primary hover:underline inline-flex items-center gap-1 whitespace-nowrap">Voir le chiffre<ArrowRight className="w-3 h-3" /></button></td>
+                        <td className="px-3 py-1.5 text-right"><Button variant="link" className="h-auto p-0 text-xs" onClick={() => onOpenRow(d.id)}>Voir le chiffre<ArrowRight className="w-3 h-3 ml-1" /></Button></td>
                       </tr>
                     ))}
                   </tbody>
@@ -188,10 +195,10 @@ export function QualityCheck({ data, period, prevMonths, decisions, activity, fi
                     {changed && <span className="text-xs text-muted-foreground num">moteur : {fmt(r.auto, r.unit)}</span>}
                     {r.decision_stale && <span className="text-xs px-1.5 py-0.5 rounded bg-warn/[0.07] text-warn" title={`Le moteur retenait ${fmt(r.decision_stale.seen, r.unit)} au moment de la décision ; les pièces ont changé depuis`}>à revoir</span>}
                     <span className="text-xs text-muted-foreground flex-1 min-w-[200px]">{decisionReason(m?.source ?? r.source)}{m?.by || m?.at ? <> · {m?.by ?? ''}{m?.at ? ` le ${dateFr(m.at)}` : ''}</> : null}</span>
-                    <button type="button" onClick={() => onOpenRow(r.id)} className="text-xs text-primary hover:underline">Voir</button>
-                    <button type="button" disabled={busy} onClick={() => onRevert(r.id)} className="text-xs inline-flex items-center gap-1 text-muted-foreground hover:text-foreground disabled:opacity-50">
-                      <Undo2 className="w-3 h-3" />Annuler
-                    </button>
+                    <Button variant="link" className="h-auto p-0 text-xs" onClick={() => onOpenRow(r.id)}>Voir le chiffre</Button>
+                    <Button variant="ghost" size="sm" className="h-7 px-2 text-xs text-muted-foreground" disabled={busy} onClick={() => onRevert(r.id)} title="Revenir au choix automatique du moteur">
+                      <Undo2 className="w-3 h-3 mr-1" />Annuler la décision
+                    </Button>
                   </div>
                 );
               })}
