@@ -1,0 +1,266 @@
+/* Analyse d'un restaurant prospecté (/analyse/<jeton> et version imprimable). Charte Daftime : coton et bleu nuit,
+   titres à empattements, légendes mono, filets d'un pixel bleu marine, ni cartes arrondies ni ombres.
+   Les couleurs viennent des jetons de src/index.css. */
+
+.ana {
+  --ana-filet: hsl(var(--marine) / 0.28);
+  --ana-filet-fort: hsl(var(--marine));
+  color: hsl(var(--nuit));
+  font-family: var(--font-sans);
+  font-size: 16px;
+  line-height: 1.5;
+}
+.ana p { margin: 0; }
+.ana ul, .ana ol, .ana dl, .ana dd { margin: 0; padding: 0; list-style: none; }
+.ana strong { font-weight: 600; }
+
+/* ── Version en ligne : les quatre pages à gauche, « Tes chiffres » à droite sur grand écran ── */
+.ana--ecran { display: grid; grid-template-columns: minmax(0, 1fr); column-gap: 56px; }
+.ana--ecran .ana-page { grid-column: 1; padding: 44px 0 52px; border-top: 1px solid var(--ana-filet-fort); scroll-margin-top: 72px; }
+.ana--ecran .ana-page:first-child { border-top: 0; padding-top: 28px; }
+.ana--ecran .ana-panneau { grid-column: 1; margin: 0 0 44px; scroll-margin-top: 72px; }
+@media (min-width: 1100px) {
+  .ana--ecran { grid-template-columns: minmax(0, 860px) 360px; }
+  .ana--ecran .ana-panneau { grid-column: 2; grid-row: 1 / span 4; margin: 28px 0 0; }
+  .ana--ecran .ana-panneau > * { position: sticky; top: 84px; max-height: calc(100vh - 100px); overflow-y: auto; }
+  .ana--ecran .ana-ajuster { display: none; }
+}
+
+.ana-corps { display: flex; flex-direction: column; gap: 22px; align-items: stretch; }
+.ana-corps > .etiquette { align-self: flex-start; }
+.ana-titre { font-size: clamp(30px, 4.6vw, 52px); max-width: 20em; }
+.ana-fort { box-shadow: inset 0 -0.32em 0 hsl(var(--ciel) / 0.55); }
+.ana-chapo { font-size: 18px; line-height: 1.5; max-width: 44em; }
+.ana-signature { display: block; margin-top: 10px; font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.04em; text-transform: uppercase; color: hsl(var(--marine)); }
+.ana-constat { font-size: 18px; padding: 12px 16px; background: hsl(var(--ciel) / 0.22); border-left: 3px solid hsl(var(--marine)); max-width: 44em; }
+.ana-petit { font-size: 13.5px; line-height: 1.45; color: hsl(var(--marine)); max-width: 52em; }
+.ana-sous { color: hsl(var(--marine)); margin: 0 0 10px; font-weight: 400; }
+.ana-bloc { min-width: 0; }
+.ana-deux { display: grid; gap: 28px; grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 720px) { .ana-deux { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+.ana-invite { padding: 14px 16px; border: 1px dashed var(--ana-filet-fort); max-width: 44em; }
+
+/* Barres (couverts par charge, répartition d'un ticket) */
+.ana-barre { display: flex; height: 26px; gap: 2px; }
+.ana-seg { display: block; min-width: 3px; }
+.ana-seg--equipe { background: hsl(var(--marine)); }
+.ana-seg--loyer { background: hsl(var(--ciel)); }
+.ana-seg--autres { background: hsl(var(--creme)); }
+.ana-seg--matieres { background: hsl(var(--nuit)); }
+.ana-seg--reste { background: hsl(var(--coton)); box-shadow: inset 0 0 0 1px hsl(var(--marine)); }
+.ana-legendes { display: grid; margin-top: 10px; }
+.ana-legendes li { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; align-items: baseline; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--ana-filet); }
+.ana-legendes .chiffre { font-size: 26px; }
+.ana-legendes .ana-total { border-bottom: 0; border-top: 1px solid var(--ana-filet-fort); font-weight: 600; }
+.ana-legendes .ana-total .chiffre { font-size: 34px; }
+.ana-puce { width: 12px; height: 12px; display: block; align-self: center; }
+.ana-legendes--ligne { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); column-gap: 20px; }
+.ana-legendes--ligne li { border-bottom: 0; padding: 4px 0; font-size: 14px; }
+
+/* Faits et hypothèses */
+.ana-faits > div { padding: 8px 0; border-bottom: 1px solid var(--ana-filet); }
+.ana-faits dt { font-size: 13.5px; color: hsl(var(--marine)); }
+.ana-faits dd { font-weight: 500; }
+.ana-source { display: block; font-family: var(--font-mono); font-size: 10.5px; letter-spacing: 0.04em; text-transform: uppercase; color: hsl(var(--marine)); font-weight: 400; margin-top: 2px; }
+.ana-table { width: 100%; border-collapse: collapse; font-size: 14.5px; }
+.ana-table th, .ana-table td { text-align: left; padding: 8px 10px 8px 0; border-bottom: 1px solid var(--ana-filet); vertical-align: baseline; font-weight: 400; }
+.ana-table thead th { font-family: var(--font-mono); font-size: 10.5px; letter-spacing: 0.04em; text-transform: uppercase; color: hsl(var(--marine)); border-bottom-color: var(--ana-filet-fort); }
+.ana-table .ana-num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; font-weight: 500; padding-right: 14px; }
+.ana-tag { display: inline-block; font-family: var(--font-mono); font-size: 10.5px; letter-spacing: 0.04em; text-transform: uppercase; padding: 3px 6px 2px; background: hsl(var(--marine) / 0.08); white-space: nowrap; }
+.ana-tag--suppose { background: transparent; box-shadow: inset 0 0 0 1px hsl(var(--marine) / 0.55); }
+.ana-tag--declare { background: hsl(var(--marine)); color: hsl(var(--coton)); }
+.ana-tag--repere { background: hsl(var(--ciel) / 0.35); }
+.ana-cascade .ana-moins th, .ana-cascade .ana-moins td { color: hsl(var(--marine)); font-size: 13.5px; }
+.ana-cascade .ana-moins th { padding-left: 14px; }
+.ana-cascade .ana-palier th, .ana-cascade .ana-palier td { font-weight: 500; }
+.ana-cascade .ana-final th, .ana-cascade .ana-final td { font-weight: 600; border-top: 1px solid var(--ana-filet-fort); border-bottom: 0; font-size: 16px; }
+
+/* Page 2 : trois niveaux de fréquentation */
+.ana-scenarios { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-top: 1px solid var(--ana-filet-fort); border-bottom: 1px solid var(--ana-filet-fort); }
+.ana-scenario { padding: 16px 14px 18px; display: flex; flex-direction: column; gap: 8px; border-left: 1px solid var(--ana-filet); min-width: 0; }
+.ana-scenario:first-child { border-left: 0; padding-left: 0; }
+.ana-scenario--ref { background: hsl(var(--ciel) / 0.18); }
+.ana-scenario--ref:first-child { padding-left: 14px; }
+.ana-scenario .legende { color: hsl(var(--marine)); }
+.ana-couverts { font-size: 14px; }
+.ana-couverts .chiffre { font-size: 34px; margin-right: 6px; }
+.ana-jauge { display: grid; grid-template-rows: 56px 1px 56px; }
+.ana-jauge::after { content: ''; grid-row: 2; background: var(--ana-filet-fort); }
+.ana-jauge-haut, .ana-jauge-bas { display: flex; justify-content: flex-start; }
+.ana-jauge-haut { grid-row: 1; align-items: flex-end; }
+.ana-jauge-bas { grid-row: 3; align-items: flex-start; }
+.ana-jauge i { display: block; width: min(64px, 60%); min-height: 3px; }
+.ana-jauge-haut i { background: hsl(var(--marine)); }
+.ana-jauge-bas i { background: hsl(var(--rouille)); }
+.ana-resultat { font-size: clamp(24px, 3.4vw, 38px); white-space: nowrap; }
+.ana-resultat--moins { color: hsl(var(--rouille)); }
+
+/* Page 3 : leviers, angles morts */
+.ana-leviers { border-top: 1px solid var(--ana-filet-fort); }
+.ana-leviers li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 18px; align-items: center; padding: 16px 0; border-bottom: 1px solid var(--ana-filet); }
+.ana-levier-titre { font-size: 19px; font-weight: 500; }
+.ana-gain { font-size: clamp(26px, 3.6vw, 40px); text-align: right; white-space: nowrap; }
+.ana-gain span { display: block; font-family: var(--font-mono); font-size: 10.5px; letter-spacing: 0.04em; text-transform: uppercase; color: hsl(var(--marine)); margin-top: 6px; }
+.ana-angles { display: grid; gap: 0; }
+.ana-angles li { padding: 8px 0; border-bottom: 1px solid var(--ana-filet); font-size: 15px; }
+.ana-offre { background: hsl(var(--beige)); padding: 24px; display: flex; flex-direction: column; gap: 14px; align-items: flex-start; }
+.ana-offre > p { max-width: 44em; }
+.ana-offre-titre { font-size: clamp(24px, 3vw, 32px); margin: 0; }
+/* Le dépôt du Z : l'appel principal de l'analyse. Ce que je vois aujourd'hui, face à ce que le Z montre. */
+.ana-offre--depot { border: 1px solid var(--ana-filet-fort); scroll-margin-top: 84px; }
+.ana-offre--depot .legende { color: hsl(var(--marine)); }
+.ana-offre--depot .ana-offre-titre { max-width: 18em; }
+.ana-avant-apres { display: grid; grid-template-columns: minmax(0, 1fr); width: 100%; border-top: 1px solid var(--ana-filet-fort); border-bottom: 1px solid var(--ana-filet-fort); }
+.ana-avant-apres > div { padding: 14px 0; }
+.ana-avant-apres > div + div { border-top: 1px solid var(--ana-filet); }
+.ana-avant-apres ul { margin-top: 8px; display: grid; gap: 6px; }
+.ana-avant-apres li { font-size: 15px; color: hsl(var(--marine)); padding-left: 16px; position: relative; }
+.ana-avant-apres li::before { content: ''; position: absolute; left: 0; top: 0.62em; width: 8px; height: 1px; background: hsl(var(--marine)); }
+.ana-avant-apres--z li { color: hsl(var(--nuit)); font-weight: 500; }
+.ana-avant-apres--z li::before { top: 0.42em; width: 8px; height: 8px; background: hsl(var(--marine)); }
+@media (min-width: 640px) {
+  .ana-avant-apres { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .ana-avant-apres > div + div { border-top: 0; border-left: 1px solid var(--ana-filet); padding-left: 20px; }
+  .ana-avant-apres > div:first-child { padding-right: 20px; }
+}
+.ana-recu { font-size: 16px; }
+.ana-rassure { display: grid; gap: 4px; max-width: 52em; }
+.ana-rassure li { font-size: 13.5px; line-height: 1.45; color: hsl(var(--marine)); }
+.ana-rassure strong { color: hsl(var(--nuit)); }
+.ana-relance { grid-column: 1 / -1; font-size: 15px; padding: 12px 16px; background: hsl(var(--ciel) / 0.22); border-left: 3px solid hsl(var(--marine)); }
+/* PDF téléchargé (src/analyse/pdf.tsx) : html2canvas ne sait pas dessiner une ombre intérieure, il remplit le bloc.
+   Le surlignage du titre devient un soulignement, le contour des étiquettes une bordure. */
+.ana-pdf .ana-fort { box-shadow: none; text-decoration: underline; text-decoration-color: hsl(var(--ciel)); }
+.ana-pdf .ana-tag--suppose { box-shadow: none; border: 1px solid hsl(var(--marine) / 0.55); }
+.ana-pdf .ana-seg--reste { box-shadow: none; border: 1px solid hsl(var(--marine)); }
+
+/* Le pas léger, sous le dépôt du Z : même bloc, un cran en dessous (bouton au contour, pas de fond). */
+.ana-leger { border-top: 1px solid var(--ana-filet-fort); padding-top: 16px; width: 100%; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; scroll-margin-top: 84px; }
+.ana-leger .legende { color: hsl(var(--marine)); }
+.ana-leger-titre { font-size: 22px; line-height: 1.15; }
+.ana-leger-texte { font-size: 14.5px; line-height: 1.5; max-width: 46em; }
+.ana-leger-ligne { display: flex; flex-wrap: wrap; gap: 10px; align-items: stretch; width: 100%; margin-top: 4px; }
+.ana-leger-ligne .ana-champ { flex: 1 1 240px; max-width: 340px; }
+.ana-ok--suite { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
+
+/* Page 4 : ce que tu reçois, qui te répond */
+.ana-mensuel { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 0 28px; }
+.ana-mensuel li { padding: 12px 0; border-top: 1px solid var(--ana-filet); display: flex; flex-direction: column; gap: 2px; }
+.ana-mensuel span { font-size: 14px; color: hsl(var(--marine)); }
+.ana-equipe { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 18px 28px; }
+.ana-equipe li { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 14px; align-items: center; }
+.ana-equipe img { width: 72px; height: 72px; object-fit: cover; }
+.ana-equipe p { display: flex; flex-direction: column; gap: 2px; }
+.ana-equipe p span { font-size: 14px; color: hsl(var(--marine)); }
+
+/* ── Éléments de la version en ligne : « Tes chiffres », dépôt, rappel, bas de page ── */
+.ana-cadre { border: 1px solid var(--ana-filet-fort); background: hsl(var(--coton)); padding: 20px; display: flex; flex-direction: column; gap: 14px; }
+.ana-cadre h2, .ana-cadre h3 { margin: 0; }
+.ana-cadre-titre { font-size: 28px; }
+.ana-champ { display: flex; flex-direction: column; gap: 4px; }
+.ana-champ label { font-size: 14px; font-weight: 500; }
+.ana-champ small { font-size: 12.5px; color: hsl(var(--marine)); }
+.ana-saisie { display: flex; align-items: stretch; border: 1px solid hsl(var(--marine) / 0.55); background: #fff; }
+.ana-saisie:focus-within { outline: 2px solid hsl(var(--ciel)); outline-offset: 1px; border-color: hsl(var(--marine)); }
+.ana-saisie input, .ana-saisie select { flex: 1; min-width: 0; border: 0; background: transparent; padding: 10px 12px; font: inherit; font-size: 16px; color: hsl(var(--nuit)); outline: none; font-variant-numeric: tabular-nums; }
+.ana-saisie span { display: flex; align-items: center; padding: 0 12px; font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.04em; text-transform: uppercase; color: hsl(var(--marine)); border-left: 1px solid hsl(var(--marine) / 0.28); white-space: nowrap; }
+.ana-resume { border-top: 1px solid var(--ana-filet-fort); padding-top: 12px; display: flex; flex-direction: column; gap: 2px; }
+.ana-resume .chiffre { font-size: 40px; }
+.ana-erreur { font-size: 14px; color: hsl(var(--rouille)); }
+.ana-ok { font-size: 14px; padding: 10px 12px; background: hsl(var(--ciel) / 0.22); border-left: 3px solid hsl(var(--marine)); }
+.ana-cadre .btn-charte, .ana-offre .btn-charte { align-self: flex-start; }
+.ana-formulaire { display: grid; gap: 12px; width: 100%; max-width: 520px; }
+.ana-formulaire--ligne { grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 560px) { .ana-formulaire--ligne { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+.ana-lien { background: none; border: 0; padding: 0; font: inherit; color: hsl(var(--marine)); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.ana-fichiers { width: 100%; max-width: 520px; }
+.ana-fichiers li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--ana-filet); font-size: 14px; }
+.ana-suite { border-top: 1px solid var(--ana-filet); padding-top: 14px; width: 100%; display: flex; flex-direction: column; gap: 12px; align-items: flex-start; }
+.ana-bas { border-top: 1px solid var(--ana-filet-fort); padding-top: 16px; display: flex; flex-direction: column; gap: 8px; }
+
+/* ── Version papier : quatre feuilles A4 ── */
+.ana--papier { font-size: 10.5pt; line-height: 1.4; }
+.ana--papier .ana-page {
+  width: 210mm; height: 297mm; padding: 13mm 16mm 11mm; box-sizing: border-box; background: #fff;
+  display: flex; flex-direction: column; overflow: hidden; break-after: page; page-break-after: always;
+  -webkit-print-color-adjust: exact; print-color-adjust: exact;
+}
+.ana--papier .ana-entete { display: flex; justify-content: space-between; align-items: center; padding-bottom: 4mm; border-bottom: 1px solid var(--ana-filet-fort); color: hsl(var(--marine)); }
+.ana--papier .ana-logo { height: 5.2mm; color: hsl(var(--nuit)); }
+.ana--papier .ana-corps { flex: 1; gap: 4.4mm; padding: 6mm 0 3mm; min-height: 0; }
+.ana--papier .ana-pied-feuille { display: flex; justify-content: space-between; padding-top: 3mm; border-top: 1px solid var(--ana-filet); color: hsl(var(--marine)); font-size: 7.5pt; }
+.ana--papier .ana-titre { font-size: 25pt; max-width: none; }
+.ana--papier .ana-chapo { font-size: 11pt; max-width: none; }
+.ana--papier .ana-constat { font-size: 11pt; padding: 2.5mm 4mm; }
+.ana--papier .ana-petit { font-size: 8.6pt; max-width: none; }
+.ana--papier .ana-sous { margin-bottom: 2mm; font-size: 7.5pt; }
+.ana--papier .ana-deux { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8mm; }
+.ana--papier .ana-barre { height: 6mm; }
+.ana--papier .ana-legendes li { padding: 1.4mm 0; }
+.ana--papier .ana-legendes .chiffre { font-size: 15pt; }
+.ana--papier .ana-legendes .ana-total .chiffre { font-size: 19pt; }
+.ana--papier .ana-legendes--ligne { grid-template-columns: repeat(5, minmax(0, 1fr)); column-gap: 4mm; }
+.ana--papier .ana-legendes--ligne li { font-size: 8.4pt; grid-template-columns: 10px minmax(0, 1fr); row-gap: 0; }
+.ana--papier .ana-legendes--ligne li strong { grid-column: 2; }
+.ana--papier .ana-table { font-size: 9.2pt; }
+.ana--papier .ana-table th, .ana--papier .ana-table td { padding: 1.5mm 2mm 1.5mm 0; }
+.ana--papier .ana-tag, .ana--papier .ana-source { font-size: 6.8pt; }
+.ana--papier .ana-faits > div { padding: 1.5mm 0; }
+.ana--papier .ana-faits dt { font-size: 8.6pt; }
+.ana--papier .ana-scenario { padding: 4mm 3mm; gap: 1.6mm; }
+.ana--papier .ana-couverts { font-size: 9pt; }
+.ana--papier .ana-couverts .chiffre { font-size: 20pt; }
+.ana--papier .ana-jauge { grid-template-rows: 13mm 1px 13mm; }
+.ana--papier .ana-resultat { font-size: 21pt; }
+.ana--papier .ana-leviers li { padding: 3.2mm 0; }
+.ana--papier .ana-levier-titre { font-size: 12pt; }
+.ana--papier .ana-gain { font-size: 22pt; }
+.ana--papier .ana-gain span { font-size: 6.8pt; margin-top: 1mm; }
+.ana--papier .ana-angles li { padding: 1.6mm 0; font-size: 9.4pt; }
+.ana--papier .ana-offre { padding: 5mm; gap: 3mm; margin-top: auto; }
+.ana--papier .ana-offre-titre { font-size: 16pt; }
+.ana--papier .ana-offre--depot .ana-offre-titre { max-width: none; }
+.ana--papier .ana-avant-apres { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.ana--papier .ana-avant-apres > div { padding: 2.4mm 0; }
+.ana--papier .ana-avant-apres > div + div { border-top: 0; border-left: 1px solid var(--ana-filet); padding-left: 5mm; }
+.ana--papier .ana-avant-apres ul { margin-top: 1.4mm; gap: 1mm; }
+.ana--papier .ana-avant-apres li { font-size: 9.2pt; padding-left: 4mm; }
+.ana--papier .ana-recu { font-size: 9.6pt; }
+/* La page 3 porte le bloc de dépôt : ses listes se resserrent pour que tout tienne sur la feuille. */
+.ana--papier .ana-page--3 .ana-corps { gap: 3.4mm; }
+.ana--papier .ana-page--3 .ana-leviers li { padding: 2.2mm 0; }
+.ana--papier .ana-page--3 .ana-angles li { padding: 1.1mm 0; }
+.ana--papier .ana-page--3 .ana-offre { padding: 4mm; gap: 2.4mm; }
+.ana--papier .ana-page--3 .ana-avant-apres > div { padding: 1.8mm 0; }
+.ana--papier .ana-page--3 .ana-avant-apres > div + div { padding-left: 5mm; }
+.ana--papier .ana-page--3 .ana-scan { grid-template-columns: 23mm minmax(0, 1fr); padding: 2.4mm; }
+.ana--papier .ana-page--3 .ana-qr { width: 23mm; height: 23mm; }
+.ana--papier .ana-mensuel { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 8mm; }
+.ana--papier .ana-mensuel li { padding: 2.4mm 0; }
+.ana--papier .ana-mensuel span, .ana--papier .ana-equipe p span { font-size: 8.8pt; }
+.ana--papier .ana-equipe { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8mm; }
+.ana--papier .ana-equipe li { grid-template-columns: 16mm minmax(0, 1fr); gap: 4mm; }
+.ana--papier .ana-equipe img { width: 16mm; height: 16mm; }
+.ana-scan { display: grid; grid-template-columns: 27mm minmax(0, 1fr); gap: 5mm; align-items: center; border: 1px solid var(--ana-filet-fort); padding: 3mm; margin-top: auto; background: #fff; }
+.ana-offre .ana-scan { margin-top: 0; width: 100%; box-sizing: border-box; }
+.ana-qr { width: 27mm; height: 27mm; color: hsl(var(--nuit)); display: block; }
+.ana-scan-titre { font-family: var(--font-display); font-size: 15pt; line-height: 1.1; margin-bottom: 1.2mm !important; }
+
+/* Écran de préparation de l'impression : les feuilles posées l'une sous l'autre sur fond beige. */
+.ana-tirage { background: hsl(var(--beige)); min-height: 100vh; padding: 0 0 48px; }
+.ana-tirage-barre { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; justify-content: space-between; padding: 12px 24px; background: hsl(var(--coton)); border-bottom: 1px solid hsl(var(--marine)); }
+.ana-tirage-feuilles { display: flex; flex-direction: column; gap: 24px; padding: 24px; align-items: flex-start; overflow-x: auto; }
+.ana-tirage-feuilles .ana--papier { display: flex; flex-direction: column; gap: 24px; }
+
+@media print {
+  @page { size: A4; margin: 0; }
+  html, body { background: #fff !important; }
+  .ana-tirage { background: #fff; padding: 0; min-height: 0; }
+  .ana-tirage-barre, .ana-hors-papier { display: none !important; }
+  .ana-tirage-feuilles { padding: 0; gap: 0; display: block; overflow: visible; }
+  .ana-tirage-feuilles .ana--papier { display: block; }
+  /* Version en ligne imprimée par le patron : pages l'une après l'autre, sans formulaires. */
+  .ana--ecran { display: block; }
+  .ana--ecran .ana-panneau, .ana--ecran .ana-ajuster, .ana--ecran form, .ana--ecran .btn-charte { display: none !important; }
+  .ana--ecran .ana-page { break-after: page; border-top: 0; }
+}
