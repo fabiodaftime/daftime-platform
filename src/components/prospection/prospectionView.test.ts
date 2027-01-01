@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { emailDraft, money, type ProspectRow } from '../../../supabase/functions/_shared/prospects';
 import {
-  adjustedLines, awaitsSending, breakEvenOf, correctionsOf, draftEmail, draftOf, hasOtherDetail, unreadableKeys, inProgress, outgoingMail, paperRound, parseAmount, pilotActuals, placeLabel, reasonText, requestOf,
+  adjustedLines, awaitsSending, breakEvenOf, correctionsOf, draftEmail, draftOf, hasOtherDetail, unreadableKeys, inProgress, outgoingMail, paperChannel, paperGroups, paperRound, parseAmount, pilotActuals, placeLabel, reasonText, requestOf,
   subViewCounts, subViewOf, toHandle, toValidate,
 } from './prospectionView';
 
@@ -49,6 +49,21 @@ describe('vues de l’onglet', () => {
     expect(paperRound(rows, 'pt').map((p) => p.id)).toEqual(['d', 'c', 'e', 'f']);
     expect(paperRound(rows, 'hk').map((p) => p.id)).toEqual(['g']);
     expect(paperRound(rows, 'ae')).toEqual([]);
+  });
+
+  it('sépare dans la tournée les fiches que seul le papier peut joindre de celles que le mail a jointes', () => {
+    const sansAdresse = fiche({ id: 'i', status: 'valide', email: null, district: 'Baixa', restaurant: 'Sans adresse' });
+    const adresseVide = fiche({ id: 'j', status: 'valide', email: '  ', district: 'Alfama', restaurant: 'Adresse vide' });
+    const g = paperGroups([...rows, sansAdresse, adresseVide], 'pt');
+    expect(g.only.map((p) => p.id)).toEqual(['j', 'i']);            // par quartier, comme la tournée
+    expect(g.also.map((p) => p.id)).toEqual(['d', 'c', 'e', 'f']);  // mail parti, ou à envoyer d'abord
+    expect(paperChannel(sansAdresse)).toBe('papier-seul');
+    expect(paperChannel(rows[3])).toBe('mail-envoye');
+    expect(paperChannel(rows[2])).toBe('mail-a-envoyer');
+    // Une fiche sans adresse déjà notée comme partie (saisie à la main) reste rangée avec les mails partis.
+    expect(paperChannel({ email: null, sent_at: '2027-01-03T09:00:00Z' })).toBe('mail-envoye');
+    // Les deux listes font la tournée entière, sans doublon.
+    expect(g.only.length + g.also.length).toBe(paperRound([...rows, sansAdresse, adresseVide], 'pt').length);
   });
 
   it('dit la demande du patron et sa date', () => {
