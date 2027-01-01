@@ -411,8 +411,6 @@ export function emailDraft(
       "selon votre fréquentation, ce que valent un ticket moyen un peu plus haut ou cinq couverts de plus.",
     "",
     "Fabio Vieira, cofondateur, Daftime Advisory",
-    "",
-    "Pour ne plus recevoir de message de ma part, répondez « stop ».",
   ].join("\n");
   return { subject: `${p.restaurant} : ${range} couverts par jour ?`, body };
 }
