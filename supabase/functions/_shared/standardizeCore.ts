@@ -135,6 +135,15 @@ export function mergeParsed(parsed: ParsedExtract[], manualByName: Map<string, {
     confidence[k] = major ? "conflict" : others.length ? "corroborated" : "parsed";
     if (divergent.length) flags.push({ id: `_conflict_${k}`, severity: major ? "warn" : "info", label: `Écart sur « ${labelOf(k)} » : ${fmt(top.v)} (${top.e.file}) vs ${divergent.map((d) => `${fmt(d.v)} (${d.e.file})`).join(", ")} — ${fmt(top.v)} retenu (rapport de référence).` });
   }
+  // Trésorerie : un solde n'a de sens que sur TOUS les comptes. Si un relevé du mois n'a pas pu donner le solde de
+  // ses comptes, celui des autres relevés n'est pas présenté comme la trésorerie du dossier : il est dit, avec ce qui manque.
+  const noBalance = kept.filter((e) => Array.isArray(e.aux?.cashMissing) && (e.aux!.cashMissing as string[]).length && (e.count ?? 0) > 0);
+  if (noBalance.length && traces.cash_end?.length && !kept.some((e) => e.exclusive && e.values.cash_end != null)) {
+    const known = traces.cash_end.map((t) => `${fmt(t.value)} ${reporting} (${t.src.split(" — ")[0]})`).join(" + ");
+    const lacking = [...new Set(noBalance.flatMap((e) => e.aux!.cashMissing as string[]))];
+    flags.push({ id: "_cash_partial", severity: "warn", label: `Trésorerie de fin de mois connue sur une partie des comptes seulement : ${known}. Il manque le solde de ${lacking.length} compte(s) : ${lacking.slice(0, 8).join(", ")}${lacking.length > 8 ? "…" : ""}. La trésorerie du mois n'est donc pas chiffrée : donne un solde de référence pour ces comptes (Paramètres shop → Trésorerie), ou mets hors trésorerie ceux qui n'en sont pas (carte de crédit).` });
+    for (const k of ["cash_end", "cash_start"]) { delete values[k]; delete sources[k]; delete traces[k]; }
+  }
   for (const k of Object.keys(values)) if (!confidence[k]) confidence[k] = "parsed";
 
   // CA = documents au rôle « revenue ». Pièces additives (facturation type Quaderno) prioritaires ;

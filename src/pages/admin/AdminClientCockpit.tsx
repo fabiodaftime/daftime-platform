@@ -189,6 +189,7 @@ export default function AdminClientCockpit() {
   const [showPay, setShowPay] = useState(false);   // panneau « Lien de paiement » d'un dossier essai (phase 60)
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ kind: 'running' | 'success' | 'error'; text: string } | null>(null);
+  const [missingReply, setMissingReply] = useState<string | null>(null);   // réponse de l'IA aux « pièces manquantes »
   const [stdProgress, setStdProgress] = useState<StdProgress | null>(null);
   const [genActive, setGenActive] = useState(false); // génération en cours (tâche de fond) → on bloque un nouveau clic
 
@@ -1174,7 +1175,7 @@ export default function AdminClientCockpit() {
     setSelRow({ id: first.id, ref: 0 });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dataView, selected, reviewRows, checkIds]);
-  useEffect(() => { setSelRow(null); setFigFilter('check'); setAuditLocal(undefined); setChatProposal(null); }, [period]);
+  useEffect(() => { setSelRow(null); setFigFilter('check'); setAuditLocal(undefined); setChatProposal(null); setMissingReply(null); }, [period]);
   // L'action d'une étape de Données, quand elle est évidente (classer, lire, enregistrer les corrections) ; sinon la vue suffit.
   const runGuideStep = (st: GuideStep) => {
     if (busy) return;
@@ -1416,21 +1417,22 @@ export default function AdminClientCockpit() {
 
         {notice && (
           <div className={
-            // Collé SOUS le header sticky (h-16 = 4 rem) et sous son z-index ; fonds OPAQUES :
-            // sinon il remonte par-dessus le bandeau marine et devient illisible au scroll.
-            'sticky top-[4.5rem] z-10 rounded-lg px-4 py-3 text-sm flex items-center gap-2 shadow-sm border ' +
-            (notice.kind === 'running' ? 'bg-white text-primary border-primary/30'
-              : notice.kind === 'success' ? 'bg-good/[0.07] text-good border-good/30'
-              : 'bg-bad/[0.07] text-destructive border-destructive/40')
+            // Collé SOUS le header sticky (h-16 = 4 rem) et sous son z-index ; fonds OPAQUES (teinte posée sur du blanc) :
+            // un fond translucide laissait lire le tableau et les titres de la page à travers le message. z-20 : il
+            // passe devant les autres barres collées de la page (barre de validation, en-tête de l'audit).
+            'sticky top-[4.5rem] z-20 rounded-lg px-4 py-3 text-sm flex items-start gap-2 shadow-md border bg-white ' +
+            (notice.kind === 'running' ? 'text-primary border-primary/30'
+              : notice.kind === 'success' ? 'bg-[linear-gradient(hsl(var(--good)/0.08),hsl(var(--good)/0.08))] text-good border-good/30'
+              : 'bg-[linear-gradient(hsl(var(--bad)/0.08),hsl(var(--bad)/0.08))] text-destructive border-destructive/40')
           }>
-            {notice.kind === 'running' ? <Loader2 className="w-4 h-4 animate-spin shrink-0" />
-              : notice.kind === 'success' ? <CheckCircle2 className="w-4 h-4 shrink-0" />
-              : <AlertCircle className="w-4 h-4 shrink-0" />}
-            <span className="flex-1">{notice.text}
+            {notice.kind === 'running' ? <Loader2 className="w-4 h-4 mt-0.5 animate-spin shrink-0" />
+              : notice.kind === 'success' ? <CheckCircle2 className="w-4 h-4 mt-0.5 shrink-0" />
+              : <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />}
+            <span className="flex-1 min-w-0">{notice.text}
               {notice.kind === 'running' && <span className="block text-xs opacity-70 mt-0.5">Tu peux changer de page, le traitement continue — tu retrouveras l'état ici.</span>}
             </span>
             {notice.kind !== 'running' && (
-              <Button variant="link" className="h-auto p-0 text-xs shrink-0 text-current" onClick={() => { setNotice(null); setError(null); }}>Fermer</Button>
+              <Button variant="link" className="h-auto p-0 mt-0.5 text-xs shrink-0 text-current" onClick={() => { setNotice(null); setError(null); }}>Fermer</Button>
             )}
           </div>
         )}
@@ -1717,9 +1719,15 @@ export default function AdminClientCockpit() {
                   {!isGroup && <MissingItemsTable
                     items={missing}
                     busy={busy === 'answer-missing'}
+                    reply={missingReply}
+                    onDismissReply={() => setMissingReply(null)}
                     onSubmit={(qa) => run('answer-missing', async () => {
                       const msg = 'Réponses aux pièces manquantes :\n' + qa.map((x) => `- ${x.question}\n  → ${x.answer}`).join('\n');
-                      return applyAnswer(msg);
+                      // La réponse de l'IA reste affichée sous les réponses, là où la question a été posée : longue,
+                      // elle n'a pas sa place dans le bandeau collé en haut de page, qui disparaît au bout de 10 s.
+                      setMissingReply(null);
+                      setMissingReply(await applyAnswer(msg));
+                      return 'L\'IA a répondu : sa réponse est sous tes réponses.';
                     })}
                   />}
                   {!isGroup && <CounterpartiesPanel context={(currentContext as any)?.data} busy={busy === 'counterparties'} onApply={applyCpOps} />}

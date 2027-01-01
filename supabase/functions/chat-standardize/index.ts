@@ -47,6 +47,8 @@ Trois types de modifications :
    - pour un poste qu'une règle bancaire de ce même patch vient de qualifier.
    N'invente jamais un chiffre : chaque chiffre que tu proposes doit être écrit tel quel dans le message du conseiller ou dans un fichier joint, sinon il est refusé.
 
+Réponse qui dit OÙ se trouve un chiffre sans le donner (« sur le relevé bancaire », « dans le compte de résultat ») : ne réponds pas seulement qu'il manque un chiffre. Regarde « PIÈCES DU MOIS » et les alertes, puis dis en clair : quelle pièce déposée correspond (son nom), si elle a été lue par un lecteur dédié ou par l'IA, si elle couvre bien le mois (une alerte le dit quand un tableau à mois ne porte pas ce mois), et quoi faire : « Relire » le mois si la pièce vient d'être déposée, déposer la pièce du mois si aucune ne le couvre, ou donner le montant ici. N'affirme rien sur le contenu d'une pièce qui ne t'est pas jointe.
+
 Si une réponse est ambiguë, ne crée rien pour elle et explique-le dans « summary ». « summary » = une phrase en français, tutoiement, qui dit ce que tu as compris et ce que tu PROPOSES (rien n'est appliqué avant que le conseiller confirme ; pour une simple remarque, dis que le moteur relira les fichiers).`;
 
 Deno.serve(async (req) => {
@@ -90,14 +92,20 @@ Deno.serve(async (req) => {
 
     const { data: ctx } = await admin.from("contexts").select("data").eq("client_id", client_id).eq("is_current", true).maybeSingle();
     const { data: sd } = await admin.from("standardized_data").select("data, missing_items").eq("client_id", client_id).eq("period", period).eq("is_current", true).maybeSingle();
-    const { data: files } = await admin.from("files").select("id, client_id, original_name, storage_path, updated_at").eq("client_id", client_id).eq("period", period);
+    const { data: files } = await admin.from("files").select("id, client_id, original_name, storage_path, updated_at, detected, doc_role").eq("client_id", client_id).eq("period", period);
 
     // Données actuelles, compactes (id, libellé, valeur, provenance) — pas de ré-écriture demandée.
     const rows: string[] = [];
     for (const s of ((sd?.data as { sections?: { rows?: Record<string, unknown>[] }[] })?.sections ?? []))
       for (const r of s.rows ?? []) rows.push(`${r.id} | ${r.label} | ${r.value ?? "—"}${r.derived ? " (calculé)" : ""}${r.source ? ` | ${String(r.source).slice(0, 120)}` : ""}`);
     const meta = (sd?.data as { meta?: { bank_accounts?: string[] } })?.meta;
-    const flags = ((sd?.data as { flags?: { severity: string; label: string }[] })?.flags ?? []).filter((f) => f.severity !== "info").map((f) => `- ${f.label}`);
+    const allFlags = (sd?.data as { flags?: { id?: string; severity: string; label: string }[] })?.flags ?? [];
+    const flags = allFlags.filter((f) => f.severity !== "info").map((f) => `- ${f.label}`);
+    // Pièces du mois : nom, nature reconnue au dépôt, lecteur dédié ou IA. Avec les notes de lecture du mois (pièces
+    // classées, tableaux qui ne portent pas ce mois), l'IA peut dire où un chiffre est attendu et pourquoi il manque.
+    type Piece = { original_name?: string | null; doc_role?: string | null; detected?: { label?: string; recognized?: boolean; from?: string; to?: string } | null };
+    const pieces = ((files ?? []) as Piece[]).map((f) => `- ${f.original_name ?? "?"} | ${f.detected?.label ?? "nature inconnue"}${f.detected?.from ? ` | du ${f.detected.from} au ${f.detected.to ?? "?"}` : ""} | ${f.doc_role === "ignore" ? "ignorée" : f.detected?.recognized ? "lecteur dédié" : "lue par l'IA"}`);
+    const readingNotes = allFlags.filter((f) => f.id === "_classif" || f.id === "_not_covering").map((f) => `- ${f.label.slice(0, 600)}`);
 
     // Fichiers : contenu joint uniquement pour ceux que le message cite (re-extraction à la demande).
     const msgL = message.toLowerCase();
@@ -146,6 +154,7 @@ Deno.serve(async (req) => {
         `MOIS DE LA CONVERSATION : ${period.slice(0, 7)} (année par défaut pour « juillet », « août »… : ${period.slice(0, 4)})\n\nDONNÉES ACTUELLES (id | libellé | valeur | provenance) :\n${rows.join("\n") || "(aucune)"}\n\n` +
         `COMPTES BANCAIRES DÉTECTÉS : ${(meta?.bank_accounts ?? []).join(" ; ") || "(inconnus)"}\n\n` +
         `ALERTES / QUESTIONS EN COURS :\n${[...flags, ...((sd?.missing_items as string[] | null) ?? []).map((m) => `- ${m}`)].join("\n") || "(aucune)"}\n\n` +
+        `PIÈCES DU MOIS (nom | nature | période couverte | lecture) :\n${pieces.slice(0, 60).join("\n") || "(aucune)"}\n${readingNotes.length ? `Notes de lecture :\n${readingNotes.join("\n")}\n` : ""}\n` +
         `RÈGLES BANCAIRES DÉJÀ CONNUES : ${JSON.stringify((ctx?.data as { bank_rules?: unknown })?.bank_rules ?? [])}` },
       ...filesToContentBlocks(docs),
       { type: "text", text: `RÉPONSES / INSTRUCTION DU CONSEILLER :\n${message}` },

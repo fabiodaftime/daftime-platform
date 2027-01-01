@@ -44,13 +44,14 @@ export function SourceRefChips({ row, files, className = '', onOpen }: { row: Ro
   if (!refs.length) return null;
   return (
     <>
-      <span className={`flex flex-wrap gap-1 ${className}`}>
+      {/* min-w-0 : la pastille se coupe dans sa cellule au lieu d'élargir le tableau (nom de pièce ou de feuille long). */}
+      <span className={`flex flex-wrap gap-1 min-w-0 ${className}`}>
         {refs.map((r, i) => (
           <button key={i} type="button" onClick={(e) => { e.stopPropagation(); if (onOpen) onOpen(refs, i); else setOpen(i); }} title={`Ouvrir ${r.file}${where(r) ? ` (${where(r)})` : ''}${r.loc ? ` : ${r.loc}` : ''}`}
-            className={`inline-flex max-w-full items-center gap-1 rounded border px-1.5 py-0.5 text-[11px] hover:ring-2 hover:ring-primary/25 ${ROLE[r.role].cls}`}>
+            className={`inline-flex max-w-full min-w-0 items-center gap-1 rounded border px-1.5 py-0.5 text-[11px] hover:ring-2 hover:ring-primary/25 ${ROLE[r.role].cls}`}>
             <FileText className="w-3 h-3 shrink-0" />
             <span className="truncate max-w-[14rem]">{r.file}</span>
-            {where(r) && <span className="shrink-0 opacity-80">· {where(r)}</span>}
+            {where(r) && <span className="truncate opacity-80">· {where(r)}</span>}
             {typeof r.value === 'number' && refs.length > 1 && <b className="shrink-0 tabular-nums">{nf(r.value)}</b>}
           </button>
         ))}

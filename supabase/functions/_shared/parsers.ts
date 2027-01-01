@@ -11,6 +11,7 @@ import { convert } from "./fx.ts";
 import type { SourceType } from "./reconcile.ts";
 import { isOutOfTreasury, type TreasuryPerimeter } from "./flowRules.ts";
 import { isOwnTransfer, isPaymentFee, MYPOS, SUMUP, VIVA } from "./paymentAccounts.ts";
+import { signedStatement } from "./bankRows.ts";
 
 export interface ParseCtx {
   reporting: string; factor: Record<string, number>; period: string;
@@ -845,13 +846,18 @@ function classifyDebit(w: string, rules?: { match: string; category: string; amo
 export type { DebitCat };
 export { classifyDebit, counterparty };
 export interface BankTx { account: string; date: string; amount: number; currency: string | null; label: string; counterparty: string; dedup: string }
-export function pennylaneTransactions(text: string): BankTx[] | null {
+export function pennylaneTransactions(text: string, fileName = ""): BankTx[] | null {
   if (/^# Feuille: /m.test(text.slice(0, 300))) {
-    for (const block of text.split(/^# Feuille: .*$/m)) { const t = pennylaneTransactions(block.trim()); if (t) return t; }
+    for (const block of text.split(/^# Feuille: .*$/m)) { const t = pennylaneTransactions(block.trim(), fileName); if (t) return t; }
     return null;
   }
-  const rows = parseCsv(text); const h = rows[0] ?? [];
-  if (!(has(h, "Wording") && has(h, "Amount") && (has(h, "Bank account") || has(h, "Suivi de trésorerie") || has(h, "Justified")))) return null;
+  let rows = parseCsv(text); let h = rows[0] ?? [];
+  if (!(has(h, "Wording") && has(h, "Amount") && (has(h, "Bank account") || has(h, "Suivi de trésorerie") || has(h, "Justified")))) {
+    // Relevé à montant signé (Wise, Slash…) : mêmes mouvements, ramenés à la forme de l'export Pennylane.
+    const s = signedStatement(fileName, rows, { isoOf, toNum });
+    if (!s) return null;
+    rows = s.rows; h = rows[0];
+  }
   const iD = idx(h, "Date"), iA = idx(h, "Amount"), iW = idx(h, "Wording", "Label", "Libellé"), iB = idx(h, "Bank account", "Account"),
         iT = idx(h, "Third"), iCm = idx(h, "Comments"), iCur = idx(h, "Currency");
   const seen = new Map<string, number>(); const out: BankTx[] = [];
@@ -954,10 +960,12 @@ function pennylaneBank(_name: string, rows: string[][], ctx: ParseCtx): ParsedEx
     return b;
   };
   const cashNotes: string[] = [];
+  let cashMissing: string[] = [];   // comptes dont le solde de fin de mois reste inconnu (la trésorerie du mois est alors partielle)
   if (accounts.length) {
     const end = lastDayOf(ctx.period), prevEnd = lastDayOf(prevPeriod(ctx.period));
     const ends = accounts.map((acc) => ({ acc, e: balAt(acc, end), s: balAt(acc, prevEnd) }));
     const missing = ends.filter((x) => x.e == null).map((x) => x.acc);
+    cashMissing = missing;
     if (!missing.length) {
       v.cash_end = r2(ends.reduce((s, x) => s + (x.e ?? 0), 0));
       v.cash_start = r2(ends.reduce((s, x) => s + (x.s ?? 0), 0));
@@ -979,7 +987,7 @@ function pennylaneBank(_name: string, rows: string[][], ctx: ParseCtx): ParsedEx
   ].filter(Boolean);
   return { parser: "pennylane_bank", role: "bank", source_type: "bank_statement", currency: ctx.reporting, values: v, sources, count: used,
     breakdowns: Object.keys(byPlat).length ? { ads_by_platform: { label: "Dépense pub par plateforme (banque)", rows: topN(byPlat, 8) } } : undefined,
-    aux: { bankAccounts: allAccounts, ...(outside.length ? { outsideTreasury: outside } : {}), ...(moves.length ? { moves } : {}), inflow: r2(inflow),
+    aux: { bankAccounts: allAccounts, ...(outside.length ? { outsideTreasury: outside } : {}), ...(cashMissing.length ? { cashMissing } : {}), ...(moves.length ? { moves } : {}), inflow: r2(inflow),
       ...(Object.keys(psp).length ? { pspInflows: Object.fromEntries(Object.entries(psp).map(([k, x]) => [k, { gross: r2(x.gross), net: r2(x.net), n: x.n }])) } : {}), totalDebits: r2(debits), vatPaid: r2(vatPaid),
       netFlow: r2(accounts.reduce((s, acc) => s + flowsByAcc[acc].filter((f) => f.d.slice(0, 7) === ym).reduce((a, f) => a + f.a, 0), 0)),
       ...(unkTot ? { unqualifiedDebits: unkTop.slice(0, 40).map(([label, value]) => ({ label, value: r2(value) })), unqualifiedTotal: r2(unkTot) } : {}) },
@@ -1051,6 +1059,42 @@ export function debitCreditStatement(text: string, ctx: ParseCtx): ParsedExtract
     note: `Relevé ${account} (${cur}) : ${used} mouvement(s) du mois, encaissements ${fmtE(conv(inflow))}, sorties ${fmtE(conv(outflow))}${internal ? `, virements entre comptes ${fmtE(conv(internal))} (hors encaissements)` : ""}. Les charges se lisent dans les pièces, pas dans les libellés bancaires.` };
 }
 
+// ---- relevé à montant signé (Wise, Slash, Revolut… : une ligne par mouvement) -------------------------------
+// Reconnu à ses colonnes (bankRows.ts), puis lu comme un export Pennylane : débits classés par contrepartie (pub par
+// régie, outils, salaires…), débits inconnus laissés à qualifier, virements entre comptes écartés. Trésorerie : la
+// colonne de solde du relevé quand elle suit les mouvements ; sinon un solde de référence par compte, comme Pennylane.
+export const BANK_ROWS = "bank_rows";
+/** Relevé lu mouvement par mouvement : ses mouvements vont au registre, et une banque reliée par connecteur le remplace. */
+export const isBankRows = (parser: string | null | undefined): boolean => parser === "pennylane_bank" || parser === BANK_ROWS;
+function signedBank(name: string, rows: string[][], ctx: ParseCtx): ParsedExtract | null {
+  const s = signedStatement(name, rows, { isoOf, toNum });
+  if (!s) return null;
+  const via = ctx.bankLabel || s.bank || "relevé déposé";
+  const p = pennylaneBank(name, s.rows, { ...ctx, bankAnchors: [...s.anchors, ...(ctx.bankAnchors ?? [])], bankLabel: via });
+  p.parser = BANK_ROWS;
+  if (s.bank) p.aux = { ...(p.aux ?? {}), bankName: s.bank };
+  const ym = ctx.period.slice(0, 7);
+  const own = new Set(s.anchors.map((a) => a.account));
+  const outside = new Set((p.aux?.outsideTreasury as string[] | undefined) ?? []);
+  const counted = ((p.aux?.bankAccounts as string[] | undefined) ?? []).filter((a) => !outside.has(a));
+  if (!p.count) {
+    // Le relevé ne porte aucun mouvement de ce mois : son solde n'est pas celui du mois.
+    delete p.values.cash_end; delete p.values.cash_start;
+    if (p.aux) delete p.aux.cashMissing;
+  } else if (p.values.cash_end != null && counted.length && counted.every((a) => own.has(a))) {
+    p.sources.cash_end = `dernier solde du mois affiché par le relevé (${via}), colonne « ${s.balanceCol} » · ${counted.length} compte(s)`;
+    p.sources.cash_start = `solde affiché par le relevé (${via}) au ${lastDayOf(prevPeriod(ctx.period))}, colonne « ${s.balanceCol} »`;
+  }
+  const m = s.byMonth[ym];
+  p.note = [
+    `Relevé ${via}${name ? ` « ${name} »` : ""} : mouvements du ${s.from} au ${s.to}, ${p.count ?? 0} en ${ym}${p.count ? "" : " (ce relevé ne couvre pas le mois)"}.`,
+    p.count ? p.note : "",
+    m?.skipped ? `${m.skipped} mouvement(s) refusé(s) ou annulé(s) laissé(s) de côté (${fmtE(m.skippedAmount)}).` : "",
+    m?.pending ? `${m.pending} mouvement(s) encore en attente à la date de l'export, compté(s) (${fmtE(m.pendingAmount)}).` : "",
+  ].filter(Boolean).join(" ");
+  return p;
+}
+
 // ---- routeur ------------------------------------------------------------------
 
 // Renvoie un ParsedExtract si un parser déterministe reconnaît le fichier, sinon null (→ IA).
@@ -1107,5 +1151,8 @@ export function parseFile(name: string, text: string, ctx: ParseCtx): ParsedExtr
   if (has(h, "Account IBAN") && has(h, "Transaction type")) return bankSigned(rows, ctx, "Wio");
   if (has(h, "Balance") && (has(h, "Amount") || has(h, "Transaction amount")) && (has(h, "Currency") || has(h, "Account currency")))
     return bankSigned(rows, ctx, "Banque");
+  // Relevé à montant signé que rien d'autre n'a reconnu (Wise, Slash…). Secteurs à table des sources (restauration,
+  // hôtellerie) : inchangé, le relevé y reste lu selon sa nature.
+  if (!/^(restau|hotel|h[ôo]tel)/i.test(ctx.activity ?? "")) return signedBank(name, rows, ctx);
   return null;
 }

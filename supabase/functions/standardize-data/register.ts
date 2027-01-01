@@ -13,7 +13,7 @@ export async function registerBankFile(admin: Admin, client_id: string, f: FileR
     if (done?.length) return;
     const content = typeof text === "string" ? text : await text();
     if (!content) return;
-    const txs = pennylaneTransactions(content);
+    const txs = pennylaneTransactions(content, f.original_name ?? "");
     if (!txs?.length) return;
     const rows = bankRows(txs, { client_id, source: "pennylane_file", file_id: f.id });
     for (let i = 0; i < rows.length; i += 500) {

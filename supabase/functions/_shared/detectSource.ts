@@ -60,7 +60,7 @@ const PARSER_LABEL: Record<string, string> = {
 const PARSER_FAMILY: Record<string, SourceFamily> = {
   bigblue_invoice: "logistics", bigblue_orders: "orders", bigblue_returns: "orders", bigblue_inbound: "inventory",
   pennylane_bank: "bank", stripe_payments: "payments", stripe_payouts: "payments", quaderno: "sales", whop_export: "sales",
-  ebury: "bank", bank_signed: "bank", bank_debit_credit: "bank",
+  ebury: "bank", bank_signed: "bank", bank_debit_credit: "bank", bank_rows: "bank",
 };
 
 const lastDay = (ym: string) => { const [y, m] = ym.split("-").map(Number); return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10); };
@@ -133,6 +133,8 @@ function detectBase(name: string, text: string, activity: string): DetectedSourc
       const report = base.replace(RANGE_TAIL, "").trim() || "rapport";
       return { recognized: true, parser: p.parser, role: p.role, family: shopifyFamily(report), label: `Shopify · ${report}`, ...cov };
     }
+    // Relevé à montant signé : la banque est nommée quand ses colonnes la font reconnaître (Wise, Slash…).
+    if (p.parser === "bank_rows") return { recognized: true, parser: p.parser, role: p.role, family: "bank", label: `Relevé bancaire${p.aux?.bankName ? ` · ${p.aux.bankName}` : ""}`, ...cov };
     return { recognized: true, parser: p.parser, role: p.role, family: PARSER_FAMILY[p.parser] ?? "other", label: PARSER_LABEL[p.parser] ?? p.parser, ...cov };
   }
   // Non reconnu : la famille reste devinable par le nom (exports des régies pub, etc.) → lu par l'IA.

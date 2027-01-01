@@ -14,6 +14,8 @@ export const isPaymentFee = (account: string | null | undefined, label: string):
 /** Début du libellé d'un virement reconnu. « Virement interne » : le terme que tous les cycles d'audit savent lire. */
 const OWN_TRANSFER = "Virement interne (compte de paiement)";
 export const isOwnTransfer = (label: string | null | undefined): boolean => String(label ?? "").toLowerCase().startsWith(OWN_TRANSFER.toLowerCase());
+/** Libellé d'un mouvement entre deux comptes du client, tel que tous les lecteurs le reconnaissent. */
+export const ownTransferLabel = (label: string | null | undefined): string => (isOwnTransfer(label) ? String(label) : `${OWN_TRANSFER} · ${label ?? ""}`);
 
 // Une commission, un remboursement au client ou un achat par carte n'est pas un virement vers la banque.
 const NOT_A_TRANSFER = /comm?iss|\bfees?\b|\btaxas?\b|refund|reembols|rembours|devolu|chargeback|purchase|compra\b/i;
