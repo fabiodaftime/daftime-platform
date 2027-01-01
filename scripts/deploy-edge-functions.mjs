@@ -67,6 +67,7 @@ const PLATFORM = {
   "mail-sequences": true, // séquences de mails Advisory par Brevo : équipe connectée, ou passage horaire pg_cron (clé publique + jeton x-mail-token vérifié dans le code) : phase 73
   "mail-unsubscribe": false, // page publique /desinscription (lecteur sans compte) : jeton du lien de désinscription vérifié dans le code (phase 73)
   "stripe-advisory-webhook": false, // paiements Stripe du compte Daftime Advisory : signature Stripe-Signature vérifiée dans le code (phase 60)
+  "prospect-analysis": false, // page publique d'analyse d'un prospect, protégée par son jeton
 };
 // Retirées du dépôt le 7 déc. 2026 (chantier « ménage », audit de production C54) : chat-iterate, distill-feedback,
 // template-recompute, ingest-records. Plus aucun écran ni scénario ne les appelait. Leur déploiement est resté en

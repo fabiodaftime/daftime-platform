@@ -14,7 +14,7 @@ import { bookingToConfirm, daysBetween, dubaiDay, followUp, hasUpcomingBooking, 
 export { bookingToConfirm, followUp, hasUpcomingBooking, isDue, isLate, nothingPlanned };
 
 export type LeadStage = 'nouveau' | 'contacte' | 'rdv_pris' | 'rdv_fait' | 'diagnostic' | 'proposition' | 'gagne' | 'perdu';
-export type LeadSource = 'rdv' | 'documents' | 'manuel' | 'ebook';
+export type LeadSource = 'rdv' | 'documents' | 'manuel' | 'ebook' | 'prospection';
 
 export type Lead = {
   id: string;
@@ -92,7 +92,7 @@ export function sheetSyncLabel(s: SheetSync, now = new Date()): string {
   return s.at ? `à jour ${when(s.at)}` : 'pas encore synchronisé';
 }
 
-export const SOURCE_LABEL: Record<LeadSource, string> = { rdv: 'Rendez-vous', documents: 'Documents', manuel: 'Ajout manuel', ebook: 'E-book' };
+export const SOURCE_LABEL: Record<LeadSource, string> = { rdv: 'Rendez-vous', documents: 'Documents', manuel: 'Ajout manuel', ebook: 'E-book', prospection: 'Prospection' };
 
 /** Landing ou offre d'origine. Clé inconnue → affichée telle quelle. */
 export const ORIGIN_LABEL: Record<string, string> = {
@@ -104,6 +104,9 @@ export const ORIGIN_LABEL: Record<string, string> = {
   portugal: 'Portugal',
   'ebook-10-chiffres': 'E-book 10 chiffres',
   'ebook-tresorerie': 'E-book trésorerie',
+  'prospection-pt': 'Prospection Portugal',
+  'prospection-ae': 'Prospection Dubaï',
+  'prospection-hk': 'Prospection Hong Kong',
   autre: 'Autre',
 };
 export const originLabel = (o: string | null) => (o ? ORIGIN_LABEL[o] ?? o : 'Origine inconnue');

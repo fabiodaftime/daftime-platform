@@ -60,6 +60,9 @@ verify_jwt = false
 [functions.mail-unsubscribe]
 verify_jwt = false
 
+[functions.prospect-analysis]
+verify_jwt = false
+
 # ── Fonctions appelées par l'équipe ou le client connectés ──
 [functions.generate-dashboard]
 verify_jwt = true

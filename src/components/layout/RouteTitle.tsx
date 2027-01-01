@@ -36,7 +36,7 @@ const RULES: [RegExp, string | null][] = [
 // Vues de l'accueil de l'équipe (« /?view=… ») : chacune son titre d'onglet.
 const VIEW_TITLES: Record<string, string> = {
   production: 'Production', clients: 'Portefeuille', calls: 'Calls clients', commercial: 'Suivi des leads',
-  publicites: 'Publicités', sequences: 'Séquences de mails', checklists: 'Checklists documents',
+  prospection: 'Prospection', publicites: 'Publicités', sequences: 'Séquences de mails', checklists: 'Checklists documents',
 };
 
 export function RouteTitle() {

@@ -44,8 +44,10 @@
   <meta name="facebook-domain-verification" content="bah4ze2xh3iduliiw7n4oyac5xfupg" />
 
   <!-- Pixel Meta + Clarity coupés en local (localhost, *.localhost, 127.0.0.1) : les visites de développement
-       ne doivent pas polluer les statistiques pub. tracking.ts est alors sans effet (fbq/clarity absents). -->
-  <script>window.__dftLocal = /^(localhost|127\.0\.0\.1|\[::1\])$|\.localhost$/.test(location.hostname);</script>
+       ne doivent pas polluer les statistiques pub. tracking.ts est alors sans effet (fbq/clarity absents).
+       Coupés aussi sur l'analyse privée d'un prospect (/analyse/<jeton>, /prospection/impression) : l'adresse porte
+       un jeton privé et la page affiche les chiffres d'un restaurant, rien de tout cela ne part chez un tiers. -->
+  <script>window.__dftLocal = /^(localhost|127\.0\.0\.1|\[::1\])$|\.localhost$/.test(location.hostname) || /^\/(analyse|prospection)\//.test(location.pathname);</script>
 
   <!-- Meta Pixel Code -->
   <script>

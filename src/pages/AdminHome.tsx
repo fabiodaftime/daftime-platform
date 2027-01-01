@@ -21,6 +21,7 @@ import { DocChecklistPanel } from '@/components/generic/DocChecklistPanel';
 import { LeadPipelineContainer } from '@/components/commercial/LeadPipelineContainer';
 import { AdsPanel } from '@/components/ads/AdsPanel';
 import { SequencesPanel } from '@/components/commercial/SequencesPanel';
+import { ProspectionPanel } from '@/components/prospection/ProspectionPanel';
 import { CallsInbox } from '@/components/calls/CallsInbox';
 import { reliabilityTone } from '@/components/generic/ChecksList';
 import { liveScore } from '../../supabase/functions/_shared/verdict';
@@ -605,6 +606,9 @@ export default function AdminHome() {
 
           {/* ───────── COMMERCIAL : suivi des leads (rendez-vous cal.com, envois de documents, ajouts manuels) ───────── */}
           {view === 'commercial' && <LeadPipelineContainer />}
+
+          {/* ───────── PROSPECTION : restaurants contactés à froid, fiches à valider et demandes à traiter (phase 93) ───────── */}
+          {view === 'prospection' && <ProspectionPanel />}
 
           {/* ───────── PUBLICITÉS : campagnes Meta « dashboard » et leads qu'elles ont amenés (phase 56) ───────── */}
           {view === 'publicites' && <AdsPanel />}
