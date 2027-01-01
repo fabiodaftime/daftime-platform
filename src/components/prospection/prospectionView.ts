@@ -78,6 +78,22 @@ export function paperRound(rows: ProspectRow[], market?: ProspectMarket | null):
     .sort((a, b) => byText(a.district, b.district) || byText(a.restaurant, b.restaurant));
 }
 
+/**
+ * Ce que le papier représente pour une fiche de la tournée :
+ * - `papier-seul` : pas d'adresse e-mail, le mail n'a pas pu partir. La remise en main propre est le seul contact.
+ * - `mail-envoye` : le mail est parti. Le papier vient en plus, comme une relance.
+ * - `mail-a-envoyer` : il y a une adresse mais le mail n'est pas encore noté comme parti. Le mail d'abord.
+ */
+export type PaperChannel = 'papier-seul' | 'mail-envoye' | 'mail-a-envoyer';
+export const paperChannel = (p: Pick<ProspectRow, 'sent_at' | 'email'>): PaperChannel =>
+  p.sent_at ? 'mail-envoye' : p.email?.trim() ? 'mail-a-envoyer' : 'papier-seul';
+
+/** La tournée d'un marché en deux listes : celles que seul le papier peut joindre, puis celles que le mail a déjà jointes ou va joindre. */
+export function paperGroups(rows: ProspectRow[], market?: ProspectMarket | null): { only: ProspectRow[]; also: ProspectRow[] } {
+  const all = paperRound(rows, market);
+  return { only: all.filter((p) => paperChannel(p) === 'papier-seul'), also: all.filter((p) => paperChannel(p) !== 'papier-seul') };
+}
+
 /** Nombre de fiches sous chaque onglet : le même chiffre que la liste qu'il ouvre. */
 export function subViewCounts(rows: ProspectRow[]): Record<SubView, number> {
   return {

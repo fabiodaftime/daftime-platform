@@ -21,7 +21,7 @@ import {
   type EmailDraft, type ProspectMarket, type ProspectRow, type ProspectStats,
 } from '../../../supabase/functions/_shared/prospects';
 import {
-  MARKETS, PILOT_TARGETS, STEP_TONE, SUB_VIEWS, SUB_VIEW_LABEL, adjustedLines, awaitsSending, breakEvenOf, inProgress, marketOf, paperRound, pilotActuals, placeLabel, requestOf,
+  MARKETS, PILOT_TARGETS, STEP_TONE, SUB_VIEWS, SUB_VIEW_LABEL, adjustedLines, awaitsSending, breakEvenOf, inProgress, marketOf, paperChannel, paperGroups, pilotActuals, placeLabel, requestOf,
   subViewCounts, subViewOf, toHandle, toValidate, totalStats, type CorrectionPatch, type SubView,
 } from './prospectionView';
 import {
@@ -355,10 +355,13 @@ function PaperRound({ rows, market, onMarket, busy, onGiven }: {
   rows: ProspectRow[]; market: ProspectMarket | null; onMarket: (m: ProspectMarket) => void; busy: string | null; onGiven: (p: ProspectRow) => void;
 }) {
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const byMarket = useMemo(() => Object.fromEntries(MARKETS.map((m) => [m, paperRound(rows, m)])) as Record<ProspectMarket, ProspectRow[]>, [rows]);
+  const byMarket = useMemo(() => Object.fromEntries(MARKETS.map((m) => [m, paperGroups(rows, m)])) as Record<ProspectMarket, { only: ProspectRow[]; also: ProspectRow[] }>, [rows]);
+  const size = (m: ProspectMarket) => byMarket[m].only.length + byMarket[m].also.length;
   // Sans marché dans l'adresse : le premier qui a des fiches.
-  const current = market ?? MARKETS.find((m) => byMarket[m].length > 0) ?? MARKETS[0];
-  const list = byMarket[current];
+  const current = market ?? MARKETS.find((m) => size(m) > 0) ?? MARKETS[0];
+  // Deux listes : celles que seul le papier peut joindre, puis celles que le mail a déjà jointes (ou va joindre).
+  const { only, also } = byMarket[current];
+  const list = [...only, ...also];
   const ticked = list.filter((p) => selected.has(p.id));
   const toPrint = ticked.length ? ticked : list;
   const setAll = (keys: string[], on: boolean) => setSelected((cur) => { const next = new Set(cur); for (const k of keys) { if (on) next.add(k); else next.delete(k); } return next; });
@@ -375,6 +378,15 @@ function PaperRound({ rows, market, onMarket, busy, onGiven }: {
         : <Button variant="outline" size="sm" disabled={busy === p.id} onClick={() => onGiven(p)}>Remise faite</Button>),
     },
   ];
+  // Dans la seconde liste, on dit où en est le mail : parti, ou encore à envoyer (le mail d'abord, le papier ensuite).
+  const mail: Column<ProspectRow> = {
+    key: 'mail', head: 'Mail',
+    cell: (p) => (paperChannel(p) === 'mail-envoye'
+      ? <span>Envoyé le {day(p.sent_at)}</span>
+      : <span className="text-warn">Pas encore parti</span>),
+  };
+  const alsoColumns = [...columns.slice(0, -1), mail, columns[columns.length - 1]];
+  const selection = { selected, onToggle: (k: string) => setSelected((cur) => toggled(cur, k)), onToggleAll: setAll, label: (p: ProspectRow) => p.restaurant };
 
   return (
     <div className="space-y-3">
@@ -383,7 +395,7 @@ function PaperRound({ rows, market, onMarket, busy, onGiven }: {
           {MARKETS.map((m) => (
             <button key={m} type="button" aria-pressed={current === m} onClick={() => { onMarket(m); setSelected(new Set()); }}
               className={cn('h-9 whitespace-nowrap rounded-lg border px-3.5 text-sm transition', current === m ? 'border-primary bg-primary/10 text-primary' : 'bg-card hover:bg-muted')}>
-              {MARKET_LABEL[m]} <span className="ml-1 tabular-nums opacity-80">{byMarket[m].length}</span>
+              {MARKET_LABEL[m]} <span className="ml-1 tabular-nums opacity-80">{size(m)}</span>
             </button>
           ))}
         </div>
@@ -396,10 +408,22 @@ function PaperRound({ rows, market, onMarket, busy, onGiven }: {
       {list.length === 0 ? empty(`Aucune fiche validée pour ${MARKET_LABEL[current]}. Une fiche entre dans la tournée dès qu’elle est validée.`) : (
         <>
           <p className="text-[13px] text-muted-foreground">
-            {ticked.length ? `L’impression porte sur ${plural(ticked.length, 'fiche cochée', 'fiches cochées')}.` : 'Sans case cochée, l’impression porte sur toute la liste, rangée par quartier.'}
+            {ticked.length ? `L’impression porte sur ${plural(ticked.length, 'fiche cochée', 'fiches cochées')}.` : 'Sans case cochée, l’impression porte sur les deux listes. Coche l’en-tête d’une liste pour n’imprimer qu’elle.'}
           </p>
-          <WorkTable rows={list} columns={columns} rowKey={(p) => p.id} caption={`Tournée papier, ${MARKET_LABEL[current]}`}
-            selection={{ selected, onToggle: (k) => setSelected((cur) => toggled(cur, k)), onToggleAll: setAll, label: (p) => p.restaurant }} />
+          <section className="space-y-2" aria-labelledby="tournee-papier-seul">
+            <h3 id="tournee-papier-seul" className="text-sm font-semibold">À déposer : papier seulement <span className="ml-1 font-normal tabular-nums text-muted-foreground">{only.length}</span></h3>
+            <p className="text-[13px] text-muted-foreground">Pas d’adresse e-mail : le mail n’a pas pu partir. La remise en main propre est leur seul contact, elles passent en premier.</p>
+            {only.length === 0 ? empty(`Aucune pour ${MARKET_LABEL[current]} : toutes les fiches validées ont une adresse.`) : (
+              <WorkTable rows={only} columns={columns} rowKey={(p) => p.id} caption={`Tournée papier, ${MARKET_LABEL[current]} : papier seulement`} selection={selection} />
+            )}
+          </section>
+          <section className="space-y-2 pt-2" aria-labelledby="tournee-mail">
+            <h3 id="tournee-mail" className="text-sm font-semibold">Déjà joints par mail : le papier en plus <span className="ml-1 font-normal tabular-nums text-muted-foreground">{also.length}</span></h3>
+            <p className="text-[13px] text-muted-foreground">Ces restaurants ont une adresse e-mail. Le papier vient en relance, si tu passes dans le quartier. Si le mail n’est pas encore parti, envoie-le d’abord.</p>
+            {also.length === 0 ? empty(`Aucune pour ${MARKET_LABEL[current]}.`) : (
+              <WorkTable rows={also} columns={alsoColumns} rowKey={(p) => p.id} caption={`Tournée papier, ${MARKET_LABEL[current]} : déjà joints par mail`} selection={selection} />
+            )}
+          </section>
         </>
       )}
     </div>
