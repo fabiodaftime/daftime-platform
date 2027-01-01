@@ -6,6 +6,7 @@ import {
   cleanAdjusted,
   effectiveHypotheses,
   emailDraft,
+  formalNote,
   isExpired,
   LINK_DAYS,
   money,
@@ -343,6 +344,23 @@ describe("prospectStats", () => {
   });
 });
 
+describe("formalNote", () => {
+  it("passe au « vous » les notes de source saisies au tutoiement", () => {
+    expect(formalNote("ta carte sans boissons")).toBe("votre carte sans boissons");
+    expect(formalNote("tes horaires")).toBe("vos horaires");
+    expect(formalNote("ton site et tes avis clients")).toBe("votre site et vos avis clients");
+    expect(formalNote("Ta carte (presse)")).toBe("Votre carte (presse)");
+  });
+
+  it("laisse intact ce qui n'est pas un tutoiement", () => {
+    expect(formalNote("votre carte")).toBe("votre carte");
+    expect(formalNote("carte en livraison")).toBe("carte en livraison");
+    expect(formalNote("estimation du quartier")).toBe("estimation du quartier");
+    expect(formalNote("photos du comptoir")).toBe("photos du comptoir");
+    expect(formalNote(null)).toBe("");
+  });
+});
+
 describe("emailDraft", () => {
   const url = analysisUrl("https://www.daftime-advisory-platform.com", TOKEN);
 
@@ -354,8 +372,23 @@ describe("emailDraft", () => {
     expect(draft.body).toContain("« stop »");
     expect(draft.body.startsWith("Bonjour Marc,\n")).toBe(true);
     expect(draft.body).toContain("entre 75 et 100 couverts par jour");
-    expect(draft.body).toContain("Tu ouvres 6 jours sur 7");
+    expect(draft.body).toContain("Vous ouvrez 6 jours sur 7");
     expect(draft.body).toMatch(/ticket moyen autour de 32\s€/);
+  });
+
+  it("vouvoie le patron : premier contact à froid, aucun tutoiement dans le texte", () => {
+    const draft = emailDraft(prospect(), url);
+    if (!draft) throw new Error("e-mail attendu");
+    expect(draft.body).toContain("sans vous demander votre avis");
+    expect(draft.body).toContain("répondez « stop »");
+    expect(draft.body).not.toMatch(/(^|[^\p{L}])(tu|te|toi|ton|ta|tes)(?=[^\p{L}]|$)/iu);
+    expect(draft.body).not.toMatch(/(^|[^\p{L}])t['’]/iu);
+  });
+
+  it("est signé de Fabio, cofondateur", () => {
+    const draft = emailDraft(prospect(), url);
+    expect(draft?.body).toContain("Fabio Vieira, cofondateur, Daftime Advisory");
+    expect(draft?.body.toLowerCase()).not.toContain("directeur financier");
   });
 
   it("n'emploie aucun tiret cadratin, ni en objet ni dans le texte", () => {

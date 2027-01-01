@@ -3,7 +3,7 @@
 // hypothèses par ses chiffres (couverts, ticket moyen, loyer, salaires) et les quatre pages se recalculent ; trois
 // boutons : prendre rendez-vous, déposer son rapport de caisse, demander à être rappelé.
 // Tout passe par l'edge function prospect-analysis : la page ne parle jamais à la base. Page privée : ni indexée,
-// ni suivie par le pixel ou Clarity (voir index.html). Rédaction : tutoiement, pas de tiret long.
+// ni suivie par le pixel ou Clarity (voir index.html). Rédaction : vouvoiement (prospection à froid), pas de tiret long.
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useParams } from 'react-router-dom';
 import { Loader2 } from 'lucide-react';
@@ -50,7 +50,7 @@ function bookingUrl(p: PublicProspect): string {
   return u.toString();
 }
 
-// ── « Tes chiffres » ──────────────────────────────────────────────────────────────────────────────────────
+// ── « Vos chiffres » ──────────────────────────────────────────────────────────────────────────────────────
 function Panneau({ prospect, draft, setDraft, live, dirty, saving, savedOnce, deposited, error, onSave }: {
   prospect: PublicProspect; draft: Draft; setDraft: (d: Draft) => void; live: ProspectAdjusted | null;
   dirty: boolean; saving: boolean; savedOnce: boolean; deposited: boolean; error: string | null; onSave: (e: FormEvent) => void;
@@ -60,15 +60,15 @@ function Panneau({ prospect, draft, setDraft, live, dirty, saving, savedOnce, de
   // « J'ai lu » quand le chiffre vient d'une source publique, « J'ai supposé » sinon.
   const said = (k: 'ticket' | 'rent' | 'staff') => (prospect.sources[k]?.kind === 'vu' ? 'J’ai lu' : 'J’ai supposé');
   const fields: { key: Key; label: string; hint: string; suffix: string }[] = [
-    { key: 'covers', label: 'Tes couverts par jour', hint: 'En moyenne, midi et soir réunis.', suffix: 'par jour' },
-    { key: 'ticket', label: 'Ton ticket moyen', hint: `${said('ticket')} ${money(h.ticket, h.currency)}.`, suffix: unit(h.currency) },
-    { key: 'rent', label: 'Ton loyer par mois', hint: `${said('rent')} ${money(h.rent, h.currency)}.`, suffix: unit(h.currency) },
-    { key: 'staff', label: 'Tes salaires par mois', hint: `Charges comprises. ${said('staff')} ${money(h.staff, h.currency)}.`, suffix: unit(h.currency) },
+    { key: 'covers', label: 'Vos couverts par jour', hint: 'En moyenne, midi et soir réunis.', suffix: 'par jour' },
+    { key: 'ticket', label: 'Votre ticket moyen', hint: `${said('ticket')} ${money(h.ticket, h.currency)}.`, suffix: unit(h.currency) },
+    { key: 'rent', label: 'Votre loyer par mois', hint: `${said('rent')} ${money(h.rent, h.currency)}.`, suffix: unit(h.currency) },
+    { key: 'staff', label: 'Vos salaires par mois', hint: `Charges comprises. ${said('staff')} ${money(h.staff, h.currency)}.`, suffix: unit(h.currency) },
   ];
   return (
     <form className="ana-cadre" onSubmit={onSave} noValidate>
-      <h2 className="titre ana-cadre-titre">Tes chiffres</h2>
-      {!(savedOnce && !dirty) && <p className="ana-petit">Remplace ce que tu connais. Un seul chiffre suffit, les quatre pages se recalculent pendant que tu tapes.</p>}
+      <h2 className="titre ana-cadre-titre">Vos chiffres</h2>
+      {!(savedOnce && !dirty) && <p className="ana-petit">Remplacez ce que vous connaissez. Un seul chiffre suffit, les quatre pages se recalculent pendant que vous tapez.</p>}
       {fields.map((f) => (
         <div className="ana-champ" key={f.key}>
           <label htmlFor={`ana-${f.key}`}>{f.label}</label>
@@ -84,28 +84,28 @@ function Panneau({ prospect, draft, setDraft, live, dirty, saving, savedOnce, de
       ))}
       {a.ok && (
         <div className="ana-resume" aria-live="polite">
-          <span className="legende">Ton point mort</span>
+          <span className="legende">Votre point mort</span>
           <span className="chiffre">{a.range.exact ? a.range.low : `${a.range.low} à ${a.range.high}`}</span>
-          <span className="ana-petit">couverts par jour{a.range.exact ? '' : ' : donne ton loyer et tes salaires pour un seul chiffre'}</span>
+          <span className="ana-petit">couverts par jour{a.range.exact ? '' : ' : donnez votre loyer et vos salaires pour un seul chiffre'}</span>
         </div>
       )}
       {error && <p className="ana-erreur" role="alert">{error}</p>}
       {/* Une fois les chiffres enregistrés, le bouton laisse la place à l'étape suivante ; il revient dès qu'un chiffre change. */}
       {savedOnce && !dirty && !error ? (
         <div className="ana-ok ana-ok--suite">
-          <p>C’est enregistré, ton analyse est recalculée.</p>
+          <p>C’est enregistré, votre analyse est recalculée.</p>
           {!deposited && (
             <>
-              <p><strong>L’étape suivante :</strong> ton Z {lastMonthLabel()}. Tu reçois ton mois complet sous 48 h.</p>
-              <LienCharte href="#depot" variante="contour" petit>Dépose ton Z</LienCharte>
-              <a className="ana-lien ana-petit" href="#pdf">Ou garde ton analyse en PDF</a>
+              <p><strong>L’étape suivante :</strong> votre Z {lastMonthLabel()}. Vous recevez votre mois complet sous 48 h.</p>
+              <LienCharte href="#depot" variante="contour" petit>Déposez votre Z</LienCharte>
+              <a className="ana-lien ana-petit" href="#pdf">Ou gardez votre analyse en PDF</a>
             </>
           )}
         </div>
       ) : (
         <>
           <BoutonCharte type="submit" disabled={!dirty || saving} fleche={saving ? 'attente' : 'avance'}>Enregistrer mes chiffres</BoutonCharte>
-          <p className="ana-petit">En enregistrant, tes chiffres nous sont transmis pour préparer ton analyse. On ne te rappelle que si tu le demandes.</p>
+          <p className="ana-petit">En enregistrant, vos chiffres nous sont transmis pour préparer votre analyse. On ne vous rappelle que si vous le demandez.</p>
         </>
       )}
     </form>
@@ -127,7 +127,7 @@ function Depot({ token, preview, already, askEmail, onDone }: { token: string; p
     const next = [...files];
     for (const f of Array.from(list)) {
       const ext = f.name.split('.').pop()?.toLowerCase() ?? '';
-      if (!DEPOSIT_EXTENSIONS.includes(ext)) { setError(`« ${f.name} » : envoie une photo, un PDF ou un export de ta caisse (Excel, CSV).`); continue; }
+      if (!DEPOSIT_EXTENSIONS.includes(ext)) { setError(`« ${f.name} » : envoyez une photo, un PDF ou un export de votre caisse (Excel, CSV).`); continue; }
       if (f.size > DEPOSIT_MAX_BYTES) { setError(`« ${f.name} » dépasse 25 Mo.`); continue; }
       if (next.length >= DEPOSIT_MAX_FILES) { setError(`${DEPOSIT_MAX_FILES} fichiers au plus.`); break; }
       next.push(f);
@@ -139,7 +139,7 @@ function Depot({ token, preview, already, askEmail, onDone }: { token: string; p
   const send = async () => {
     if (!files.length || state === 'envoi') return;
     const mail = email.trim();
-    if (askEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(mail)) { setError('Donne un e-mail où t’envoyer ton premier jet.'); return; }
+    if (askEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(mail)) { setError('Donnez un e-mail où vous envoyer votre premier jet.'); return; }
     setState('envoi'); setError(null); setProgress(0);
     const start = await analyseApi.depositStart(token, files.map((f) => ({ name: f.name, size: f.size, type: f.type })));
     if (start.ok === false) { setError(start.error); setState('attente'); return; }
@@ -148,7 +148,7 @@ function Depot({ token, preview, already, askEmail, onDone }: { token: string; p
       const slot = start.uploads[i];
       if (!slot) break;
       const ok = await putFile(slot.signedUrl, files[i], (r) => setProgress((i + r) / files.length));
-      if (!ok) { setError(`« ${files[i].name} » n’est pas passé. Réessaie.`); setState('attente'); return; }
+      if (!ok) { setError(`« ${files[i].name} » n’est pas passé. Réessayez.`); setState('attente'); return; }
       paths.push(slot.path);
     }
     const done = await analyseApi.depositComplete(token, paths, askEmail ? mail : undefined);
@@ -157,7 +157,7 @@ function Depot({ token, preview, already, askEmail, onDone }: { token: string; p
   };
 
   if (state === 'fait') {
-    return <p className="ana-ok">Bien reçu. On prépare ton mois complet et on te l’envoie sous 48 h. Rien d’autre à faire de ton côté.</p>;
+    return <p className="ana-ok">Bien reçu. On prépare votre mois complet et on vous l’envoie sous 48 h. Rien d’autre à faire de votre côté.</p>;
   }
   return (
     <div className="ana-suite" style={{ borderTop: 0, paddingTop: 0 }}>
@@ -174,13 +174,13 @@ function Depot({ token, preview, already, askEmail, onDone }: { token: string; p
       )}
       {askEmail && files.length > 0 && (
         <div className="ana-champ ana-formulaire">
-          <label htmlFor="ana-mail">Où t’envoyer ton premier jet ?</label>
-          <div className="ana-saisie"><input id="ana-mail" type="email" autoComplete="email" inputMode="email" placeholder="ton@e-mail" value={email} onChange={(e) => setEmail(e.target.value)} /></div>
+          <label htmlFor="ana-mail">Où vous envoyer votre premier jet ?</label>
+          <div className="ana-saisie"><input id="ana-mail" type="email" autoComplete="email" inputMode="email" placeholder="votre@e-mail" value={email} onChange={(e) => setEmail(e.target.value)} /></div>
         </div>
       )}
       {error && <p className="ana-erreur" role="alert">{error}</p>}
       {files.length === 0
-        ? <BoutonCharte onClick={() => input.current?.click()}>Dépose ton Z {lastMonthLabel()}</BoutonCharte>
+        ? <BoutonCharte onClick={() => input.current?.click()}>Déposez votre Z {lastMonthLabel()}</BoutonCharte>
         : (
           <>
             <BoutonCharte onClick={send} disabled={state === 'envoi' || preview} fleche={state === 'envoi' ? 'attente' : 'avance'}>
@@ -190,9 +190,9 @@ function Depot({ token, preview, already, askEmail, onDone }: { token: string; p
           </>
         )}
       <ul className="ana-rassure">
-        <li><strong>Deux minutes.</strong> Une photo du ticket suffit, depuis ton téléphone. Un PDF ou l’export de ta caisse marchent aussi.</li>
-        <li><strong>Où le trouver.</strong> Sur ta caisse, c’est le rapport Z ou la clôture du mois.</li>
-        <li><strong>Gratuit, sans engagement.</strong> Ton Z n’est lu que par notre équipe, pour préparer ton analyse.</li>
+        <li><strong>Deux minutes.</strong> Une photo du ticket suffit, depuis votre téléphone. Un PDF ou l’export de votre caisse marchent aussi.</li>
+        <li><strong>Où le trouver.</strong> Sur votre caisse, c’est le rapport Z ou la clôture du mois.</li>
+        <li><strong>Gratuit, sans engagement.</strong> Votre Z n’est lu que par notre équipe, pour préparer votre analyse.</li>
       </ul>
       {preview && <p className="ana-petit">Aperçu d’équipe : l’envoi est désactivé.</p>}
     </div>
@@ -210,7 +210,7 @@ function Telecharger({ token, prospect, adjusted, already }: { token: string; pr
     e.preventDefault();
     if (state === 'envoi') return;
     const mail = email.trim();
-    if (!known && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(mail)) { setError('Donne ton e-mail pour télécharger ton analyse.'); return; }
+    if (!known && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(mail)) { setError('Donnez votre e-mail pour télécharger votre analyse.'); return; }
     setState('envoi'); setError(null);
     if (!known) {
       const r = await analyseApi.pdf(token, mail);
@@ -224,26 +224,26 @@ function Telecharger({ token, prospect, adjusted, already }: { token: string; pr
 
   return (
     <form onSubmit={run} className="ana-leger" id="pdf" noValidate>
-      <p className="legende">Ou, sans ton Z</p>
-      <h4 className="titre ana-leger-titre">Garde ton analyse en PDF.</h4>
+      <p className="legende">Ou, sans votre Z</p>
+      <h4 className="titre ana-leger-titre">Gardez votre analyse en PDF.</h4>
       <p className="ana-leger-texte">
-        Les quatre pages, avec tes chiffres si tu les as donnés. À relire au calme, ou à montrer à ton associé ou à ton comptable.
+        Les quatre pages, avec vos chiffres si vous les avez donnés. À relire au calme, ou à montrer à votre associé ou à votre comptable.
       </p>
       <div className="ana-leger-ligne">
         {!known && (
           <div className="ana-champ">
-            <label htmlFor="ana-pdf-mail" className="sr-only">Ton e-mail</label>
-            <div className="ana-saisie"><input id="ana-pdf-mail" type="email" autoComplete="email" inputMode="email" placeholder="ton@e-mail" value={email} onChange={(e) => setEmail(e.target.value)} /></div>
+            <label htmlFor="ana-pdf-mail" className="sr-only">Votre e-mail</label>
+            <div className="ana-saisie"><input id="ana-pdf-mail" type="email" autoComplete="email" inputMode="email" placeholder="votre@e-mail" value={email} onChange={(e) => setEmail(e.target.value)} /></div>
           </div>
         )}
         <BoutonCharte type="submit" variante="contour" disabled={state === 'envoi'} fleche={state === 'envoi' ? 'attente' : 'avance'}>
-          {state === 'envoi' ? 'Préparation du PDF' : state === 'fait' ? 'Télécharge-la à nouveau' : 'Télécharge ton analyse'}
+          {state === 'envoi' ? 'Préparation du PDF' : state === 'fait' ? 'Téléchargez-la à nouveau' : 'Téléchargez votre analyse'}
         </BoutonCharte>
       </div>
       {error && <p className="ana-erreur" role="alert">{error}</p>}
       {state === 'fait'
-        ? <p className="ana-ok">C’est téléchargé. Quand tu as ton Z sous la main, dépose-le juste au-dessus : tu reçois ton mois complet sous 48 h.</p>
-        : !known && <p className="ana-petit">Ton e-mail, c’est tout ce qu’on te demande. Il nous sert à reprendre contact avec toi au sujet de cette analyse, rien d’autre.</p>}
+        ? <p className="ana-ok">C’est téléchargé. Quand vous avez votre Z sous la main, déposez-le juste au-dessus : vous recevez votre mois complet sous 48 h.</p>
+        : !known && <p className="ana-petit">Votre e-mail, c’est tout ce qu’on vous demande. Il nous sert à reprendre contact avec vous au sujet de cette analyse, rien d’autre.</p>}
     </form>
   );
 }
@@ -261,23 +261,23 @@ function Rappel({ token, preview, already }: { token: string; preview: boolean; 
   const send = async (e: FormEvent) => {
     e.preventDefault();
     const clean = phone.trim();
-    if (clean.replace(/\D/g, '').length < 7) { setError('Vérifie ton numéro, avec l’indicatif du pays.'); return; }
+    if (clean.replace(/\D/g, '').length < 7) { setError('Vérifiez votre numéro, avec l’indicatif du pays.'); return; }
     setState('envoi'); setError(null);
     const r = await analyseApi.callback(token, { phone: clean, moment });
     if (r.ok === false) { setError(r.error); setState('attente'); return; }
     setState('fait');
   };
 
-  if (state === 'fait') return <p className="ana-ok">C’est noté. Clément t’appelle au moment que tu as choisi.</p>;
+  if (state === 'fait') return <p className="ana-ok">C’est noté. Clément vous appelle au moment que vous avez choisi.</p>;
   return (
     <div className="ana-suite">
       {!open ? (
-        <p>Pas le temps de choisir un créneau ? <button type="button" className="ana-lien" onClick={() => setOpen(true)}>Rappelle-moi</button></p>
+        <p>Pas le temps de choisir un créneau ? <button type="button" className="ana-lien" onClick={() => setOpen(true)}>Rappelez-moi</button></p>
       ) : (
         <form onSubmit={send} className="ana-formulaire" noValidate>
           <div className="ana-formulaire ana-formulaire--ligne">
             <div className="ana-champ">
-              <label htmlFor="ana-tel">Ton numéro</label>
+              <label htmlFor="ana-tel">Votre numéro</label>
               <div className="ana-saisie"><input id="ana-tel" type="tel" autoComplete="tel" inputMode="tel" placeholder="+351 …" value={phone} onChange={(e) => setPhone(e.target.value)} /></div>
             </div>
             <div className="ana-champ">
@@ -290,8 +290,8 @@ function Rappel({ token, preview, already }: { token: string; preview: boolean; 
             </div>
           </div>
           {error && <p className="ana-erreur" role="alert">{error}</p>}
-          <BoutonCharte type="submit" variante="contour" petit disabled={state === 'envoi' || preview} fleche={state === 'envoi' ? 'attente' : 'avance'}>Rappelle-moi</BoutonCharte>
-          <p className="ana-petit">{preview ? 'Aperçu d’équipe : l’envoi est désactivé.' : 'En envoyant, tu nous demandes de t’appeler à ce numéro, une fois, au sujet de cette analyse.'}</p>
+          <BoutonCharte type="submit" variante="contour" petit disabled={state === 'envoi' || preview} fleche={state === 'envoi' ? 'attente' : 'avance'}>Rappelez-moi</BoutonCharte>
+          <p className="ana-petit">{preview ? 'Aperçu d’équipe : l’envoi est désactivé.' : 'En envoyant, vous nous demandez de vous appeler à ce numéro, une fois, au sujet de cette analyse.'}</p>
         </form>
       )}
     </div>
@@ -315,7 +315,7 @@ export default function Analyse() {
   const [askStop, setAskStop] = useState(false);
   const [deposited, setDeposited] = useState(false);
 
-  usePageTitle(prospect ? `${prospect.restaurant} : ton point mort` : 'Ton analyse');
+  usePageTitle(prospect ? `${prospect.restaurant} : votre point mort` : 'Votre analyse');
 
   // Le bouton de l'en-tête s'efface quand le bloc de dépôt est à l'écran : un seul bouton principal à la fois.
   const [depotVisible, setDepotVisible] = useState(false);
@@ -363,7 +363,7 @@ export default function Analyse() {
     const typed: Record<string, string> = {};
     for (const k of ADJUSTABLE_KEYS) if (draft[k].trim()) typed[k] = draft[k];
     const clean = cleanAdjusted(typed);
-    if (clean.ok === false) { setError(clean.error === 'Aucun chiffre reçu.' ? 'Donne au moins un chiffre.' : clean.error); return; }
+    if (clean.ok === false) { setError(clean.error === 'Aucun chiffre reçu.' ? 'Donnez au moins un chiffre.' : clean.error); return; }
     setSaving(true); setError(null);
     const r = await analyseApi.adjust(token, clean.value);
     setSaving(false);
@@ -382,18 +382,18 @@ export default function Analyse() {
         <header className="flex items-center border-b border-marine px-5 py-4 sm:px-10"><DaftimeLogo className="h-[18px]" /></header>
         <main className="px-5 py-14 sm:px-10">
           {step === 'chargement'
-            ? <p className="flex items-center gap-3"><Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Ton analyse se charge.</p>
+            ? <p className="flex items-center gap-3"><Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Votre analyse se charge.</p>
             : (
               <div className="max-w-xl space-y-4">
                 <h1 className="titre text-4xl">
-                  {step === 'stop' ? 'C’est noté, tu ne recevras plus rien de notre part.' : step === 'expire' ? 'Ce lien n’est plus valable.' : 'Cette analyse est introuvable.'}
+                  {step === 'stop' ? 'C’est noté, vous ne recevrez plus rien de notre part.' : step === 'expire' ? 'Ce lien n’est plus valable.' : 'Cette analyse est introuvable.'}
                 </h1>
                 <p>
                   {step === 'stop'
-                    ? 'Ton analyse n’est plus accessible et on ne t’écrira plus.'
+                    ? 'Votre analyse n’est plus accessible et on ne vous écrira plus.'
                     : step === 'expire'
-                      ? 'L’analyse reste en ligne 30 jours. Réponds au message que tu as reçu si tu veux qu’on te la renvoie.'
-                      : message || 'Vérifie le lien que tu as reçu.'}
+                      ? 'L’analyse reste en ligne 30 jours. Répondez au message que vous avez reçu si vous voulez qu’on vous la renvoie.'
+                      : message || 'Vérifiez le lien que vous avez reçu.'}
                 </p>
               </div>
             )}
@@ -404,11 +404,11 @@ export default function Analyse() {
 
   const rdv = bookingUrl(prospect);
   const ajuster = (
-    <LienCharte href="#tes-chiffres" variante="contour" className="ana-ajuster">Ajuste avec tes chiffres</LienCharte>
+    <LienCharte href="#vos-chiffres" variante="contour" className="ana-ajuster">Ajustez avec vos chiffres</LienCharte>
   );
   const base = analysisOf({ hypotheses: prospect.hypotheses, sources: prospect.sources, adjusted: live });
   // Rappels du dépôt (page 2, page 4) : ils disparaissent une fois le Z reçu.
-  const versDepot = deposited ? undefined : <a className="ana-lien" href="#depot">Dépose ton Z {lastMonthLabel()}</a>;
+  const versDepot = deposited ? undefined : <a className="ana-lien" href="#depot">Déposez votre Z {lastMonthLabel()}</a>;
 
   return (
     <div className="v2 sur-coton min-h-screen">
@@ -423,7 +423,7 @@ export default function Analyse() {
           Analyse préparée pour {prospect.restaurant}, {prospect.city}
           {base.ok && <span className="hidden lg:inline"> · point mort : {breakEvenPhrase(base)}</span>}
         </p>
-        {!deposited && <LienCharte href="#depot" petit className={depotVisible ? 'invisible' : ''} aria-hidden={depotVisible} tabIndex={depotVisible ? -1 : undefined}>Dépose ton Z</LienCharte>}
+        {!deposited && <LienCharte href="#depot" petit className={depotVisible ? 'invisible' : ''} aria-hidden={depotVisible} tabIndex={depotVisible ? -1 : undefined}>Déposez votre Z</LienCharte>}
       </header>
 
       <main className="px-5 pb-16 sm:px-10">
@@ -440,7 +440,7 @@ export default function Analyse() {
             pdf: <Telecharger token={token} prospect={prospect} adjusted={live} already={prospect.pdfRequested} />,
             rdv: (
               <LienCharte href={rdv} variante="contour" target="_blank" rel="noopener noreferrer" onClick={() => { void analyseApi.book(token); }}>
-                Prends rendez-vous
+                Prenez rendez-vous
               </LienCharte>
             ),
             rappel: <Rappel token={token} preview={preview} already={prospect.callbackRequested} />,
@@ -449,7 +449,7 @@ export default function Analyse() {
                 <p>
                   Analyse privée, préparée pour {prospect.restaurant}.
                   {prospect.expiresAt ? ` Ce lien reste valable jusqu’au ${analyseDates.longDate(prospect.expiresAt)}.` : ''} Les chiffres
-                  que tu enregistres nous sont transmis pour préparer ton analyse. On ne te rappelle que si tu le demandes.
+                  que vous enregistrez nous sont transmis pour préparer votre analyse. On ne vous rappelle que si vous le demandez.
                 </p>
                 <p>
                   <button type="button" className="ana-lien" onClick={() => window.print()}>Imprimer cette analyse</button>
@@ -460,7 +460,7 @@ export default function Analyse() {
                     ? <button type="button" className="ana-lien" onClick={() => setAskStop(true)}>Ne plus rien recevoir</button>
                     : (
                       <span>
-                        Tu ne recevras plus aucun message et cette page sera fermée.{' '}
+                        Vous ne recevrez plus aucun message et cette page sera fermée.{' '}
                         <button type="button" className="ana-lien" onClick={stop} disabled={preview}>Confirmer</button>{' · '}
                         <button type="button" className="ana-lien" onClick={() => setAskStop(false)}>Annuler</button>
                       </span>
