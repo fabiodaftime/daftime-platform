@@ -28,7 +28,7 @@ const dateTime = (iso: string) => new Date(iso).toLocaleString('fr-FR', { day: '
 
 /** Provenances qu'on choisit à la main ; « chiffre du patron » ne se pose que depuis sa page. */
 const PICKABLE: Provenance[] = ['vu', 'suppose', 'repere'];
-/** Côté équipe, un chiffre saisi par le patron se lit « son chiffre » (sa page, elle, lui dit « ton chiffre »). */
+/** Côté équipe, un chiffre saisi par le patron se lit « son chiffre » (sa page, elle, lui dit « votre chiffre »). */
 const provenanceLabel = (k: Provenance) => (k === 'declare' ? 'son chiffre' : PROVENANCE_LABEL[k]);
 const unitOf = (k: HypothesisKey, currency: string | undefined) =>
   k === 'openDays' ? 'jours par mois' : k === 'foodCostPct' ? '% des ventes' : `${currency === 'EUR' ? '€' : currency ?? ''}${k === 'ticket' ? '' : ' par mois'}`.trim();
@@ -290,7 +290,7 @@ export function ProspectSheet({ prospect: p, busy, known, knownState, sender, on
                       <select className={field} aria-label={`${HYPOTHESIS_LABEL[k]} : d’où vient le chiffre`} value={draft.sources[k].kind} onChange={(e) => setSource(k, { kind: e.target.value as Provenance })}>
                         {[...PICKABLE, ...(PICKABLE.includes(draft.sources[k].kind) ? [] : [draft.sources[k].kind])].map((o) => <option key={o} value={o}>{provenanceLabel(o)}</option>)}
                       </select>
-                      <input className={`${field} col-span-2 sm:col-span-1`} aria-label={`${HYPOTHESIS_LABEL[k]} : note`} placeholder="Note (ta carte, tes horaires…)" value={draft.sources[k].note} onChange={(e) => setSource(k, { note: e.target.value })} />
+                      <input className={`${field} col-span-2 sm:col-span-1`} aria-label={`${HYPOTHESIS_LABEL[k]} : note`} placeholder="Note (votre carte, vos horaires…)" value={draft.sources[k].note} onChange={(e) => setSource(k, { note: e.target.value })} />
                     </div>
                   </div>
                 ))}

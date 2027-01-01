@@ -56,7 +56,7 @@ export const HYPOTHESIS_LABEL: Record<HypothesisKey, string> = {
   otherFixed: "Autres charges fixes",
 };
 
-/** D'où vient une hypothèse, avec un mot sur la source (« ta carte », « tes horaires »). */
+/** D'où vient une hypothèse, avec un mot sur la source (« ta carte », « tes horaires » : voir formalNote). */
 export interface HypothesisSource {
   kind: Provenance;
   note?: string;
@@ -66,8 +66,20 @@ export const PROVENANCE_LABEL: Record<Provenance, string> = {
   vu: "vu",
   suppose: "supposé",
   repere: "repère",
-  declare: "ton chiffre",
+  declare: "votre chiffre",
 };
+
+/**
+ * La page et le mail du patron le vouvoient (prospection à froid, décision de Fabio du 1er janv. 2027). Les notes
+ * de source des fiches, elles, sont souvent saisies au tutoiement (« ta carte », « tes horaires ») : on les passe
+ * au « vous » à l'affichage, sans toucher à la fiche.
+ */
+export function formalNote(note: string | null | undefined): string {
+  const keepCase = (from: string, to: string) => (from[0] === from[0].toUpperCase() ? to[0].toUpperCase() + to.slice(1) : to);
+  return (note ?? "")
+    .replace(/(^|[^\p{L}])(ton|ta)(?=\s)/giu, (_m, before: string, word: string) => `${before}${keepCase(word, "votre")}`)
+    .replace(/(^|[^\p{L}])(tes)(?=\s)/giu, (_m, before: string, word: string) => `${before}${keepCase(word, "vos")}`);
+}
 
 /** Les quatre chiffres que le patron peut remplacer sur sa page. */
 export interface ProspectAdjusted {
@@ -371,8 +383,9 @@ export interface EmailDraft {
 }
 
 /**
- * Premier e-mail, signé de Fabio. Tutoiement, fourchette plutôt qu'un chiffre sec, aucun chiffre d'affaires
- * estimé, un mot pour ne plus rien recevoir. Le texte reste modifiable dans la fiche avant validation.
+ * Premier e-mail, signé de Fabio (cofondateur). Vouvoiement : c'est un premier contact à froid, à la différence
+ * du reste de la plateforme qui tutoie. Fourchette plutôt qu'un chiffre sec, aucun chiffre d'affaires estimé,
+ * un mot pour ne plus rien recevoir. Le texte reste modifiable dans la fiche avant validation.
  */
 export function emailDraft(
   p: Pick<ProspectRow, "restaurant" | "owner_first_name" | "hypotheses" | "sources" | "adjusted">,
@@ -388,18 +401,18 @@ export function emailDraft(
   const body = [
     first ? `Bonjour ${first},` : "Bonjour,",
     "",
-    `J'ai préparé une analyse pour ${p.restaurant} sans te demander ton avis, alors je te la montre : ${url}`,
+    `J'ai préparé une analyse pour ${p.restaurant} sans vous demander votre avis, alors je vous la montre : ${url}`,
     "",
-    `Ta carte donne un ticket moyen autour de ${money(h.ticket, h.currency)}. Tu ouvres ${daysPerWeek} jours sur 7. ` +
-      `Avec le loyer et l'équipe que je te suppose, il te faut ${phrase} pour couvrir tes charges.`,
+    `Votre carte donne un ticket moyen autour de ${money(h.ticket, h.currency)}. Vous ouvrez ${daysPerWeek} jours sur 7. ` +
+      `Avec le loyer et l'équipe que je vous suppose, il vous faut ${phrase} pour couvrir vos charges.`,
     "",
-    "Le loyer et les salaires, je les ai supposés : le chiffre est donc approximatif. Sur la page, tu remplaces " +
-      "mes hypothèses par tes chiffres en 30 secondes et les quatre pages se recalculent : ce qu'il te reste " +
-      "selon ta fréquentation, ce que valent un ticket moyen un peu plus haut ou cinq couverts de plus.",
+    "Le loyer et les salaires, je les ai supposés : le chiffre est donc approximatif. Sur la page, vous remplacez " +
+      "mes hypothèses par vos chiffres en 30 secondes et les quatre pages se recalculent : ce qu'il vous reste " +
+      "selon votre fréquentation, ce que valent un ticket moyen un peu plus haut ou cinq couverts de plus.",
     "",
-    "Fabio Vieira, directeur financier, Daftime Advisory",
+    "Fabio Vieira, cofondateur, Daftime Advisory",
     "",
-    "Pour ne plus recevoir de message de ma part, réponds « stop ».",
+    "Pour ne plus recevoir de message de ma part, répondez « stop ».",
   ].join("\n");
   return { subject: `${p.restaurant} : ${range} couverts par jour ?`, body };
 }

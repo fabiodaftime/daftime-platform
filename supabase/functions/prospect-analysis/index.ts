@@ -63,7 +63,7 @@ const MAX_PDF_PER_DAY = 5;
 
 const INVALID = "Lien invalide ou expiré.";
 const EXPIRED = "Ce lien a expiré.";
-const UNAVAILABLE = "Ta page est indisponible pour le moment. Réessaie dans une minute.";
+const UNAVAILABLE = "Votre page est indisponible pour le moment. Réessayez dans une minute.";
 
 type Body = Record<string, unknown>;
 const fail = (error: string, status = 400, extra: Body = {}) => json({ ok: false, ...extra, error }, status);
@@ -215,7 +215,7 @@ Deno.serve(async (req) => {
     if (action === "callback") {
       const phone = typeof body.phone === "string" ? body.phone.trim() : "";
       if (phone.length < 7 || phone.length > 20 || !/^[0-9 +().-]+$/.test(phone) || phone.replace(/\D/g, "").length < 6) {
-        return fail("Indique ton numéro de téléphone, avec l’indicatif du pays.", 400);
+        return fail("Indiquez votre numéro de téléphone, avec l’indicatif du pays.", 400);
       }
       const email = clean(body.email, 160).toLowerCase();
       if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return fail("Cet e-mail ne semble pas valide.", 400);
@@ -268,7 +268,7 @@ Deno.serve(async (req) => {
       }
       const { data: present } = await admin.storage.from(BUCKET).list(folder, { limit: 1000 });
       if ((present?.length ?? 0) + names.length > MAX_FILES_PER_PROSPECT) {
-        return fail("Tu as déjà déposé beaucoup de fichiers. Écris-nous si tu veux en envoyer d’autres.", 429);
+        return fail("Vous avez déjà déposé beaucoup de fichiers. Écrivez-nous si vous voulez en envoyer d’autres.", 429);
       }
       const stamp = Date.now();
       const uploads: { name: string; path: string; signedUrl: string; token: string }[] = [];
@@ -278,7 +278,7 @@ Deno.serve(async (req) => {
         const { data: signed, error } = await admin.storage.from(BUCKET).createSignedUploadUrl(path);
         if (error || !signed?.signedUrl) {
           console.error("prospect-analysis (adresse de dépôt) :", error?.message);
-          return fail("Le dépôt est indisponible pour le moment. Réessaie dans une minute.", 500);
+          return fail("Le dépôt est indisponible pour le moment. Réessayez dans une minute.", 500);
         }
         uploads.push({ name: names[i], path, signedUrl: signed.signedUrl, token: signed.token });
       }
@@ -296,7 +296,7 @@ Deno.serve(async (req) => {
       for (const raw of paths) {
         const path = typeof raw === "string" ? raw : "";
         const name = path.startsWith(`${folder}/`) ? path.slice(folder.length + 1) : "";
-        if (!name || name.includes("/") || !present.has(name)) return fail("Le dépôt n’a pas abouti. Renvoie tes fichiers.", 400);
+        if (!name || name.includes("/") || !present.has(name)) return fail("Le dépôt n’a pas abouti. Renvoyez vos fichiers.", 400);
         if (!stored.includes(name)) stored.push(name);
       }
       // Fiche sans e-mail (remise papier) : le patron dit où lui envoyer son premier jet.
@@ -319,7 +319,7 @@ Deno.serve(async (req) => {
 
     // ───────────────────────────────────────────────────────────────── stop ──
     if (action === "stop") {
-      if (body.confirm !== true) return fail("Confirme que tu ne veux plus rien recevoir.", 400);
+      if (body.confirm !== true) return fail("Confirmez que vous ne voulez plus rien recevoir.", 400);
       if (live && p.status !== "stop") {
         const { error } = await admin.from("prospects").update({ status: "stop", unsubscribed_at: now }).eq("id", p.id);
         if (error) throw error;
