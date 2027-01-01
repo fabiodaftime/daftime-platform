@@ -3,9 +3,9 @@
 // clic, l'envoi et les relances partent seuls, puis elle traite les rappels demandés et les Z déposés. Rien ne part
 // sans le clic de validation.
 //
-// Cinq vues, choisies par `vue` dans l'adresse (/?view=prospection&vue=a-traiter) : à valider, en cours, à traiter,
-// tournée papier, résultats. La fiche d'un restaurant s'ouvre dans un volet à droite (ProspectSheet).
-import { useCallback, useMemo, useState, type ReactNode } from 'react';
+// Six vues, choisies par `vue` dans l'adresse (/?view=prospection&vue=a-traiter) : recherche (demander de nouvelles
+// fiches, phase 96), à valider, en cours, à traiter, tournée papier, résultats. La fiche d'un restaurant s'ouvre dans un volet à droite (ProspectSheet).
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { AnimatePresence } from 'framer-motion';
 import { useQueryClient } from '@tanstack/react-query';
@@ -30,6 +30,9 @@ import {
 } from './prospectsApi';
 import { KNOWN_SCOPE, knownBadge, knownByProspect, type KnownMatch } from './knownContacts';
 import { ProspectSheet } from './ProspectSheet';
+import { SearchView } from './SearchView';
+import { useSearches } from './searchApi';
+import { depositedCount, pendingItems } from './searchRows';
 import { WorkTable, type Column } from './WorkTable';
 
 /**
@@ -69,7 +72,21 @@ export function ProspectionPanel() {
   const qc = useQueryClient();
   const query = useProspects(isStaff);
   const rows = useMemo(() => query.data ?? [], [query.data]);
-  const counts = useMemo(() => subViewCounts(rows), [rows]);
+  // Recherches de nouveaux restaurateurs : relues toutes seules tant qu'une demande tourne.
+  const searchQuery = useSearches(isStaff);
+  const searches = useMemo(() => searchQuery.data ?? [], [searchQuery.data]);
+  const counts = useMemo(() => subViewCounts(rows, pendingItems(searches)), [rows, searches]);
+  // Une fiche vient d'être déposée par une recherche : « À valider » et le rapprochement « déjà connu » se rechargent.
+  const deposited = depositedCount(searches);
+  const seenDeposited = useRef<number | null>(null);
+  useEffect(() => {
+    if (!searchQuery.data) return;
+    if (seenDeposited.current !== null && deposited > seenDeposited.current) {
+      void qc.invalidateQueries({ queryKey: PROSPECTS_KEY });
+      void qc.invalidateQueries({ queryKey: KNOWN_KEY });
+    }
+    seenDeposited.current = deposited;
+  }, [deposited, searchQuery.data, qc]);
   // « Déjà connu de Daftime ? » : les fiches rapprochées d'un contact qu'on a déjà. Un échec se dit, sans rien bloquer.
   const knownQuery = useKnownMatches(isStaff);
   const known = useMemo(() => knownByProspect(knownQuery.data ?? []), [knownQuery.data]);
@@ -152,17 +169,22 @@ export function ProspectionPanel() {
           <button key={v} type="button" role="tab" aria-selected={vue === v} onClick={() => { setParam('vue', v); setOpenId(null); }}
             className={cn('h-9 whitespace-nowrap rounded-full border px-3.5 text-[13px] transition', vue === v ? 'border-primary bg-primary text-primary-foreground' : 'bg-card hover:bg-muted')}>
             {SUB_VIEW_LABEL[v]}{' '}
-            <span className={cn('ml-1 tabular-nums', vue === v ? 'opacity-80' : v === 'a-traiter' && counts[v] > 0 ? 'font-semibold text-warn' : 'text-muted-foreground')}>{counts[v]}</span>
+            {!(v === 'recherche' && counts[v] === 0) && (
+              <span className={cn('ml-1 tabular-nums', vue === v ? 'opacity-80' : v === 'a-traiter' && counts[v] > 0 ? 'font-semibold text-warn' : 'text-muted-foreground')}>{counts[v]}</span>
+            )}
           </button>
         ))}
       </div>
 
-      {query.error ? (
+      {vue === 'recherche' ? (
+        <SearchView searches={searches} loading={searchQuery.isLoading} error={searchQuery.error ? (searchQuery.error as Error).message : null}
+          onRetry={() => { void searchQuery.refetch(); }} onOpenFiche={setOpenId} />
+      ) : query.error ? (
         <div className="flex flex-wrap items-center gap-3 rounded-lg border border-destructive px-4 py-2 text-sm text-destructive">
           <span>{(query.error as Error).message}</span>
           <Button variant="outline" size="sm" onClick={() => { void query.refetch(); }}>Réessayer</Button>
         </div>
-      ) : query.isLoading ? empty('Chargement…') : rows.length === 0 ? empty('Aucune fiche pour l’instant. Elles arrivent ici dès qu’un lot de restaurants est préparé.') : (
+      ) : query.isLoading ? empty('Chargement…') : rows.length === 0 ? empty('Aucune fiche pour l’instant. Demande-en dans la vue « Recherche ».') : (
         <>
           {vue === 'a-valider' && (
             <ToValidate rows={rows} openId={openId} onOpen={open} busy={busy === 'lot'} onValidate={validateMany}

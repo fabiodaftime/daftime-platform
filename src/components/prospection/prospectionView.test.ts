@@ -42,7 +42,8 @@ describe('vues de l’onglet', () => {
   });
 
   it('donne sous chaque onglet le nombre de lignes de sa liste', () => {
-    expect(subViewCounts(rows)).toEqual({ 'a-valider': 2, 'en-cours': 3, 'a-traiter': 2, tournee: 5, resultats: 8 });
+    expect(subViewCounts(rows)).toEqual({ recherche: 0, 'a-valider': 2, 'en-cours': 3, 'a-traiter': 2, tournee: 5, resultats: 8 });
+    expect(subViewCounts(rows, 3).recherche).toBe(3);
   });
 
   it('prépare la tournée d’une ville par quartier puis par restaurant, fiches validées ou envoyées seulement', () => {
@@ -90,7 +91,8 @@ describe('vues de l’onglet', () => {
 describe('affichage d’une fiche', () => {
   it('nomme la ville, sans répéter le marché', () => {
     expect(placeLabel({ market: 'pt', city: 'Lisbonne' })).toBe('Portugal · Lisbonne');
-    expect(placeLabel({ market: 'ae', city: 'Dubaï' })).toBe('Dubaï');
+    expect(placeLabel({ market: 'ae', city: 'Dubaï' })).toBe('Émirats · Dubaï');
+    expect(placeLabel({ market: 'ae', city: 'Abu Dhabi' })).toBe('Émirats · Abu Dhabi');
     expect(placeLabel({ market: 'hk', city: 'Hong Kong' })).toBe('Hong Kong');
   });
 

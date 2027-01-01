@@ -12,10 +12,11 @@ export const STEP_TONE: Record<ProspectStep, Tone> = {
   a_valider: 'warn', pret: 'neutral', envoye: 'info', ouvert: 'info', ajuste: 'good', pdf: 'good', rdv: 'good', rappel: 'warn', depot: 'warn', clos: 'neutral',
 };
 
-export const SUB_VIEWS = ['a-valider', 'en-cours', 'a-traiter', 'tournee', 'resultats'] as const;
+// « Recherche » vient en premier : c'est de là que naissent les fiches. L'onglet s'ouvre quand même sur « À valider ».
+export const SUB_VIEWS = ['recherche', 'a-valider', 'en-cours', 'a-traiter', 'tournee', 'resultats'] as const;
 export type SubView = (typeof SUB_VIEWS)[number];
 export const SUB_VIEW_LABEL: Record<SubView, string> = {
-  'a-valider': 'À valider', 'en-cours': 'En cours', 'a-traiter': 'À traiter', tournee: 'Tournée papier', resultats: 'Résultats',
+  recherche: 'Recherche', 'a-valider': 'À valider', 'en-cours': 'En cours', 'a-traiter': 'À traiter', tournee: 'Tournée papier', resultats: 'Résultats',
 };
 export const subViewOf = (v: string | null | undefined): SubView => (SUB_VIEWS.includes(v as SubView) ? (v as SubView) : 'a-valider');
 
@@ -95,8 +96,9 @@ export function paperGroups(rows: ProspectRow[], market?: ProspectMarket | null)
 }
 
 /** Nombre de fiches sous chaque onglet : le même chiffre que la liste qu'il ouvre. */
-export function subViewCounts(rows: ProspectRow[]): Record<SubView, number> {
+export function subViewCounts(rows: ProspectRow[], searching = 0): Record<SubView, number> {
   return {
+    recherche: searching,   // restaurants qu'une recherche est encore en train de lire
     'a-valider': toValidate(rows).length, 'en-cours': inProgress(rows).length, 'a-traiter': toHandle(rows).length,
     tournee: paperRound(rows).length, resultats: rows.length,
   };
