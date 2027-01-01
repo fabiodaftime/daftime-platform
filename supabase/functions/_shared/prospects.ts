@@ -383,9 +383,10 @@ export interface EmailDraft {
 }
 
 /**
- * Premier e-mail, signé de Fabio (cofondateur). Vouvoiement : c'est un premier contact à froid, à la différence
- * du reste de la plateforme qui tutoie. Fourchette plutôt qu'un chiffre sec, aucun chiffre d'affaires estimé,
- * un mot pour ne plus rien recevoir. Le texte reste modifiable dans la fiche avant validation.
+ * Premier e-mail, écrit au nom de Fabio. Vouvoiement : c'est un premier contact à froid, à la différence
+ * du reste de la plateforme qui tutoie. Fourchette plutôt qu'un chiffre sec, aucun chiffre d'affaires estimé.
+ * Le texte se termine sur « Bien cordialement, » sans nom : la signature est celle que Gmail ajoute à la
+ * rédaction (décision de Fabio du 1er janv. 2027). Il reste modifiable dans la fiche avant validation.
  */
 export function emailDraft(
   p: Pick<ProspectRow, "restaurant" | "owner_first_name" | "hypotheses" | "sources" | "adjusted">,
@@ -410,7 +411,7 @@ export function emailDraft(
       "mes hypothèses par vos chiffres en 30 secondes et les quatre pages se recalculent : ce qu'il vous reste " +
       "selon votre fréquentation, ce que valent un ticket moyen un peu plus haut ou cinq couverts de plus.",
     "",
-    "Fabio Vieira, cofondateur, Daftime Advisory",
+    "Bien cordialement,",
   ].join("\n");
   return { subject: `${p.restaurant} : ${range} couverts par jour ?`, body };
 }

@@ -381,15 +381,19 @@ describe("emailDraft", () => {
     if (!draft) throw new Error("e-mail attendu");
     expect(draft.body).toContain("Je me suis permis de préparer une analyse chiffrée de Le Comptoir. La voici : ");
     expect(draft.body).not.toContain("demander votre avis");
-    expect(draft.body.trimEnd().endsWith("Fabio Vieira, cofondateur, Daftime Advisory")).toBe(true);
+    expect(draft.body.endsWith("\n\nBien cordialement,")).toBe(true);
     expect(draft.body).not.toMatch(/(^|[^\p{L}])(tu|te|toi|ton|ta|tes)(?=[^\p{L}]|$)/iu);
     expect(draft.body).not.toMatch(/(^|[^\p{L}])t['’]/iu);
   });
 
-  it("est signé de Fabio, cofondateur", () => {
+  it("se termine sur « Bien cordialement, » sans nom ni titre : la signature est celle de Gmail", () => {
     const draft = emailDraft(prospect(), url);
-    expect(draft?.body).toContain("Fabio Vieira, cofondateur, Daftime Advisory");
-    expect(draft?.body.toLowerCase()).not.toContain("directeur financier");
+    if (!draft) throw new Error("e-mail attendu");
+    expect(draft.body.split("\n").at(-1)).toBe("Bien cordialement,");
+    expect(draft.body).not.toContain("Fabio Vieira");
+    expect(draft.body).not.toContain("Daftime Advisory");
+    expect(draft.body.toLowerCase()).not.toContain("cofondateur");
+    expect(draft.body.toLowerCase()).not.toContain("directeur financier");
   });
 
   it("n'emploie aucun tiret cadratin, ni en objet ni dans le texte", () => {
