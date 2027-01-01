@@ -7,6 +7,7 @@ import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { LINK_DAYS, type EmailDraft, type ProspectRow } from '../../../supabase/functions/_shared/prospects';
 import type { CorrectionPatch } from './prospectionView';
+import type { KnownMatch } from './knownContacts';
 
 // Tables hors des types générés : accès non typé, résultats recastés (convention du repo).
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -141,11 +142,27 @@ export async function depositLinks(id: string): Promise<{ name: string; url: str
   return out;
 }
 
+/**
+ * « Déjà connu de Daftime ? » (phase 94) : la base rapproche chaque fiche non close des contacts qu'on a déjà
+ * (leads, e-books, formulaires, dossiers, leads Hong Kong, désinscriptions, autres fiches). Une ligne par
+ * rapprochement ; aucune fiche rapprochée = liste vide. L'échec de ce contrôle ne bloque aucun geste : l'écran le dit.
+ */
+export async function fetchKnownMatches(): Promise<KnownMatch[]> {
+  const { data, error } = await supabase.rpc('prospect_known_matches' as never);
+  if (error) throw new Error(error.message);
+  return (data as unknown as KnownMatch[] | null) ?? [];
+}
+
 export const PROSPECTS_KEY = ['prospection', 'prospects'] as const;
+export const KNOWN_KEY = ['prospection', 'deja-connu'] as const;
 export const eventsKey = (id: string) => ['prospection', 'events', id] as const;
 
 export function useProspects(enabled: boolean) {
   return useQuery({ queryKey: PROSPECTS_KEY, queryFn: fetchProspects, enabled });
+}
+/** Relu à chaque retour sur l'onglet : un patron peut avoir téléchargé un e-book depuis la préparation de sa fiche. */
+export function useKnownMatches(enabled: boolean) {
+  return useQuery({ queryKey: KNOWN_KEY, queryFn: fetchKnownMatches, enabled, staleTime: 30_000, retry: 1 });
 }
 export function useProspectEvents(id: string | null) {
   return useQuery({ queryKey: eventsKey(id ?? ''), queryFn: () => fetchProspectEvents(id!), enabled: !!id });
