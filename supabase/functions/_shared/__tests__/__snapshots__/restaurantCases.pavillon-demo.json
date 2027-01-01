@@ -90,8 +90,8 @@
    "service_hours": "jours d'ouverture du mois (26) × 7 h de service par jour (paramètres de l'établissement (saisis à l'onboarding))",
    "labor_hours": "09_Payroll-register_2026-08.xlsx (feuille « Staff cost summary », ligne « Total hours worked (full-time + casual) » (3858 h temps plein + 492 h extras))",
    "headcount": "09_Payroll-register_2026-08.xlsx (feuille « Staff cost summary », ligne « Headcount (full-time equivalent, incl. casual) »)",
-   "cash_start": "« Opening balance » du relevé (000-123456-001)",
-   "cash_end": "dernier solde du mois, colonne « Balance (HKD) » (000-123456-001)"
+   "cash_start": "somme de 2 pièces : 04_Bank-statement_current-account_2026-08.csv 455 000 (« Opening balance » du relevé (000-123456-001)) + 05_Bank-statement_savings-account_2026-08.csv 200 000 (« Opening balance » du relevé (000-123456-002))",
+   "cash_end": "somme de 2 pièces : 04_Bank-statement_current-account_2026-08.csv 519 552 (dernier solde du mois, colonne « Balance (HKD) » (000-123456-001)) + 05_Bank-statement_savings-account_2026-08.csv 230 000 (dernier solde du mois, colonne « Balance (HKD) » (000-123456-002))"
   },
   "preuve": {
    "gross_sales": "recoupe · ia",
@@ -404,8 +404,8 @@
    "service_hours": "jours d'ouverture du mois (26) × 7 h de service par jour (paramètres de l'établissement (saisis à l'onboarding))",
    "labor_hours": "09_Payroll-register_2026-09.xlsx (feuille « Staff cost summary », ligne « Total hours worked (full-time + casual) » (3844 h temps plein + 506 h extras))",
    "headcount": "09_Payroll-register_2026-09.xlsx (feuille « Staff cost summary », ligne « Headcount (full-time equivalent, incl. casual) »)",
-   "cash_start": "« Opening balance » du relevé (000-123456-001)",
-   "cash_end": "dernier solde du mois, colonne « Balance (HKD) » (000-123456-001)"
+   "cash_start": "somme de 2 pièces : 04_Bank-statement_current-account_2026-09.csv 519 552 (« Opening balance » du relevé (000-123456-001)) + 05_Bank-statement_savings-account_2026-09.csv 230 000 (« Opening balance » du relevé (000-123456-002))",
+   "cash_end": "somme de 2 pièces : 04_Bank-statement_current-account_2026-09.csv 534 302 (dernier solde du mois, colonne « Balance (HKD) » (000-123456-001)) + 05_Bank-statement_savings-account_2026-09.csv 260 318 (dernier solde du mois, colonne « Balance (HKD) » (000-123456-002))"
   },
   "preuve": {
    "gross_sales": "lu_ia · ia",
@@ -692,8 +692,8 @@
    "service_hours": "02_POS_daily-sales_2026-10.csv (27 jours d'ouverture × 7 h de service par jour (paramètre établissement) ; non présent dans le fichier)",
    "labor_hours": "09_Payroll-register_2026-10.xlsx (feuille « Staff cost summary », ligne « Total hours worked (full-time + casual) » (3836 h temps plein + 514 h extras))",
    "headcount": "09_Payroll-register_2026-10.xlsx (feuille « Staff cost summary », ligne « Headcount (full-time equivalent, incl. casual) »)",
-   "cash_start": "« Opening balance » du relevé (000-123456-001)",
-   "cash_end": "dernier solde du mois, colonne « Balance (HKD) » (000-123456-001)"
+   "cash_start": "somme de 2 pièces : 04_Bank-statement_current-account_2026-10.csv 534 302 (« Opening balance » du relevé (000-123456-001)) + 05_Bank-statement_savings-account_2026-10.csv 260 318 (« Opening balance » du relevé (000-123456-002))",
+   "cash_end": "somme de 2 pièces : 04_Bank-statement_current-account_2026-10.csv 502 584 (dernier solde du mois, colonne « Balance (HKD) » (000-123456-001)) + 05_Bank-statement_savings-account_2026-10.csv 290 318 (dernier solde du mois, colonne « Balance (HKD) » (000-123456-002))"
   },
   "preuve": {
    "gross_sales": "recoupe · ia",
@@ -1010,8 +1010,8 @@
    "service_hours": "correction du conseiller : 22 nov. : privatisation, service du soir seulement (4 h au lieu de 7 h)",
    "labor_hours": "09_Payroll-register_2026-11.xlsx (feuille « Staff cost summary », ligne « Total hours worked (full-time + casual) » (3688 h temps plein + 612 h extras, cohérent avec feuilles Payroll register et Casual labour))",
    "headcount": "09_Payroll-register_2026-11.xlsx (feuille « Staff cost summary », ligne « Headcount (full-time equivalent, incl. casual) »)",
-   "cash_start": "« Opening balance » du relevé (000-123456-001)",
-   "cash_end": "dernier solde du mois, colonne « Balance (HKD) » (000-123456-001)"
+   "cash_start": "somme de 2 pièces : 04_Bank-statement_current-account_2026-11.csv 502 584 (« Opening balance » du relevé (000-123456-001)) + 05_Bank-statement_savings-account_2026-11.csv 290 318 (« Opening balance » du relevé (000-123456-002))",
+   "cash_end": "somme de 2 pièces : 04_Bank-statement_current-account_2026-11.csv 625 921 (dernier solde du mois, colonne « Balance (HKD) » (000-123456-001)) + 05_Bank-statement_savings-account_2026-11.csv 320 318 (dernier solde du mois, colonne « Balance (HKD) » (000-123456-002))"
   },
   "preuve": {
    "gross_sales": "recoupe · ia",

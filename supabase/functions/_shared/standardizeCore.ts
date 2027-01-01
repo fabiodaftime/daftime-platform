@@ -94,6 +94,15 @@ export interface Merged {
 //  - EXCLUSIVES (rapports d'analytics qui décrivent le même fait) : la plus prioritaire fait foi,
 //    les autres servent de contrôle croisé (jamais additionnées → plus de double comptage) ;
 //  - CA : uniquement depuis les documents au rôle « revenue ».
+/** Origine d'un poste additionné sur plusieurs pièces : chaque pièce et sa part, puis comment elles ont été lues
+ *  (dit une fois si c'est la même lecture partout, pièce par pièce jusqu'à trois pièces, sinon laissé au détail). */
+export function summedSource(parts: { file: string; value: number; how?: string }[]): string {
+  const hows = [...new Set(parts.map((p) => p.how).filter((h): h is string => !!h))];
+  const each = parts.length <= 3 && hows.length > 1;
+  const shown = parts.slice(0, 4).map((p) => `${p.file} ${fmt(p.value)}${each && p.how ? ` (${p.how})` : ""}`).join(" + ");
+  return `somme de ${parts.length} pièces : ${shown}${parts.length > 4 ? ` + ${parts.length - 4} autre(s)` : ""}${hows.length === 1 ? ` · ${hows[0]}` : ""}`;
+}
+
 export function mergeParsed(parsed: ParsedExtract[], manualByName: Map<string, { role?: string; note?: string }>, labelOf: (id: string) => string, reporting: string,
   proposals: { match: string; category: string; confidence: number }[] = []): Merged {
   const effRoleOf = (e: ParsedExtract) => { const raw = (manualByName.get(e.file ?? "")?.role || e.role) as string; return CANON[raw] ?? raw; };
@@ -109,12 +118,17 @@ export function mergeParsed(parsed: ParsedExtract[], manualByName: Map<string, {
   const srcOf = (e: ParsedExtract, k: string) => (e.sources[k] ? `${e.file} — ${e.sources[k]}` : `${e.file} (${e.parser})`);
 
   // Additives
+  const summed: Record<string, { e: ParsedExtract; v: number }[]> = {};
   for (const e of kept) if (!e.exclusive) for (const [k, val] of Object.entries(e.values)) {
     if (k === "ca") continue;
     values[k] = r2((values[k] ?? 0) + val);
     if (!sources[k]) sources[k] = e.sources[k] ?? e.parser;
     (traces[k] ??= []).push({ src: srcOf(e, k), value: r2(val) });
+    (summed[k] ??= []).push({ e, v: val });
   }
+  // Poste additionné sur plusieurs pièces : l'origine les nomme toutes, chacune avec sa part. Avant, elle reprenait la
+  // seule description de la première (« relevé Wise : Meta 99 517 » affiché pour 1,7 M lus sur deux relevés).
+  for (const [k, list] of Object.entries(summed)) if (list.length > 1) sources[k] = summedSource(list.map(({ e, v }) => ({ file: String(e.file ?? e.parser), value: v, how: e.sources[k] })));
   // Exclusives : meilleure priorité par poste.
   const cand: Record<string, { v: number; e: ParsedExtract }[]> = {};
   for (const e of kept) if (e.exclusive) for (const [k, val] of Object.entries(e.values)) if (k !== "ca") (cand[k] ??= []).push({ v: val, e });
@@ -615,7 +629,11 @@ export function finalize(inp: FinalizeInput): { data: Record<string, unknown>; m
   const fx = fxSummary({ reporting: currency, source: inp.fxSource, day: inp.fxDay, factor: inp.factor, used: conversionsOf(inp.factor) });
   flags.push(...fx.flags);
   const uniq = (xs: string[]) => xs.filter((x, i, a) => a.indexOf(x) === i).join(", ") || "—";
-  const byRole = (role: string) => uniq(m.kept.filter((e) => m.effRoleOf(e) === role && role !== "revenue").map((e) => e.parser));
+  // Pièces nommées (4 au plus, puis le compte) : le nom interne du lecteur (« bank_rows ») ne dit rien au conseiller.
+  const byRole = (role: string) => {
+    const names = [...new Set(m.kept.filter((e) => m.effRoleOf(e) === role && role !== "revenue").map((e) => String(e.file ?? e.parser)))];
+    return names.length ? `${names.slice(0, 4).join(", ")}${names.length > 4 ? ` et ${names.length - 4} autre(s)` : ""}` : "—";
+  };
   if (table) {
     // Restauration : le classement se lit par NATURE de document (rapport de caisse, inventaire, paie…).
     const byKind = new Map<string, string[]>();
