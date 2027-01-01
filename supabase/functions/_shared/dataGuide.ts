@@ -123,13 +123,14 @@ export function monthGuide(i: GuideInput): GuideStep[] {
         : { key: "read", title: "Lecture par l'IA", state: "done", detail: "Chiffres lus, aucune question en attente.", cta: "Voir la lecture" };
 
   let review: GuideStep;
-  if (!i.sd) review = { key: "review", title: "Vérifier et valider", state: "todo", detail: "Après la lecture.", cta: "Relire les chiffres" };
-  else if (!i.isTemplate) review = { key: "review", title: "Vérifier et valider", state: "done", detail: "Chiffres enregistrés (dossier sans modèle).", cta: "Relire les chiffres" };
-  else if (i.validated) review = { key: "review", title: "Vérifier et valider", state: "done", detail: "Chiffres relus et validés : le rapport peut être généré.", cta: "Générer le rapport" };
+  if (!i.sd) review = { key: "review", title: "Vérifier et valider", state: "todo", detail: "Après la lecture.", cta: "Vérifier les chiffres" };
+  else if (!i.isTemplate) review = { key: "review", title: "Vérifier et valider", state: "done", detail: "Chiffres enregistrés (dossier sans modèle).", cta: "Voir les chiffres" };
+  else if (i.validated) review = { key: "review", title: "Vérifier et valider", state: "done", detail: "Chiffres vérifiés et validés : le rapport peut être généré.", cta: "Générer le rapport" };
   else if (i.pendingEdits) review = { key: "review", title: "Vérifier et valider", state: "warn", detail: `${plural(i.pendingEdits, "correction")} à enregistrer avant de valider.`, cta: "Enregistrer mes corrections" };
   else if (i.blocking.length) review = { key: "review", title: "Vérifier et valider", state: "blocked", detail: `Bloqué : ${i.blocking[0]}${i.blocking.length > 1 ? ` (+${i.blocking.length - 1})` : ""}`, cta: "Régler les points bloquants" };
   else review = { key: "review", title: "Vérifier et valider", state: "todo",
-    detail: `Relis chaque chiffre (clic sur la pièce pour vérifier)${i.gaps.length ? `, explique ${i.gaps.length > 1 ? "les écarts" : "l'écart"} : ${i.gaps.join(", ")}` : ""}, puis valide.`,
+    // Une ligne : les écarts ne sont plus énumérés ici, ils ont leur onglet dans Vérifier.
+    detail: `Vérifie chaque chiffre à côté de sa pièce${i.gaps.length ? `, traite ${i.gaps.length > 1 ? `les ${i.gaps.length} écarts` : "l'écart"} (onglet Écarts)` : ""}, puis valide.`,
     // Le bouton dit ce qu'il fait : aller au prochain chiffre à vérifier, ou valider quand il n'en reste pas.
     cta: i.toCheck ? `Vérifier ${plural(i.toCheck, "chiffre")}` : "Valider le mois" };
 

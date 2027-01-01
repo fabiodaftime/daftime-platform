@@ -25,14 +25,15 @@ interface Section { key: string; label: string; rows: Row[] }
 interface Flag { id: string; label: string; severity: 'error' | 'warn' | 'info' }
 interface Classif { parser?: string; file?: string; role?: string; effRole?: string; manual?: boolean; revenueCandidate?: number | null; note?: string }
 
+// Les mêmes mots que la colonne « Preuve » de l'audit approfondi (PROOF_LABELS) : un état, un mot.
 const CONF: Record<string, { label: string; cls: string; Icon: typeof Info }> = {
   parsed: { label: 'fichier (exact)', cls: 'bg-good/25 text-good', Icon: ShieldCheck },
-  corroborated: { label: 'corroboré', cls: 'bg-good/15 text-good', Icon: ShieldCheck },
-  single: { label: '1 source', cls: 'bg-muted text-muted-foreground', Icon: Info },
-  arbitrated: { label: 'arbitré', cls: 'bg-warn/15 text-warn', Icon: GitMerge },
-  conflict: { label: 'conflit', cls: 'bg-bad/15 text-bad', Icon: GitMerge },
-  manual: { label: 'manuel', cls: 'bg-info/15 text-info', Icon: CircleHelp },
-  decided: { label: 'décidé', cls: 'bg-info/15 text-info', Icon: UserCheck },
+  corroborated: { label: 'recoupé', cls: 'bg-good/15 text-good', Icon: ShieldCheck },
+  single: { label: 'une pièce', cls: 'bg-muted text-muted-foreground', Icon: Info },
+  arbitrated: { label: 'source qui fait foi', cls: 'bg-warn/15 text-warn', Icon: GitMerge },
+  conflict: { label: 'en conflit', cls: 'bg-bad/15 text-bad', Icon: GitMerge },
+  manual: { label: 'saisi à la main', cls: 'bg-info/15 text-info', Icon: CircleHelp },
+  decided: { label: 'tranché', cls: 'bg-info/15 text-info', Icon: UserCheck },
   estimated: { label: 'estimé', cls: 'bg-warn/[0.07] text-warn', Icon: Info },
   estimate_ok: { label: 'estimé · confirmé', cls: 'bg-info/15 text-info', Icon: UserCheck },
   lu_ia: { label: 'lu par l\'IA', cls: 'bg-warn/[0.07] text-warn', Icon: Sparkles },

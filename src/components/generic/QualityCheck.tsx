@@ -34,7 +34,7 @@ function Block({ icon, title, hint, children }: { icon: React.ReactNode; title: 
   );
 }
 
-export function QualityCheck({ data, period, prevMonths, decisions, activity, files, verdict, checks, review, busy, onOpenRow, onRevert, onGoCheck, onSaveAudit, onAsk }: {
+export function QualityCheck({ data, period, prevMonths, decisions, activity, files, verdict, checks, review, busy, asks = 0, onOpenRow, onRevert, onGoCheck, onSaveAudit, onAsk }: {
   data: any;
   /** Verdict unique du mois (monthVerdict), calculé par la page avec le seuil et les notes du dossier. */
   verdict: MonthVerdict | null;
@@ -50,6 +50,8 @@ export function QualityCheck({ data, period, prevMonths, decisions, activity, fi
   activity?: string;
   files?: FileLite[];
   busy?: boolean;
+  /** Nombre de pièces à demander au client pour ce mois (chiffres fragiles, contrôles qui n'ont pas pu tourner). */
+  asks?: number;
   onOpenRow: (id: string, file?: string) => void;
   onRevert: (id: string) => void;
   onGoCheck: () => void;
@@ -84,6 +86,7 @@ export function QualityCheck({ data, period, prevMonths, decisions, activity, fi
     if (/chiffres? à vérifier$/.test(t) || /cycles? d'audit non tourné/.test(t) || /points? bloquants?$/.test(t)) continue;
     todo.push(<span key={`i${i}`}>{t}</span>);
   }
+  if (asks && onAsk) todo.push(<Button key="a" variant="link" className="h-auto p-0 text-sm" onClick={onAsk}>{asks} pièce{asks > 1 ? 's' : ''} à demander au client<ArrowRight className="w-3.5 h-3.5 ml-1" /></Button>);
   const blocking = (data?.meta?.validation?.blocking ?? []) as string[];
   if (blocking.length) todo.push(<span key="b">points bloquants : {blocking.join(' · ')}</span>);
   const failedCycles = ((data?.audit_coverage?.failed ?? []) as { cycle: string }[]);
@@ -140,7 +143,7 @@ export function QualityCheck({ data, period, prevMonths, decisions, activity, fi
 
       {/* Variations inhabituelles */}
       <Block icon={<TrendingUp className="w-4 h-4" />} title="Variations à regarder"
-        hint={prevMonths[0] ? <>Ce que le client remarquera en premier : les postes qui bougent nettement par rapport à {versus} (même règle que le contrôle « Mois vs mois précédent » et la revue des ratios). Une hausse réelle se garde ; une erreur de lecture se corrige dans Données.</> : undefined}>
+        hint={prevMonths[0] ? <>Les postes qui bougent nettement par rapport à {versus} : une hausse réelle se garde, une erreur de lecture se corrige dans Données.</> : undefined}>
         {!prevMonths[0]
           ? <p className="text-sm text-muted-foreground">Pas de mois précédent lu pour ce dossier : la comparaison sera possible le mois prochain.</p>
           : !drifts.length
@@ -179,8 +182,8 @@ export function QualityCheck({ data, period, prevMonths, decisions, activity, fi
       </Block>
 
       {/* Journal des décisions */}
-      <Block icon={<History className="w-4 h-4" />} title={`Décisions du mois (${decided.length})`}
-        hint="Les chiffres tranchés à la main : la trace à montrer si le client demande d'où vient un chiffre.">
+      <Block icon={<History className="w-4 h-4" />} title={`Chiffres tranchés à la main (${decided.length})`}
+        hint="La trace à montrer si le client demande d'où vient un chiffre.">
         {!decided.length
           ? <p className="text-sm text-muted-foreground">Aucun chiffre tranché à la main ce mois : tous viennent des pièces, tels que le moteur les a lus.</p>
           : (
@@ -196,8 +199,8 @@ export function QualityCheck({ data, period, prevMonths, decisions, activity, fi
                     {r.decision_stale && <span className="text-xs px-1.5 py-0.5 rounded bg-warn/[0.07] text-warn" title={`Le moteur retenait ${fmt(r.decision_stale.seen, r.unit)} au moment de la décision ; les pièces ont changé depuis`}>à revoir</span>}
                     <span className="text-xs text-muted-foreground flex-1 min-w-[200px]">{decisionReason(m?.source ?? r.source)}{m?.by || m?.at ? <> · {m?.by ?? ''}{m?.at ? ` le ${dateFr(m.at)}` : ''}</> : null}</span>
                     <Button variant="link" className="h-auto p-0 text-xs" onClick={() => onOpenRow(r.id)}>Voir le chiffre</Button>
-                    <Button variant="ghost" size="sm" className="h-7 px-2 text-xs text-muted-foreground" disabled={busy} onClick={() => onRevert(r.id)} title="Revenir au choix automatique du moteur">
-                      <Undo2 className="w-3 h-3 mr-1" />Annuler la décision
+                    <Button variant="ghost" size="sm" className="h-7 px-2 text-xs text-muted-foreground" disabled={busy} onClick={() => onRevert(r.id)} title="Le chiffre reprend la valeur que le moteur retient seul">
+                      <Undo2 className="w-3 h-3 mr-1" />Revenir au choix automatique
                     </Button>
                   </div>
                 );

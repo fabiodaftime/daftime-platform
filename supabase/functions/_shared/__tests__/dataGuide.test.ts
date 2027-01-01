@@ -68,6 +68,10 @@ describe("monthGuide", () => {
     expect(monthGuide({ ...read, toCheck: 1 })[3].cta).toBe("Vérifier 1 chiffre");
     expect(monthGuide({ ...read, toCheck: 0 })[3].cta).toBe("Valider le mois");
     expect(monthGuide(read)[3].cta).toBe("Valider le mois");
+    // Le détail tient sur une ligne : les écarts sont comptés, pas énumérés (ils ont leur onglet dans Vérifier).
+    expect(monthGuide({ ...read, gaps: ["Caisse vs banque", "Loyer : avis, dossier et banque"] })[3].detail).toBe("Vérifie chaque chiffre à côté de sa pièce, traite les 2 écarts (onglet Écarts), puis valide.");
+    expect(monthGuide({ ...read, gaps: ["Caisse vs banque"] })[3].detail).toContain("traite l'écart (onglet Écarts)");
+    expect(monthGuide(read)[3].detail).toBe("Vérifie chaque chiffre à côté de sa pièce, puis valide.");
     expect(monthGuide({ ...read, blocking: ["Champ clé introuvable : CA"] })[3].state).toBe("blocked");
     expect(currentStep(monthGuide({ ...read, validated: true }))).toBeNull();
   });

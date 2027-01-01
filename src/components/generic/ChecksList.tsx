@@ -212,9 +212,10 @@ export function ChecksList({ checks, review, busy, onSave, onOpenRow, onAsk, fil
   const body = (
     <>
       {conclusion && (
-        <p className={`mb-3 rounded-md border px-3 py-2 text-sm ${CONCLUSION_TONE[conclusion.level] ?? ''}`}>
-          <span className="font-semibold">Conclusion du mois : {conclusion.title}.</span> <span className="text-xs">{conclusion.text}</span>
-        </p>
+        <details className={`mb-3 rounded-md border px-3 py-2 text-sm ${CONCLUSION_TONE[conclusion.level] ?? ''}`}>
+          <summary className="cursor-pointer font-semibold">Conclusion du mois : {conclusion.title}.</summary>
+          <p className="mt-1 text-xs">{conclusion.text}</p>
+        </details>
       )}
       <div className="flex flex-wrap items-center gap-2">
         {/* Un écart expliqué sort de son compteur : il est compté à part, « expliqué ». */}

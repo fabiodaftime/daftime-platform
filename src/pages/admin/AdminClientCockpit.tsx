@@ -6,7 +6,7 @@ import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
 import { Button } from '@/components/ui/button';
-import { Scale, Sigma, Globe, Search, FileUp, Wand2, LayoutDashboard, BookOpen, Palette, Trash2, Eye, Loader2, Check, CheckCircle2, AlertCircle, ArrowRight, Home, Activity, ChevronLeft, ChevronRight, SlidersHorizontal, Waypoints, KeyRound, CalendarRange, CalendarClock, ListOrdered, MessageSquare, LayoutTemplate, PlugZap, Mic, ShieldCheck, PencilLine, FileQuestion, Settings } from 'lucide-react';
+import { Scale, Sigma, Sparkles, Globe, Search, FileUp, Wand2, LayoutDashboard, BookOpen, Palette, Trash2, Eye, Loader2, Check, CheckCircle2, AlertCircle, ArrowRight, Home, Activity, ChevronLeft, ChevronRight, SlidersHorizontal, Waypoints, KeyRound, CalendarRange, CalendarClock, ListOrdered, MessageSquare, LayoutTemplate, PlugZap, Mic, ShieldCheck, PencilLine, FileQuestion, Settings } from 'lucide-react';
 import { FlowMapPanel } from '@/components/flows/FlowMapPanel';
 import { RestaurantSetupPanel } from '@/components/generic/RestaurantSetupPanel';
 import { ShopOnboardingPanel } from '@/components/generic/ShopOnboardingPanel';
@@ -29,6 +29,7 @@ import { toast } from 'sonner';
 import { RowDecision, hasDecision, primaryDecision, type DecisionMeta } from '@/components/generic/RowDecision';
 import { carryDrafts, decisionKey, draftsOf, enqueueDecision, rowById, withDecisions, withInput, withSavedRow, type QueuedDecision } from '@/lib/reviewQueue';
 import { ChatProposalPanel, type ChatProposal } from '@/components/generic/ChatProposalPanel';
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { StandardizedTableEditor } from '@/components/generic/StandardizedTableEditor';
 import { DataStepBar, SectorChecklist, StepDot } from '@/components/generic/DataGuide';
 import { SourcesChangedNotice } from '@/components/generic/SourcesChangedNotice';
@@ -207,6 +208,8 @@ export default function AdminClientCockpit() {
   const [figFilter, setFigFilter] = useState<'check' | 'gaps' | 'ia' | 'all'>('check');
   // Ce que l'assistant de standardisation propose, en attente de confirmation (rien n'est enregistré avant).
   const [chatProposal, setChatProposal] = useState<ChatProposal | null>(null);
+  // Vérifier › « Corriger la lecture » : le volet s'ouvre sur ce chiffre, qui reste ouvert derrière.
+  const [fixRow, setFixRow] = useState<{ id: string; label: string } | null>(null);
   const [dragging, setDragging] = useState(false);
   const [dash, setDash] = useState<any>(null);
   const [history, setHistory] = useState<any[]>([]);
@@ -1427,7 +1430,7 @@ export default function AdminClientCockpit() {
               {notice.kind === 'running' && <span className="block text-xs opacity-70 mt-0.5">Tu peux changer de page, le traitement continue — tu retrouveras l'état ici.</span>}
             </span>
             {notice.kind !== 'running' && (
-              <button onClick={() => { setNotice(null); setError(null); }} className="text-xs underline shrink-0">fermer</button>
+              <Button variant="link" className="h-auto p-0 text-xs shrink-0 text-current" onClick={() => { setNotice(null); setError(null); }}>Fermer</Button>
             )}
           </div>
         )}
@@ -1659,7 +1662,7 @@ export default function AdminClientCockpit() {
                     {hasKinds && sd && !isGroup && (
                       <Button size="sm" variant="ghost" onClick={() => standardize(true)} disabled={!!busy}
                         title="Un fichier déjà lu n'est pas relu : la même pièce donne toujours les mêmes chiffres. Ce bouton force une nouvelle lecture de tous les fichiers.">
-                        Relire tous les fichiers
+                        Relancer une lecture complète
                       </Button>
                     )}
                     <Button size="sm" variant={sd ? 'outline' : 'default'} onClick={() => standardize()} disabled={!!busy || !canRead}
@@ -1685,7 +1688,7 @@ export default function AdminClientCockpit() {
                     <p className="text-sm text-muted-foreground mb-4">
                       Le mois du groupe est la somme de ses dossiers, convertis en {client?.currency ?? 'devise à choisir'} au cours du mois : aucune pièce n'est lue ici.
                       Une correction se fait dans le dossier concerné, puis tu relances la consolidation. Les ventes d'un dossier à un autre ne sont pas retirées.
-                      {sd && <> <button type="button" className="underline text-primary" onClick={() => setDataView('review')}>Vérifier les chiffres du groupe</button></>}
+                      {sd && <> <Button variant="link" className="h-auto p-0 text-[length:inherit]" onClick={() => setDataView('review')}>Vérifier les chiffres du groupe</Button></>}
                     </p>
                   )}
                   {!isGroup && !sd && busy !== 'standardize' && (
@@ -1696,7 +1699,7 @@ export default function AdminClientCockpit() {
                   )}
                   {sd && !isGroup && missing.length === 0 && (
                     <p className="text-sm text-[hsl(var(--good))] flex items-center gap-1.5 mb-4"><CheckCircle2 className="w-4 h-4" />Lecture faite, aucune question en attente.
-                      <button type="button" className="ml-1 underline" onClick={() => setDataView('review')}>Vérifier les chiffres</button></p>
+                      <Button variant="link" className="ml-1 h-auto p-0 text-[length:inherit] text-current underline" onClick={() => setDataView('review')}>Vérifier les chiffres</Button></p>
                   )}
                   {sd && !isGroup && (
                     <StructuredAnswers
@@ -1757,7 +1760,7 @@ export default function AdminClientCockpit() {
                       <h2 className="font-semibold mr-auto">Chiffres de {periodLabel(period)}</h2>
                       <Segmented<'check' | 'gaps' | 'ia' | 'all'> label="Filtre des chiffres" value={figShown} onPick={setFigFilter}
                         options={[
-                          ...(checkIds.size > 0 ? [['check', `À vérifier (${liveToCheck})`, liveToCheck < checkIds.size ? `${checkIds.size - liveToCheck} déjà décidé${checkIds.size - liveToCheck > 1 ? 's' : ''} : ils restent dans la liste` : undefined] as const] : []),
+                          ...(checkIds.size > 0 ? [['check', `À vérifier (${liveToCheck})`, liveToCheck < checkIds.size ? `${checkIds.size - liveToCheck} déjà tranché${checkIds.size - liveToCheck > 1 ? 's' : ''} : ils restent dans la liste` : undefined] as const] : []),
                           ...(monthChecks.length > 0 ? [['gaps', `Écarts (${openChecks.length})`, 'Les contrôles du mois : écarts entre les pièces à trancher ou à expliquer'] as const] : []),
                           ...(iaIds.size > 0 ? [['ia', `Lus par l'IA (${iaIds.size})`, "Chiffres lus par l'IA dans une seule pièce : le rapport les marque « lu par l'IA » tant que tu ne les as pas confirmés."] as const] : []),
                           ['all', `Tous (${reviewRows.length})`] as const,
@@ -1806,9 +1809,21 @@ export default function AdminClientCockpit() {
                               {nextToCheck && <Button size="sm" variant="outline" className="h-7 px-2.5 text-xs" onClick={() => showRow(nextToCheck.id)}>
                                 Chiffre suivant à vérifier : {nextToCheck.label}<ArrowRight className="w-3.5 h-3.5 ml-1.5" />
                               </Button>}
-                              {!selected.derived && <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => setDataView('read')}
-                                title="L'IA relit les pièces avec ta consigne (ex. « pour le CA prends la colonne Net »)">
-                                <PencilLine className="w-3.5 h-3.5 mr-1.5" />Lecture fausse ? La corriger
+                              {/* Depuis l'onglet Écarts, le tableau est masqué : ce geste y ramène, sur ce chiffre, curseur dans son montant. */}
+                              {figShown === 'gaps' && !selected.derived && <Button size="sm" variant="outline" className="h-7 px-2.5 text-xs" onClick={() => {
+                                const rowId = selected.id;
+                                setFigFilter('all'); setSelRow({ id: rowId, ref: 0 });
+                                window.setTimeout(() => {
+                                  const tr = document.querySelector(`[data-row="${window.CSS.escape(rowId)}"]`);
+                                  tr?.scrollIntoView({ block: 'center' });
+                                  tr?.querySelector<HTMLInputElement>('input')?.focus();
+                                }, 80);
+                              }}>
+                                <PencilLine className="w-3.5 h-3.5 mr-1.5" />Modifier ce montant
+                              </Button>}
+                              {!selected.derived && <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => setFixRow({ id: selected.id, label: selected.label })}
+                                title="Dis à l'IA comment lire ce chiffre (ex. « prends la colonne Net ») : elle propose la correction, tu confirmes">
+                                <Sparkles className="w-3.5 h-3.5 mr-1.5" />Corriger la lecture
                               </Button>}
                             </div>
                           )} />
@@ -1818,13 +1833,32 @@ export default function AdminClientCockpit() {
               )
             )}
 
+            {/* Corriger la lecture d'un chiffre en langage naturel, sans quitter Vérifier ni perdre le chiffre ouvert. */}
+            <Sheet open={!!fixRow && dataView === 'review'} onOpenChange={(o) => { if (!o) { setFixRow(null); setChatProposal(null); } }}>
+              <SheetContent side="right" className="w-full sm:max-w-[min(34rem,92vw)] overflow-y-auto">
+                <SheetHeader>
+                  <SheetTitle>Corriger la lecture : {fixRow?.label}</SheetTitle>
+                  <SheetDescription>Dis à l'IA ce qui ne va pas. Elle propose la correction ; rien n'est enregistré avant que tu confirmes.</SheetDescription>
+                </SheetHeader>
+                <div className="mt-4">
+                  {fixRow && <AssistantChat key={fixRow.id}
+                    placeholder={`Ex : « pour ${fixRow.label}, prends la colonne Net », « ce montant est TTC », « la pièce couvre deux mois »…`}
+                    onSend={async (message, history) => applyAnswer(`À propos du poste « ${fixRow.label} » : ${message}`, history)} />}
+                  {chatProposal && (
+                    <ChatProposalPanel key={chatProposal.signature ?? 'p'} proposal={chatProposal} busy={busy === 'chat-apply'}
+                      onApply={applyChatProposal} onDismiss={() => setChatProposal(null)} />
+                  )}
+                </div>
+              </SheetContent>
+            </Sheet>
+
             {/* Bas de page toujours visible dans Vérifier : où on en est, et Valider. */}
             {dataView === 'review' && sd && (
               <div className="sticky bottom-0 z-20 surface px-4 py-3 flex items-center gap-x-4 gap-y-2 flex-wrap shadow-[0_-6px_16px_-8px_rgba(0,0,0,0.15)]">
                 <span className="text-sm text-muted-foreground mr-auto">
                   <b className="text-foreground num">{reviewRows.filter((r: any) => !r.derived && !needsCheck(r, checkCtx)).length}</b> chiffres sûrs
                   {' · '}<b className={liveToCheck ? 'text-warn num' : 'text-foreground num'}>{liveToCheck}</b> à vérifier
-                  {missingEssential > 0 && <> · <button type="button" className="text-destructive underline" onClick={() => setDataView('pieces')}>{missingEssential} pièce{missingEssential > 1 ? 's' : ''} essentielle{missingEssential > 1 ? 's' : ''} manquante{missingEssential > 1 ? 's' : ''}</button></>}
+                  {missingEssential > 0 && <> · <Button variant="link" className="h-auto p-0 text-[length:inherit] text-destructive underline" onClick={() => setDataView('pieces')}>{missingEssential} pièce{missingEssential > 1 ? 's' : ''} essentielle{missingEssential > 1 ? 's' : ''} manquante{missingEssential > 1 ? 's' : ''}</Button></>}
                 </span>
                 {isTemplate && pendingEdits.length > 0 && (
                   <span className="text-xs text-warn" title={pendingEdits.map((e) => e.label).join(', ')}>{pendingEdits.length} correction{pendingEdits.length > 1 ? 's' : ''} à enregistrer</span>
@@ -1868,12 +1902,13 @@ export default function AdminClientCockpit() {
           <>
             <TabHead title="Contrôle qualité"
               hint={qcView === 'deep'
-                ? "La vérification interne, comme un auditeur : seuil de signification, revue de chaque poste, ratios face au secteur, recoupements, puis un avis. Elle ne bloque pas l'envoi du rapport."
-                : "La relecture avant d'envoyer le rapport au client : fiabilité du mois, contrôles croisés, variations inhabituelles et décisions prises. Rien ne se corrige ici : chaque point ouvre le chiffre dans Données."} />
+                ? "La vérification interne, comme un auditeur. Elle ne bloque pas l'envoi du rapport."
+                : "La relecture avant d'envoyer le rapport. Un écart s'explique ici ; un chiffre se corrige dans Données, où chaque point te mène."} />
             <Segmented<'check' | 'deep'> className="mb-4" label="Vue du contrôle qualité" value={qcView} onPick={setQcView}
               options={[['check', 'Relecture avant envoi'], ['deep', `Audit approfondi${auditReview?.conclusion ? ' ✓' : ''}`]]} />
             {carryNotice}
-            {pieceAsks.length > 0 && (
+            {/* Dans la relecture, les pièces à demander sont une ligne du verdict ; ici, l'audit n'a pas de verdict : le rappel reste. */}
+            {qcView === 'deep' && pieceAsks.length > 0 && (
               <div className="mb-4 rounded-lg border border-warn/30 bg-warn/[0.04] px-4 py-3 text-sm flex items-center gap-x-4 gap-y-2 flex-wrap">
                 <FileQuestion className="w-4 h-4 text-warn shrink-0" />
                 <p className="min-w-[200px] flex-1">
@@ -1896,7 +1931,7 @@ export default function AdminClientCockpit() {
                       forecast={forecastMonth} cashEvents={cashEvents} benchOverrides={(client as any)?.benchmarks ?? {}} review={auditReview} pct={matPct}
                       files={pieces} busy={!!busy} onSave={saveAudit} onOpenRow={openRow} onAsk={goAsks} />
                   : sd?.data
-                  ? <QualityCheck data={sd.data} period={period} prevMonths={prevMonths} decisions={decisionsMeta} activity={activitySlug} files={pieces} verdict={verdict} checks={monthChecks} review={auditReview}
+                  ? <QualityCheck data={sd.data} period={period} prevMonths={prevMonths} decisions={decisionsMeta} activity={activitySlug} files={pieces} verdict={verdict} checks={monthChecks} review={auditReview} asks={pieceAsks.length}
                       busy={!!busy} onOpenRow={openRow} onRevert={(rowId) => decideValue(rowId, null, '')} onGoCheck={goCheck} onSaveAudit={saveAudit} onAsk={goAsks} />
                   : (
                     <div className="surface p-8 text-sm text-muted-foreground flex items-center gap-3 flex-wrap">

@@ -214,9 +214,9 @@ export function AuditDeep({ data, period, prevMonths, activity, currency, foreca
         </div>
       </section>
 
-      {/* Étapes : une à la fois, avec ce qu'il reste à faire dans chacune. La barre reste sous l'en-tête quand la page
-          défile : on sait toujours où l'on est, et l'étape suivante est à portée de main. */}
-      <div className="surface px-4 py-2.5 sticky top-[4.5rem] z-10 shadow-sm flex flex-wrap items-center gap-x-3 gap-y-2">
+      {/* Étapes : une à la fois, avec ce qu'il reste à faire dans chacune. Sur grand écran, la barre reste sous
+          l'en-tête quand la page défile : on sait où l'on est, et l'étape suivante est à portée de main. */}
+      <div className="surface px-4 py-2.5 lg:sticky lg:top-[4.5rem] z-10 shadow-sm flex flex-wrap items-center gap-x-3 gap-y-2">
         <ol className="flex items-center gap-1 flex-wrap mr-auto" role="tablist" aria-label="Étapes de l'audit">
           {PARTS.map((x, i) => {
             const on = part === x.key, done = left[x.key] === 0;
@@ -245,7 +245,7 @@ export function AuditDeep({ data, period, prevMonths, activity, currency, foreca
 
       {/* Programme de travail */}
       {part === 'posts' && <Block icon={<ListChecks className="w-4 h-4" />} title="Programme de travail par poste"
-        hint={<>Pour chaque poste lu, les cinq assertions d'audit testées depuis les pièces ({ASSERTIONS.map((a) => `${a.short} ${a.label.toLowerCase()}`).join(' · ')}), puis les vérifications à faire à la main. Un poste est à revoir s'il dépasse le seuil de travail ou si une assertion est en défaut. La colonne Preuve dit sur quoi repose le chiffre : un montant estimé, saisi à la main ou sans pièce au-dessus du seuil de travail porte une réserve automatique, jusqu'à ce que la revue la lève.</>}
+        hint={<>Cinq assertions testées par poste ({ASSERTIONS.map((a) => `${a.short} ${a.label.toLowerCase()}`).join(' · ')}), puis tes vérifications à la main.</>}
         right={(
           <div className="flex flex-wrap items-center gap-2">
             {clean.length > 0 && (
@@ -254,7 +254,7 @@ export function AuditDeep({ data, period, prevMonths, activity, currency, foreca
                 <CheckCircle2 className="w-3.5 h-3.5 mr-1.5" />{clean.length > 1 ? `Marquer revus les ${clean.length} postes sans défaut` : 'Marquer revu le poste sans défaut'}
               </Button>
             )}
-          <Segmented<'review' | 'all'> size="sm" label="Postes affichés" value={filter} onPick={setFilter} options={[['review', `À revoir (${toReview.length})`], ['all', `Tous (${file.posts.length})`]]} />
+          <Segmented<'review' | 'all'> size="sm" label="Postes affichés" value={filter} onPick={setFilter} options={[['review', `À revoir (${toReview.length})`, 'Un poste est à revoir s\'il dépasse le seuil de travail ou si une assertion est en défaut. Un montant estimé, saisi à la main ou sans pièce au-dessus du seuil porte une réserve, jusqu\'à ce que la revue la lève.'], ['all', `Tous (${file.posts.length})`]]} />
           </div>
         )}>
         <div className="border rounded-lg overflow-x-auto">
@@ -435,7 +435,7 @@ function RatiosView({ lines, saved, period, notes, setNotes, busy, onSave }: {
   const cols = tables.filter((t) => t[3].length).length;
   return (
     <Block icon={<TrendingUp className="w-4 h-4" />} title="Revue analytique sectorielle"
-      hint="Un ratio est signalé quand il sort du repère du secteur, ou qu'il s'écarte nettement de sa moyenne ou du prévisionnel. Il demande alors une explication écrite : hausse réelle, saison, événement, ou erreur à corriger dans Données."
+      hint="Un ratio signalé sort du repère du secteur, ou s'écarte de sa moyenne ou du prévisionnel : écris pourquoi, ou corrige le chiffre dans Données."
       right={<Segmented<'flag' | 'all'> size="sm" label="Ratios affichés" value={show} onPick={setShow} options={[['flag', `Signalés (${flagged.length})`], ['all', `Tous (${lines.length})`]]} />}>
       {!lines.length ? <p className="text-sm text-muted-foreground">Pas de ratio calculé ce mois.</p> : (
         <>
