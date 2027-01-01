@@ -6,7 +6,7 @@ import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
 import { Button } from '@/components/ui/button';
-import { Scale, Sigma, Globe, Search, FileUp, Wand2, LayoutDashboard, BookOpen, Palette, Trash2, Eye, Loader2, Check, CheckCircle2, AlertCircle, ArrowRight, Home, Activity, ChevronLeft, ChevronRight, SlidersHorizontal, Waypoints, KeyRound, CalendarRange, CalendarClock, ListOrdered, MessageSquare, LayoutTemplate, PlugZap, Mic, ShieldCheck, PencilLine, FileQuestion, Settings } from 'lucide-react';
+import { Scale, Sigma, Sparkles, Globe, Search, FileUp, Wand2, LayoutDashboard, BookOpen, Palette, Trash2, Eye, Loader2, Check, CheckCircle2, AlertCircle, ArrowRight, Home, Activity, ChevronLeft, ChevronRight, SlidersHorizontal, Waypoints, KeyRound, CalendarRange, CalendarClock, ListOrdered, MessageSquare, LayoutTemplate, PlugZap, Mic, ShieldCheck, PencilLine, FileQuestion, Settings } from 'lucide-react';
 import { FlowMapPanel } from '@/components/flows/FlowMapPanel';
 import { RestaurantSetupPanel } from '@/components/generic/RestaurantSetupPanel';
 import { ShopOnboardingPanel } from '@/components/generic/ShopOnboardingPanel';
@@ -20,11 +20,16 @@ import { BrandPanel } from '@/components/generic/BrandPanel';
 import { BenchmarksPanel } from '@/components/generic/BenchmarksPanel';
 import { QualityCheck } from '@/components/generic/QualityCheck';
 import { AuditDeep, type AuditPatch } from '@/components/generic/AuditDeep';
-import { applyAuditPatch, proofOf, type AuditReview, type Row as AuditRow } from '../../../supabase/functions/_shared/audit';
+import { ChecksList } from '@/components/generic/ChecksList';
+import { Segmented } from '@/components/generic/Segmented';
+import { applyAuditPatch, crossChecksOf, isOpenCheck, proofOf, type AuditReview, type Row as AuditRow } from '../../../supabase/functions/_shared/audit';
 import { overridesFrom, reviewFrom, type MonthDecision } from '../../../supabase/functions/_shared/decisions';
 import { carryOutdated, type CarryUsed } from '../../../supabase/functions/_shared/auditPlan';
-import { RowDecision, hasDecision, type DecisionMeta } from '@/components/generic/RowDecision';
+import { toast } from 'sonner';
+import { RowDecision, hasDecision, primaryDecision, type DecisionMeta } from '@/components/generic/RowDecision';
+import { carryDrafts, decisionKey, draftsOf, enqueueDecision, rowById, withDecisions, withInput, withSavedRow, type QueuedDecision } from '@/lib/reviewQueue';
 import { ChatProposalPanel, type ChatProposal } from '@/components/generic/ChatProposalPanel';
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { StandardizedTableEditor } from '@/components/generic/StandardizedTableEditor';
 import { DataStepBar, SectorChecklist, StepDot } from '@/components/generic/DataGuide';
 import { SourcesChangedNotice } from '@/components/generic/SourcesChangedNotice';
@@ -200,9 +205,11 @@ export default function AdminClientCockpit() {
   const [lent, setLent] = useState<{ from: string; files: any[] } | null>(null);
   const [editData, setEditData] = useState<any>({ sections: [] });
   const [selRow, setSelRow] = useState<{ id: string; ref: number } | null>(null);   // Données › Vérifier : chiffre ouvert à côté
-  const [figFilter, setFigFilter] = useState<'check' | 'ia' | 'all'>('check');
+  const [figFilter, setFigFilter] = useState<'check' | 'gaps' | 'ia' | 'all'>('check');
   // Ce que l'assistant de standardisation propose, en attente de confirmation (rien n'est enregistré avant).
   const [chatProposal, setChatProposal] = useState<ChatProposal | null>(null);
+  // Vérifier › « Corriger la lecture » : le volet s'ouvre sur ce chiffre, qui reste ouvert derrière.
+  const [fixRow, setFixRow] = useState<{ id: string; label: string } | null>(null);
   const [dragging, setDragging] = useState(false);
   const [dash, setDash] = useState<any>(null);
   const [history, setHistory] = useState<any[]>([]);
@@ -217,7 +224,14 @@ export default function AdminClientCockpit() {
   const [auditLocal, setAuditLocal] = useState<AuditReview | null | undefined>(undefined); // notes affichées avant la fin de l'enregistrement
   const auditQueue = useRef<Promise<void>>(Promise.resolve());
   const auditPending = useRef(0);
-  const [correctionNote, setCorrectionNote] = useState('');
+  // Données › Vérifier : décisions affichées tout de suite, en attente d'envoi (un seul envoi, une seule relecture du mois),
+  // motif de chaque valeur tapée, et chiffres « à vérifier » vus depuis l'ouverture (un chiffre tranché reste dans la liste).
+  const [queue, setQueue] = useState<QueuedDecision[]>([]);
+  const queueRef = useRef<QueuedDecision[]>([]);
+  queueRef.current = queue;
+  const [queueError, setQueueError] = useState<string | null>(null);
+  const [draftNotes, setDraftNotes] = useState<Record<string, string>>({});
+  const [checkSeen, setCheckSeen] = useState<{ key: string; ids: string[] }>({ key: '', ids: [] });
   // Demandes de pièces du dossier (Données attendues) : leur réception compte dans l'étape « Rassembler ».
   const [docReqs, setDocReqs] = useState<{ required: boolean | null; status: string | null; label: string | null }[]>([]);
   // Onglet actif stocké dans l'URL (?tab=…) : le bouton « retour » du navigateur restaure
@@ -231,7 +245,7 @@ export default function AdminClientCockpit() {
   const OP_LABELS: Record<string, string> = {
     standardize: 'Lecture des pièces', generate: 'Génération du rapport', validate: 'Validation du mois',
     'save-sd': 'Enregistrement', 'save-corrections': 'Enregistrement des corrections', status: 'Changement de statut',
-    files: 'Mise à jour des fichiers', classify: 'Classement des fichiers', decide: 'Enregistrement de ta décision', 'answer-missing': 'Mise à jour des données', counterparties: 'Qualification des contreparties', structured: 'Enregistrement des réponses',
+    files: 'Mise à jour des fichiers', classify: 'Classement des fichiers', decide: 'Enregistrement de tes décisions', 'answer-missing': 'Mise à jour des données', counterparties: 'Qualification des contreparties', structured: 'Enregistrement des réponses',
     guidance: 'Enregistrement des consignes', ingest: 'Analyse de la transcription',
     'extract-file': 'Extraction du fichier', context: 'Lecture du contexte', 'context-site': 'Lecture du site du client', 'brand-site': 'Analyse de la charte du site', 'context-web': 'Recherche sur le web',
   };
@@ -298,10 +312,20 @@ export default function AdminClientCockpit() {
     setMonthDecisions(((data as unknown) as MonthDecision[]) ?? []);
   }, [id, period]);
 
+  // Le mois affiché et les derniers chiffres chargés pour lui : une relecture qui se termine après un changement de mois
+  // n'écrase pas l'écran, et les valeurs en cours de saisie sont reposées sur les chiffres relus.
+  const shownKey = useRef('');
+  shownKey.current = `${id}|${period}`;
+  const savedRef = useRef<{ key: string; data: any } | null>(null);
   const loadStandardized = useCallback(async () => {
+    const key = `${id}|${period}`;
     const { data } = await supabase.from('standardized_data' as any).select('*').eq('client_id', id).eq('period', period).eq('is_current', true).maybeSingle();
+    if (shownKey.current !== key) return;
+    const fresh = (data as any)?.data ?? { sections: [] };
+    const before = savedRef.current;
+    savedRef.current = data ? { key, data: (data as any).data } : null;
     setSd(data);
-    setEditData((data as any)?.data ?? { sections: [] });
+    setEditData((prev: any) => (before?.key === key && prev?.meta?.template && fresh?.meta?.template ? carryDrafts(fresh, draftsOf(prev, before.data)) : fresh));
   }, [id, period]);
 
   const loadDashboard = useCallback(async () => {
@@ -692,50 +716,81 @@ export default function AdminClientCockpit() {
   });
 
   // Édition d'un input (template) : maj de la valeur + marquage "manuel".
-  const setInputValue = (rowId: string, value: number | null) => {
-    setEditData((d: any) => ({
-      ...d,
-      sections: (d?.sections ?? []).map((s: any) => ({
-        ...s,
-        rows: (s.rows ?? []).map((r: any) => (r.id === rowId ? { ...r, value, confidence: 'manual', source: 'saisie manuelle' } : r)),
-      })),
-    }));
-  };
+  const setInputValue = (rowId: string, value: number | null) => setEditData((d: any) => withInput(d, rowId, value));
 
   // Trancher un poste (Données › Vérifier, ou « Annuler » dans le journal du Contrôle qualité) : la valeur choisie, la
-  // valeur du moteur confirmée, ou le retour au choix automatique (value null) ; puis le mois est recalculé. Les
-  // lectures de l'IA sont reprises telles quelles : seul le poste tranché change, et il sort des chiffres « à vérifier ».
-  const decideValue = (lineId: string, value: number | null, source: string) => run('decide', async () => {
-    await invokeFn('standardize-data', { client_id: id, period, files_period: stdFilesPeriod(), mode: 'decide', id: lineId, value, source });
-    try { await runStandardize(id!, period, { filesPeriod: stdFilesPeriod(), onProgress: onStdProgress('Mise à jour — ') }); } finally { setStdProgress(null); }
-    await Promise.all([loadStandardized(), loadDecisions()]);
-    return value == null ? 'Choix automatique rétabli pour ce poste.' : 'Décision enregistrée : le chiffre sort de « À vérifier » et garde ta valeur pour ce mois.';
+  // valeur du moteur confirmée, ou le retour au choix automatique (value null). La décision s'affiche tout de suite et
+  // attend dans une file : elle part avec les suivantes, en un seul envoi suivi d'une seule relecture du mois (avant,
+  // chaque clic relisait le mois et bloquait l'écran). Les lectures de l'IA sont reprises telles quelles.
+  const myName = (user?.user_metadata as { full_name?: string } | undefined)?.full_name || user?.email?.split('@')[0];
+  const decideValue = (lineId: string, value: number | null, source: string) => {
+    setQueueError(null);
+    const d: QueuedDecision = { id: lineId, value, source, period, filesPeriod: stdFilesPeriod(), at: new Date().toISOString(), ...(myName ? { by: myName } : {}) };
+    setQueue((cur) => enqueueDecision(cur, d, rowById(sd?.data, lineId)));
+  };
+  // Envoi de la file : toutes les décisions du mois en un appel, puis le mois est relu une fois. Une décision déjà reçue
+  // par le serveur n'est pas renvoyée si la relecture échoue ; celles prises pendant l'envoi partent au passage suivant.
+  const flushDecisions = () => run('decide', async () => {
+    const all = queueRef.current;
+    if (!all.length) return '';
+    const p = all[0].period, fp = all[0].filesPeriod;
+    const batch = all.filter((d) => d.period === p);
+    const keys = new Set(batch.map(decisionKey));
+    const toSend = batch.filter((d) => !d.sent);
+    try {
+      if (toSend.length) {
+        await invokeFn('standardize-data', { client_id: id, period: p, files_period: fp, mode: 'decide',
+          decisions: toSend.map((d) => ({ id: d.id, value: d.value, source: d.source })) });
+        setQueue((cur) => cur.map((d) => (keys.has(decisionKey(d)) ? { ...d, sent: true } : d)));
+      }
+      try { await runStandardize(id!, p, { filesPeriod: fp, onProgress: onStdProgress('Mise à jour — ') }); } finally { setStdProgress(null); }
+      await Promise.all([loadStandardized(), loadDecisions()]);
+    } catch (e) { setQueueError(e instanceof Error ? e.message : String(e)); throw e; }
+    setQueue((cur) => cur.filter((d) => !keys.has(decisionKey(d))));
+    if (batch.length > 1) return `${batch.length} décisions enregistrées : chiffres recalculés, à revalider.`;
+    return batch[0].value == null ? 'Choix automatique rétabli pour ce poste.' : 'Décision enregistrée : le chiffre garde ta valeur pour ce mois.';
   });
+  // Changement de mois ou de dossier, ou sortie de la fiche : ce qui attend encore part en arrière-plan pour son mois.
+  useEffect(() => () => {
+    const left = queueRef.current.filter((d) => !d.sent);
+    setQueue([]); setQueueError(null); setDraftNotes({});
+    if (!left.length) return;
+    const p = left[0].period, fp = left[0].filesPeriod;
+    void (async () => {
+      try {
+        await invokeFn('standardize-data', { client_id: id, period: p, files_period: fp, mode: 'decide',
+          decisions: left.filter((d) => d.period === p).map((d) => ({ id: d.id, value: d.value, source: d.source })) });
+        await runStandardize(id!, p, { filesPeriod: fp });
+      } catch (e) { toast.error(`Décisions de ${periodLabel(p)} non enregistrées : ${e instanceof Error ? e.message : String(e)}`); }
+    })();
+  }, [id, period]);
 
-  // Corrections saisies dans « Relecture » : enregistrées comme décisions du mois (journal month_decisions), puis le mois
-  // est relu. Elles survivent donc à toute relecture ultérieure, et le mois garde contrôles, traces et origines (ce que
-  // l'ancien « Recalculer » perdait). Vider une case = revenir à la valeur lue dans les pièces.
-  const saveCorrections = () => run('save-corrections', async () => {
-    if (!pendingEdits.length) return 'Aucune correction à enregistrer.';
-    const why = correctionNote.trim();
-    const decisions = pendingEdits.map((e) => ({ id: e.id, value: e.value, source: why || 'saisie dans la relecture' }));
-    await invokeFn('standardize-data', { client_id: id, period, files_period: stdFilesPeriod(), mode: 'decide', decisions });
-    try { await runStandardize(id!, period, { filesPeriod: stdFilesPeriod(), onProgress: onStdProgress('Mise à jour — ') }); } finally { setStdProgress(null); }
-    await Promise.all([loadStandardized(), loadDecisions()]);
-    setCorrectionNote('');
-    return `${decisions.length} correction${decisions.length > 1 ? 's' : ''} enregistrée${decisions.length > 1 ? 's' : ''} : ratios recalculés, à revalider.`;
-  });
+  // Une valeur tapée dans le tableau s'enregistre sur place, avec son motif : elle devient une décision du mois (journal
+  // month_decisions) et survit donc à toute relecture. Vider une case = revenir à la valeur lue dans les pièces.
+  const commitDraft = (rowId: string) => {
+    const d = pendingEdits.find((e) => e.id === rowId);
+    if (!d) return;
+    decideValue(rowId, d.value, (draftNotes[rowId] ?? '').trim() || 'saisie dans la relecture');
+    dropDraft(rowId);
+  };
+  const dropDraft = (rowId: string) => {
+    setEditData((e: any) => withSavedRow(e, sd?.data, rowId));
+    setDraftNotes(({ [rowId]: _gone, ...rest }) => rest);
+  };
+  const commitAllDrafts = () => pendingEdits.forEach((d) => commitDraft(d.id));
 
   // Valider = porte de confiance : le serveur crée, à partir de la version courante relue en base, une version marquée
   // « validée » avec la personne qui valide et l'heure. Il refuse si les chiffres ont changé depuis l'ouverture de
   // l'écran : ils sont alors rechargés, à relire avant de valider.
   const validate = () => run('validate', async () => {
     if (!sd || !(editData?.sections?.length)) throw new Error("Aucun chiffre lu à valider : lance d'abord la lecture (Données › Lecture).");
-    if (pendingEdits.length) throw new Error(`${pendingEdits.length} correction${pendingEdits.length > 1 ? 's' : ''} non enregistrée${pendingEdits.length > 1 ? 's' : ''} : clique d'abord sur « Enregistrer mes corrections » (les ratios seront recalculés).`);
+    if (queueRef.current.length) throw new Error('Tes dernières décisions sont en cours d\'enregistrement : valide dès que les chiffres sont recalculés.');
+    if (pendingEdits.length) throw new Error(`${pendingEdits.length} correction${pendingEdits.length > 1 ? 's' : ''} non enregistrée${pendingEdits.length > 1 ? 's' : ''} : enregistre-${pendingEdits.length > 1 ? 'les' : 'la'} d'abord sous ${pendingEdits.length > 1 ? 'leur' : 'sa'} ligne (les ratios seront recalculés).`);
     const v = sd?.data?.meta?.validation;
     if (v && v.ok === false) throw new Error(`Validation impossible, il reste des points bloquants : ${(v.blocking ?? []).join(' · ')}`);
-    const gaps = ((sd?.data?.controls ?? []) as { label: string; status: string }[]).filter((c) => c.status === 'ecart');
-    if (gaps.length && !(await askConfirm({ title: 'Valider le mois malgré des contrôles en écart ?', description: <><p>En écart : {gaps.map((c) => c.label).join(', ')}.</p><p>L’écart doit être expliqué ou corrigé.</p></>, confirmLabel: 'Valider quand même' }))) return KEEP_NOTICE;
+    // Seuls les écarts encore à traiter font hésiter : un écart expliqué, négligeable ou mineur ne demande plus de confirmation.
+    const gaps = openChecks;
+    if (gaps.length && !(await askConfirm({ title: `Valider le mois malgré ${gaps.length > 1 ? `${gaps.length} écarts` : 'un écart'} à traiter ?`, description: <><p>{gaps.map((c) => c.label).join(', ')}.</p><p>Tu peux les trancher ou les expliquer dans Vérifier, onglet Écarts.</p></>, confirmLabel: 'Valider quand même' }))) return KEEP_NOTICE;
     try { await monthOnServer('validate_standardized_month', {}); }
     catch (e) { if (isStale(e)) await loadStandardized(); throw e; }
     await loadStandardized();
@@ -863,18 +918,7 @@ export default function AdminClientCockpit() {
   const missing: string[] = sd?.missing_items ?? [];
   const isTemplate = !!editData?.meta?.template;
   // Corrections saisies mais pas encore enregistrées (postes saisis dont la valeur diffère de la version en base).
-  const pendingEdits = useMemo(() => {
-    if (!isTemplate || !sd?.data) return [] as { id: string; label: string; value: number | null }[];
-    const saved: Record<string, unknown> = {};
-    for (const s0 of sd.data.sections ?? []) for (const r of s0.rows ?? []) saved[r.id] = r.value;
-    const out: { id: string; label: string; value: number | null }[] = [];
-    for (const s0 of editData?.sections ?? []) for (const r of s0.rows ?? []) {
-      if (r.derived || !(r.id in saved)) continue;
-      const v = typeof r.value === 'number' && Number.isFinite(r.value) ? r.value : null;
-      if (v !== (typeof saved[r.id] === 'number' ? saved[r.id] : null)) out.push({ id: r.id, label: r.label, value: v });
-    }
-    return out;
-  }, [isTemplate, sd, editData]);
+  const pendingEdits = useMemo(() => (isTemplate && sd?.data ? draftsOf(editData, sd.data) : []), [isTemplate, sd, editData]);
   // Guide du mois : les 4 étapes de la page Données et celle à faire maintenant.
   const activitySlug = (client as any)?.activity_types?.slug as string | undefined;
   // Sans type d'activité, pas de structure sectorielle : la lecture du mois ne se lance pas (audit C20). Avant, l'IA
@@ -889,31 +933,32 @@ export default function AdminClientCockpit() {
       <Button size="sm" variant="outline" className="shrink-0" onClick={() => setTab('settings')}>Choisir l'activité</Button>
     </div>
   ) : null;
-  const sectorRows = useMemo(() => sectorCoverage(activitySlug, monthKinds(pieces)), [activitySlug, pieces]);
-  const guideSteps = useMemo(() => monthGuide({
-    activity: activitySlug, files: pieces, hasKinds: !!lineSources(activitySlug), requests: docReqs,
-    sd: sd ? { created_at: (sd as any).created_at } : null, missingCount: (sd?.missing_items ?? []).length,
-    isTemplate, validated: !!editData?.meta?.validated, blocking: (sd?.data?.meta?.validation?.blocking ?? []) as string[],
-    gaps: ((sd?.data?.controls ?? []) as { label: string; status: string }[]).filter((c) => c.status === 'ecart').map((c) => c.label),
-    pendingEdits: pendingEdits.length, liveSources: activitySlug ? liveSources : [], group: isGroup,
-  }), [activitySlug, pieces, docReqs, sd, isTemplate, editData, pendingEdits, liveSources, isGroup]);
-  // Bouton « à faire maintenant » du guide : lance l'action de l'étape quand elle est évidente, sinon y mène.
-  const dataViews = useMemo(() => monthViews(guideSteps), [guideSteps]);
-  const nowStep = currentStep(guideSteps);
-  const stepParam = searchParams.get('step');
-  const dataView: DataViewKey = stepParam === 'pieces' || stepParam === 'read' || stepParam === 'review' ? stepParam : defaultView(guideSteps);
-  const setDataView = (v: DataViewKey) => setSearchParams((prev) => { const p = new URLSearchParams(prev); p.set('step', v); return p; }, { replace: true });
-  // Vue Vérifier : les postes du mois, ceux à vérifier (figés à la lecture, pour qu'une ligne corrigée ne disparaisse
-  // pas), le chiffre ouvert à côté et le suivant à vérifier.
-  const reviewRows = useMemo(() => ((editData?.sections ?? []) as any[]).flatMap((s) => (s.rows ?? []) as any[]), [editData]);
+  // Vue Vérifier : les postes du mois tels qu'ils seront une fois les décisions de la file enregistrées, avec par-dessus
+  // les valeurs en cours de saisie ; ceux à vérifier (un chiffre tranché reste dans la liste, pour ne pas disparaître
+  // sous la main), le chiffre ouvert à côté et le suivant à vérifier.
+  const viewData = useMemo(() => (isTemplate && sd?.data && queue.length ? carryDrafts(withDecisions(sd.data, queue, period), pendingEdits) : editData),
+    [isTemplate, sd, queue, period, pendingEdits, editData]);
+  const pendingIds = useMemo(() => new Set(queue.filter((d) => d.period === period).map((d) => d.id)), [queue, period]);
+  const draftById = useMemo(() => Object.fromEntries(pendingEdits.map((d) => [d.id, d])), [pendingEdits]);
+  const reviewRows = useMemo(() => ((viewData?.sections ?? []) as any[]).flatMap((s) => (s.rows ?? []) as any[]), [viewData]);
   // Chiffres lus par l'IA dans une seule pièce, pas encore confirmés : marqués « lu par l'IA » dans le rapport (audit C33).
   const iaIds = useMemo(() => new Set<string>(((sd?.data?.sections ?? []) as any[]).flatMap((s) => (s.rows ?? []) as any[])
     .filter((r) => !r.derived && proofOf(r as AuditRow) === 'lu_ia').map((r) => r.id)), [sd]);
+  const sectorRows = useMemo(() => sectorCoverage(activitySlug, monthKinds(pieces)), [activitySlug, pieces]);
   const missingEssential = (sectorRows ?? []).filter((r) => r.essential && r.state === 'missing').length;
   const selected = selRow ? reviewRows.find((r) => r.id === selRow.id) ?? null : null;
   const selectedRefs = useMemo(() => (selected ? rowRefs(selected, pieces) : []), [selected, pieces]);
   // Décisions du mois (journal month_decisions) : qui a tranché, quand, pourquoi ; revues et notes de l'audit.
   const decisionsMeta = useMemo(() => (overridesFrom(monthDecisions)[`${period.slice(0, 7)}-01`] ?? {}) as Record<string, DecisionMeta>, [monthDecisions, period]);
+  // Dans Vérifier, les décisions de la file comptent déjà (qui, quand, pourquoi), avant d'être dans le journal.
+  const reviewMeta = useMemo(() => {
+    const out: Record<string, DecisionMeta> = { ...decisionsMeta };
+    for (const d of queue) {
+      if (d.period !== period) continue;
+      if (d.value == null) delete out[d.id]; else out[d.id] = { by: d.by, at: d.at, source: d.source };
+    }
+    return out;
+  }, [decisionsMeta, queue, period]);
   const ctxAudit = useMemo(() => reviewFrom(monthDecisions, period), [monthDecisions, period]);
   const auditReview = auditLocal !== undefined ? auditLocal : ctxAudit;
   // Verdict unique du mois (audit C28) : seuil du dossier, notes et décisions de l'équipe, contrôles rangés par le
@@ -928,21 +973,51 @@ export default function AdminClientCockpit() {
       .filter((f) => f.original_name && f.doc_role !== 'ignore').map((f) => ({ file: f.original_name as string, kind: f.detected?.kind ?? (f.doc_role === 'bank' ? 'bank' : null) })),
   }), [auditReview, matPct, client?.currency, period, prevMonths, cashEvents, qcInputsFor, pieces]);
   const verdict = useMemo(() => (sd?.data ? monthVerdict(sd.data, verdictInput) : null), [sd?.data, verdictInput]);
+  // Les contrôles du mois, mis en forme une fois : la même liste dans Vérifier (onglet Écarts), la relecture et l'audit.
+  const monthChecks = useMemo(() => (verdict ? crossChecksOf(verdict.checks, client?.currency ?? '') : []), [verdict, client?.currency]);
+  const openChecks = useMemo(() => monthChecks.filter(isOpenCheck), [monthChecks]);
   const checkCtx: CheckCtx | null = verdict?.materiality ? { currency: client?.currency ?? '', performance: verdict.materiality.performance } : null;
-  const checkIds = useMemo(() => new Set<string>(verdict?.toCheck ?? []), [verdict]);
-  const liveToCheck = reviewRows.filter((r) => needsCheck(r, checkCtx)).length;
+  // Chiffres « à vérifier » du mois : ceux du verdict, plus ceux vus depuis l'ouverture (tranchés depuis, ils restent listés).
+  const seenKey = sd && (sd as any).period === period ? `${id}|${period}` : '';
+  useEffect(() => {
+    const ids = verdict?.toCheck ?? [];
+    if (!seenKey) return;
+    setCheckSeen((cur) => {
+      const base = cur.key === seenKey ? cur.ids : [];
+      const add = ids.filter((x) => !base.includes(x));
+      return add.length || cur.key !== seenKey ? { key: seenKey, ids: [...base, ...add] } : cur;
+    });
+  }, [seenKey, verdict]);
+  const checkIds = useMemo(() => new Set<string>([...(checkSeen.key === seenKey ? checkSeen.ids : []), ...(verdict?.toCheck ?? [])]), [checkSeen, seenKey, verdict]);
+  const toCheckRows = reviewRows.filter((r) => needsCheck(r, checkCtx));
+  const liveToCheck = toCheckRows.length;
+  // Le prochain chiffre encore à vérifier après celui qui est ouvert (on repart du début en fin de liste).
   const nextToCheck = useMemo(() => {
-    const order = reviewRows.filter((r) => checkIds.has(r.id));
-    if (!order.length) return null;
-    const i = order.findIndex((r) => r.id === selRow?.id);
-    const next = order[(i + 1) % order.length];
-    return next.id === selRow?.id ? null : next;
-  }, [reviewRows, checkIds, selRow]);
+    const left = reviewRows.filter((r) => r.id !== selRow?.id && needsCheck(r, checkCtx));
+    if (!left.length) return null;
+    const at = reviewRows.findIndex((r) => r.id === selRow?.id);
+    return left.find((r) => reviewRows.indexOf(r) > at) ?? left[0];
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reviewRows, selRow, checkCtx?.performance, checkCtx?.currency]);
+  // Le filtre du tableau et, dans l'ordre affiché, les lignes que les flèches du clavier parcourent.
+  const figShown = (figFilter === 'check' && !checkIds.size) || (figFilter === 'ia' && !iaIds.size) || (figFilter === 'gaps' && !monthChecks.length) ? 'all' : figFilter;
+  const onlyIds = figShown === 'check' ? checkIds : figShown === 'ia' ? iaIds : null;
+  const guideSteps = useMemo(() => monthGuide({
+    activity: activitySlug, files: pieces, hasKinds: !!lineSources(activitySlug), requests: docReqs,
+    sd: sd ? { created_at: (sd as any).created_at } : null, missingCount: (sd?.missing_items ?? []).length,
+    isTemplate, validated: !!editData?.meta?.validated, blocking: (sd?.data?.meta?.validation?.blocking ?? []) as string[],
+    // Seuls les écarts encore à traiter (au-dessus du seuil, à trancher, variations) : un écart expliqué ou négligeable n'est plus cité.
+    gaps: openChecks.map((c) => c.label),
+    pendingEdits: pendingEdits.length, toCheck: liveToCheck, liveSources: activitySlug ? liveSources : [], group: isGroup,
+  }), [activitySlug, pieces, docReqs, sd, isTemplate, editData, pendingEdits, liveToCheck, liveSources, isGroup, openChecks]);
+  // Bouton « à faire maintenant » du guide : lance l'action de l'étape quand elle est évidente, sinon y mène.
+  const dataViews = useMemo(() => monthViews(guideSteps), [guideSteps]);
+  const nowStep = currentStep(guideSteps);
+  const stepParam = searchParams.get('step');
+  const dataView: DataViewKey = stepParam === 'pieces' || stepParam === 'read' || stepParam === 'review' ? stepParam : defaultView(guideSteps);
+  const setDataView = (v: DataViewKey) => setSearchParams((prev) => { const p = new URLSearchParams(prev); p.set('step', v); return p; }, { replace: true });
   const qcView = (searchParams.get('qc') === 'deep' ? 'deep' : 'check') as 'check' | 'deep';
   const setQcView = (v: 'check' | 'deep') => setSearchParams((prev) => { const p = new URLSearchParams(prev); if (v === 'deep') p.set('qc', 'deep'); else p.delete('qc'); return p; }, { replace: true });
-  // Contrôle qualité → « Expliquer » : l'audit approfondi s'ouvre sur ce recoupement, sa note à écrire (règle (b)).
-  const [deepFocus, setDeepFocus] = useState<{ id: string; at: number } | null>(null);
-  const explainCheck = (checkId: string) => { setDeepFocus({ id: checkId, at: Date.now() }); setQcView('deep'); };
   // Audit approfondi : les notes de l'équipe (revue des postes, explications, avis), gardées avec le mois. Aucun chiffre
   // ne change. La note s'affiche tout de suite ; l'enregistrement part en arrière-plan, un à la fois, dans l'ordre où
   // l'équipe les a notées (une ligne par décision). En cas d'échec, l'écran revient à l'état enregistré.
@@ -965,12 +1040,65 @@ export default function AdminClientCockpit() {
       }
     });
   };
-  // Trancher depuis Vérifier : une fois la décision enregistrée, le chiffre suivant à vérifier s'ouvre.
-  const decideInReview = async (lineId: string, value: number | null, source: string) => {
-    const next = value != null ? nextToCheck : null;
-    await decideValue(lineId, value, source);
-    if (next) setSelRow({ id: next.id, ref: 0 });
+  // Trancher depuis Vérifier : la décision s'affiche, et le chiffre suivant à vérifier s'ouvre aussitôt.
+  const showRow = (rowId: string) => {
+    setSelRow({ id: rowId, ref: 0 });
+    window.requestAnimationFrame(() => document.querySelector(`[data-row="${window.CSS.escape(rowId)}"]`)?.scrollIntoView({ block: 'nearest' }));
   };
+  const decideInReview = (lineId: string, value: number | null, source: string) => {
+    const next = value != null && selRow?.id === lineId ? nextToCheck : null;
+    decideValue(lineId, value, source);
+    if (draftById[lineId]) dropDraft(lineId); // une valeur en cours de saisie sur ce poste ne recouvre pas la décision
+    if (next) showRow(next.id);
+  };
+  // La file part seule : après un court répit dans Vérifier (les décisions prises à la suite partent ensemble), tout de
+  // suite ailleurs. Rien ne part pendant une autre opération, ni après un échec (bouton « Réessayer »).
+  const inReview = tab === 'data' && dataView === 'review';
+  useEffect(() => {
+    if (!queue.length || busy || queueError) return;
+    const t = window.setTimeout(() => { void flushDecisions(); }, inReview ? 2500 : 0);
+    return () => window.clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [queue, busy, queueError, inReview]);
+  // Fermer l'onglet avec des décisions en route ou des valeurs tapées non enregistrées : le navigateur demande confirmation.
+  const unsaved = queue.length + pendingEdits.length > 0;
+  useEffect(() => {
+    if (!unsaved) return;
+    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ''; };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [unsaved]);
+  // Clavier dans Vérifier : ↑ ↓ changent de chiffre, Entrée lance le geste principal du chiffre ouvert (confirmer, garder
+  // ma valeur). Choisir entre deux pièces reste un clic : un chiffre tapé hors d'une case ne doit rien trancher.
+  // Sans effet dans un champ de saisie ou une fenêtre ouverte.
+  const onReviewKey = useRef<(e: KeyboardEvent) => void>(() => {});
+  onReviewKey.current = (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
+    const t = e.target instanceof HTMLElement ? e.target : null;
+    if (t?.closest('input, textarea, select, [contenteditable="true"]') || document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      if (figFilter === 'gaps') return; // la liste des écarts n'est pas le tableau des chiffres
+      const ids = reviewRows.filter((r) => !onlyIds || onlyIds.has(r.id)).map((r) => r.id as string);
+      if (!ids.length) return;
+      const at = ids.indexOf(selRow?.id ?? '');
+      e.preventDefault();
+      showRow(ids[at < 0 ? 0 : Math.min(ids.length - 1, Math.max(0, at + (e.key === 'ArrowDown' ? 1 : -1)))]);
+      return;
+    }
+    if (!selected) return;
+    if (e.key !== 'Enter' || t?.closest('button, a, summary, [role="tab"]')) return;
+    const choice = primaryDecision(selected, reviewMeta[selected.id]);
+    if (!choice) return;
+    e.preventDefault();
+    decideInReview(selected.id, choice.value, choice.source);
+  };
+  const reviewKeys = inReview && isTemplate && !!sd;
+  useEffect(() => {
+    if (!reviewKeys) return;
+    const onKey = (e: KeyboardEvent) => onReviewKey.current(e);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [reviewKeys]);
   // Contrôle qualité → le chiffre dans Données › Vérifier, ouvert à côté de sa pièce.
   // Pièces à demander au client pour justifier les chiffres fragiles du mois (même règle que les marques du rapport).
   const pieceAsks = useMemo(
@@ -987,7 +1115,8 @@ export default function AdminClientCockpit() {
     // file : la pièce à montrer à côté du chiffre (un recoupement renvoie vers la pièce à l'origine de l'écart).
     const row = file ? reviewRows.find((r) => r.id === rowId) : null;
     const at = row ? rowRefs(row, pieces).findIndex((x) => x.file === file) : -1;
-    setFigFilter('all'); setSelRow({ id: rowId, ref: Math.max(at, 0) });
+    // Depuis les écarts de Vérifier, la liste reste en place : le chiffre et sa pièce s'ouvrent à côté.
+    setFigFilter((f) => (f === 'gaps' && tab === 'data' && dataView === 'review' ? f : 'all')); setSelRow({ id: rowId, ref: Math.max(at, 0) });
     setSearchParams((prev) => { const p = new URLSearchParams(prev); p.set('tab', 'data'); p.set('step', 'review'); return p; }, { replace: true });
   };
   const goCheck = () => {
@@ -1041,8 +1170,9 @@ export default function AdminClientCockpit() {
   // À l'ouverture de Vérifier : le premier chiffre à vérifier (sinon le premier) s'ouvre à côté.
   useEffect(() => {
     if (dataView !== 'review' || selected || !reviewRows.length) return;
-    const first = reviewRows.find((r) => checkIds.has(r.id)) ?? reviewRows.find((r) => !r.derived) ?? reviewRows[0];
+    const first = toCheckRows[0] ?? reviewRows.find((r) => checkIds.has(r.id)) ?? reviewRows.find((r) => !r.derived) ?? reviewRows[0];
     setSelRow({ id: first.id, ref: 0 });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dataView, selected, reviewRows, checkIds]);
   useEffect(() => { setSelRow(null); setFigFilter('check'); setAuditLocal(undefined); setChatProposal(null); }, [period]);
   // L'action d'une étape de Données, quand elle est évidente (classer, lire, enregistrer les corrections) ; sinon la vue suffit.
@@ -1050,7 +1180,18 @@ export default function AdminClientCockpit() {
     if (busy) return;
     if (st.key === 'classify' && st.state !== 'done' && hasKinds && files.length) return classify();
     if (st.key === 'read' && canRead && (!sd || st.cta === 'Relancer la lecture')) return standardize();
-    if (st.key === 'review' && pendingEdits.length) return saveCorrections();
+  };
+  // Le geste de l'étape « Vérifier et valider », le même pour le bouton du fil (en haut) et celui du bas de l'écran :
+  // enregistrer les corrections tapées, aller au chiffre suivant à vérifier, ou valider le mois.
+  const reviewBlocked = sd?.data?.meta?.validation?.ok === false;
+  const reviewAct = () => {
+    if (busy || queue.length) return;
+    if (pendingEdits.length) return commitAllDrafts();
+    if (validated) return goStep(reportStep, true);
+    if (reviewBlocked) return document.getElementById('points-bloquants')?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    const to = nextToCheck ?? toCheckRows[0];
+    if (to) { setFigFilter('check'); return showRow(to.id); }
+    return validate();
   };
   const validated = !!editData?.meta?.validated;
   // Qui a validé, et quand (versions validées par le serveur depuis le 7 déc. 2026).
@@ -1081,7 +1222,12 @@ export default function AdminClientCockpit() {
     const inData = DATA_KEYS.includes(st.key);
     setSearchParams((prev) => { const p = new URLSearchParams(prev); p.set('tab', tabOfStep(st.key)); if (inData) p.set('step', st.key); return p; }, { replace: true });
     if (!act || busy) return;
-    if (inData) { if (nowStep && viewOfStep(nowStep.key) === st.key) runGuideStep(nowStep); return; }
+    if (inData) {
+      // Déjà sur Vérifier : le bouton agit (avant, il menait à l'écran où l'on était et ne faisait rien).
+      if (st.key === 'review') { if (inReview && nowStep?.key === 'review') reviewAct(); return; }
+      if (nowStep && viewOfStep(nowStep.key) === st.key) runGuideStep(nowStep);
+      return;
+    }
     if (st.key === 'report' && st.state !== 'done' && canGenerate && !genActive) generate();
   };
   const reportStep = threadStep('report')!;
@@ -1284,7 +1430,7 @@ export default function AdminClientCockpit() {
               {notice.kind === 'running' && <span className="block text-xs opacity-70 mt-0.5">Tu peux changer de page, le traitement continue — tu retrouveras l'état ici.</span>}
             </span>
             {notice.kind !== 'running' && (
-              <button onClick={() => { setNotice(null); setError(null); }} className="text-xs underline shrink-0">fermer</button>
+              <Button variant="link" className="h-auto p-0 text-xs shrink-0 text-current" onClick={() => { setNotice(null); setError(null); }}>Fermer</Button>
             )}
           </div>
         )}
@@ -1516,7 +1662,7 @@ export default function AdminClientCockpit() {
                     {hasKinds && sd && !isGroup && (
                       <Button size="sm" variant="ghost" onClick={() => standardize(true)} disabled={!!busy}
                         title="Un fichier déjà lu n'est pas relu : la même pièce donne toujours les mêmes chiffres. Ce bouton force une nouvelle lecture de tous les fichiers.">
-                        Relire tous les fichiers
+                        Relancer une lecture complète
                       </Button>
                     )}
                     <Button size="sm" variant={sd ? 'outline' : 'default'} onClick={() => standardize()} disabled={!!busy || !canRead}
@@ -1542,7 +1688,7 @@ export default function AdminClientCockpit() {
                     <p className="text-sm text-muted-foreground mb-4">
                       Le mois du groupe est la somme de ses dossiers, convertis en {client?.currency ?? 'devise à choisir'} au cours du mois : aucune pièce n'est lue ici.
                       Une correction se fait dans le dossier concerné, puis tu relances la consolidation. Les ventes d'un dossier à un autre ne sont pas retirées.
-                      {sd && <> <button type="button" className="underline text-primary" onClick={() => setDataView('review')}>Vérifier les chiffres du groupe</button></>}
+                      {sd && <> <Button variant="link" className="h-auto p-0 text-[length:inherit]" onClick={() => setDataView('review')}>Vérifier les chiffres du groupe</Button></>}
                     </p>
                   )}
                   {!isGroup && !sd && busy !== 'standardize' && (
@@ -1553,7 +1699,7 @@ export default function AdminClientCockpit() {
                   )}
                   {sd && !isGroup && missing.length === 0 && (
                     <p className="text-sm text-[hsl(var(--good))] flex items-center gap-1.5 mb-4"><CheckCircle2 className="w-4 h-4" />Lecture faite, aucune question en attente.
-                      <button type="button" className="ml-1 underline" onClick={() => setDataView('review')}>Vérifier les chiffres</button></p>
+                      <Button variant="link" className="ml-1 h-auto p-0 text-[length:inherit] text-current underline" onClick={() => setDataView('review')}>Vérifier les chiffres</Button></p>
                   )}
                   {sd && !isGroup && (
                     <StructuredAnswers
@@ -1612,41 +1758,44 @@ export default function AdminClientCockpit() {
                   <section className="surface p-5 min-w-0">
                     <div className="flex items-center gap-2 flex-wrap mb-3">
                       <h2 className="font-semibold mr-auto">Chiffres de {periodLabel(period)}</h2>
-                      <div className="inline-flex rounded-lg border p-0.5 text-sm" role="tablist" aria-label="Filtre des chiffres">
-                        {checkIds.size > 0 && (
-                          <button type="button" role="tab" aria-selected={figFilter === 'check'} onClick={() => setFigFilter('check')}
-                            className={`px-3 py-1 rounded-md ${figFilter === 'check' ? 'bg-warn/15 text-warn font-medium' : 'text-muted-foreground hover:text-foreground'}`}>
-                            À vérifier ({checkIds.size})
-                          </button>
-                        )}
-                        {iaIds.size > 0 && (
-                          <button type="button" role="tab" aria-selected={figFilter === 'ia'} onClick={() => setFigFilter('ia')}
-                            title="Chiffres lus par l'IA dans une seule pièce : le rapport les marque « lu par l'IA » tant que tu ne les as pas confirmés."
-                            className={`px-3 py-1 rounded-md ${figFilter === 'ia' ? 'bg-warn/15 text-warn font-medium' : 'text-muted-foreground hover:text-foreground'}`}>
-                            Lus par l'IA ({iaIds.size})
-                          </button>
-                        )}
-                        <button type="button" role="tab" aria-selected={figFilter === 'all' || (figFilter === 'check' && !checkIds.size) || (figFilter === 'ia' && !iaIds.size)} onClick={() => setFigFilter('all')}
-                          className={`px-3 py-1 rounded-md ${figFilter === 'all' || (figFilter === 'check' && !checkIds.size) || (figFilter === 'ia' && !iaIds.size) ? 'bg-muted text-foreground font-medium' : 'text-muted-foreground hover:text-foreground'}`}>
-                          Tous ({reviewRows.length})
-                        </button>
-                      </div>
+                      <Segmented<'check' | 'gaps' | 'ia' | 'all'> label="Filtre des chiffres" value={figShown} onPick={setFigFilter}
+                        options={[
+                          ...(checkIds.size > 0 ? [['check', `À vérifier (${liveToCheck})`, liveToCheck < checkIds.size ? `${checkIds.size - liveToCheck} déjà tranché${checkIds.size - liveToCheck > 1 ? 's' : ''} : ils restent dans la liste` : undefined] as const] : []),
+                          ...(monthChecks.length > 0 ? [['gaps', `Écarts (${openChecks.length})`, 'Les contrôles du mois : écarts entre les pièces à trancher ou à expliquer'] as const] : []),
+                          ...(iaIds.size > 0 ? [['ia', `Lus par l'IA (${iaIds.size})`, "Chiffres lus par l'IA dans une seule pièce : le rapport les marque « lu par l'IA » tant que tu ne les as pas confirmés."] as const] : []),
+                          ['all', `Tous (${reviewRows.length})`] as const,
+                        ]} />
                     </div>
                     {sd?.data?.meta?.validation?.ok === false && (
-                      <p className="mb-3 text-xs rounded-md border border-bad/30 bg-bad/[0.07] text-bad px-3 py-2">
+                      <p id="points-bloquants" className="mb-3 text-xs rounded-md border border-bad/30 bg-bad/[0.07] text-bad px-3 py-2">
                         Validation bloquée tant que ces points ne sont pas réglés : {(sd.data.meta.validation.blocking ?? []).join(' · ')}
                       </p>)}
-                    <StandardizedReview data={editData} onInputChange={setInputValue} files={pieces} checkCtx={checkCtx}
-                      onlyIds={figFilter === 'check' && checkIds.size ? checkIds : figFilter === 'ia' && iaIds.size ? iaIds : null}
+                    {checkIds.size > 0 && liveToCheck === 0 && !validated && !reviewBlocked && (
+                      <p className="mb-3 text-sm rounded-md border border-good/30 bg-good/[0.07] text-good px-3 py-2 flex items-center gap-2">
+                        <CheckCircle2 className="w-4 h-4 shrink-0" />Tous les chiffres à vérifier sont tranchés : tu peux valider le mois.
+                      </p>)}
+                    {figShown === 'gaps' && (
+                      <ChecksList key={period} embedded checks={monthChecks} review={auditReview} busy={!!busy} onSave={saveAudit} onOpenRow={openRow} onAsk={goAsks} files={pieces}
+                        coverage={sd?.data?.audit_coverage} />
+                    )}
+                    {figShown !== 'gaps' && <>
+                    <p className="hidden lg:block mb-2 text-xs text-muted-foreground">
+                      Au clavier : <kbd className="px-1 rounded border">↑</kbd> <kbd className="px-1 rounded border">↓</kbd> changent de chiffre, <kbd className="px-1 rounded border">Entrée</kbd> confirme le chiffre ouvert.
+                    </p>
+                    <StandardizedReview data={viewData} onInputChange={setInputValue} files={pieces} checkCtx={checkCtx}
+                      onlyIds={onlyIds} pendingIds={pendingIds}
+                      drafts={draftById} notes={draftNotes} onDraftNote={(rowId, text) => setDraftNotes((n) => ({ ...n, [rowId]: text }))}
+                      onDraftSave={commitDraft} onDraftCancel={dropDraft}
                       selectedId={selRow?.id ?? null}
                       onSelect={(r) => setSelRow((cur) => (cur?.id === r.id ? cur : { id: r.id, ref: 0 }))}
                       onOpenSource={(r, _refs, i) => setSelRow({ id: r.id, ref: i })} />
+                    </>}
                   </section>
                   <aside ref={docRef} className="surface min-w-0 overflow-hidden xl:sticky xl:top-20 h-[70vh] min-h-[420px] flex flex-col"
                     style={docH ? { height: docH - 72 } : undefined}>
                     {selected && hasDecision(selected) && (
                       <div className="shrink-0 max-h-[55%] overflow-y-auto">
-                        <RowDecision key={selected.id} row={selected} activity={activitySlug} busy={!!busy} onDecide={decideInReview} meta={decisionsMeta[selected.id]} />
+                        <RowDecision key={selected.id} row={selected} activity={activitySlug} pending={pendingIds.has(selected.id)} onDecide={decideInReview} meta={reviewMeta[selected.id]} />
                       </div>
                     )}
                     {selected
@@ -1657,12 +1806,24 @@ export default function AdminClientCockpit() {
                             : <>Ce chiffre ne vient pas d'une pièce{selected.source ? <> : <b className="text-foreground">{selected.source}</b></> : ''}. Corrige-le dans le tableau si besoin.</>}
                           actions={(
                             <div className="flex flex-wrap items-center gap-1.5">
-                              {nextToCheck && <Button size="sm" variant="outline" className="h-7 px-2.5 text-xs" onClick={() => setSelRow({ id: nextToCheck.id, ref: 0 })}>
+                              {nextToCheck && <Button size="sm" variant="outline" className="h-7 px-2.5 text-xs" onClick={() => showRow(nextToCheck.id)}>
                                 Chiffre suivant à vérifier : {nextToCheck.label}<ArrowRight className="w-3.5 h-3.5 ml-1.5" />
                               </Button>}
-                              {!selected.derived && <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => setDataView('read')}
-                                title="L'IA relit les pièces avec ta consigne (ex. « pour le CA prends la colonne Net »)">
-                                <PencilLine className="w-3.5 h-3.5 mr-1.5" />Lecture fausse ? La corriger
+                              {/* Depuis l'onglet Écarts, le tableau est masqué : ce geste y ramène, sur ce chiffre, curseur dans son montant. */}
+                              {figShown === 'gaps' && !selected.derived && <Button size="sm" variant="outline" className="h-7 px-2.5 text-xs" onClick={() => {
+                                const rowId = selected.id;
+                                setFigFilter('all'); setSelRow({ id: rowId, ref: 0 });
+                                window.setTimeout(() => {
+                                  const tr = document.querySelector(`[data-row="${window.CSS.escape(rowId)}"]`);
+                                  tr?.scrollIntoView({ block: 'center' });
+                                  tr?.querySelector<HTMLInputElement>('input')?.focus();
+                                }, 80);
+                              }}>
+                                <PencilLine className="w-3.5 h-3.5 mr-1.5" />Modifier ce montant
+                              </Button>}
+                              {!selected.derived && <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => setFixRow({ id: selected.id, label: selected.label })}
+                                title="Dis à l'IA comment lire ce chiffre (ex. « prends la colonne Net ») : elle propose la correction, tu confirmes">
+                                <Sparkles className="w-3.5 h-3.5 mr-1.5" />Corriger la lecture
                               </Button>}
                             </div>
                           )} />
@@ -1672,34 +1833,63 @@ export default function AdminClientCockpit() {
               )
             )}
 
+            {/* Corriger la lecture d'un chiffre en langage naturel, sans quitter Vérifier ni perdre le chiffre ouvert. */}
+            <Sheet open={!!fixRow && dataView === 'review'} onOpenChange={(o) => { if (!o) { setFixRow(null); setChatProposal(null); } }}>
+              <SheetContent side="right" className="w-full sm:max-w-[min(34rem,92vw)] overflow-y-auto">
+                <SheetHeader>
+                  <SheetTitle>Corriger la lecture : {fixRow?.label}</SheetTitle>
+                  <SheetDescription>Dis à l'IA ce qui ne va pas. Elle propose la correction ; rien n'est enregistré avant que tu confirmes.</SheetDescription>
+                </SheetHeader>
+                <div className="mt-4">
+                  {fixRow && <AssistantChat key={fixRow.id}
+                    placeholder={`Ex : « pour ${fixRow.label}, prends la colonne Net », « ce montant est TTC », « la pièce couvre deux mois »…`}
+                    onSend={async (message, history) => applyAnswer(`À propos du poste « ${fixRow.label} » : ${message}`, history)} />}
+                  {chatProposal && (
+                    <ChatProposalPanel key={chatProposal.signature ?? 'p'} proposal={chatProposal} busy={busy === 'chat-apply'}
+                      onApply={applyChatProposal} onDismiss={() => setChatProposal(null)} />
+                  )}
+                </div>
+              </SheetContent>
+            </Sheet>
+
             {/* Bas de page toujours visible dans Vérifier : où on en est, et Valider. */}
             {dataView === 'review' && sd && (
               <div className="sticky bottom-0 z-20 surface px-4 py-3 flex items-center gap-x-4 gap-y-2 flex-wrap shadow-[0_-6px_16px_-8px_rgba(0,0,0,0.15)]">
                 <span className="text-sm text-muted-foreground mr-auto">
                   <b className="text-foreground num">{reviewRows.filter((r: any) => !r.derived && !needsCheck(r, checkCtx)).length}</b> chiffres sûrs
                   {' · '}<b className={liveToCheck ? 'text-warn num' : 'text-foreground num'}>{liveToCheck}</b> à vérifier
-                  {missingEssential > 0 && <> · <button type="button" className="text-destructive underline" onClick={() => setDataView('pieces')}>{missingEssential} pièce{missingEssential > 1 ? 's' : ''} essentielle{missingEssential > 1 ? 's' : ''} manquante{missingEssential > 1 ? 's' : ''}</button></>}
+                  {missingEssential > 0 && <> · <Button variant="link" className="h-auto p-0 text-[length:inherit] text-destructive underline" onClick={() => setDataView('pieces')}>{missingEssential} pièce{missingEssential > 1 ? 's' : ''} essentielle{missingEssential > 1 ? 's' : ''} manquante{missingEssential > 1 ? 's' : ''}</Button></>}
                 </span>
-                {isTemplate && pendingEdits.length > 0 && <>
-                  <span className="text-xs text-warn" title={pendingEdits.map((e) => e.label).join(', ')}>{pendingEdits.length} correction{pendingEdits.length > 1 ? 's' : ''} non enregistrée{pendingEdits.length > 1 ? 's' : ''}</span>
-                  <input value={correctionNote} onChange={(e) => setCorrectionNote(e.target.value)} maxLength={200}
-                    placeholder="Pourquoi ? (ex. facture Jebsen oubliée)" title="Motif gardé avec la correction, visible dans l'origine du chiffre"
-                    className="h-8 w-56 bg-background border rounded-md px-2 text-xs outline-none focus:ring-2 focus:ring-primary/30" />
-                  <Button size="sm" variant="outline" onClick={saveCorrections} disabled={!!busy}>
-                    {busy === 'save-corrections' ? <><Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />Enregistrement…</> : 'Enregistrer mes corrections'}
-                  </Button>
-                </>}
+                {isTemplate && pendingEdits.length > 0 && (
+                  <span className="text-xs text-warn" title={pendingEdits.map((e) => e.label).join(', ')}>{pendingEdits.length} correction{pendingEdits.length > 1 ? 's' : ''} à enregistrer</span>
+                )}
+                {/* Décisions affichées, en route vers le serveur : elles partent ensemble, le mois est relu une fois. */}
+                {queue.length > 0 && (queueError
+                  ? <span className="text-xs text-bad inline-flex items-center gap-2" title={queueError}>
+                      <AlertCircle className="w-3.5 h-3.5" />{queue.length} décision{queue.length > 1 ? 's' : ''} non enregistrée{queue.length > 1 ? 's' : ''}
+                      <Button size="sm" variant="outline" className="h-7 px-2.5 text-xs" disabled={!!busy} onClick={() => { setQueueError(null); void flushDecisions(); }}>Réessayer</Button>
+                    </span>
+                  : <span className="text-xs text-muted-foreground inline-flex items-center gap-1.5">
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />{queue.length} décision{queue.length > 1 ? 's' : ''} en cours d'enregistrement
+                    </span>)}
                 {validated && <span className="text-xs inline-flex items-center gap-1 px-2 py-1 rounded-full bg-good/15 text-good" title={validatedWhen ? `Validé le ${validatedWhen}` : undefined}><Check className="w-3 h-3" />Validé{validatedBy ? ` par ${validatedBy}` : ''}</span>}
                 <Button size="sm" variant="ghost" onClick={() => setTab('audit')} title="Fiabilité, contrôles croisés, variations et décisions du mois, avant d'envoyer au client">
                   <ShieldCheck className="w-3.5 h-3.5 mr-1.5" />Contrôle qualité
                 </Button>
+                {/* Un seul bouton plein, le même geste que le bouton du fil en haut : enregistrer les corrections, aller au
+                    chiffre suivant à vérifier, valider, puis le rapport. Valider reste possible sans avoir tout vérifié. */}
+                {isTemplate && !validated && !pendingEdits.length && !reviewBlocked && liveToCheck > 0 && (
+                  <Button size="sm" variant="outline" onClick={validate} disabled={!!busy || queue.length > 0}
+                    title={`${liveToCheck} chiffre${liveToCheck > 1 ? 's' : ''} encore à vérifier : tu peux valider quand même`}>Valider le mois</Button>
+                )}
                 {isTemplate
-                  ? validated
-                    ? <Button size="sm" onClick={() => goStep(reportStep, true)} disabled={reportStep.state !== 'done' && (genActive || !!busy)}>{reportCta}<ArrowRight className="w-3.5 h-3.5 ml-1.5" /></Button>
-                    : <Button size="sm" onClick={validate} disabled={!!busy || pendingEdits.length > 0 || sd?.data?.meta?.validation?.ok === false}
-                        title={pendingEdits.length ? 'Enregistre d\'abord tes corrections' : sd?.data?.meta?.validation?.ok === false ? `Points bloquants : ${(sd.data.meta.validation.blocking ?? []).join(' · ')}` : undefined}>
-                        {busy === 'validate' ? <><Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />…</> : 'Valider le mois'}
-                      </Button>
+                  ? <Button size="sm" onClick={reviewAct}
+                      disabled={queue.length > 0 || (validated ? reportStep.state !== 'done' && (genActive || !!busy) : !!busy)}
+                      title={reviewBlocked && !pendingEdits.length && !validated ? `Points bloquants : ${(sd?.data?.meta?.validation?.blocking ?? []).join(' · ')}` : undefined}>
+                      {busy === 'validate' || busy === 'decide' || (queue.length > 0 && !queueError)
+                        ? <><Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />{busy === 'validate' ? 'Validation…' : 'Enregistrement…'}</>
+                        : <>{validated ? reportCta : threadStep('review')?.cta ?? 'Valider le mois'}<ArrowRight className="w-3.5 h-3.5 ml-1.5" /></>}
+                    </Button>
                   : <Button size="sm" onClick={saveStandardized} disabled={!!busy}>
                       {busy === 'save-sd' ? <><Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />…</> : 'Enregistrer'}
                     </Button>}
@@ -1712,17 +1902,13 @@ export default function AdminClientCockpit() {
           <>
             <TabHead title="Contrôle qualité"
               hint={qcView === 'deep'
-                ? "La vérification interne, comme un auditeur : seuil de signification, revue de chaque poste, ratios face au secteur, recoupements, puis un avis. Elle ne bloque pas l'envoi du rapport."
-                : "La relecture avant d'envoyer le rapport au client : fiabilité du mois, contrôles croisés, variations inhabituelles et décisions prises. Rien ne se corrige ici : chaque point ouvre le chiffre dans Données."} />
-            <div className="inline-flex rounded-md border p-0.5 text-sm mb-4">
-              {([['check', 'Relecture avant envoi'], ['deep', 'Audit approfondi']] as const).map(([k, l]) => (
-                <button key={k} type="button" onClick={() => setQcView(k)} className={`px-3 py-1 rounded ${qcView === k ? 'bg-primary text-primary-foreground' : 'hover:bg-muted'}`}>
-                  {l}{k === 'deep' && auditReview?.conclusion ? ' ✓' : ''}
-                </button>
-              ))}
-            </div>
+                ? "La vérification interne, comme un auditeur. Elle ne bloque pas l'envoi du rapport."
+                : "La relecture avant d'envoyer le rapport. Un écart s'explique ici ; un chiffre se corrige dans Données, où chaque point te mène."} />
+            <Segmented<'check' | 'deep'> className="mb-4" label="Vue du contrôle qualité" value={qcView} onPick={setQcView}
+              options={[['check', 'Relecture avant envoi'], ['deep', `Audit approfondi${auditReview?.conclusion ? ' ✓' : ''}`]]} />
             {carryNotice}
-            {pieceAsks.length > 0 && (
+            {/* Dans la relecture, les pièces à demander sont une ligne du verdict ; ici, l'audit n'a pas de verdict : le rappel reste. */}
+            {qcView === 'deep' && pieceAsks.length > 0 && (
               <div className="mb-4 rounded-lg border border-warn/30 bg-warn/[0.04] px-4 py-3 text-sm flex items-center gap-x-4 gap-y-2 flex-wrap">
                 <FileQuestion className="w-4 h-4 text-warn shrink-0" />
                 <p className="min-w-[200px] flex-1">
@@ -1743,10 +1929,10 @@ export default function AdminClientCockpit() {
                   : sd?.data && qcView === 'deep'
                   ? <AuditDeep data={sd.data} period={period} prevMonths={prevMonths} activity={activitySlug} currency={client?.currency ?? ''}
                       forecast={forecastMonth} cashEvents={cashEvents} benchOverrides={(client as any)?.benchmarks ?? {}} review={auditReview} pct={matPct}
-                      files={pieces} busy={!!busy} onSave={saveAudit} onOpenRow={openRow} focus={deepFocus} />
+                      files={pieces} busy={!!busy} onSave={saveAudit} onOpenRow={openRow} onAsk={goAsks} />
                   : sd?.data
-                  ? <QualityCheck data={sd.data} period={period} prevMonths={prevMonths} decisions={decisionsMeta} activity={activitySlug} files={pieces} verdict={verdict}
-                      busy={!!busy} onOpenRow={openRow} onRevert={(rowId) => decideValue(rowId, null, '')} onGoCheck={goCheck} onExplain={explainCheck} onAsk={goAsks} />
+                  ? <QualityCheck data={sd.data} period={period} prevMonths={prevMonths} decisions={decisionsMeta} activity={activitySlug} files={pieces} verdict={verdict} checks={monthChecks} review={auditReview} asks={pieceAsks.length}
+                      busy={!!busy} onOpenRow={openRow} onRevert={(rowId) => decideValue(rowId, null, '')} onGoCheck={goCheck} onSaveAudit={saveAudit} onAsk={goAsks} />
                   : (
                     <div className="surface p-8 text-sm text-muted-foreground flex items-center gap-3 flex-wrap">
                       <span>Rien à contrôler pour ce mois : les pièces ne sont pas encore lues.</span>

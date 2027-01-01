@@ -1,7 +1,11 @@
 // Revue/AUDIT des données standardisées (template) : provenance visible par chiffre, documents
 // analysés (rôle + source), détail des calculs (formule + substitution), inputs éditables.
 // Le recalcul des dérivés + la validation sont gérés par le parent (édition → nouvelle version → régénération).
-import { AlertTriangle, Info, ShieldCheck, CircleHelp, GitMerge, FileText, FunctionSquare, Sparkles, UserCheck } from 'lucide-react';
+// Une valeur tapée dans une case s'enregistre sur place : son motif et son bouton s'ouvrent sous la ligne
+// (Entrée passe au motif puis enregistre, Échap annule).
+import { AlertTriangle, Info, ShieldCheck, CircleHelp, GitMerge, FileText, FunctionSquare, Loader2, Sparkles, UserCheck } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import type { Draft } from '@/lib/reviewQueue';
 import { SourceRefChips, rowRefs } from './SourceDocViewer';
 import type { FileLite, SourceRef } from '../../../supabase/functions/_shared/provenance';
 import { formulaInWords, isDecided, needsCheck } from '../../../supabase/functions/_shared/dataGuide';
@@ -21,14 +25,15 @@ interface Section { key: string; label: string; rows: Row[] }
 interface Flag { id: string; label: string; severity: 'error' | 'warn' | 'info' }
 interface Classif { parser?: string; file?: string; role?: string; effRole?: string; manual?: boolean; revenueCandidate?: number | null; note?: string }
 
+// Les mêmes mots que la colonne « Preuve » de l'audit approfondi (PROOF_LABELS) : un état, un mot.
 const CONF: Record<string, { label: string; cls: string; Icon: typeof Info }> = {
   parsed: { label: 'fichier (exact)', cls: 'bg-good/25 text-good', Icon: ShieldCheck },
-  corroborated: { label: 'corroboré', cls: 'bg-good/15 text-good', Icon: ShieldCheck },
-  single: { label: '1 source', cls: 'bg-muted text-muted-foreground', Icon: Info },
-  arbitrated: { label: 'arbitré', cls: 'bg-warn/15 text-warn', Icon: GitMerge },
-  conflict: { label: 'conflit', cls: 'bg-bad/15 text-bad', Icon: GitMerge },
-  manual: { label: 'manuel', cls: 'bg-info/15 text-info', Icon: CircleHelp },
-  decided: { label: 'décidé', cls: 'bg-info/15 text-info', Icon: UserCheck },
+  corroborated: { label: 'recoupé', cls: 'bg-good/15 text-good', Icon: ShieldCheck },
+  single: { label: 'une pièce', cls: 'bg-muted text-muted-foreground', Icon: Info },
+  arbitrated: { label: 'source qui fait foi', cls: 'bg-warn/15 text-warn', Icon: GitMerge },
+  conflict: { label: 'en conflit', cls: 'bg-bad/15 text-bad', Icon: GitMerge },
+  manual: { label: 'saisi à la main', cls: 'bg-info/15 text-info', Icon: CircleHelp },
+  decided: { label: 'tranché', cls: 'bg-info/15 text-info', Icon: UserCheck },
   estimated: { label: 'estimé', cls: 'bg-warn/[0.07] text-warn', Icon: Info },
   estimate_ok: { label: 'estimé · confirmé', cls: 'bg-info/15 text-info', Icon: UserCheck },
   lu_ia: { label: 'lu par l\'IA', cls: 'bg-warn/[0.07] text-warn', Icon: Sparkles },
@@ -71,6 +76,12 @@ export function StandardizedReview({
   onSelect,
   onOpenSource,
   checkCtx = null,
+  pendingIds = null,
+  drafts = null,
+  notes = {},
+  onDraftNote,
+  onDraftSave,
+  onDraftCancel,
 }: {
   data: any;
   /** Seuil de travail du dossier : un montant lu par l'IA au-dessus est « à vérifier » (même règle que le verdict). */
@@ -84,6 +95,14 @@ export function StandardizedReview({
   /** Clic sur une ligne : la pièce s'ouvre à côté du tableau (vue Vérifier). */
   onSelect?: (row: Row) => void;
   onOpenSource?: (row: Row, refs: SourceRef[], index: number) => void;
+  /** Décisions affichées, en cours d'enregistrement (le mois n'est pas encore relu). */
+  pendingIds?: Set<string> | null;
+  /** Valeurs tapées, pas encore enregistrées : leur motif et leur bouton s'ouvrent sous la ligne. */
+  drafts?: Record<string, Draft> | null;
+  notes?: Record<string, string>;
+  onDraftNote?: (id: string, text: string) => void;
+  onDraftSave?: (id: string) => void;
+  onDraftCancel?: (id: string) => void;
 }) {
   const sections: Section[] = Array.isArray(data?.sections) ? data.sections : [];
   const flags: Flag[] = Array.isArray(data?.flags) ? data.flags : [];
@@ -127,7 +146,7 @@ export function StandardizedReview({
 
       <div className="border rounded-lg overflow-hidden">
         <table className="w-full text-sm table-fixed">
-          <colgroup><col /><col className="w-32" /><col className="w-[6.75rem]" /><col className="w-[34%]" /></colgroup>
+          <colgroup><col /><col className="w-32" /><col className="w-[9.5rem]" /><col className="w-[32%]" /></colgroup>
           <thead className="bg-muted/40">
             <tr className="text-[11px] text-muted-foreground border-b">
               <th className="text-left px-3 py-1.5 font-medium">Poste</th>
@@ -143,8 +162,10 @@ export function StandardizedReview({
                 const conf = confOf(row);
                 const sel = selectedId === row.id;
                 const check = needsCheck(row, checkCtx);
-                return (
-                  <tr key={`${row.id}-${ri}`} {...rowAction(onSelect ? () => onSelect(row) : undefined)}
+                const draft = drafts?.[row.id];
+                const noteId = `motif-${row.id}`;
+                return [
+                  <tr key={`${row.id}-${ri}`} data-row={row.id} {...rowAction(onSelect ? () => onSelect(row) : undefined)}
                     className={`border-b last:border-0 align-top ${onSelect ? 'cursor-pointer hover:bg-muted/40' : ''} ${sel ? 'bg-primary/[0.07] shadow-[inset_3px_0_0_hsl(var(--primary))]' : ''} ${row.type === 'total' ? 'font-semibold' : ''}`}>
                     <td className="px-3 py-1.5" title={row.id}>
                       <span className="inline-flex items-center gap-1.5">
@@ -162,6 +183,11 @@ export function StandardizedReview({
                             className="w-24 bg-background border rounded px-2 py-0.5 text-right tabular-nums outline-none focus:ring-2 focus:ring-primary/30"
                             value={row.value ?? ''} aria-label={row.label}
                             onFocus={() => onSelect?.(row)}
+                            onKeyDown={(e) => {
+                              if (!draft) return;
+                              if (e.key === 'Enter') { e.preventDefault(); document.getElementById(noteId)?.focus(); }
+                              else if (e.key === 'Escape') { e.preventDefault(); onDraftCancel?.(row.id); }
+                            }}
                             onChange={(e) => {
                               const raw = e.target.value.replace(',', '.');
                               const n = Number(raw);
@@ -178,6 +204,7 @@ export function StandardizedReview({
                           <conf.Icon className="w-3 h-3" /> {conf.label}
                         </span>
                       )}
+                      {pendingIds?.has(row.id) && <span title="Décision affichée : enregistrement en cours"><Loader2 className="inline w-3 h-3 ml-1 animate-spin text-muted-foreground" aria-label="enregistrement en cours" /></span>}
                     </td>
                     <td className="px-3 py-1.5 text-xs text-muted-foreground min-w-0">
                       {row.derived && row.formula ? (
@@ -194,8 +221,30 @@ export function StandardizedReview({
                         </span>
                       )}
                     </td>
-                  </tr>
-                );
+                  </tr>,
+                  draft && (
+                    <tr key={`${row.id}-draft`} className="border-b last:border-0 bg-info/[0.06]">
+                      <td colSpan={4} className="px-3 py-2">
+                        <div className="flex flex-wrap items-center gap-2 text-xs">
+                          <span className="text-info font-medium whitespace-nowrap">
+                            {draft.value == null ? 'Revenir à la valeur lue dans les pièces'
+                              : <>Correction : <span className="num line-through opacity-70">{fmt(draft.from, row.unit)}</span> → <span className="num">{fmt(draft.value, row.unit)}</span></>}
+                          </span>
+                          <input id={noteId} value={notes[row.id] ?? ''} maxLength={200} onChange={(e) => onDraftNote?.(row.id, e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') { e.preventDefault(); onDraftSave?.(row.id); }
+                              else if (e.key === 'Escape') { e.preventDefault(); onDraftCancel?.(row.id); }
+                            }}
+                            placeholder="Pourquoi ? (ex. facture oubliée)" aria-label={`Motif de la correction : ${row.label}`}
+                            title="Motif gardé avec la correction, visible dans l'origine du chiffre"
+                            className="h-8 flex-1 min-w-[180px] bg-background border rounded-md px-2 outline-none focus:ring-2 focus:ring-primary/30" />
+                          <Button type="button" size="sm" className="h-8 px-3 text-xs" onClick={() => onDraftSave?.(row.id)}>Enregistrer</Button>
+                          <Button type="button" size="sm" variant="ghost" className="h-8 px-2.5 text-xs" onClick={() => onDraftCancel?.(row.id)}>Annuler</Button>
+                        </div>
+                      </td>
+                    </tr>
+                  ),
+                ];
               })}
             </tbody>
           ))}
