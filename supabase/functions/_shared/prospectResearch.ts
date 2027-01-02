@@ -119,8 +119,14 @@ const text = (v: unknown, max: number): string | null => {
   if (typeof v !== "string" && typeof v !== "number") return null;
   // Caractères de contrôle retirés (un par un : pas de classe de caractères de contrôle dans une expression).
   const s = [...String(v)].map((ch) => (ch.charCodeAt(0) < 32 || ch.charCodeAt(0) === 127 ? " " : ch)).join("").replace(/\s+/g, " ").trim();
-  return s ? s.slice(0, max) : null;
+  return s ? clip(s, max) : null;
 };
+/** Texte ramené à `max` caractères : coupé entre deux mots et terminé par « … », jamais en plein mot. */
+export function clip(s: string, max: number): string {
+  if (s.length <= max) return s;
+  const cut = s.slice(0, max - 1), space = cut.lastIndexOf(" ");
+  return `${(space > max * 0.6 ? cut.slice(0, space) : cut).replace(/[\s,;:.(«-]+$/, "")}…`;
+}
 const num = (v: unknown, min: number, max: number): number | null => {
   const n = typeof v === "number" ? v : typeof v === "string" && v.trim() ? Number(v.replace(",", ".")) : NaN;
   return Number.isFinite(n) && n >= min && n <= max ? n : null;
@@ -233,7 +239,7 @@ export function cleanResearch(raw: unknown): Research {
     phone: text(r.phone, 40),
     owner_name: text(r.owner_name, 80),
     owner_first_name: text(r.owner_first_name, 40),
-    owner_role: text(r.owner_role, 80),
+    owner_role: text(r.owner_role, 120),
     owner_evidence: evidence(r.owner_evidence),
     email,
     email_kind: email ? (r.email_kind === "patron" ? "patron" : "general") : null,
@@ -242,9 +248,9 @@ export function cleanResearch(raw: unknown): Research {
     hours: { url: url(hours.url), text: text(hours.text, 300), days_per_week: num(hours.days_per_week, 1, 7), services: text(hours.services, 80) },
     reviews: rating && count ? { rating: Math.round(rating * 10) / 10, count: Math.round(count), url: url(reviews.url) } : null,
     seats: seatCount ? { value: Math.round(seatCount), url: url(seats.url) } : null,
-    size_hint: text(r.size_hint, 200),
+    size_hint: text(r.size_hint, 240),
     open_evidence: openUrl ? { note: text(open.note, 200), url: openUrl } : null,
-    doubts: text(r.doubts, 600),
+    doubts: text(r.doubts, 800),
   };
 }
 
@@ -467,9 +473,15 @@ export function buildFiche(r: Research, ctx: BuildContext): BuildResult {
     controls.push("un nom de patron a été proposé sans page de preuve : il n'a pas été repris.");
     ownerName = null; first = null;
   }
+  if (first && !r.owner_evidence) first = null;
+  // Prénom lu avec sa page, sans nom de famille : le patron est connu par son prénom (le mail dit « Bonjour Stan, »).
+  if (!ownerName && first) {
+    ownerName = first;
+    controls.push(`seul le prénom du patron est lu (${first}), pas son nom de famille.`);
+  }
   if (!ownerName) first = null;
   else if (!first && ownerName.includes(" ")) first = ownerName.split(" ")[0];
-  else if (first && !ownerName.includes(" ")) ownerName = `${first} ${ownerName}`;
+  else if (first && !ownerName.includes(" ") && ownerName !== first) ownerName = `${first} ${ownerName}`;
   if (!ownerName) controls.push("patron non nommé : aucune page lue ne donne son nom.");
 
   // E-mail : repris seulement avec la page où il est écrit.
@@ -500,7 +512,7 @@ export function buildFiche(r: Research, ctx: BuildContext): BuildResult {
   const phone = r.phone ? r.phone.replace(/^\((\+\d+)\)/, "$1").split(" / ")[0].replace(/\s*\(.*$/, "").trim() || null : null;
   const notes = [
     `Fiche préparée le ${frDate(ctx.today)} par la recherche de l'onglet Prospection, à partir de sources publiques.`,
-    `Patron : ${ownerName ?? "non nommé"}${ownerName && r.owner_role ? `, ${r.owner_role}` : ""}. Preuve : ${ownerName ? r.owner_evidence?.url : "aucune"}`,
+    ownerName ? `Patron : ${ownerName}${r.owner_role ? `, ${r.owner_role.replace(/[.\s]+$/, "")}` : ""}. Preuve : ${r.owner_evidence?.url}` : "Patron : non nommé, aucune page lue ne donne son nom.",
     emailLine,
     `Ticket ${fmt(ticket)} ${cur} hors taxes = ${how}${P.taxDivisor > 1 ? `, divisé par ${comma(P.taxDivisor)} pour retirer la TVA` : ""}${service ? `, plus ${comma(service)} % de service annoncé sur la carte` : ""}. Carte lue sur : ${r.menu.url ?? "page non précisée"}`,
     `Jours : ${dpw ? `${comma(dpw)} par semaine, lu sur ${r.hours.url ?? "page non précisée"}` : "supposés (6 par semaine)"}.`,
@@ -563,7 +575,7 @@ Réponds par un seul objet JSON, sans texte autour :
   "seats": { "value": null, "url": null },
   "size_hint": "indice lu sur la taille du lieu, ou null",
   "open_evidence": { "note": "ce qui montre qu'il est ouvert, avec sa date", "url": "https://…" },
-  "doubts": "ce dont tu n'es pas sûr, en une ou deux phrases, ou null"
+  "doubts": "ce dont tu n'es pas sûr, en une ou deux phrases courtes (500 caractères au plus), ou null"
 }`;
   const where = isWholeCountry(market, zone) ? `Pays : ${P.country}` : `Ville : ${zone} (${P.country})`;
   const user = `Restaurant : ${name}\n${where}\nDevise des prix : ${P.currency}${hint ? `\nDéjà relevé lors de la recherche de candidats : ${hint}` : ""}`;

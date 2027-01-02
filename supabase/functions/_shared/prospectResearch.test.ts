@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { analyseProspect } from "./prospectAnalysis";
 import {
-  buildFiche, candidatesPrompt, cleanCandidates, cleanNames, cleanResearch, findDuplicate, isWholeCountry, researchPrompt, restaurantKey, safePublicUrl, zoneOf,
+  buildFiche, candidatesPrompt, cleanCandidates, cleanNames, cleanResearch, clip, findDuplicate, isWholeCountry, researchPrompt, restaurantKey, safePublicUrl, zoneOf,
   type BuildContext, type ExistingFiche,
 } from "./prospectResearch";
 
@@ -46,6 +46,15 @@ describe("le relevé nettoyé", () => {
       expect(safePublicUrl(bad)).toBeNull();
     expect(cleanResearch({ ...raw(), email_url: "http://10.0.0.1/contact" }).email_url).toBeNull();
   });
+  it("coupe un texte trop long entre deux mots, avec des points de suspension", () => {
+    expect(clip("court", 20)).toBe("court");
+    expect(clip("La carte du soir ne compte que trois plats (https://exemple.test/carte)", 50)).toBe("La carte du soir ne compte que trois plats…");
+    expect(clip("x".repeat(100), 30)).toBe(`${"x".repeat(29)}…`);
+    const r = cleanResearch({ ...raw(), doubts: "Les horaires se contredisent selon les pages. ".repeat(30) });
+    expect(r.doubts!.length).toBeLessThanOrEqual(800);
+    expect(r.doubts!.endsWith("…")).toBe(true);
+    expect(r.doubts).not.toMatch(/\s…$/);
+  });
   it("tient un relevé vide ou mal formé pour rien de lu", () => {
     const r = cleanResearch("n'importe quoi");
     expect(r.menu.items).toEqual([]);
@@ -86,6 +95,20 @@ describe("la fiche construite", () => {
     expect(b.row.owner_first_name).toBeNull();
     expect(b.row.notes).toContain("Contrôle : une adresse e-mail a été proposée sans page de preuve : elle n'a pas été reprise.");
     expect(b.row.notes).toContain("Contrôle : un nom de patron a été proposé sans page de preuve : il n'a pas été repris.");
+  });
+  it("garde un patron connu par son seul prénom quand une page le montre, et le dit", () => {
+    const b = build({ owner_name: null, owner_first_name: "Stan", owner_role: "fondateur et propriétaire.", owner_evidence: { quote: "we = Stan and Clémence", url: "https://www.comptoirdesamis.example.com/" } });
+    if (!b.ok) throw new Error(b.reason);
+    expect(b.row).toMatchObject({ owner_name: "Stan", owner_first_name: "Stan", email_kind: "patron" });
+    expect(b.controls).toEqual(["seul le prénom du patron est lu (Stan), pas son nom de famille."]);
+    expect(b.row.notes).toContain("Patron : Stan, fondateur et propriétaire. Preuve : https://www.comptoirdesamis.example.com/");
+    // Sans page de preuve, le prénom seul tombe aussi.
+    const none = build({ owner_name: null, owner_first_name: "Stan", owner_evidence: null });
+    if (!none.ok) throw new Error(none.reason);
+    expect(none.row.owner_name).toBeNull();
+    expect(none.row.owner_first_name).toBeNull();
+    expect(none.row.email_kind).toBe("general");
+    expect(none.row.notes).toContain("Patron : non nommé, aucune page lue ne donne son nom.");
   });
   it("signale une adresse que la page citée ne montre pas", () => {
     const b = build({}, { emailCheck: "absent" });
