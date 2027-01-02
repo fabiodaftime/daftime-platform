@@ -35,9 +35,9 @@ export const PROSPECT_STATUS_LABEL: Record<ProspectStatus, string> = {
   stop: "Ne veut plus rien recevoir",
 };
 
-/** Les trois marchés de la campagne. */
+/** Les trois marchés de la campagne : les Émirats et le Portugal en entier, Hong Kong. */
 export type ProspectMarket = "ae" | "hk" | "pt";
-export const MARKET_LABEL: Record<ProspectMarket, string> = { ae: "Dubaï", hk: "Hong Kong", pt: "Portugal" };
+export const MARKET_LABEL: Record<ProspectMarket, string> = { ae: "Émirats", hk: "Hong Kong", pt: "Portugal" };
 
 /** Un fait public relevé sur le restaurant (« Ouvert 6 jours sur 7 », source « fiche Google »). */
 export interface ProspectFact {

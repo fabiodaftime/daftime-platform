@@ -146,33 +146,53 @@ export async function callAnthropicTool<T = Record<string, unknown>>(opts: {
 
 // Appel avec RECHERCHE WEB (outil serveur d'Anthropic : la recherche s'exécute chez Anthropic, rien à boucler ici
 // hormis la reprise d'un tour mis en pause). Renvoie le texte final et les pages consultées.
+// `fetch` ajoute la LECTURE DE PAGE (outil serveur web_fetch) : le modèle ouvre les pages trouvées (une carte,
+// des mentions légales) au lieu de s'en tenir aux extraits de la recherche.
 // Peut échouer si la recherche web n'est pas activée pour l'organisation : l'appelant doit prévoir un repli.
 export async function callAnthropicSearch(opts: {
-  model: string; system: string; user: string; max_uses?: number; max_tokens?: number; signal?: AbortSignal;
-}): Promise<{ text: string; sources: { url: string; title: string }[]; usage: unknown }> {
+  model: string; system: string; user: string; max_uses?: number; max_tokens?: number; effort?: Effort; signal?: AbortSignal;
+  fetch?: { max_uses?: number; max_content_tokens?: number };
+}): Promise<{ text: string; sources: { url: string; title: string }[]; usage: unknown; stop_reason: string | null }> {
   const messages: AnthropicMessage[] = [{ role: "user", content: opts.user }];
   const sources = new Map<string, string>();
-  let text = "", usage: unknown = null;
-  for (let turn = 0; turn < 4; turn++) {
+  // Versions des outils : la recherche seule garde celle déjà en service ; avec la lecture de page, les deux
+  // outils sont déclarés à la même version (forme donnée par la documentation d'Anthropic).
+  const tools: Record<string, unknown>[] = opts.fetch
+    ? [
+      { type: "web_search_20260318", name: "web_search", max_uses: opts.max_uses ?? 4 },
+      { type: "web_fetch_20260318", name: "web_fetch", max_uses: opts.fetch.max_uses ?? 4, max_content_tokens: opts.fetch.max_content_tokens ?? 12000 },
+    ]
+    : [{ type: "web_search_20260209", name: "web_search", max_uses: opts.max_uses ?? 4 }];
+  let text = "", usage: unknown = null, stop: string | null = null, container: string | null = null;
+  for (let turn = 0; turn < 5; turn++) {
     const data = await postMessages({
       model: opts.model,
-      ...modelParams(opts.model, opts.max_tokens ?? 4000),
+      ...modelParams(opts.model, opts.max_tokens ?? 4000, opts.effort),
       system: opts.system,
       messages,
-      tools: [{ type: "web_search_20260209", name: "web_search", max_uses: opts.max_uses ?? 4 }],
-    }, opts.signal) as { content?: unknown[]; usage?: unknown; stop_reason?: string };
+      tools,
+      // Un tour repris après une pause retrouve son espace de travail (filtrage des résultats) par cet identifiant.
+      ...(container ? { container } : {}),
+    }, opts.signal) as { content?: unknown[]; usage?: unknown; stop_reason?: string; container?: { id?: string } | null };
     checkStop(data);
     usage = data.usage;
+    stop = data.stop_reason ?? null;
+    container = data.container?.id ?? container;
     for (const b of (data.content ?? []) as { type: string; text?: string; content?: unknown }[]) {
       if (b.type === "text" && b.text) text += b.text;
       // Résultat de recherche : une LISTE en cas de succès, un OBJET d'erreur sinon (jamais d'exception levée).
       if (b.type === "web_search_tool_result" && Array.isArray(b.content))
         for (const r of b.content as { type?: string; url?: string; title?: string }[]) if (r?.type === "web_search_result" && r.url) sources.set(r.url, r.title ?? r.url);
+      // Page lue : un objet « web_fetch_result » avec son adresse (un objet d'erreur sinon).
+      if (b.type === "web_fetch_tool_result" && b.content && !Array.isArray(b.content)) {
+        const f = b.content as { type?: string; url?: string };
+        if (f.type === "web_fetch_result" && f.url && !sources.has(f.url)) sources.set(f.url, f.url);
+      }
     }
     if (data.stop_reason !== "pause_turn") break;
     messages.push({ role: "assistant", content: data.content ?? [] });
   }
-  return { text, sources: [...sources].map(([url, title]) => ({ url, title })), usage };
+  return { text, sources: [...sources].map(([url, title]) => ({ url, title })), usage, stop_reason: stop };
 }
 
 // Retire d'éventuelles balises de code ```html ... ``` autour d'une sortie HTML brute.

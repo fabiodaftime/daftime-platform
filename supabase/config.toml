@@ -136,6 +136,9 @@ verify_jwt = true
 [functions.prospect-trial]
 verify_jwt = true
 
+[functions.prospect-research]
+verify_jwt = true
+
 [functions.eats365-connect]
 verify_jwt = true
 

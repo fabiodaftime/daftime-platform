@@ -43,6 +43,7 @@ const notePlaceholder = (k: HypothesisKey) =>
   DETAIL_HYPOTHESIS_KEYS.includes(k as never) || k === 'paymentPct' || k === 'ownerPay' ? 'Note (le repère et sa source)' : 'Note (votre carte, vos horaires…)';
 
 const EVENT_LABEL: Record<string, string> = {
+  preparee: 'Fiche préparée par la recherche',
   valide: 'Fiche validée', envoi: 'Mail envoyé depuis Gmail', ecarte: 'Fiche écartée', corrige: 'Corrections enregistrées', traite: 'Demande traitée', papier: 'Analyse remise en main propre',
   ouverture: 'Analyse ouverte', ajustement: 'Chiffres ajustés par le patron', clic_rdv: 'Clic sur le rendez-vous', rappel_demande: 'Rappel demandé',
   depot: 'Z déposé', pdf_demande: 'Analyse téléchargée en PDF', stop: 'Ne veut plus rien recevoir',
